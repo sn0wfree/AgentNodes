@@ -277,6 +277,16 @@ _DECLARED: tuple[Setting, ...] = (
        "llm_request 大字段外置阈值（字符）"),
     _s("AGENTNODES_EVENT_LOG_READ", "log", "1",
        "是否用 event_log 读路径（=0 关闭）"),
+    # trace 大字段外置阈值（P0 修复：此前在 kernel/agent/telemetry/trace.py
+    # 经 os.getenv(参数) 直读，变量名未登记 → 违反 R-002 且同时穿透
+    # check_env_access 与 test_settings 两道门禁（扫描器只认字面量）。
+    # 默认值与源码逐字一致；读取点改为 settings.get_int（见 trace.py）。
+    _i("AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT", "log", 50_000,
+       "trace 中工具结果的内联上限（字符），超过则外置到 sidecar"),
+    _i("AGENTNODES_TRACE_TEXT_INLINE_LIMIT", "log", 50_000,
+       "trace 中文本的内联上限（字符），超过则外置到 sidecar"),
+    _i("AGENTNODES_TRACE_PREVIEW_CHARS", "log", 500,
+       "trace 外置文件的预览字符数"),
 
     # ── API / 服务（domain: api）──────────────────────────────
     _s("AGENTNODES_JWT_SECRET", "api", None, "JWT 签名密钥", secret=True),

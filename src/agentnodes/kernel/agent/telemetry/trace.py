@@ -9,43 +9,36 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 import agentnodes as _sr
 
+from agentnodes.foundation.config import settings as _settings
 
-def _env_int(name: str, default: int) -> int:
-    """Read a positive integer environment variable with a safe fallback.
 
-    Args:
-        name: Environment variable name.
-        default: Fallback value.
+def _positive_int(value: int | None, default: int) -> int:
+    """Positive-integer guard: None / 非正数 → default.
 
-    Returns:
-        Parsed positive integer, or ``default`` when unset/invalid.
+    P0 修复：原实现直接裸读未登记的 env 变量（违反 R-002），现改经 settings
+    读取。**读取点必须写字面量名**——settings 的声明表校验
+    （``tests/test_settings.py``）只扫描「getter + 字面量名」这一形态。
     """
-    raw = os.getenv(name)  # generic env override reader
-    if raw is None:
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
+    if value is None:
         return default
     return value if value > 0 else default
 
 
-TOOL_RESULT_OFFLOAD_THRESHOLD = _env_int(
-    "AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT",
-    50_000,
+TOOL_RESULT_OFFLOAD_THRESHOLD = _positive_int(
+    _settings.get_int("AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT"), 50_000
 )
-TRACE_TEXT_OFFLOAD_THRESHOLD = _env_int(
-    "AGENTNODES_TRACE_TEXT_INLINE_LIMIT",
-    50_000,
+TRACE_TEXT_OFFLOAD_THRESHOLD = _positive_int(
+    _settings.get_int("AGENTNODES_TRACE_TEXT_INLINE_LIMIT"), 50_000
 )
-OFFLOAD_PREVIEW_CHARS = _env_int("AGENTNODES_TRACE_PREVIEW_CHARS", 500)
+OFFLOAD_PREVIEW_CHARS = _positive_int(
+    _settings.get_int("AGENTNODES_TRACE_PREVIEW_CHARS"), 500
+)
 
 OPTIONAL_IRR_TRACE_FIELDS = frozenset({
     "artifact_refs",
