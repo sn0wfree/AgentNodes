@@ -106,6 +106,10 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
 
         goal_id = await runner.start(req.objective)
 
+        # P5-5③：与本文件其余端点同一取法——调用者身份用于 owner 标记，
+        # 后续 status/pause/resume 均按 owner 隔离（P0 修复：此前此变量
+        # 未定义，/start 必然 NameError）。
+        user_id = getattr(request.state, "user_id", None) or "anonymous"
         _active_runners[goal_id] = {
             "runner": runner,
             "session_id": req.session_id,
