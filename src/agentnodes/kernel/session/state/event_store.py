@@ -14,6 +14,7 @@ Auto-repair: same SQLite health_check + auto_repair as MemoryManager.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import threading
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 from agentnodes.foundation.protocol import ProtocolVersionError
-from agentnodes.kernel.events.event_v2 import EventV2
+from agentnodes.kernel.events.event_v2 import EventType, EventV2
 from agentnodes.kernel.session.state.cache import CacheConfig, SessionCache, SessionLockMap
 from agentnodes.kernel.session.state.memory_manager import InMemoryStore, SQLiteStore, resolve_db_path
 from agentnodes.kernel.session.state.projection_port import ProjectionInterest, ProjectionSink
@@ -477,6 +478,51 @@ class EventStore:
         # 1..N、行 id 重新生成、锁内快照——语义与原实现逐项一致）。
         copied = self._ps.copy_prefix(session_id, at_seq, new_sid)
         return new_sid, int(copied)
+
+    def remap_compact_markers(self, session_id: str, seq_map: dict[int, int]) -> int:
+        """前缀复制后重映射 compact 事件的 ``compacted_until_seq``（fork D4）。
+
+        ``copy_prefix`` 用 ``ROW_NUMBER`` 重排 seq——源 seq 空间无缺口时
+        新旧编号一致（offset=0，调用方可跳过本方法）；存在缺口时 marker
+        携带的 ``compacted_until_seq`` 仍指向源空间，投影会隐藏错误的历史
+        区间。``seq_map`` 是「源 seq → 新 seq」映射，由调用方从源前缀构建
+        （见 ``SessionService.fork_session``）。返回改写的事件数。
+
+        只重写 ``compacted_until_seq`` 一个字段：``_on_compact`` 对它直读，
+        对 ``messages`` 列表只做 (role, content) 匹配、不读 seq（2026-11-28
+        实读 projection_handlers.py:638-677 确认）。
+        """
+        if isinstance(self._backend, InMemoryStore):
+            return 0
+        if not seq_map:
+            return 0
+        rows = self._ps.replay_rows(
+            session_id,
+            from_seq=0,
+            types=[EventType.COMPACT, EventType.COMPACT_ENDED],
+        )
+        rewritten = 0
+        for row in rows:
+            try:
+                data = json.loads(row["data_json"])
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            until = data.get("compacted_until_seq")
+            if not isinstance(until, int) or until <= 0:
+                continue
+            new_until = seq_map.get(until)
+            if new_until is None or new_until == until:
+                continue
+            data["compacted_until_seq"] = new_until
+            if self._ps.update_event_data(
+                session_id,
+                row["id"],
+                json.dumps(data, ensure_ascii=False, default=str),
+            ):
+                rewritten += 1
+        return rewritten
 
     def count(self, session_id: str | None = None) -> int:
         """Total events (optionally filtered by session)."""

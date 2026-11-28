@@ -31,7 +31,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable
+from typing import Callable
 
 from agentnodes.kernel.evolution.genome_proposals import GenomeProposal
 from agentnodes.kernel.evolution.holdout import HoldoutSet, Trajectory

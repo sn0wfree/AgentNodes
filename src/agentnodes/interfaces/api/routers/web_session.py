@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 import time
 import uuid
 from typing import Any, Optional
@@ -22,7 +21,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from agentnodes.interfaces.api.authz import _fetch_session_owned, enforce_session_owned
+from agentnodes.interfaces.api.authz import enforce_session_owned
 from agentnodes.interfaces.api.composition import delete_session_lifecycle
 
 logger = logging.getLogger(__name__)
@@ -248,7 +247,8 @@ async def list_sessions(request: Request, limit: int = 50, include_archived: boo
 @router.get("/{session_id}")
 async def get_session(session_id: str, request: Request):
     """Get a single session."""
-    conn = _get_db()
+    # F841 清理：绑定未用，但 _get_db() 首调触发 schema 迁移（副作用），保留调用
+    _get_db()
     row = enforce_session_owned(request, session_id)
     return _row_to_session(row)
 
@@ -425,7 +425,8 @@ async def get_session_state(session_id: str, request: Request):
     goal / workflow 子面板已随 apps/goal 移除（批次 2）：恒返回 null，
     前端显示空态；agents 列表恒为空（SSE 流负责刷新 chat 主面板）。
     """
-    conn = _get_db()
+    # F841 清理：绑定未用，但 _get_db() 首调触发 schema 迁移（副作用），保留调用
+    _get_db()
     enforce_session_owned(request, session_id)
 
     return {

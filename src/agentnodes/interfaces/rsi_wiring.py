@@ -267,7 +267,7 @@ def _resolve_seed(
     结果同时喂给两条通道。
     """
     try:
-        from agentnodes.evals.golden_sets import SEED_ENV, resolve_golden_seed
+        from agentnodes.evals.golden_sets import resolve_golden_seed
 
         resolved, source = resolve_golden_seed(emit=emit, default=int(seed))
         if source.startswith("default") and int(seed) != resolved:

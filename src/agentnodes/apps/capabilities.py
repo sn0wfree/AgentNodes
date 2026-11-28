@@ -15,7 +15,7 @@ kernel 调用点共用，注册一次即可，这是端口化相对「逐 import
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from agentnodes.kernel.agent.capability import CapabilityRegistry

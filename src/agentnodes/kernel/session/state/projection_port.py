@@ -24,7 +24,7 @@ Architecture 的 Dependency Rule（内层不得点名外层符号），也是本
 """
 from __future__ import annotations
 
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable

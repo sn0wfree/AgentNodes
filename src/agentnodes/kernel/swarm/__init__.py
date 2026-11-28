@@ -15,16 +15,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # 类型标注仅供 IDE；运行时按需加载
+    # noqa: F401 —— 别名仅服务 IDE 提示；运行时走下方 _LAZY 字符串表
     from agentnodes.kernel.swarm.preset_loader import (
-        find_preset as _find_preset,
+        find_preset as _find_preset,  # noqa: F401
     )
     from agentnodes.kernel.swarm.preset_loader import (
-        list_presets as _list_presets,
+        list_presets as _list_presets,  # noqa: F401
     )
     from agentnodes.kernel.swarm.preset_loader import (
-        load_preset as _load_preset,
+        load_preset as _load_preset,  # noqa: F401
     )
-    from agentnodes.kernel.swarm.runtime import SwarmRuntime as _SwarmRuntime
+    from agentnodes.kernel.swarm.runtime import SwarmRuntime as _SwarmRuntime  # noqa: F401
 
 __all__ = ["SwarmRuntime", "find_preset", "list_presets", "load_preset"]
 

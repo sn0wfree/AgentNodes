@@ -5,8 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
-import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
@@ -17,7 +15,7 @@ from pydantic import BaseModel
 from agentnodes.foundation.config import settings as _settings
 
 if TYPE_CHECKING:
-    from agentnodes.kernel.permission import PermissionGateway
+    pass
 
 from agentnodes.interfaces.api.routers.slash_common import (
     _handle_clear_command,
@@ -30,12 +28,14 @@ from agentnodes.interfaces.api.schemas.chat import (
     ChatCancelResponse,
     ChatPersonasResponse,
     ChatQueueResumeResponse,
+    ForkSessionRequest,
+    ForkSessionResponse,
     SendMessageResponse,
 )
 from agentnodes.interfaces.api.schemas.chat import (
     ChatMessageRequest as ChatMessage,
 )
-from agentnodes.kernel.orchestration import QueueMode, RejectReason
+from agentnodes.kernel.orchestration import QueueMode
 from agentnodes.kernel.orchestration.session_keys import make_session_key
 from agentnodes.kernel.session.models import (
     Attempt,
@@ -368,6 +368,50 @@ async def queue_resume(body: QueueResumeRequest, request: Request):
     enforce_session_owned(request, body.session_id)
     ok = _get_gateway().resume_session(body.session_id)
     return {"ok": ok, "session_id": body.session_id}
+
+
+@router.post("/session/{session_id}/fork", response_model=ForkSessionResponse)
+async def fork_session(session_id: str, body: ForkSessionRequest, request: Request):
+    """分叉会话：复制事件前缀到新会话，源会话保持完整不动（B1）。
+
+    语义见 GLOSSARY「分叉 / 回合导航」。重试本回合 / 编辑并分叉由
+    前端在新会话上继续编排（本端点不触发 LLM）。运行中会话 409
+    （D3：防止前端对生成中的回合做重试式分叉；快照本身由
+    ``copy_prefix`` 锁内保证）。
+    """
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, session_id)
+
+    # D3：忙碌会话拒绝（Gateway 实时状态 × 存储记录，apps/chat 查询用例）。
+    from agentnodes.apps.chat.attempts_query import query_live_attempts
+
+    live = query_live_attempts(
+        session_id,
+        store=_get_session_service().store,
+        gateway=_get_gateway(),
+    )
+    if any(a.get("status") in ("running", "queued") for a in live):
+        raise HTTPException(
+            status_code=409,
+            detail="会话正在运行，请先停止后再分叉",
+        )
+
+    service = _get_session_service()
+    try:
+        result = service.fork_session(
+            session_id,
+            at_message_id=body.at_message_id,
+            boundary=body.boundary,
+            at_seq=body.at_seq,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        # InMemory 后端（降级模式）无法承载可分叉会话
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ForkSessionResponse(**result)
 
 
 # ── 阶段 3a：新入口路径（灰度） ──────────────────────────────

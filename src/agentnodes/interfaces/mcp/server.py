@@ -392,7 +392,6 @@ class MCPServer:
 
     def _register_swarm_tools(self) -> None:
         def list_swarm_presets(**kwargs: Any) -> str:
-            import agentnodes.kernel.swarm as swarm_module
             from agentnodes.kernel.swarm import list_presets
             presets_dir = _swarm_presets.PRESETS_DIR  # batch 8: presets moved to L2  # 层无关：跟随 swarm 包实际位置
             presets = list_presets(presets_dir)
@@ -439,7 +438,6 @@ class MCPServer:
 
             from pathlib import Path
 
-            import agentnodes.kernel.swarm as swarm_module
             from agentnodes.kernel.swarm import SwarmRuntime, find_preset
 
             presets_dir = _swarm_presets.PRESETS_DIR  # batch 8: presets moved to L2  # 层无关：跟随 swarm 包实际位置

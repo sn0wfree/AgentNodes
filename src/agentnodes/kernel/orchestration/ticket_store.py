@@ -27,7 +27,6 @@ Ticket 准入 → ``ticket.upserted``。``emit`` 为 None 时只持久化不发�
 from __future__ import annotations
 
 import logging
-import os
 import sqlite3
 import threading
 from dataclasses import replace

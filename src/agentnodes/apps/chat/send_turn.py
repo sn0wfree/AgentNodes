@@ -32,7 +32,7 @@ import logging
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from agentnodes.apps.chat.events import ChatEvent, translate_engine_event

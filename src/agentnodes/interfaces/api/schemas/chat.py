@@ -28,6 +28,19 @@ class CancelRequest(BaseModel):
     attempt_id: Optional[str] = None
 
 
+class ForkSessionRequest(BaseModel):
+    """分叉请求（2026-11-28 回合导航 B1）。
+
+    二选一：``at_message_id`` + ``boundary``（Web 前端）或 ``at_seq``
+    （CLI 直通）。auto_send 不在 API 面——重试/编辑分叉由前端在新会话
+    上编排（openSession → 正常 /chat/send_async），保持 fork 纯净。
+    """
+
+    at_message_id: Optional[str] = None
+    boundary: str = "before"  # "before" | "after"
+    at_seq: Optional[int] = None
+
+
 # ── response models ─────────────────────────────────────────────────
 
 
@@ -49,6 +62,15 @@ class ChatCancelResponse(BaseModel):
 class ChatQueueResumeResponse(BaseModel):
     ok: bool
     session_id: str
+
+
+class ForkSessionResponse(BaseModel):
+    new_session_id: str
+    title: str
+    at_seq: int
+    copied_events: int
+    forked_from: str
+    message_count: int
 
 
 class ChatAttemptsResponse(BaseModel):

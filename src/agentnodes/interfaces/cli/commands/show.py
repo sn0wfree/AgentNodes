@@ -15,17 +15,14 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from rich.console import Console
 from rich.panel import Panel
 
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.interfaces.cli.commands._shared import _resolve_console
-from agentnodes.interfaces.cli.theme import get_console
 
 
 def _resolve_workspace() -> Path:
     """Default workspace — overridable via env ``AGENTNODES_WORKSPACE``."""
-    import os
     ws = _settings.get_str("AGENTNODES_WORKSPACE")
     if ws:
         return Path(ws)

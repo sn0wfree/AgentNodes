@@ -23,7 +23,6 @@ import logging
 from typing import Any
 
 from agentnodes.foundation.config import settings as _settings
-from agentnodes.foundation.utils.token_utils import estimate_tokens
 from agentnodes.kernel.agent.compact import core as _compact_mod
 
 logger = logging.getLogger(__name__)
@@ -189,7 +188,6 @@ class LoopCompactionMixin:
                 # 2. Flag enabled: include the post-L4 messages list so the
                 #    projector replaces the DB contents with the compressed
                 #    view.
-                import os
 
                 include_msgs = (
                     compressed_messages is not None

@@ -362,7 +362,6 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
         (f.path, f.line) for f in result.findings if f.kind == "engine_var"
     }
     for i, line in enumerate(lines, 1):
-        stripped = line.strip()
         in_code = i in code_lines
         # engine="legacy" / engine='legacy'（真实代码行）
         if in_test and in_code and re.search(

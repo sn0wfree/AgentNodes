@@ -41,7 +41,7 @@ LLM streaming (Commit 5)
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from agentnodes.interfaces.cli.halt import clear_halt as _clear_halt
 from agentnodes.interfaces.cli.halt import is_halted as _is_halted
@@ -226,18 +226,14 @@ class ChatSession:
 
         session_id = getattr(self.ctx, "session_id", "cli")
         mm = None
-        history: list[dict] | None = None
         try:
             mm = getattr(self.app, "_memory_manager", None)
             if mm is None:
                 raise RuntimeError("TUI MemoryManager has not been composed")
-            full = await mm.get(session_id)
-            history = full[:-1] if len(full) > 1 else None
-        except Exception:  # noqa: BLE001 —— 无 MemoryManager 时退化为内存历史
-            history = list(self.ctx.history[:-1]) if len(self.ctx.history) > 1 else None
+        except Exception:  # noqa: BLE001 —— 无 MemoryManager 时 mm 保持 None
+            mm = None
 
         gw = _get_cli_gateway()
-        messages = list(history or []) + [{"role": "user", "content": task}]
 
         receipt = gw.entry.submit(
             __import__(

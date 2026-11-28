@@ -30,6 +30,7 @@ from agentnodes.interfaces.cli.commands.server import (
 )
 from agentnodes.interfaces.cli.commands.session import (
     cmd_session_delete,
+    cmd_session_fork,
     cmd_session_list,
     cmd_session_search,
     cmd_session_show,
@@ -386,6 +387,14 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     session_delete_parser = session_subparsers.add_parser("delete", help="删除会话")
     session_delete_parser.add_argument("session_id", help="会话 ID")
 
+    # session fork（2026-11-28 分叉实施 B3）
+    session_fork_parser = session_subparsers.add_parser("fork", help="分叉会话：复制事件前缀到新会话")
+    session_fork_parser.add_argument("session_id", help="源会话 ID")
+    session_fork_parser.add_argument("--at-message", default=None, help="边界消息 ID（与 --at-seq 二选一）")
+    session_fork_parser.add_argument("--boundary", default="before", choices=["before", "after"],
+                                     help="边界语义：before=不含该消息（重试语义），after=含其整个回合")
+    session_fork_parser.add_argument("--at-seq", type=int, default=None, help="边界事件序号（与 --at-message 二选一）")
+
     # skills
     skills_parser = subparsers.add_parser("skills", help="技能管理")
     skills_subparsers = skills_parser.add_subparsers(dest="skills_command", help="技能命令")
@@ -591,6 +600,8 @@ def _dispatch_session(args, parsers) -> int:
         return cmd_session_search(args)
     elif args.session_command == "delete":
         return cmd_session_delete(args)
+    elif args.session_command == "fork":
+        return cmd_session_fork(args)
     else:
         parsers["session"].print_help()
         return 0

@@ -15,8 +15,7 @@ FastAPI、SSE 缓冲或 API schema。
 from __future__ import annotations
 
 import logging
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)

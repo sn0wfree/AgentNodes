@@ -9,7 +9,6 @@
 """
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from agentnodes.kernel.agent.telemetry import agent_telemetry as _tel

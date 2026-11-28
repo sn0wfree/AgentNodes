@@ -18,13 +18,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from agentnodes.interfaces.cli.commands._shared import _resolve_console
-from agentnodes.interfaces.cli.theme import get_console
 
 
 def cmd_history(*, console: Any = None, limit: int = 10) -> int:

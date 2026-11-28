@@ -24,14 +24,13 @@ replay 据此跑真实 LLM 评测，用 ``scorecard`` 打分。
 from __future__ import annotations
 
 import logging
-import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 from agentnodes.kernel.evolution.genome_proposals import GenomeProposal
-from agentnodes.kernel.evolution.holdout import HoldoutSet, Trajectory
+from agentnodes.kernel.evolution.holdout import HoldoutSet
 
 logger = logging.getLogger(__name__)
 

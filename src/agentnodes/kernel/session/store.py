@@ -204,6 +204,19 @@ class SessionStore:
             self._projector = Projector(self.db_path)
         return self._projector
 
+    def materialize_projection(self, session_id: str) -> int:
+        """event_log → messages/message_parts 一次性重建（fork 物化用）。
+
+        fork 只复制 event_log（PlatformStore.copy_prefix），新会话的
+        messages 物化表是空的——直读路径（``GET /chat/session/{id}/messages``）
+        会看到 0 条。本方法整会话 project + flush 一次，返回 messages 行数。
+        幂等：flush 是 UPSERT + 全量对账，重复调用结果一致。
+        """
+        proj = self._get_projector()
+        state = proj.project(session_id)
+        proj.flush(state)
+        return len(state.messages)
+
     def close(self) -> None:
         """Close a lazily owned Projector; injected instances belong to the composition root."""
         if not self._owns_projector:

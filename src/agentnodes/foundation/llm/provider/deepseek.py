@@ -13,8 +13,6 @@ Python。
 
 from __future__ import annotations
 
-from typing import Any
-
 from agentnodes.foundation.llm.provider._dsml_patterns import StreamDsmlFixer, strip_dsml_text
 from agentnodes.foundation.llm.provider.channel import ChannelAdapter, ChannelSpec
 

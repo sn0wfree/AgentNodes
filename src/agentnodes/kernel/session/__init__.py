@@ -24,15 +24,6 @@ from __future__ import annotations
 from agentnodes.kernel.session.backfill_event_log import backfill_event_log
 from agentnodes.kernel.session.db import ensure_session_row
 from agentnodes.kernel.session.history_convert import MAX_HISTORY_CHARS
-from agentnodes.kernel.session.loop_events import (
-    _PLAN_READONLY_TOOLS,
-    _bootstrap_workspace,
-    _build_attempt_metrics,
-    _LoopEventForwarder,
-    _plan_mode_allowed_tools,
-    _resolve_loop_prompt,
-    _thinking_instructions,
-)
 from agentnodes.kernel.session.models import (
     Attempt,
     AttemptId,
@@ -65,13 +56,10 @@ from agentnodes.kernel.session.reader import (
     search_messages,
 )
 from agentnodes.kernel.session.service import (
-    _CHAT_ATTEMPT_TIMEOUT,
-    _QUEUE_LIMIT,
     SessionService,
-    _friendly_error_text,
     auto_title_session,
 )
-from agentnodes.kernel.session.store import SessionStore, _row_to_attempt
+from agentnodes.kernel.session.store import SessionStore
 from agentnodes.kernel.session.trace_projection import TraceProjection
 
 __all__ = [

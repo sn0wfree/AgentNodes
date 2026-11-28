@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 from agentnodes.kernel.evolution.genome_proposals import GenomeProposal, TierViolation
-from agentnodes.kernel.evolution.holdout import HoldoutSet, Trajectory, compute_task_signature, sample
+from agentnodes.kernel.evolution.holdout import HoldoutSet, compute_task_signature
 
 logger = logging.getLogger(__name__)
 
@@ -180,10 +180,6 @@ class EvolutionAgent:
         )
 
         registry = get_default_registry()
-        missing = [
-            k for k in (f"evolution.{n}" for n in sorted(EVOLUTION_TOOLS))
-            if not registry.has(k)
-        ]
 
         def _factory_for(tool_name: str):
             """从本包的 tools 模块取实现（L3 内部依赖，同层合法）。"""

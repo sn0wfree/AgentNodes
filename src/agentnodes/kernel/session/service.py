@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -187,6 +186,204 @@ class SessionService:
                 self.event_bus.emit(session_id, "session_meta_updated", meta_update)
         except Exception as exc:
             logger.warning("auto_title_session failed: %s", exc)
+
+    # ── Fork（分叉，2026-11-28 实施规划 B1）────────────────────────────
+    #
+    # 语义见 GLOSSARY「分叉 / 回合导航」：复制 [0, at_seq] 事件前缀到
+    # 新会话（新 seq 空间、独立标题、血缘 fork_meta_json），源会话不动。
+    # 运行态（attempts/队列/SSE 订阅）不复制；messages 物化表由投影
+    # 一次性重建（fork 只复制 event_log，直读路径才不为空）。
+
+    #: 参与回合边界解析的事件类型。message_received = 用户回合起点；
+    #: assistant_message = 助手消息终点（一回合可多次——ReAct 迭代）。
+    _FORK_BOUNDARY_TYPES = ("message_received", "assistant_message")
+
+    def resolve_fork_boundary(
+        self,
+        session_id: str,
+        message_id: str,
+        boundary: str,
+    ) -> int:
+        """把「消息 id + 边界」解析为 fork 的 ``at_seq``（事件级）。
+
+        注意：``messages.seq`` 是投影局部计数（``len(state.messages)+1``，
+        projection_handlers.py:105），不是事件 seq——边界解析必须走
+        event_log（2026-11-28 实读修正规划 D2 的实现路径）。
+
+        - ``before``：复制前缀**不含**该消息。用户消息 →
+          ``message_received.seq - 1``；助手消息 → 该回合用户消息的
+          ``message_received.seq - 1``（经 attempt_id 回溯，退化为
+          就近前一个 message_received）。
+        - ``after``：复制前缀**含**该消息及其回合 → 下一个回合起点的
+          ``message_received.seq - 1``；已是最后一回合 → ``last_seq``。
+        """
+        if boundary not in ("before", "after"):
+            raise ValueError(f"boundary must be 'before' or 'after', got {boundary!r}")
+        boundaries = self.event_bus.replay(
+            session_id, from_seq=0, types=self._FORK_BOUNDARY_TYPES,
+        )
+        if not boundaries:
+            raise LookupError(f"session {session_id!r} has no boundary events")
+        target = next(
+            (
+                ev for ev in boundaries
+                if message_id in (ev.data.get("message_id"), ev.data.get("user_message_id"))
+            ),
+            None,
+        )
+        if target is None:
+            raise LookupError(
+                f"message {message_id!r} not found in session {session_id!r} "
+                "(no message_received/assistant_message boundary event)"
+            )
+        user_starts = [
+            ev for ev in boundaries if ev.type == "message_received"
+        ]
+        if boundary == "before":
+            anchor = target
+            if target.type == "assistant_message":
+                # 回合锚点：同 attempt 的用户消息；attempt 缺失或不匹配
+                # （legacy 会话）时退化为该助手事件之前最近的一个回合起点。
+                attempt_id = target.data.get("attempt_id")
+                candidates = [
+                    ev for ev in reversed(user_starts) if ev.seq < target.seq
+                ]
+                anchor = None
+                if attempt_id is not None:
+                    anchor = next(
+                        (
+                            ev for ev in candidates
+                            if ev.data.get("attempt_id") == attempt_id
+                        ),
+                        None,
+                    )
+                if anchor is None and candidates:
+                    anchor = candidates[0]
+                if anchor is None:
+                    raise ValueError(
+                        f"assistant message {message_id!r} has no preceding user turn"
+                    )
+            at_seq = anchor.seq - 1
+            if at_seq < 1:
+                raise ValueError("nothing to fork before the first user message")
+            return at_seq
+        # boundary == "after"：下一回合起点之前 = 本回合（含后续助手
+        # 事件）全部包含。
+        next_turn = next(
+            (ev for ev in user_starts if ev.seq > target.seq),
+            None,
+        )
+        if next_turn is not None:
+            return next_turn.seq - 1
+        return self.event_bus.last_seq(session_id)
+
+    def fork_session(
+        self,
+        session_id: str,
+        *,
+        at_message_id: str | None = None,
+        boundary: str = "before",
+        at_seq: int | None = None,
+        new_session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """分叉会话：复制事件前缀到新会话，源会话保持完整不动。
+
+        两种定位方式（二选一）：
+        - ``at_message_id`` + ``boundary``（"before"/"after"）：经
+          :meth:`resolve_fork_boundary` 解析（Web 前端路径）；
+        - ``at_seq``：直通事件序号（CLI ``session fork --at-seq`` 路径）。
+
+        步骤：解析边界 → ``EventStore.fork``（锁内快照）→ seq 映射构建
+        与 compact marker 重映射（仅源 seq 有缺口时，offset≠0）→ 新会话
+        行（血缘 + 标题 ``原标题 · 分叉N`` + owner 继承）→ 投影物化
+        （fork 只复制 event_log，messages 物化表需一次重建）→ 源会话
+        emit ``fork.created``。返回新会话元数据 dict。
+
+        错误映射约定（router 翻译）：``ValueError``→400、``LookupError``
+        →404、``RuntimeError``（InMemory 后端）→409。
+        """
+        import time as _time
+
+        from agentnodes.kernel.session.db import _get_db
+
+        if (at_message_id is None) == (at_seq is None):
+            raise ValueError("exactly one of at_message_id / at_seq is required")
+        if at_seq is None:
+            assert at_message_id is not None  # narrowing for type checkers
+            at_seq = self.resolve_fork_boundary(session_id, at_message_id, boundary)
+
+        # 源会话行：owner 继承 + 标题编号基数。会话不存在 → LookupError。
+        with _get_db() as conn:
+            src_row = conn.execute(
+                "SELECT id, user_id, title FROM sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+            if src_row is None:
+                raise LookupError(f"session {session_id!r} not found")
+            fork_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM sessions "
+                "WHERE fork_meta_json LIKE ?",
+                (f'%"forked_from": "{session_id}"%',),
+            ).fetchone()["c"]
+
+        new_sid, copied = self.event_bus.fork(
+            session_id, int(at_seq), new_session_id=new_session_id,
+        )
+        at_seq = int(at_seq)
+
+        # D4：compact marker 重映射——仅源 seq 空间有缺口（offset≠0）时。
+        offset = at_seq - copied
+        if offset != 0 and copied > 0:
+            prefix = self.event_bus.replay(session_id, from_seq=0, limit=at_seq)
+            seq_map = {ev.seq: rank for rank, ev in enumerate(prefix, start=1)}
+            self.event_bus.remap_compact_markers(new_sid, seq_map)
+
+        # 新会话行：先建行（messages FK 指向 sessions），物化后回填计数。
+        title = f"{src_row['title']} · 分叉{fork_count + 1}"
+        fork_meta = {
+            "forked_from": session_id,
+            "forked_at_seq": at_seq,
+            "boundary_message_id": at_message_id,
+            "created_at": _time.time(),
+        }
+        now = _time.time()
+        with _get_db() as conn:
+            conn.execute(
+                "INSERT INTO sessions (id, user_id, title, created_at, updated_at, "
+                "starred, tags_json, message_count, archived, fork_meta_json) "
+                "VALUES (?, ?, ?, ?, ?, 0, '[]', 0, 0, ?)",
+                (new_sid, src_row["user_id"], title, now, now,
+                 json.dumps(fork_meta, ensure_ascii=False)),
+            )
+            conn.commit()
+
+        message_count = self.store.materialize_projection(new_sid)
+        with _get_db() as conn:
+            conn.execute(
+                "UPDATE sessions SET message_count = ? WHERE id = ?",
+                (message_count, new_sid),
+            )
+            conn.commit()
+
+        self.event_bus.emit(session_id, "fork.created", {
+            "new_session_id": new_sid,
+            "new_session_title": title,
+            "at_seq": at_seq,
+            "boundary_message_id": at_message_id,
+            "copied_events": copied,
+        })
+        logger.info(
+            "[FORK] %s -> %s at_seq=%d copied=%d title=%r",
+            session_id, new_sid, at_seq, copied, title,
+        )
+        return {
+            "new_session_id": new_sid,
+            "title": title,
+            "at_seq": at_seq,
+            "copied_events": copied,
+            "forked_from": session_id,
+            "message_count": message_count,
+        }
 
     # ── Legacy chat entry point (compatibility only) ───────────────────
 

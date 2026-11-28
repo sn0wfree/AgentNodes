@@ -240,7 +240,6 @@ def seed_admin_if_empty(db: UserDB) -> None:
     """
     if db.user_count() > 0:
         return
-    import os as _os
     password = _settings.get_str("AGENTNODES_ADMIN_PASSWORD")
     if password:
         source = "AGENTNODES_ADMIN_PASSWORD"

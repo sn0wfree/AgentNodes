@@ -5,6 +5,7 @@ Contains:
 - cmd_session_show
 - cmd_session_search
 - cmd_session_delete
+- cmd_session_fork
 
 B4 D3: ``cmd_session_stats`` was retired with the legacy
 ``core.session.db`` metrics logger. ``EventStore.health_report()`` is the
@@ -14,6 +15,59 @@ Python.
 """
 
 from __future__ import annotations
+
+
+def cmd_session_fork(args) -> int:
+    """分叉会话：复制事件前缀到新会话（2026-11-28 分叉实施 B3）。
+
+    语义见 GLOSSARY「分叉」。两种定位（二选一）：
+    - ``--at-message <id>``（可加 ``--boundary before|after``，默认 before）；
+    - ``--at-seq <n>``（事件序号直通内核，跳过消息解析）。
+    内核单点 ``SessionService.fork_session``（与 Web 端点同一条路径）。
+    """
+    from agentnodes.apps.chat.session_views import session_detail
+    from agentnodes.kernel.session.service import SessionService
+    from agentnodes.kernel.session.state.event_store import EventStore
+    from agentnodes.kernel.session.state.memory_manager import resolve_db_path
+    from agentnodes.kernel.session.store import SessionStore
+
+    if not session_detail(args.session_id):
+        print(f"会话 {args.session_id} 不存在")
+        return 1
+    if (args.at_message is None) == (args.at_seq is None):
+        print("必须且只能指定 --at-message 或 --at-seq 之一")
+        return 2
+
+    # 与 EventStore 同一统一库路径解析（chat.py:90 注释的单源约定），
+    # 否则 event_log 写进 A 库、messages 物化读 B 库。
+    db_path = resolve_db_path(None)
+    service = SessionService(
+        store=SessionStore(db_path),
+        event_bus=EventStore(db_path=db_path),
+    )
+    try:
+        result = service.fork_session(
+            args.session_id,
+            at_message_id=args.at_message,
+            boundary=args.boundary,
+            at_seq=args.at_seq,
+        )
+    except LookupError as exc:
+        print(f"分叉失败：{exc}")
+        return 1
+    except RuntimeError as exc:
+        print(f"分叉失败（存储降级，无法分叉）：{exc}")
+        return 1
+    except ValueError as exc:
+        print(f"分叉失败：{exc}")
+        return 2
+
+    print(f"已分叉 {args.session_id} -> {result['new_session_id']}")
+    print(f"  标题:      {result['title']}")
+    print(f"  边界:      at_seq={result['at_seq']} boundary={args.boundary}")
+    print(f"  复制事件:  {result['copied_events']}")
+    print(f"  消息条数:  {result['message_count']}")
+    return 0
 
 
 def cmd_session_list(args) -> int:

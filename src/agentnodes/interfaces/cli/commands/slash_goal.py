@@ -26,7 +26,6 @@ from rich.table import Table
 
 from agentnodes.foundation.config import paths as _paths
 from agentnodes.interfaces.cli.commands._shared import _resolve_console
-from agentnodes.interfaces.cli.theme import get_console
 
 
 def _resolve_db_path() -> Path:

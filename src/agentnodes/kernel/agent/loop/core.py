@@ -31,7 +31,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import threading
 import time
 import uuid
@@ -124,7 +123,7 @@ def _get_goal_store() -> Any:
 # names are re-exported here so existing
 # ``from ...loop import register_compaction_persister`` callers
 # (``interfaces/api/app.py``, tests) keep working.
-from agentnodes.kernel.agent.compact.core import (  # noqa: E402  (kept here to preserve import order)
+from agentnodes.kernel.agent.compact.core import (  # noqa: E402,F401  (E402: 保留导入顺序; F401: 兼容 re-export, 消费者走 ``loop.core`` 路径 — app.py/tests)
     compaction_persister_registered,
     get_compaction_persister,
     register_compaction_persister,
@@ -1069,7 +1068,6 @@ class AgentLoop(
         # attempt 级超时计时起点（**实际执行开始**，不含排队）。
         self._begin_attempt_deadline()
         if engine is None:
-            import os
 
             # 批次 12 S1：默认翻到 skeleton。回退链：
             #   AGENTNODES_ENGINE=legacy  → 旧循环体（显式回退）

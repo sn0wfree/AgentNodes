@@ -158,7 +158,6 @@ def get_gateway(
 
 def _resolve_workspace() -> Any:
     """workspace 根（AGENTNODES_WORKSPACE 或 cwd）——与 gateway._resolve_workspace 同源。"""
-    import os
     from pathlib import Path
 
     env = _settings.get_str("AGENTNODES_WORKSPACE")
@@ -212,7 +211,6 @@ def _platform_data_dir(workspace: Any) -> Any | None:
     关闭开关：``AGENTNODES_PLATFORM_STORE=0``（测试/排障）。目录创建失败也只
     降级 None——chat 不因数据面不可用而中断。
     """
-    import os
 
     if _settings.get_str("AGENTNODES_PLATFORM_STORE").strip().lower() in (
         "0", "false", "no", "off",

@@ -336,7 +336,6 @@ def main() -> None:
     if args.db_path:
         db_path = Path(args.db_path)
     else:
-        import os
         workspace = Path(
             _settings.get_str("AGENTNODES_WORKSPACE") or str(Path.home() / ".agentnodes")
         )
