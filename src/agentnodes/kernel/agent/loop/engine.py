@@ -39,8 +39,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from agentnodes.kernel.agent.policy.deciders import Decision
 from agentnodes.kernel.agent._core_types import StepResult
+from agentnodes.kernel.agent.policy.deciders import Decision
 
 logger = logging.getLogger(__name__)
 

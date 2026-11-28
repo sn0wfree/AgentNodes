@@ -19,9 +19,9 @@ from typing import Any
 
 import yaml
 
+from agentnodes.foundation.config import settings as _settings
 from agentnodes.kernel.permission.evaluator import DEFAULT_RULES
 from agentnodes.kernel.permission.schema import Permission, PermissionAction, PermissionRule
-from agentnodes.foundation.config import settings as _settings
 
 logger = logging.getLogger(__name__)
 

@@ -43,6 +43,7 @@ _MIGRATED_MARKER = ".migrated-from-quantnodes"
 #: 进程内锁：pytest -n 4 的 worker 虽各自独立进程，但同进程内的多线程
 #: （asyncio worker 线程）仍会并发进入 ensure_data_dir。
 import threading as _threading
+
 from agentnodes.foundation.config import settings as _settings
 
 _ENSURE_LOCK = _threading.Lock()

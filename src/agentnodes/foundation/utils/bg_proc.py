@@ -25,6 +25,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Sequence
+
 from agentnodes.foundation.config import settings as _settings
 
 DEFAULT_STALL_TIMEOUT = float(

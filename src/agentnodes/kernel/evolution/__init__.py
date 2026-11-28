@@ -35,7 +35,8 @@ from agentnodes.kernel.evolution.holdout import (
     sample,
 )
 from agentnodes.kernel.evolution.isolated_replay import IsolatedSlotReplay, SlotUnavailable
-from agentnodes.kernel.evolution.skill_memory import EffectiveHarnessConfig, resolve as resolve_harness
+from agentnodes.kernel.evolution.skill_memory import EffectiveHarnessConfig
+from agentnodes.kernel.evolution.skill_memory import resolve as resolve_harness
 from agentnodes.kernel.evolution.validation_gate import (
     COST_DEGRADATION_THRESHOLD,
     COST_TRADE_ESCALATION_THRESHOLD,

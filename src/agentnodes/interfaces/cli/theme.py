@@ -26,6 +26,7 @@ from typing import Optional
 
 from rich.console import Console
 from rich.theme import Theme as _RichThemeType
+
 from agentnodes.foundation.config import settings as _settings
 
 # Brand palette — kept in sync with QuantNodes-Research frontend.

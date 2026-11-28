@@ -10,7 +10,6 @@ mailbox）。旧路径（asyncio.Queue / 直接调 service）不再存在。
 """
 from __future__ import annotations
 
-from agentnodes.kernel.orchestration.session_keys import make_session_key
 from agentnodes.kernel.orchestration import (
     EntryPoint,
     QueueMode,
@@ -19,6 +18,7 @@ from agentnodes.kernel.orchestration import (
     WorkKind,
     WorkRequest,
 )
+from agentnodes.kernel.orchestration.session_keys import make_session_key
 
 
 def research_graph_enabled() -> bool:

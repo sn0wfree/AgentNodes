@@ -14,14 +14,13 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation.config import paths as _paths
-
 from agentnodes.apps.goal.workflow import (
     CompletionConfig,
     GoalAgentConfig,
     GoalWorkflowConfig,
     GoalWorkflowGoalConfig,
 )
+from agentnodes.foundation.config import paths as _paths
 
 logger = logging.getLogger(__name__)
 

@@ -18,6 +18,7 @@ import yaml
 # Core commands: imports this side-effect to register them in the dispatcher.
 from agentnodes.interfaces.cli.commands import core_commands  # noqa: F401  (registration side effect)
 from agentnodes.interfaces.cli.commands import llm as _llm_cmd  # noqa: F401  (registration side effect)
+
 # autoresearch 命令已随 apps/autoresearch 移除（2026-11-05 批次 3）
 from agentnodes.interfaces.cli.commands.registry import ensure_builtin_commands as _ensure_builtin
 from agentnodes.interfaces.cli.commands.registry import wire_commands as _wire

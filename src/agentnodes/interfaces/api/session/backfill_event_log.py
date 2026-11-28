@@ -8,10 +8,10 @@
 """
 
 from agentnodes.kernel.session.backfill_event_log import (  # noqa: F401
+    _generate_events_for_session,
     backfill_event_log,
     logger,
     main,
-    _generate_events_for_session,
 )
 
 __all__ = [

@@ -20,9 +20,9 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from agentnodes.interfaces.cli.theme import get_console
-from agentnodes.interfaces.cli.commands._shared import _resolve_console
 from agentnodes.foundation.config import settings as _settings
+from agentnodes.interfaces.cli.commands._shared import _resolve_console
+from agentnodes.interfaces.cli.theme import get_console
 
 
 def _memory_dir() -> Optional[str]:

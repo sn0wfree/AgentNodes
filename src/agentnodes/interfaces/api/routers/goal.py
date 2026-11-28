@@ -6,6 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+
 from agentnodes.foundation.config import settings as _settings
 
 router = APIRouter()
@@ -276,7 +277,6 @@ def _emit_goal_updated(
     """
     try:
         from agentnodes.apps.goal.events import build_goal_updated_payload
-
         from agentnodes.interfaces.api.routers.chat import _get_session_service
 
         service = _get_session_service()

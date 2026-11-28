@@ -26,10 +26,10 @@ from typing import TYPE_CHECKING, Any, Callable
 from fastapi import Request
 
 if TYPE_CHECKING:
-    from agentnodes.kernel.session.state.event_store import EventStore
-    from agentnodes.kernel.session.state.memory_manager import UnifiedMemoryManager
     from agentnodes.kernel.session.projector import Projector
     from agentnodes.kernel.session.service import SessionService
+    from agentnodes.kernel.session.state.event_store import EventStore
+    from agentnodes.kernel.session.state.memory_manager import UnifiedMemoryManager
     from agentnodes.kernel.session.store import SessionStore
 
 logger = logging.getLogger(__name__)
@@ -89,13 +89,13 @@ def build_container(
     Returns:
         Fully constructed AppContainer with all services wired.
     """
+    from agentnodes.kernel.session.projector import Projector
+    from agentnodes.kernel.session.service import SessionService
     from agentnodes.kernel.session.state.event_store import EventStore
     from agentnodes.kernel.session.state.memory_manager import (
         UnifiedMemoryManager,
         resolve_session_db_path,
     )
-    from agentnodes.kernel.session.projector import Projector
-    from agentnodes.kernel.session.service import SessionService
     from agentnodes.kernel.session.store import SessionStore
 
     if db_path is None:

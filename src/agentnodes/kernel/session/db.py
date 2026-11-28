@@ -289,6 +289,12 @@ def _run_schema_migrations(
         from agentnodes.foundation.storage.event_schema import migrate_event_log_unique
         migrate_event_log_unique(conn)
         conn.execute("PRAGMA user_version = 6")
+    if version < 7:
+        # Fork lineage（2026-11-28 分叉实施 D5）：分叉产生的会话在这里
+        # 记录 {forked_from, forked_at_seq, boundary_message_id}。
+        # Nullable —— 普通会话恒为 NULL，不占用空间。
+        _add_column(conn, "sessions", "fork_meta_json", "TEXT")
+        conn.execute("PRAGMA user_version = 7")
 
 
 def _ensure_fts_table(conn: sqlite3.Connection) -> None:
@@ -644,6 +650,12 @@ def _row_to_session(row: sqlite3.Row) -> dict:
         tags = json.loads(tags_raw)
     except (json.JSONDecodeError, TypeError):
         tags = []
+    fork_meta = None
+    if "fork_meta_json" in row.keys() and row["fork_meta_json"]:
+        try:
+            fork_meta = json.loads(row["fork_meta_json"])
+        except (json.JSONDecodeError, TypeError):
+            fork_meta = None
     return {
         "id": row["id"],
         "user_id": row["user_id"],
@@ -654,6 +666,7 @@ def _row_to_session(row: sqlite3.Row) -> dict:
         "tags": tags,
         "message_count": row["message_count"],
         "archived": bool(row["archived"]),
+        "fork_meta": fork_meta,
     }
 
 

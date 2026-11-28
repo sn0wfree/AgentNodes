@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 from agentnodes.interfaces.cli.halt import (
     clear_halt,
     trip_halt,

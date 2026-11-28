@@ -21,14 +21,13 @@ def _start_gateway_consumer() -> Any | None:
     不阻断服务启动。--reload 开发模式不启动（app 在 reloader 子进程重建）。
     """
     try:
-        from agentnodes.kernel.gateway import get_gateway
-        from agentnodes.kernel.orchestration import WorkKind
-
         # 阶段一/二/三：先 import 组装根——它注册「Gateway 构造后接线」
         # 钩子（Ticket/Assignment、容量闸、基因组版本链）。必须在
         # get_gateway() **之前**，否则首个 Gateway 构造时钩子还没挂上，
         # 那个实例将永远没有 Ticket 持久化（本轮发现的成因之一）。
         import agentnodes.interfaces.gateway_wiring  # noqa: F401
+        from agentnodes.kernel.gateway import get_gateway
+        from agentnodes.kernel.orchestration import WorkKind
 
         gw = get_gateway()
         # B2：先恢复状态（fold），再启动消费者——「恢复状态，不恢复执行」。

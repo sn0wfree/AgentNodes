@@ -11,6 +11,7 @@ A2 会把这里升级为正式生命周期管理（start/stop、worker 自检、
 from __future__ import annotations
 
 from typing import Any, Callable
+
 from agentnodes.foundation.config import settings as _settings
 
 _singleton: dict[str, Any] = {}

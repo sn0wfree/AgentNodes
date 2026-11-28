@@ -22,8 +22,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from agentnodes.interfaces.api.authz import _fetch_session_owned
-from agentnodes.interfaces.api.authz import enforce_session_owned
+from agentnodes.interfaces.api.authz import _fetch_session_owned, enforce_session_owned
 from agentnodes.interfaces.api.composition import delete_session_lifecycle
 
 logger = logging.getLogger(__name__)
@@ -72,7 +71,6 @@ from agentnodes.kernel.session.db import (  # noqa: E402,F401  (re-exports for o
     _run_schema_migrations,
     _validate_identifier,
 )
-
 
 # 鉴权原语 ``_fetch_session_owned`` 住 interfaces/api/authz（M11a 上移，
 # M11b 已删本模块的过渡 re-export）；本模块 5 处调用点直接经顶部 import 取。
@@ -187,7 +185,6 @@ def persist_message(
 # —— router 自身从不调用它，唯一生产调用方是 SessionService.send_message。
 # 此处 re-export（L1→L3 合法）保持 test_webui_api.py 等 3 处 import 不变。
 from agentnodes.kernel.session.service import auto_title_session  # noqa: E402,F401
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Session CRUD endpoints

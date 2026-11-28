@@ -53,8 +53,6 @@ from agentnodes.foundation.llm.quantnodes_bridge import (
 )
 from agentnodes.foundation.llm.quantnodes_bridge import (
     CONFIG_PATHS,
-)
-from agentnodes.foundation.llm.quantnodes_bridge import (
     load_quantnodes_llm_config,
 )
 

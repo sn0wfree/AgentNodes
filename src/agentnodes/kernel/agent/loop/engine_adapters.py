@@ -248,7 +248,7 @@ class LoopIterationStart:
             check(iteration)
         if not getattr(loop, "_wrap_up_nudge", False):
             return
-        from agentnodes.kernel.agent.loop.core import WRAP_UP_RATIO, WRAP_UP_NUDGE_TEXT
+        from agentnodes.kernel.agent.loop.core import WRAP_UP_NUDGE_TEXT, WRAP_UP_RATIO
 
         max_iter = loop._effective_max_iterations()
         ratio = getattr(loop, "_wrap_up_ratio", WRAP_UP_RATIO)

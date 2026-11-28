@@ -129,11 +129,11 @@ class ResearchApp(App):
 
         from pathlib import Path
 
+        from agentnodes.kernel.session.projector import Projector
         from agentnodes.kernel.session.state.memory_manager import (
             UnifiedMemoryManager,
             resolve_session_db_path,
         )
-        from agentnodes.kernel.session.projector import Projector
 
         db_path = (
             Path(self._session_db_path)

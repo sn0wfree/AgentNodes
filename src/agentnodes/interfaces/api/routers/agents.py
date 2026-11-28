@@ -10,8 +10,9 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import agentnodes
 from fastapi import APIRouter
+
+import agentnodes
 
 logger = logging.getLogger(__name__)
 

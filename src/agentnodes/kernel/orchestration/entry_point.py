@@ -10,9 +10,6 @@ import threading
 import uuid
 from typing import Callable, Iterable
 
-from agentnodes.kernel.orchestration.session_keys import (
-    physical_session_id,
-)
 from agentnodes.kernel.orchestration.contracts import (
     QueueMode,
     Receipt,
@@ -26,6 +23,9 @@ from agentnodes.kernel.orchestration.mailbox import (
     DEFAULT_STEER_CAP,
     EventSink,
     Mailbox,
+)
+from agentnodes.kernel.orchestration.session_keys import (
+    physical_session_id,
 )
 
 

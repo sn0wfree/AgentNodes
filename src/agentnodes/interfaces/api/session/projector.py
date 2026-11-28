@@ -7,13 +7,7 @@
 新代码请用 ``from agentnodes.kernel.session.projector import ...``。
 """
 
-from agentnodes.kernel.session.projector import (  # noqa: F401
-    logger,
-    Projector,
-    ProjectedMessage,
-    ProjectedPart,
-    ProjectedSession
-)
+from agentnodes.kernel.session.projector import ProjectedMessage, ProjectedPart, ProjectedSession, Projector, logger  # noqa: F401
 
 __all__ = [
     "logger",

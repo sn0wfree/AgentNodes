@@ -19,7 +19,6 @@ from typing import Any
 from agentnodes.kernel.evolution.genome_proposals import GenomeProposal
 from agentnodes.kernel.evolution.holdout import HoldoutSet, compute_task_signature, sample
 
-
 # ── 只读工具 ─────────────────────────────────────────────────────────
 
 

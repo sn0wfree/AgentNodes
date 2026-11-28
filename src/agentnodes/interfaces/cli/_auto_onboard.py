@@ -27,12 +27,11 @@ Public API:
 
 from __future__ import annotations
 
-import agentnodes  # noqa: F401  (路径锚点)
-
 import shutil
 import sys
 from pathlib import Path
 
+import agentnodes  # noqa: F401  (路径锚点)
 from agentnodes.interfaces.cli.onboard import (
     _QUANTNODES_DOTENV_PATH,
     _QUANTNODES_LLM_JSON_PATH,

@@ -42,7 +42,6 @@ from agentnodes.foundation.storage.sqlite import (
     resolve_db_path,
     write_transaction,
 )
-
 from agentnodes.kernel.orchestration.task_signature import (
     TaskSignaturePolicy,
     resolve_signature_scope,

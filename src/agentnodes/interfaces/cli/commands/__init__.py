@@ -19,6 +19,7 @@ from agentnodes.interfaces.cli.commands.slash_chat import (
     cmd_quit,
     cmd_shadow,
 )
+
 # slash_goal 已随 apps/goal 移除（2026-11-04 做减法批次 2）
 from agentnodes.interfaces.cli.commands.slash_memory import (
     cmd_forget,

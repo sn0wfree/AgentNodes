@@ -18,8 +18,8 @@ import logging
 from pathlib import Path
 from typing import Any, Callable
 
-from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.foundation.config import settings as _settings
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 logger = logging.getLogger(__name__)
 

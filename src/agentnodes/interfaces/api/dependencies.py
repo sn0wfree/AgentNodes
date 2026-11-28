@@ -13,16 +13,17 @@ Test override::
 from __future__ import annotations
 
 from pathlib import Path
-from agentnodes.interfaces.api.composition import resources_from_request
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
 
+from agentnodes.interfaces.api.composition import resources_from_request
+
 if TYPE_CHECKING:
-    from agentnodes.kernel.session.state.event_store import EventStore
-    from agentnodes.kernel.session.state.memory_manager import UnifiedMemoryManager
     from agentnodes.kernel.session.projector import Projector
     from agentnodes.kernel.session.service import SessionService
+    from agentnodes.kernel.session.state.event_store import EventStore
+    from agentnodes.kernel.session.state.memory_manager import UnifiedMemoryManager
     from agentnodes.kernel.session.store import SessionStore
 
 # ── Cache keys on app.state (fallback when no container is attached) ─

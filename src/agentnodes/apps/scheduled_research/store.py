@@ -17,8 +17,8 @@ import time
 from pathlib import Path
 from typing import List
 
-from agentnodes.foundation.storage.sqlite import connect, resolve_db_path, synchronized
 from agentnodes.apps.scheduled_research.models import JobStatus, ScheduledResearchJob
+from agentnodes.foundation.storage.sqlite import connect, resolve_db_path, synchronized
 
 logger = logging.getLogger(__name__)
 

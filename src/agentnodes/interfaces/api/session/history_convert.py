@@ -9,8 +9,6 @@
 
 from agentnodes.kernel.session.history_convert import (  # noqa: F401
     MAX_HISTORY_CHARS,
-    logger,
-    _HistoryConvertContext,
     _append_tool_results,
     _build_tool_indexes,
     _convert_one_history_message,
@@ -19,7 +17,9 @@ from agentnodes.kernel.session.history_convert import (  # noqa: F401
     _extract_tool_calls,
     _find_compaction_indices,
     _hidden_until_seq,
+    _HistoryConvertContext,
     _trim_history_groups,
+    logger,
 )
 
 __all__ = [

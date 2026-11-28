@@ -29,9 +29,8 @@ ZCode 的用量弹层把上下文分段呈现。AgentNodes 后端把发给 LLM �
 """
 from __future__ import annotations
 
-from typing import Any
-
 import json as _json
+from typing import Any
 
 #: 细粒度段（§9 复核批 · 用户裁决「后端细拆、前端配置聚合」）。
 #:

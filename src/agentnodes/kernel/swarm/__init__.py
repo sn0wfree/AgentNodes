@@ -17,8 +17,12 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # 类型标注仅供 IDE；运行时按需加载
     from agentnodes.kernel.swarm.preset_loader import (
         find_preset as _find_preset,
-        load_preset as _load_preset,
+    )
+    from agentnodes.kernel.swarm.preset_loader import (
         list_presets as _list_presets,
+    )
+    from agentnodes.kernel.swarm.preset_loader import (
+        load_preset as _load_preset,
     )
     from agentnodes.kernel.swarm.runtime import SwarmRuntime as _SwarmRuntime
 

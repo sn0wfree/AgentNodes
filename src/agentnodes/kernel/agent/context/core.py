@@ -19,8 +19,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agentnodes.kernel.agent.tools.core import ToolRegistry
 from agentnodes.foundation.llm.config import LLMConfig
+from agentnodes.kernel.agent.tools.core import ToolRegistry
 from agentnodes.kernel.memory.persistent import PersistentMemory
 
 logger = logging.getLogger(__name__)

@@ -19,8 +19,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
-from agentnodes.interfaces.cli.theme import get_console
 from agentnodes.interfaces.cli.commands._shared import _resolve_console
+from agentnodes.interfaces.cli.theme import get_console
 
 
 def _coming_soon(command: str, hint: str, console: Any = None) -> int:

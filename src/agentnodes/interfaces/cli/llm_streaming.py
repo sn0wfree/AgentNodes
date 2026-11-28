@@ -22,12 +22,12 @@ import logging
 import time
 from typing import Any, AsyncIterator, Iterable, List, Optional
 
-from agentnodes.interfaces.cli.interactive.main import InteractiveContext
-from agentnodes.interfaces.cli.tui.messages import WriteTranscript
-from agentnodes.interfaces.cli.tui.widgets import TranscriptView
 from agentnodes.foundation.llm.errors import LLMError
 from agentnodes.foundation.llm.openai_client import OpenAICompatClient
 from agentnodes.foundation.llm.parser import StreamChunk
+from agentnodes.interfaces.cli.interactive.main import InteractiveContext
+from agentnodes.interfaces.cli.tui.messages import WriteTranscript
+from agentnodes.interfaces.cli.tui.widgets import TranscriptView
 
 logger = logging.getLogger(__name__)
 

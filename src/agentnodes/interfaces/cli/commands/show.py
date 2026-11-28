@@ -18,9 +18,9 @@ from typing import Any, Optional
 from rich.console import Console
 from rich.panel import Panel
 
-from agentnodes.interfaces.cli.theme import get_console
-from agentnodes.interfaces.cli.commands._shared import _resolve_console
 from agentnodes.foundation.config import settings as _settings
+from agentnodes.interfaces.cli.commands._shared import _resolve_console
+from agentnodes.interfaces.cli.theme import get_console
 
 
 def _resolve_workspace() -> Path:

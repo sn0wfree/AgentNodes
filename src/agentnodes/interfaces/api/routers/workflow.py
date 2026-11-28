@@ -90,8 +90,8 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
     try:
         from agentnodes.apps.goal.workflow import GoalWorkflowRunner
         from agentnodes.apps.goal.workflow_config import load_goal_workflow
-        from agentnodes.interfaces.api.routers.chat import _get_gateway, _get_session_service
         from agentnodes.interfaces.api.authz import enforce_session_owned
+        from agentnodes.interfaces.api.routers.chat import _get_gateway, _get_session_service
         enforce_session_owned(request, req.session_id)
 
         config = load_goal_workflow(req.workflow_name)

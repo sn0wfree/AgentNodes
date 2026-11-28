@@ -132,11 +132,11 @@ def build_agent_loop(
     Returns:
         AgentLoop 实例. 如果系统提示词为空, 返回 None (调用方走 stub fallback).
     """
-    from agentnodes.kernel.agent.builtin_tools import build_default_registry
-    from agentnodes.kernel.agent.loop.core import AgentLoop
-    from agentnodes.kernel.agent.loop.assembly import assemble_loop_parts
-    from agentnodes.kernel.agent.strategy.profile_resolver import resolve_loop_strategy
     from agentnodes.foundation.llm import LLMConfig
+    from agentnodes.kernel.agent.builtin_tools import build_default_registry
+    from agentnodes.kernel.agent.loop.assembly import assemble_loop_parts
+    from agentnodes.kernel.agent.loop.core import AgentLoop
+    from agentnodes.kernel.agent.strategy.profile_resolver import resolve_loop_strategy
 
     # Single-source registry + prompt + strategy (phase 3, shared with
     # chat_loop — see docs/design/phase3-dual-factory-design.md).

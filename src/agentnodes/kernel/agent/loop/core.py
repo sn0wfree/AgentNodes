@@ -39,28 +39,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
-from agentnodes.foundation.utils.git import git_commit
 from agentnodes.foundation.config import settings as _settings
-from agentnodes.kernel.hooks.composite import CompositeHook
-from agentnodes.kernel.hooks.context import AgentHookContext
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, OpenAICompatClient, ToolCall
 from agentnodes.foundation.llm.errors import LLMError
-from agentnodes.kernel.memory.persistent import PersistentMemory
+from agentnodes.foundation.utils.git import git_commit
 from agentnodes.foundation.utils.ids import SessionId
 from agentnodes.kernel.agent._core_types import StepResult, maybe_await
-from agentnodes.kernel.agent.guards.circuit_breaker import RetryPolicy, ToolLoopCircuitBreaker
 from agentnodes.kernel.agent.compact.core import CompactConfig
-from agentnodes.kernel.agent.telemetry import agent_telemetry as _tel
 from agentnodes.kernel.agent.context.core import ContextBuilder, estimate_tokens
+from agentnodes.kernel.agent.guards.circuit_breaker import RetryPolicy, ToolLoopCircuitBreaker
 from agentnodes.kernel.agent.runtime.sync_bridge import _get_hook_loop as _get_hook_loop  # noqa: F401
 from agentnodes.kernel.agent.runtime.sync_bridge import _run_coro_in_sync
+from agentnodes.kernel.agent.telemetry import agent_telemetry as _tel
+from agentnodes.kernel.agent.telemetry.trace import TraceWriter
 from agentnodes.kernel.agent.tools.core import (
     TIMEOUT_CAPABILITY_ABANDONABLE,
     TIMEOUT_CAPABILITY_CANCELLABLE,
     TIMEOUT_CAPABILITY_UNSTOPPABLE,
     ToolRegistry,
 )
-from agentnodes.kernel.agent.telemetry.trace import TraceWriter
+from agentnodes.kernel.hooks.composite import CompositeHook
+from agentnodes.kernel.hooks.context import AgentHookContext
+from agentnodes.kernel.memory.persistent import PersistentMemory
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +129,6 @@ from agentnodes.kernel.agent.compact.core import (  # noqa: E402  (kept here to 
     get_compaction_persister,
     register_compaction_persister,
 )
-
 
 # ── L7: LoopStrategy context helper ────────────────────────────────────
 
@@ -515,8 +514,8 @@ class AgentLoop(
         # P5-4: pre-run 上下文（goal/memory）经 ContextHub 收集——唯一组装点。
         # per-iteration / post-response injector 仍走 self._injectors 原通路
         # （设计：docs/archive/2026-10/stage-p54-context-hub-w0-design-20261027.md §1）。
-        from agentnodes.kernel.context import ContextHub
         from agentnodes.kernel.agent.context.providers import build_prerun_context_provider
+        from agentnodes.kernel.context import ContextHub
 
         self.context_hub = ContextHub()
         self.context_hub.register(build_prerun_context_provider(self, self._injectors))
@@ -1176,7 +1175,6 @@ class AgentLoop(
         handlers 绑定 self，复用全部既有能力——引擎本体不知道预算怎么算、
         工具怎么执行。
         """
-        from agentnodes.kernel.agent.policy.modes import deciders_for
         from agentnodes.kernel.agent.loop.engine import LoopEngine
         from agentnodes.kernel.agent.loop.engine_adapters import (
             LoopActor,
@@ -1186,6 +1184,7 @@ class AgentLoop(
             LoopPrepare,
             LoopReasoner,
         )
+        from agentnodes.kernel.agent.policy.modes import deciders_for
 
         strategy = self._strategy
         max_iter = self._effective_max_iterations()

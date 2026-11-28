@@ -212,7 +212,6 @@ Rules:
 # CompactConfig 已下沉 foundation（W5-8）；re-export 保持 API 不变。
 from agentnodes.foundation.compact_config import CompactConfig  # noqa: F401
 
-
 # ── Token estimation ──────────────────────────────────────────────
 
 

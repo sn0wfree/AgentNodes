@@ -70,9 +70,9 @@ def _inv_settle_passes_fence() -> bool:
     断言 RunResult.ok 为 False 且事件流含 run.fenced。控制器是唯一
     落库发起方，检查它即覆盖全系统。
     """
-    from agentnodes.kernel.orchestration import EntryPoint, SourceKind, WorkKind, WorkRequest
     from agentnodes.kernel.gateway.fencing import SessionFence
     from agentnodes.kernel.gateway.session_controller import SessionController
+    from agentnodes.kernel.orchestration import EntryPoint, SourceKind, WorkKind, WorkRequest
 
     fence = SessionFence()
     events: list[tuple[str, dict]] = []

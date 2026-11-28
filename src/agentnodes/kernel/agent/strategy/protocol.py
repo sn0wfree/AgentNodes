@@ -30,7 +30,6 @@ from typing import Protocol, runtime_checkable
 
 from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
-
 # ── 判定型 Protocol（decider 家族的降级适配面）────────────────────
 
 

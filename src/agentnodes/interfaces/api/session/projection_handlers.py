@@ -8,10 +8,8 @@
 """
 
 from agentnodes.kernel.session.projection_handlers import (  # noqa: F401
-    HANDLERS,
-    apply_event,
-    logger,
     _GOAL_CHANGE_LABELS,
+    HANDLERS,
     _ensure_assistant_message,
     _format_goal_content,
     _on_assistant_message,
@@ -33,6 +31,8 @@ from agentnodes.kernel.session.projection_handlers import (  # noqa: F401
     _on_tool_call,
     _on_tool_progress,
     _on_tool_result,
+    apply_event,
+    logger,
 )
 
 __all__ = [

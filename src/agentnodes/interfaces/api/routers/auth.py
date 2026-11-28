@@ -17,6 +17,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+
 from agentnodes.foundation.config import settings as _settings
 
 router = APIRouter()

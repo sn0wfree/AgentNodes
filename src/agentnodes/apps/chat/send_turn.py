@@ -35,12 +35,11 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from agentnodes.apps.chat.events import ChatEvent, translate_engine_event
+from agentnodes.apps.chat.messages import record_user_message
 from agentnodes.kernel.gateway import api_chat_request
 from agentnodes.kernel.orchestration import WorkKind
 from agentnodes.kernel.orchestration.contracts import QueueMode, RejectReason
-
-from agentnodes.apps.chat.events import ChatEvent, translate_engine_event
-from agentnodes.apps.chat.messages import record_user_message
 
 logger = logging.getLogger(__name__)
 

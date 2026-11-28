@@ -28,6 +28,8 @@ from typing import Any
 
 from agentnodes.interfaces.api.schemas.chat import (
     ChatMessageRequest as ChatMessage,
+)
+from agentnodes.interfaces.api.schemas.chat import (
     SendMessageResponse,
 )
 

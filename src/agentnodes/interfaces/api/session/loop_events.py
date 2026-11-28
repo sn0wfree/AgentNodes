@@ -8,14 +8,14 @@
 """
 
 from agentnodes.kernel.session.loop_events import (  # noqa: F401
-    logger,
+    _PLAN_READONLY_TOOLS,
+    _bootstrap_workspace,
     _build_attempt_metrics,
     _LoopEventForwarder,
-    _bootstrap_workspace,
-    _PLAN_READONLY_TOOLS,
     _plan_mode_allowed_tools,
+    _resolve_loop_prompt,
     _thinking_instructions,
-    _resolve_loop_prompt
+    logger,
 )
 
 __all__ = [

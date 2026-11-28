@@ -25,10 +25,10 @@ from agentnodes.kernel.session.backfill_event_log import backfill_event_log
 from agentnodes.kernel.session.db import ensure_session_row
 from agentnodes.kernel.session.history_convert import MAX_HISTORY_CHARS
 from agentnodes.kernel.session.loop_events import (
+    _PLAN_READONLY_TOOLS,
     _bootstrap_workspace,
     _build_attempt_metrics,
     _LoopEventForwarder,
-    _PLAN_READONLY_TOOLS,
     _plan_mode_allowed_tools,
     _resolve_loop_prompt,
     _thinking_instructions,
@@ -57,15 +57,6 @@ from agentnodes.kernel.session.projection_handlers import HANDLERS, apply_event
 from agentnodes.kernel.session.projection_models import ProjectedMessage, ProjectedPart, ProjectedSession
 from agentnodes.kernel.session.projection_store import ProjectionStore
 from agentnodes.kernel.session.projector import Projector
-from agentnodes.kernel.session.service import (
-    SessionService,
-    _CHAT_ATTEMPT_TIMEOUT,
-    _QUEUE_LIMIT,
-    _friendly_error_text,
-    auto_title_session,
-)
-from agentnodes.kernel.session.store import SessionStore, _row_to_attempt
-from agentnodes.kernel.session.trace_projection import TraceProjection
 from agentnodes.kernel.session.reader import (
     delete_session,
     get_messages,
@@ -73,6 +64,15 @@ from agentnodes.kernel.session.reader import (
     list_sessions,
     search_messages,
 )
+from agentnodes.kernel.session.service import (
+    _CHAT_ATTEMPT_TIMEOUT,
+    _QUEUE_LIMIT,
+    SessionService,
+    _friendly_error_text,
+    auto_title_session,
+)
+from agentnodes.kernel.session.store import SessionStore, _row_to_attempt
+from agentnodes.kernel.session.trace_projection import TraceProjection
 
 __all__ = [
     # 数据模型

@@ -21,12 +21,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 from agentnodes.foundation.config import settings as _settings
-from agentnodes.kernel.agent.compact.core import CompactConfig, compact_messages
-from agentnodes.kernel.session.state.event_store import EventStore
-from agentnodes.kernel.events.event_v2 import EventType
 from agentnodes.foundation.llm import LLMConfig
-
+from agentnodes.kernel.agent.compact.core import CompactConfig, compact_messages
+from agentnodes.kernel.events.event_v2 import EventType
 from agentnodes.kernel.session.models import Attempt, AttemptId, AttemptStatus, Message, MessageId, SessionId
+from agentnodes.kernel.session.state.event_store import EventStore
 from agentnodes.kernel.session.store import SessionStore
 
 logger = logging.getLogger(__name__)
@@ -1310,8 +1309,8 @@ class SessionService:
         Acquires per-session compact lock to prevent concurrent compaction
         (auto from agent loop + manual /compact) on the same session.
         """
-        from agentnodes.kernel.agent.compact.core import _compact_locks
         from agentnodes.foundation.llm.config import LLMConfig
+        from agentnodes.kernel.agent.compact.core import _compact_locks
 
         async with await _compact_locks.get(session_id):
             messages = self.store.get_messages(session_id, limit=10000)

@@ -44,9 +44,9 @@ async def respond_permission(
     * deny (one-shot or always) -> tool errors out with the user's
       reason; agent loop surfaces the denial as a tool error
     """
-    from agentnodes.kernel.permission import PermissionAction, PermissionResponse
     # C3：单例归 composition（原自 routers.chat 私有穿透）
     from agentnodes.interfaces.api.composition import get_permission_gateway
+    from agentnodes.kernel.permission import PermissionAction, PermissionResponse
 
     gateway = get_permission_gateway(request)
     if gateway is None:

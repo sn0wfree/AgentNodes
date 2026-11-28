@@ -22,8 +22,8 @@ import uuid
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
-from agentnodes.kernel.events.event_v2 import EventV2
 from agentnodes.foundation.protocol import ProtocolVersionError
+from agentnodes.kernel.events.event_v2 import EventV2
 from agentnodes.kernel.session.state.cache import CacheConfig, SessionCache, SessionLockMap
 from agentnodes.kernel.session.state.memory_manager import InMemoryStore, SQLiteStore, resolve_db_path
 from agentnodes.kernel.session.state.projection_port import ProjectionInterest, ProjectionSink

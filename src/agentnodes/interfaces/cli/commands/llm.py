@@ -22,9 +22,9 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from agentnodes.interfaces.cli.commands.registry import cli_command
 from agentnodes.foundation.config import paths as _paths
 from agentnodes.foundation.llm.config import _try_load_dotenv as _load_dotenv
+from agentnodes.interfaces.cli.commands.registry import cli_command
 
 # **2026-11-16**：原先这里有一句模块级 ``_load_dotenv()``。它的唯一作用点是
 # ``_key_is_set()``（直接读 os.environ 判断 provider 的 key 是否可用）。

@@ -10,15 +10,20 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from agentnodes.foundation.config import settings as _settings
-
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from agentnodes.foundation.config import settings as _settings
+
 if TYPE_CHECKING:
     from agentnodes.kernel.permission import PermissionGateway
 
+from agentnodes.interfaces.api.routers.slash_common import (
+    _handle_clear_command,
+    _handle_compact_command,
+    _handle_help_command,
+)
 from agentnodes.interfaces.api.schemas.chat import (
     CancelRequest,
     ChatAttemptsResponse,
@@ -30,6 +35,8 @@ from agentnodes.interfaces.api.schemas.chat import (
 from agentnodes.interfaces.api.schemas.chat import (
     ChatMessageRequest as ChatMessage,
 )
+from agentnodes.kernel.orchestration import QueueMode, RejectReason
+from agentnodes.kernel.orchestration.session_keys import make_session_key
 from agentnodes.kernel.session.models import (
     Attempt,
     AttemptId,
@@ -37,14 +44,7 @@ from agentnodes.kernel.session.models import (
     MessageId,
     SessionId,
 )
-from agentnodes.kernel.orchestration import QueueMode, RejectReason
-from agentnodes.kernel.orchestration.session_keys import make_session_key
 from agentnodes.kernel.session.service import SessionService
-from agentnodes.interfaces.api.routers.slash_common import (
-    _handle_clear_command,
-    _handle_compact_command,
-    _handle_help_command,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -958,9 +958,9 @@ async def get_session_trace(
     full LLM trajectory (system_prompt, tool schemas); previously ANY
     caller could read ANY session's trace. 404/403 per _fetch_session_owned.
     """
+    from agentnodes.interfaces.api.authz import enforce_session_owned
     from agentnodes.kernel.agent.telemetry.trace import TraceWriter
     from agentnodes.kernel.session.trace_projection import TraceProjection
-    from agentnodes.interfaces.api.authz import enforce_session_owned
     enforce_session_owned(request, session_id)
 
     type_filter = set(types.split(",")) if types else None

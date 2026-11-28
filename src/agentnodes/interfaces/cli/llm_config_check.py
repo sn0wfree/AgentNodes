@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 from typing import TypedDict
+
 from agentnodes.foundation.config import paths as _paths
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.utils import io_utils

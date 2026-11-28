@@ -307,6 +307,24 @@ class PlatformStore:
             conn.commit()
             return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
+    def update_event_data(
+        self, aggregate_id: str, event_id: str, data_json: str
+    ) -> bool:
+        """按 id 改写单条事件的 data_json（fork compact 重映射用，2026-11-28）。
+
+        通用单行写原语——调用方（EventStore 门面）负责领域语义（哪些事件、
+        哪些字段），本方法只保证「写入者唯一 + 锁内原子」。返回是否命中。
+        """
+        with self._lock:
+            conn = self._get_session_conn(aggregate_id)
+            cur = conn.execute(
+                "UPDATE event_log SET data_json = ? "
+                "WHERE aggregate_id = ? AND id = ?",
+                (data_json, aggregate_id, event_id),
+            )
+            conn.commit()
+            return bool(cur.rowcount)
+
     def count_events(self, aggregate_id: str | None = None) -> int:
         """事件计数（可选按 aggregate；EventStore.count 用，S1）。
 

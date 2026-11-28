@@ -9,18 +9,6 @@ import threading
 from pathlib import Path
 from typing import Any, cast
 
-from agentnodes.foundation.storage.sqlite import (
-    connect,
-    json_dumps,
-    json_loads,
-    new_id,
-    now_iso,
-    set_user_version,
-    synchronized,
-    table_columns,
-    user_version,
-    write_transaction,
-)
 from agentnodes.apps.goal.models import (
     AuditRow,
     EvidenceInput,
@@ -34,6 +22,18 @@ from agentnodes.apps.goal.models import (
     StaleGoalError,
 )
 from agentnodes.apps.goal.policy import normalize_required_text, reject_live_execution_objective
+from agentnodes.foundation.storage.sqlite import (
+    connect,
+    json_dumps,
+    json_loads,
+    new_id,
+    now_iso,
+    set_user_version,
+    synchronized,
+    table_columns,
+    user_version,
+    write_transaction,
+)
 
 logger = logging.getLogger(__name__)
 
