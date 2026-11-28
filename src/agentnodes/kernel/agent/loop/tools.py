@@ -1,8 +1,6 @@
 """W-split: tool kwargs + batch/heartbeat execution (from AgentLoop)."""
 from __future__ import annotations
 
-from typing import Any
-
 import asyncio
 import json
 import logging

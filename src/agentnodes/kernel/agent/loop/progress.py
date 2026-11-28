@@ -1,8 +1,6 @@
 """W-split: llm error + no-progress/approval (from AgentLoop)."""
 from __future__ import annotations
 
-from typing import Any
-
 import json
 import logging
 from typing import TYPE_CHECKING, Any

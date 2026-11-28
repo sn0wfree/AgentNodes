@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from typing import Any
 
 #: 协议通道（原始 stdout）；worker 启动后 sys.stdout 改指 stderr
 _PROTOCOL_OUT = None
