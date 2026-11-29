@@ -150,12 +150,13 @@
     ]
   },
   "fork": {
-    "_comment": "2026-11-28 分叉实施 B2：回合导航动作的可见性与文案。allowFork=false 隐藏「重试本回合/从此分叉/编辑并分叉」三个入口。语义见 GLOSSARY「分叉」。",
+    "_comment": "2026-11-28 分叉实施 B2：回合导航动作的可见性与文案。allowFork=false 隐藏「重试本回合/从此分叉/编辑并分叉」三个入口。语义见 GLOSSARY「分叉」。2026-11-29 裁决：retryTurn 文案明说「仅重发文本」（不复制原模型/模式/附件）；用户消息亦有独立「从此分叉」入口。",
     "labels": {
       "forkFromHere": "从此分叉",
-      "retryTurn": "重试本回合",
+      "retryTurn": "重试本回合（仅重发文本）",
       "editAndFork": "编辑并分叉",
-      "forkedToast": "已分叉"
+      "forkedToast": "已分叉",
+      "draftSaveFailed": "已分叉，但草稿保存失败，请在新会话中手动重新输入"
     },
     "visibility": {
       "allowFork": true

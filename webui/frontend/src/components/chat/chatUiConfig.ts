@@ -163,13 +163,15 @@ export interface ContextUsageConfig {
 /** 分叉 / 回合导航（2026-11-28 分叉实施 B2）。语义见 GLOSSARY「分叉」。 */
 export interface ForkConfig {
   labels: {
-    /** 任意助手消息：复制本回合之后的前缀到新会话 */
+    /** 助手消息：复制含本回合的前缀到新会话 */
     forkFromHere: string
-    /** 助手消息：从本回合用户消息之前分叉并自动重发原内容 */
+    /** 助手消息：从本回合用户消息之前分叉并自动重发原内容（仅文本重发） */
     retryTurn: string
     /** 用户消息编辑态：从本条之前分叉，草稿预填到新会话 */
     editAndFork: string
     forkedToast: string
+    /** 草稿持久化失败时的提示（2026-11-29 裁决：不得静默失败） */
+    draftSaveFailed: string
   }
   visibility: {
     allowFork: boolean
@@ -239,9 +241,10 @@ export function getContextUsageConfig(): ContextUsageConfig {
 export const DEFAULT_FORK_CONFIG: ForkConfig = {
   labels: {
     forkFromHere: '从此分叉',
-    retryTurn: '重试本回合',
+    retryTurn: '重试本回合（仅重发文本）',
     editAndFork: '编辑并分叉',
     forkedToast: '已分叉',
+    draftSaveFailed: '已分叉，但草稿保存失败，请在新会话中手动重新输入',
   },
   visibility: {
     allowFork: true,

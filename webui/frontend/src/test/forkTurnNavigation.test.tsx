@@ -7,6 +7,7 @@ import { MessageBubble } from '../components/chat/MessageBubble'
 import { ChatSessionProvider } from '../contexts/ChatSessionContext'
 import { chatUiConfig, getForkConfig } from '../components/chat/chatUiConfig'
 import { useChatStore } from '../stores/chat'
+import { useToastStore } from '../stores/toast'
 import type { Message } from '../stores/chat'
 
 vi.mock('../api/client', () => ({
@@ -70,7 +71,7 @@ describe('getForkConfig', () => {
     delete (chatUiConfig as { fork?: unknown }).fork
     const cfg = getForkConfig()
     expect(cfg.visibility.allowFork).toBe(true)
-    expect(cfg.labels.retryTurn).toBe('重试本回合')
+    expect(cfg.labels.retryTurn).toBe('重试本回合（仅重发文本）')
   })
 
   it('JSON 有 fork 段时原样返回', () => {
@@ -80,6 +81,7 @@ describe('getForkConfig', () => {
         retryTurn: 'R',
         editAndFork: 'E',
         forkedToast: 'T',
+        draftSaveFailed: 'D',
       },
       visibility: { allowFork: false },
     }
@@ -132,7 +134,7 @@ describe('MessageActions — 分叉按钮', () => {
       copied_events: 2, forked_from: 's1', message_count: 1,
     })
     renderActions()
-    fireEvent.click(screen.getByTitle('重试本回合'))
+    fireEvent.click(screen.getByTitle('重试本回合（仅重发文本）'))
     await waitFor(() => {
       expect(forkAt).toHaveBeenCalledWith('s1', 'm1', 'before')
     })
@@ -179,6 +181,8 @@ describe('MessageBubble — 编辑并分叉', () => {
     useChatStore.setState({
       messages: new Map([['m0', userMsg]]),
     })
+    // toast store 是全局单例——跨用例累积会污染断言
+    useToastStore.setState({ toasts: [] })
   })
 
   function startEditing() {
@@ -197,6 +201,7 @@ describe('MessageBubble — 编辑并分叉', () => {
       labels: {
         forkFromHere: '从此分叉', retryTurn: '重试本回合',
         editAndFork: '编辑并分叉', forkedToast: '已分叉',
+        draftSaveFailed: '草稿保存失败',
       },
       visibility: { allowFork: false },
     }
@@ -209,6 +214,7 @@ describe('MessageBubble — 编辑并分叉', () => {
       new_session_id: 'new-3', title: '源 · 分叉1', at_seq: 1,
       copied_events: 1, forked_from: 's1', message_count: 0,
     })
+    ;(prefillDraft as ReturnType<typeof vi.fn>).mockReturnValue(true)
     const { getByTitle, container } = startEditing()
     const textarea = container.querySelector('textarea') as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: '改后的问题' } })
@@ -223,5 +229,90 @@ describe('MessageBubble — 编辑并分叉', () => {
       expect(openForkedSession).toHaveBeenCalledWith('new-3')
     })
     expect(api.post).not.toHaveBeenCalled()
+  })
+
+  // ── 2026-11-29 裁决：草稿保存失败必须可见，不得误报「已分叉」成功 ──
+
+  it('草稿保存失败时不提示成功，改为可见的失败提示', async () => {
+    ;(forkAt as ReturnType<typeof vi.fn>).mockResolvedValue({
+      new_session_id: 'new-4', title: '源 · 分叉2', at_seq: 1,
+      copied_events: 1, forked_from: 's1', message_count: 0,
+    })
+    ;(prefillDraft as ReturnType<typeof vi.fn>).mockReturnValue(false)
+    const { getByTitle, container } = startEditing()
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: '改后的问题' } })
+    fireEvent.click(getByTitle('编辑并分叉'))
+    await waitFor(() => {
+      expect(useToastStore.getState().toasts.some((t) => t.type === 'error')).toBe(true)
+    })
+    expect(
+      useToastStore.getState().toasts.some((t) => t.type === 'success'),
+    ).toBe(false)
+  })
+})
+
+describe('MessageBubble — 用户消息独立「从此分叉」（2026-11-29 裁决）', () => {
+  beforeEach(() => {
+    useChatStore.setState({
+      messages: new Map([['m0', userMsg]]),
+    })
+    useToastStore.setState({ toasts: [] })
+  })
+
+  function renderBubble() {
+    return render(
+      <ChatSessionProvider sessionId="s1">
+        <MessageBubble message={userMsg} layout="bubble" />
+      </ChatSessionProvider>,
+    )
+  }
+
+  it('非编辑态提供「从此分叉」入口', () => {
+    const { getByTitle } = renderBubble()
+    expect(getByTitle('从此分叉')).toBeTruthy()
+  })
+
+  it('allowFork=false 时不提供该入口', () => {
+    chatUiConfig.fork = {
+      labels: {
+        forkFromHere: '从此分叉', retryTurn: '重试本回合',
+        editAndFork: '编辑并分叉', forkedToast: '已分叉',
+        draftSaveFailed: '草稿保存失败',
+      },
+      visibility: { allowFork: false },
+    }
+    const { queryByTitle } = renderBubble()
+    expect(queryByTitle('从此分叉')).toBeNull()
+  })
+
+  it('点击后 fork(before) → openSession，不预填草稿、不 send_async', async () => {
+    ;(forkAt as ReturnType<typeof vi.fn>).mockResolvedValue({
+      new_session_id: 'new-5', title: '源 · 分叉3', at_seq: 1,
+      copied_events: 1, forked_from: 's1', message_count: 0,
+    })
+    const { getByTitle } = renderBubble()
+    fireEvent.click(getByTitle('从此分叉'))
+    await waitFor(() => {
+      // 用户消息的「从此分叉」= 回到该提问之前（before）
+      expect(forkAt).toHaveBeenCalledWith('s1', 'm0', 'before')
+    })
+    await waitFor(() => {
+      expect(openForkedSession).toHaveBeenCalledWith('new-5')
+    })
+    expect(prefillDraft).not.toHaveBeenCalled()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('分叉失败时提示失败且不打开新会话', async () => {
+    ;(forkAt as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('busy'))
+    const { getByTitle } = renderBubble()
+    fireEvent.click(getByTitle('从此分叉'))
+    await waitFor(() => {
+      expect(
+        useToastStore.getState().toasts.some((t) => t.message.includes('分叉失败')),
+      ).toBe(true)
+    })
+    expect(openForkedSession).not.toHaveBeenCalled()
   })
 })

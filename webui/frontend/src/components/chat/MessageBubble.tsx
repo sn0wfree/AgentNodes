@@ -102,9 +102,35 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
     setSending(true)
     try {
       const result = await forkAt(currentSessionId, message.id, 'before')
-      prefillDraft(result.new_session_id, content)
+      // 草稿持久化失败必须可见——否则用户以为草稿已预填、实际新会话是空的
+      // （2026-11-29 A0 取证 F4）。
+      const draftSaved = prefillDraft(result.new_session_id, content)
       await openForkedSession(result.new_session_id)
       setEditing(false)
+      if (draftSaved) {
+        addToast('success', `${forkConfig.labels.forkedToast}：${result.title}`)
+      } else {
+        addToast('error', `${forkConfig.labels.draftSaveFailed}：${result.title}`)
+      }
+    } catch (err: any) {
+      addToast('error', `分叉失败：${err?.message ?? '未知错误'}`)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  /** 从此分叉（用户消息）：回到这条提问**之前**，新会话打开即用（不预填、不自动发送）。
+   *
+   * 与「编辑并分叉」的区别：边界相同（都是 before），但目的不同——本动作
+   * 只是开一个不含本次提问的干净会话，由用户自己重新输入；「编辑并分叉」
+   * 则把编辑后的内容预填为草稿（2026-11-29 裁决）。
+   */
+  const forkFromHere = async () => {
+    if (!currentSessionId) return
+    setSending(true)
+    try {
+      const result = await forkAt(currentSessionId, message.id, 'before')
+      await openForkedSession(result.new_session_id)
       addToast('success', `${forkConfig.labels.forkedToast}：${result.title}`)
     } catch (err: any) {
       addToast('error', `分叉失败：${err?.message ?? '未知错误'}`)
@@ -123,6 +149,19 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
       <Pencil className="h-3 w-3" />
     </button>
   )
+
+  /** 用户消息的「从此分叉」入口（2026-11-29 裁决：用户消息也需要独立分叉入口）。 */
+  const forkBtn = allowFork ? (
+    <button
+      onClick={() => void forkFromHere()}
+      disabled={sending}
+      className="flex h-6 w-6 items-center justify-center rounded-md border border-strong bg-surface-raised/80 text-muted opacity-0 shadow-lg backdrop-blur transition-all hover:text-foreground focus:opacity-100 group-hover:opacity-100 disabled:opacity-40"
+      title={forkConfig.labels.forkFromHere}
+      aria-label={forkConfig.labels.forkFromHere}
+    >
+      <GitFork className="h-3 w-3" />
+    </button>
+  ) : null
 
   const editingArea = (
     <div className="flex flex-col gap-2">
@@ -183,7 +222,10 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
             ))}
           </div>
         )}
-        <div className="absolute right-2 top-2">{editing || !allowEdit ? null : editBtn}</div>
+        <div className="absolute right-2 top-2 flex items-center gap-1">
+          {editing || !allowEdit ? null : forkBtn}
+          {editing || !allowEdit ? null : editBtn}
+        </div>
       </div>
     )
   }
@@ -200,7 +242,10 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
             ))}
           </div>
         )}
-        <div className="absolute -left-8 top-1.5">{editing || !allowEdit ? null : editBtn}</div>
+        <div className="absolute -left-8 top-1.5 flex items-center gap-1">
+          {editing || !allowEdit ? null : forkBtn}
+          {editing || !allowEdit ? null : editBtn}
+        </div>
       </div>
     </div>
   )

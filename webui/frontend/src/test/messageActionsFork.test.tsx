@@ -91,7 +91,7 @@ describe('MessageActions — fork 门控与动作', () => {
     seedStore(assistantMsg, userMsg)
     chatUiConfig.fork!.visibility.allowFork = false
     render(<MessageActions message={assistantMsg} alwaysVisible />)
-    expect(screen.queryByTitle('重试本回合')).toBeNull()
+    expect(screen.queryByTitle('重试本回合（仅重发文本）')).toBeNull()
     expect(screen.queryByTitle('从此分叉')).toBeNull()
     // 非 fork 按钮不受影响
     expect(screen.getByTitle('重新生成')).toBeTruthy()
@@ -101,14 +101,14 @@ describe('MessageActions — fork 门控与动作', () => {
   it('allowFork=true shows both fork buttons', () => {
     seedStore(assistantMsg, userMsg)
     render(<MessageActions message={assistantMsg} alwaysVisible />)
-    expect(screen.getByTitle('重试本回合')).toBeTruthy()
+    expect(screen.getByTitle('重试本回合（仅重发文本）')).toBeTruthy()
     expect(screen.getByTitle('从此分叉')).toBeTruthy()
   })
 
   it('retryTurn forks "before", opens the new session and resends there', async () => {
     seedStore(assistantMsg, userMsg)
     render(<MessageActions message={assistantMsg} alwaysVisible />)
-    fireEvent.click(screen.getByTitle('重试本回合'))
+    fireEvent.click(screen.getByTitle('重试本回合（仅重发文本）'))
     await waitFor(() => expect(forkAt).toHaveBeenCalledTimes(1))
     expect(forkAt).toHaveBeenCalledWith('sess-1', 'a1', 'before')
     await waitFor(() => expect(openForkedSession).toHaveBeenCalledWith('new-1'))
@@ -125,7 +125,7 @@ describe('MessageActions — fork 门控与动作', () => {
   it('retryTurn errors out without a preceding user message (no fork call)', async () => {
     seedStore(assistantMsg) // 没有用户消息
     render(<MessageActions message={assistantMsg} alwaysVisible />)
-    fireEvent.click(screen.getByTitle('重试本回合'))
+    fireEvent.click(screen.getByTitle('重试本回合（仅重发文本）'))
     await waitFor(() =>
       expect(
         useToastStore.getState().toasts.some((t) => t.message.includes('找不到可重发')),

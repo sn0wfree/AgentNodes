@@ -67,6 +67,23 @@ describe('forkActions', () => {
     expect(localStorage.getItem('sr-draft-sess-7')).toBe('hello draft')
   })
 
+  it('prefillDraft returns true when the draft was persisted', () => {
+    expect(prefillDraft('sess-8', 'x')).toBe(true)
+  })
+
+  it('prefillDraft returns false when localStorage is unavailable', () => {
+    // 2026-11-29 裁决 F4：保存失败必须让调用方看见，不得静默失败
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = () => {
+      throw new Error('QuotaExceededError')
+    }
+    try {
+      expect(prefillDraft('sess-7', 'x')).toBe(false)
+    } finally {
+      Storage.prototype.setItem = original
+    }
+  })
+
   it('prefillDraft survives a localStorage failure (privacy mode)', () => {
     const original = Storage.prototype.setItem
     Storage.prototype.setItem = () => {

@@ -33,12 +33,18 @@ export async function forkAt(
   })
 }
 
-/** 把草稿预填到目标会话（Composer 打开时恢复）。 */
-export function prefillDraft(sessionId: string, text: string): void {
+/** 把草稿预填到目标会话（Composer 打开时恢复）。
+ *
+ * 返回是否成功写入——**保存失败必须让调用方看见**，否则用户会以为草稿已
+ * 预填、实际新会话是空的（2026-11-29 A0 取证 F4）。
+ */
+export function prefillDraft(sessionId: string, text: string): boolean {
   try {
     localStorage.setItem(`${DRAFT_PREFIX}${sessionId}`, text)
+    return true
   } catch {
     // localStorage 不可用（隐私模式等）——放弃预填，不影响分叉本身
+    return false
   }
 }
 

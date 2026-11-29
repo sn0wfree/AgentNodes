@@ -96,7 +96,12 @@ export function MessageActions({ message, alwaysVisible = false }: MessageAction
     }
   }, [messages, message.id, currentSessionId, addToast])
 
-  /** 重试本回合：从本回合用户消息之前分叉，新会话内自动重发原内容。 */
+  /** 重试本回合：从本回合用户消息之前分叉，新会话内自动重发原内容。
+   *
+   * 语义边界（2026-11-29 裁决）：这是**仅重发文本**——请求体只有
+   * session_id + content，不复制原请求的模型 / 模式 / 思考档 / 附件，
+   * 前置用户消息也只在已加载的历史里回溯。文案已明说「仅重发文本」。
+   */
   const retryTurn = useCallback(async () => {
     if (!currentSessionId) return
     const content = findPrecedingUserContent(messages, message.id)
