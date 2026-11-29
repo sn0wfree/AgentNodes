@@ -105,6 +105,8 @@ export type SSEEventType =
   // Tier 1 A1: permission gate handshake
   | 'permission_request'
   | 'permission_result'
+  // Fork / turn navigation（2026-11-28 分叉实施；源会话通知新会话已产生）
+  | 'fork.created'
 
 export const EVENT_TYPES: SSEEventType[] = [
   'text.started', 'text_delta', 'text.ended',
@@ -156,6 +158,8 @@ export const EVENT_TYPES: SSEEventType[] = [
   'todo_updated',
   // Tier 1 A1: permission gate (opencode-style)
   'permission_request', 'permission_result',
+  // Fork / turn navigation（2026-11-28 分叉实施）
+  'fork.created',
 ]
 
 /**

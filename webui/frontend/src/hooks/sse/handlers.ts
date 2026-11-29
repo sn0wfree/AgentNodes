@@ -23,6 +23,7 @@ import { agentStatus, agentLoop, dagUpdate, progress } from './agentHandlers'
 import {
   goalUpdated,
   sessionMetaUpdated,
+  forkCreated,
 } from './metaHandlers'
 import { useStudyStore } from '../../stores/study'
 import {
@@ -226,4 +227,6 @@ export const HANDLERS: Partial<Record<SSEEventType, SSEHandler>> = {
   // Tier 1 A1: permission gate handshake (backend -> frontend).
   permission_request: permissionRequest,
   permission_result: permissionResult,
+  // Fork / turn navigation（2026-11-28 分叉实施；源会话侧提示）
+  'fork.created': forkCreated,
 }

@@ -53,7 +53,7 @@ import {
   dagUpdate,
   progress,
 } from '../hooks/sse/agentHandlers'
-import { goalUpdated, sessionMetaUpdated } from '../hooks/sse/metaHandlers'
+import { goalUpdated, sessionMetaUpdated, forkCreated } from '../hooks/sse/metaHandlers'
 import {
   studyRound,
   studyCompleted,
@@ -186,6 +186,7 @@ const EXPECTED: Record<string, unknown> = {
   todo_updated: todoUpdated,
   permission_request: permissionRequest,
   permission_result: permissionResult,
+  'fork.created': forkCreated,
 }
 
 describe('HANDLERS — SSE dispatch registry contract', () => {

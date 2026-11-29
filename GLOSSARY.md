@@ -34,3 +34,36 @@ loop 消费者，保持 import 面稳定。
 
 - 不是 `IsolatedToolExecutor`（那是执行器，这里是准入判定）。
 - 名字来源：2026-11-20 第二轮复审候选 1+2 的 grilling 决策 Q7。
+
+## 会话与分叉
+
+### 分叉（Fork）
+
+从会话 S 复制事件前缀 `[0, at_seq]` 到**新会话 S′** 的操作。S′ 拥有独立
+seq 空间（1..N 重新编号）、独立标题（`原标题 · 分叉N`）、血缘元数据
+（`fork_meta_json`：forked_from / forked_at_seq / boundary_message_id）。
+S 保持完整不动；运行态（attempts、队列、SSE 订阅）不复制。分叉点即
+隐式检查点，没有独立的 checkpoint 存储。compact marker 随前缀复制时
+`compacted_until_seq` 必须做仿射重映射（前缀复制保序，`new = old − offset`）。
+
+- **不是** 同会话分支（Phase D：branch-aware 投影 + `messages.branch_id` +
+  `sessions.active_branch`，schema v6 已备、读侧未接，需独立设计评审）。
+- **不是** worktree 分叉（AgentNodes 无 worktree 体系）。
+- 内核实现：`EventStore.fork()`（`kernel/session/state/event_store.py`）。
+
+### 回合导航（Turn Navigation）
+
+消息级动作的统称，本期全部经分叉实现：
+
+- **重试本回合**（助手消息）：分叉到该回合的用户消息之前，S′ 内自动发送
+  原内容（auto_send）。
+- **编辑并分叉**（用户消息）：分叉到该消息之前，S′ 内预填草稿不自动发送。
+- **从此分叉**（任意消息）：分叉到该消息之前，S′ 打开即用。
+
+现有"重新生成 / 编辑重发"是**追加式**（新消息追加在尾部），不是回合导航。
+
+- **不是** 追加式重发（不复制前缀、不建新会话）。
+- **不是** 分支间切换（Phase D）。
+- 名字来源：2026-11-28 会话分叉实施规划（对照 ZCode checkpoint/TurnNavigator
+  与 Codex fork）。
+

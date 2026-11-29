@@ -78,6 +78,16 @@ export const sessionMetaUpdated: SSEHandler = (data, { patchSessionMeta }) => {
   patchSessionMeta(session_id, patch)
 }
 
+/**
+ * fork.created: 本会话被分叉（2026-11-28 分叉实施）。后端在**源会话**上
+ * 发射，携带新会话 id 与标题——这里只做源会话侧提示；打开新会话标签由
+ * 发起分叉的 UI 动作负责（forkActions.openForkedSession），避免双开。
+ */
+export const forkCreated: SSEHandler = (data, { addToast }) => {
+  const title = typeof data.new_session_title === 'string' ? data.new_session_title : ''
+  addToast('info', title ? `已分叉到「${title}」` : '已分叉到新会话')
+}
+
 // ── Internal helpers ─────────────────────────────────────────────
 
 let _syncInFlight = false

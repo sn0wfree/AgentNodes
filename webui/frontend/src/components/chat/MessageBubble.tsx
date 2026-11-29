@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react'
-import { Pencil, Check, X } from 'lucide-react'
+import { Pencil, Check, X, GitFork } from 'lucide-react'
 import type { Message, MessagePart } from '../../stores/chat'
 import type { ChatLayout } from '../../stores/layout'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
 import { useToastStore } from '../../stores/toast'
 import { api } from '../../api/client'
 import { formatTime } from '../../utils/time'
-import { getUserBubbleConfig } from './chatUiConfig'
+import { getForkConfig, getUserBubbleConfig } from './chatUiConfig'
+import { forkAt, openForkedSession, prefillDraft } from './forkActions'
 
 interface MessageBubbleProps {
   message: Message
@@ -60,6 +61,8 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
   const config = getUserBubbleConfig()
 
   const allowEdit = config.visibility.allowEdit
+  const forkConfig = getForkConfig()
+  const allowFork = allowEdit && forkConfig.visibility.allowFork
 
   const startEdit = () => {
     setDraft(textOf(message.parts))
@@ -84,6 +87,27 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
       setEditing(false)
     } catch (err: any) {
       addToast('error', `发送失败：${err?.message ?? '未知错误'}`)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  /** 编辑并分叉：从本条之前分叉到新会话，编辑内容预填为草稿（不自动发送）。 */
+  const submitEditAsFork = async () => {
+    const content = draft.trim()
+    if (!content || !currentSessionId) {
+      setEditing(false)
+      return
+    }
+    setSending(true)
+    try {
+      const result = await forkAt(currentSessionId, message.id, 'before')
+      prefillDraft(result.new_session_id, content)
+      await openForkedSession(result.new_session_id)
+      setEditing(false)
+      addToast('success', `${forkConfig.labels.forkedToast}：${result.title}`)
+    } catch (err: any) {
+      addToast('error', `分叉失败：${err?.message ?? '未知错误'}`)
     } finally {
       setSending(false)
     }
@@ -118,6 +142,17 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
           <Check className="h-3 w-3" />
           {config.labels.resendLabel}
         </button>
+        {allowFork && (
+          <button
+            onClick={() => void submitEditAsFork()}
+            disabled={sending || !draft.trim()}
+            className="flex items-center gap-1 rounded-md border border-strong px-2 py-1 text-xs text-muted transition-colors hover:text-foreground disabled:opacity-40"
+            title={forkConfig.labels.editAndFork}
+          >
+            <GitFork className="h-3 w-3" />
+            {forkConfig.labels.editAndFork}
+          </button>
+        )}
         <button
           onClick={() => setEditing(false)}
           className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted transition-colors hover:bg-surface"

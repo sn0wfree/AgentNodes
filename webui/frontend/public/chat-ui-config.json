@@ -149,6 +149,18 @@
       { "key": "other", "label": "其他", "colorVar": "--viz-8", "source": [] }
     ]
   },
+  "fork": {
+    "_comment": "2026-11-28 分叉实施 B2：回合导航动作的可见性与文案。allowFork=false 隐藏「重试本回合/从此分叉/编辑并分叉」三个入口。语义见 GLOSSARY「分叉」。",
+    "labels": {
+      "forkFromHere": "从此分叉",
+      "retryTurn": "重试本回合",
+      "editAndFork": "编辑并分叉",
+      "forkedToast": "已分叉"
+    },
+    "visibility": {
+      "allowFork": true
+    }
+  },
   "studyChat": {
     "defaultViewMode": "card",
     "card": {

@@ -160,6 +160,22 @@ export interface ContextUsageConfig {
   groups: ContextUsageGroup[]
 }
 
+/** 分叉 / 回合导航（2026-11-28 分叉实施 B2）。语义见 GLOSSARY「分叉」。 */
+export interface ForkConfig {
+  labels: {
+    /** 任意助手消息：复制本回合之后的前缀到新会话 */
+    forkFromHere: string
+    /** 助手消息：从本回合用户消息之前分叉并自动重发原内容 */
+    retryTurn: string
+    /** 用户消息编辑态：从本条之前分叉，草稿预填到新会话 */
+    editAndFork: string
+    forkedToast: string
+  }
+  visibility: {
+    allowFork: boolean
+  }
+}
+
 export interface ChatUiConfig {
   assistant: AssistantConfig
   userBubble: UserBubbleConfig
@@ -168,6 +184,7 @@ export interface ChatUiConfig {
   messageList: MessageListConfig
   pageShell: PageShellConfig
   contextUsage?: ContextUsageConfig
+  fork?: ForkConfig
 }
 
 // ── 导出配置 ───────────────────────────────────────────────────
@@ -216,6 +233,32 @@ export function getContextUsageConfig(): ContextUsageConfig {
   const groups = chatUiConfig.contextUsage?.groups
   if (Array.isArray(groups) && groups.length > 0) return { groups }
   return { groups: DEFAULT_CONTEXT_USAGE_GROUPS }
+}
+
+/** 代码内兜底（与 chat-ui-config.json 的 fork 段保持一致）。 */
+export const DEFAULT_FORK_CONFIG: ForkConfig = {
+  labels: {
+    forkFromHere: '从此分叉',
+    retryTurn: '重试本回合',
+    editAndFork: '编辑并分叉',
+    forkedToast: '已分叉',
+  },
+  visibility: {
+    allowFork: true,
+  },
+}
+
+/** 分叉配置。JSON 缺 fork 段时回退代码内默认（模式同 contextUsage）。 */
+export function getForkConfig(): ForkConfig {
+  const fork = chatUiConfig.fork
+  if (
+    fork &&
+    fork.labels &&
+    typeof fork.visibility?.allowFork === 'boolean'
+  ) {
+    return fork
+  }
+  return DEFAULT_FORK_CONFIG
 }
 
 /** 代码内兜底分组（与 chat-ui-config.json 的 contextUsage.groups 保持一致）。 */
