@@ -58,6 +58,61 @@ def _close_ready(iterator):
         iterator.aclose().send(None)
 
 
+# ── 2026-11-29：回放边界哨兵（replay.done）──────────────────────────
+
+def test_subscribe_sentinel_disabled_by_default(tmp_path):
+    """默认关闭：事件序列零变化（其他消费者不受影响）。"""
+    from agentnodes.kernel.session.state.event_store import EventStore
+
+    store = EventStore(db_path=tmp_path / "events.db")
+    first = store.emit("s1", "first", {})
+    stream = store.subscribe("s1")
+    try:
+        assert _next_ready(stream).id == first.id
+        # 之后直接进入 live 段——无哨兵帧
+        live = store.emit("s1", "live", {})
+        assert _next_ready(stream).id == live.id
+    finally:
+        _close_ready(stream)
+
+
+def test_subscribe_replay_sentinel_marks_boundary(tmp_path):
+    """开启后：回放批次结束 yield replay.done（空 id/seq=0）。"""
+    from agentnodes.kernel.session.state.event_store import (
+        EventStore, REPLAY_DONE_TYPE,
+    )
+
+    store = EventStore(db_path=tmp_path / "events.db")
+    first = store.emit("s1", "first", {})
+    stream = store.subscribe("s1", replay_sentinel=True)
+    try:
+        assert _next_ready(stream).id == first.id
+        sentinel = _next_ready(stream)
+        assert sentinel.type == REPLAY_DONE_TYPE
+        assert sentinel.id == ""  # 空 id → SSE 帧无 id 行，不推进游标
+        assert sentinel.seq == 0
+        # 哨兵之后是 live 段
+        live = store.emit("s1", "live", {})
+        assert _next_ready(stream).id == live.id
+    finally:
+        _close_ready(stream)
+
+
+def test_replay_sentinel_frame_has_no_id_line():
+    """哨兵 SSE 帧无 id 行（不推进前端 Last-Event-ID 游标）。"""
+    from agentnodes.interfaces.api.routers.chat import _format_event_v2
+    from agentnodes.kernel.session.state.event_store import REPLAY_DONE_TYPE
+    from agentnodes.kernel.events.event_v2 import EventV2
+
+    sentinel = EventV2(
+        id="", aggregate_id="s1", seq=0, type=REPLAY_DONE_TYPE, data={},
+    )
+    frame = _format_event_v2(sentinel)
+    assert "event: replay.done" in frame
+    assert "id:" not in frame  # 无 id 行 → 前端 lastEventId 不前进
+    assert "data: {}" in frame
+
+
 def test_subscribe_cursor_replays_only_unseen_events(tmp_path):
     from agentnodes.kernel.session.state.event_store import EventStore
 

@@ -31,6 +31,11 @@ from agentnodes.kernel.session.state.projection_port import ProjectionInterest, 
 
 logger = logging.getLogger(__name__)
 
+#: 回放边界哨兵事件类型（2026-11-29）：不进 EventType 注册表、不落库、
+#: SSE 帧无 id 行（不推进游标）。前端监听它来区分「回放的历史事件」与
+#: 「实时新事件」——error 回放不弹 toast，实时错误照常提示。
+REPLAY_DONE_TYPE = "replay.done"
+
 
 # ── EventStore ──────────────────────────────────────────────────────
 
@@ -346,6 +351,7 @@ class EventStore:
         *,
         keepalive_after: float | None = None,
         last_event_id: str = "",
+        replay_sentinel: bool = False,
     ) -> AsyncIterator[EventV2 | None]:
         """Async iterator: yield cache replay + live events as they arrive.
 
@@ -357,6 +363,12 @@ class EventStore:
         wait_for**：在端点层对 ``__anext__()`` 套 wait_for 会把
         CancelledError 注入生成器帧，直接杀死整条流（2026-10-31 教训）。
         取消 `queue.get()` 本身是安全的（无副作用，队列不损）。
+
+        ``replay_sentinel``（2026-11-29）：回放批次结束后 yield 一个
+        ``replay.done`` 哨兵事件（空 id——不推进 SSE 游标）。SSE 端点开启
+        它，前端据此区分「回放的历史事件」与「实时新事件」：error 回放不弹
+        toast（气泡已由 DB 恢复），实时错误照常提示。默认关闭——其他
+        消费者的事件序列零变化。
         """
         queue: asyncio.Queue = asyncio.Queue(maxsize=1000)
         with self._live_lock:
@@ -381,6 +393,14 @@ class EventStore:
                     replay = replay[cursor + 1:]
             for event in replay:
                 yield event
+            if replay_sentinel:
+                yield EventV2(
+                    id="",  # 空 id → SSE 帧无 id 行 → 不推进前端游标
+                    aggregate_id=session_id,
+                    seq=0,
+                    type=REPLAY_DONE_TYPE,
+                    data={},
+                )
             while True:
                 if keepalive_after is not None:
                     try:

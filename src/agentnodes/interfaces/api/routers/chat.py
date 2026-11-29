@@ -1110,6 +1110,7 @@ async def _event_generator_v2(
         async for event in store.subscribe(
             session_id, keepalive_after=_SSE_HEARTBEAT_INTERVAL_S,
             last_event_id=last_id,
+            replay_sentinel=True,  # 2026-11-29：回放边界哨兵，前端据此抑制历史 error toast
         ):
             if event is None:  # keepalive tick → 心跳 comment 帧
                 event_count += 1

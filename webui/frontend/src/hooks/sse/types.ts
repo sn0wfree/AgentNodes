@@ -221,6 +221,11 @@ export interface SSEContext {
    *  SSE 断线重连会回放历史事件；历史 error 不应在每次切回时重新弹出。
    *  返回 true 表示「本次确实新增提示」，false 表示已提示过。 */
   addErrorToastOnce: (key: string, msg: string) => boolean
+  /** 2026-11-29：回放边界——`replay.done` 哨兵到达前为 true（本连接
+   *  当前收到的事件全部是回放/补发）。历史 error 不弹 toast（气泡已由
+   *  DB 恢复）；哨兵之后的实时错误照常提示。可选：旧 mock 缺省按
+   *  「非回放」处理。 */
+  isReplay?: () => boolean
   // Session store meta update (auth-side session list patching)
   patchSessionMeta: (session_id: string, patch: Record<string, unknown>) => void
   // Tier 1 A1: permission handshake. The store holds the most recent

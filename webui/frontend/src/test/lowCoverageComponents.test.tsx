@@ -6,6 +6,7 @@
 // MainSplit —— 布局骨架：会话标签 / 消息区 / Todo 面板 / 输入区的挂载顺序。
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
+import type { EdgeProps } from '@xyflow/react'
 import { DAGEdge } from '../components/workflow/DAGEdge'
 import { HtmlBlock } from '../components/chat/HtmlBlock'
 
@@ -18,15 +19,20 @@ vi.mock('@xyflow/react', () => ({
 }))
 
 describe('DAGEdge', () => {
+  // EdgeProps 必需字段：xyflow 的边需要 target/source 节点 id。
+  // 运行时 DAGEdge 被 vi.mock 拦截（BaseEdge 桩）；Position 联合与 mock
+  // 工厂的推导不一致，cast 到 EdgeProps 一次。
   const baseProps = {
     id: 'e1',
+    source: 'n1',
+    target: 'n2',
     sourceX: 0,
     sourceY: 0,
     targetX: 10,
     targetY: 10,
-    sourcePosition: 'right' as const,
-    targetPosition: 'left' as const,
-  }
+    sourcePosition: 'right',
+    targetPosition: 'left',
+  } as unknown as EdgeProps
 
   it('renders the computed edge path', () => {
     render(<DAGEdge {...baseProps} />)

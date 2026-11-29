@@ -170,7 +170,12 @@ export const errorEvent: SSEHandler = (data, ctx) => {
     const mid = data.message_id as string | undefined
     const aid = data.attempt_id as string | undefined
     const key = mid || aid || error.slice(0, 120)
-    ctx.addErrorToastOnce(key, error)
+    // 2026-11-29：回放期（replay.done 哨兵未到）的历史 error 不弹 toast——
+    // 错误气泡已由 DB 恢复（message_type='error' 持久化），重复弹出的完整
+    // 429 文本正是「打开会话重放报错」的根因。哨兵之后的实时错误照常提示。
+    if (!ctx.isReplay?.()) {
+      ctx.addErrorToastOnce(key, error)
+    }
   }
   clearAllStreamingParts(ctx)
   ctx.setStreamingMessage(null)

@@ -50,6 +50,11 @@ export function useSSE(sessionId: string | null) {
   // SSE 断线重连会回放历史事件，历史 error 不该在每次切回时重新弹 toast。
   // 按 session 隔离——切换会话时清空，新会话里的新错误仍会提示。
   const seenErrorKeys = useRef<Set<string>>(new Set())
+  // 2026-11-29：回放边界。`replay.done` 哨兵（后端 subscribe 回放批次结束
+  // 时发送，SSE 帧无 id 不推进游标）到达前，本连接收到的事件全部是回放/
+  // 补发——历史 error 不弹 toast（气泡已由 DB 恢复），实时错误照常提示。
+  // 每次新建连接（切会话/重连）重置为 false，等哨兵再次到来。
+  const replayDoneRef = useRef(false)
   // P0-2: event-level idempotency. Backend emits `id: <event.id>` on every
   // SSE frame (chat.py::_format_event_v2); on reconnect the server replays
   // from Last-Event-ID, which can re-deliver already-applied events.
@@ -157,6 +162,7 @@ export function useSSE(sessionId: string | null) {
           addToast('error', msg)
           return true
         },
+        isReplay: () => !replayDoneRef.current,
         patchSessionMeta: (sid, patch) =>
           useSessionStore.setState((state) => ({
             sessions: state.sessions.map((sess) =>
@@ -244,6 +250,14 @@ export function useSSE(sessionId: string | null) {
     if (parsedToken) params.set('token', parsedToken)
     if (lastEventId.current) params.set('Last-Event-ID', lastEventId.current)
     const es = new EventSource(`/api/chat/events?${params}`)
+
+    // 2026-11-29：每条连接（切会话/重连）都从「回放中」开始，等后端的
+    // replay.done 哨兵（subscribe 回放批次结束时发送）翻转为实时段。
+    replayDoneRef.current = false
+    es.addEventListener('replay.done', () => {
+      replayDoneRef.current = true
+      lastAliveRef.current = Date.now()
+    })
 
     es.onopen = () => {
       failedAttempts.current = 0

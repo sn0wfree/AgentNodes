@@ -105,11 +105,12 @@ describe('MessageActions — 分叉按钮', () => {
       labels: {
         forkFromHere: '从此分叉', retryTurn: '重试本回合',
         editAndFork: '编辑并分叉', forkedToast: '已分叉',
+        draftSaveFailed: '草稿保存失败',
       },
       visibility: { allowFork: true },
     }
     renderActions()
-    expect(screen.getByTitle('重试本回合')).toBeTruthy()
+    expect(screen.getByTitle('重试本回合（仅重发文本）')).toBeTruthy()
     expect(screen.getByTitle('从此分叉')).toBeTruthy()
     expect(screen.getByTitle('重新生成')).toBeTruthy()
   })
@@ -119,11 +120,12 @@ describe('MessageActions — 分叉按钮', () => {
       labels: {
         forkFromHere: '从此分叉', retryTurn: '重试本回合',
         editAndFork: '编辑并分叉', forkedToast: '已分叉',
+        draftSaveFailed: '草稿保存失败',
       },
       visibility: { allowFork: false },
     }
     renderActions()
-    expect(screen.queryByTitle('重试本回合')).toBeNull()
+    expect(screen.queryByTitle('重试本回合（仅重发文本）')).toBeNull()
     expect(screen.queryByTitle('从此分叉')).toBeNull()
     expect(screen.getByTitle('重新生成')).toBeTruthy()
   })

@@ -181,6 +181,7 @@ describe('useSSE', () => {
         act(() => {
           es.readyState = MockEventSource.OPEN
           es.onopen?.()
+          es.emit('replay.done', {})
           es.emitMessage('error', { error: 'rate limited' }, 'event-1')
         })
         expect(useToastStore.getState().toasts.some((toast) => toast.message === 'rate limited')).toBe(true)
@@ -621,16 +622,40 @@ describe('useSSE', () => {
       expect(useChatStore.getState().streamingMessageId).toBeNull()
     })
 
-    it('error event shows toast + clears streaming', () => {
+    it('error event shows toast + clears streaming (live, after replay.done)', () => {
       useChatStore.getState().setStreamingMessage('msg-1')
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('error', { error: 'LLM API failed' })
       })
 
       expect(useToastStore.getState().toasts.length).toBe(1)
       expect(useToastStore.getState().toasts[0].message).toBe('LLM API failed')
       expect(useChatStore.getState().streamingMessageId).toBeNull()
+    })
+
+    it('2026-11-29: error DURING replay (before replay.done) does not toast', () => {
+      useChatStore.getState().setStreamingMessage('msg-1')
+
+      act(() => {
+        // 哨兵未到 → 回放期。历史 error 的气泡已由 DB 恢复，不重复弹 toast。
+        es.emit('error', { error: 'LLM API failed' })
+      })
+
+      expect(useToastStore.getState().toasts.length).toBe(0)
+      // 清流态职责不受影响
+      expect(useChatStore.getState().streamingMessageId).toBeNull()
+    })
+
+    it('2026-11-29: the same error toasts once live (dedupe) even across replay boundary', () => {
+      act(() => {
+        es.emit('error', { message_id: '85dfb024', error: 'rate limited' })
+        es.emit('replay.done', {})
+        es.emit('error', { message_id: '85dfb024', error: 'rate limited' })
+      })
+      // 回放期那条没弹；实时段同 id 的是新错误提示（去重集合在回放期未记录）
+      expect(useToastStore.getState().toasts.length).toBe(1)
     })
 
     // §9 复核批：SSE 断线重连会从头回放历史事件。历史 error 若在每次
@@ -640,6 +665,7 @@ describe('useSSE', () => {
       const err = 'LLMRateLimitError: rate limited (429) ... (2056)'
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('error', { message_id: '85dfb024', error: err })
       })
       expect(useToastStore.getState().toasts.length).toBe(1)
@@ -653,6 +679,7 @@ describe('useSSE', () => {
 
     it('deduplicates historical error by attempt_id when message_id is absent', () => {
       act(() => {
+        es.emit('replay.done', {})
         es.emit('error', { attempt_id: 'att-1', error: 'boom' })
         es.emit('error', { attempt_id: 'att-1', error: 'boom' })
       })
@@ -661,6 +688,7 @@ describe('useSSE', () => {
 
     it('fallback dedupe key is the error text when no id is provided', () => {
       act(() => {
+        es.emit('replay.done', {})
         es.emit('error', { error: 'same error text' })
         es.emit('error', { error: 'same error text' })
       })
@@ -669,6 +697,7 @@ describe('useSSE', () => {
 
     it('a different error (new message_id) still shows a toast', () => {
       act(() => {
+        es.emit('replay.done', {})
         es.emit('error', { message_id: 'old-1', error: 'old failure' })
         es.emit('error', { message_id: 'new-2', error: 'new failure' })
       })
@@ -684,6 +713,7 @@ describe('useSSE', () => {
       )
       // sess-1 里提示过 msg-1
       act(() => {
+        getCurrentES().emit('replay.done', {})
         getCurrentES().emit('error', { message_id: 'msg-1', error: 'boom' })
       })
       const n1 = useToastStore.getState().toasts.length
@@ -691,6 +721,7 @@ describe('useSSE', () => {
       // 切到 sess-2 → 去重集合应清空
       act(() => { rerender({ sessionId: 'sess-2' }) })
       act(() => {
+        getCurrentES().emit('replay.done', {})
         getCurrentES().emit('error', { message_id: 'msg-1', error: 'boom' })
       })
       expect(useToastStore.getState().toasts.length).toBe(n1 + 1)

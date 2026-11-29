@@ -63,7 +63,7 @@ describe('TableBlock', () => {
   })
 
   it('disables the previous button on the first page and the next button on the last', () => {
-    const { container } = render(<TableBlock table={table()} maxVisibleRows={2} />)
+    render(<TableBlock table={table()} maxVisibleRows={2} />)
     // 分页按钮在「第 x/y 页」那一行里（不能用图标类名定位——「展开全部」
     // 按钮也用 ChevronRight，会被一起选中）
     const pager = screen.getByText(/第 \d+\/\d+ 页/).parentElement as HTMLElement
@@ -121,20 +121,22 @@ describe('TableBlock', () => {
 })
 
 describe('StreamingText', () => {
-  let rafSpy: ReturnType<typeof vi.spyOn>
+  // afterEach 只用 mockRestore——窄接口避免 vi.spyOn 泛型与 cast 实现不兼容
+  let rafSpy: { mockRestore: () => void } | null = null
 
   beforeEach(() => {
     // rAF 立即执行，避免依赖真实帧
     rafSpy = vi
       .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation((cb: FrameRequestCallback) => {
+      .mockImplementation(((cb: FrameRequestCallback) => {
         cb(0)
         return 1
-      })
+      }) as unknown as typeof window.requestAnimationFrame)
   })
 
   afterEach(() => {
-    rafSpy.mockRestore()
+    rafSpy?.mockRestore()
+    rafSpy = null
   })
 
   it('renders the whole text when it is already done', () => {
