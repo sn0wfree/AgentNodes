@@ -145,3 +145,61 @@ Verify：CLI 单测（argparse 分发 + 正常路径 + 错误路径）；`--at-s
 | R3 | **边界解析走事件层**（D2 实现路径修正）：`messages.seq` 是投影局部计数（`len(state.messages)+1`，projection_handlers.py:105），不是事件 seq → `resolve_fork_boundary` 经 `EventStore.replay(types=["message_received","assistant_message"])` 按消息 id / attempt_id 回溯解析 | messages.seq ≠ event seq；`--at-seq` 保留为 CLI 直通路径 |
 
 落地文件清单：`kernel/session/db.py`（migration v7）、`kernel/session/service.py`（resolve_fork_boundary + fork_session）、`kernel/session/store.py`（materialize_projection）、`kernel/session/state/event_store.py`（remap_compact_markers）、`foundation/storage/platform_store.py`（update_event_data 原语）、`interfaces/api/routers/chat.py` + `schemas/chat.py`（端点）、`interfaces/cli/commands/session.py` + `cli/__init__.py`（`session fork`）、WebUI（chatUiConfig fork 段 / forkActions.ts / MessageActions / MessageBubble / SSE 三处接线）、测试 ×4（service 16 + 契约 7 + CLI 6 + 前端 10）。
+
+## 9. 提交留痕（2026-11-28 · commit 归属分散）
+
+### 9.1 事实
+
+本任务实施期间，仓库有**并行的 ruff 存量清理执行流**在同分支
+（`refactor/session-lifecycle-kernel`）推进，产出 3 个 commit：
+
+| commit | 主题 | 与本任务的关系 |
+|---|---|---|
+| `8f8cb699` | docs(cleanup)：ruff 存量清理批次方案 | 无关 |
+| `19607e4c` | style(cleanup)：ruff 批1（I001 自动修复 113 处） | **卷入本任务 2 个文件** |
+| `9a5c897b` | style(cleanup)：ruff 批2+3（F401/F841/I001 归零） | **卷入本任务 7 个文件** |
+
+两次清理提交均以**全量暂存**方式提交，把当时工作区尚未提交的本任务后端改动
+一并带入。**成因**：本任务按规约「不覆盖/回退/清理他人改动」执行，工作区自然
+并存双方改动，而清理批次未做路径排除。
+
+### 9.2 后端改动的实际归属
+
+| 文件 | 改动 | 所在 commit |
+|---|---|---|
+| `kernel/session/service.py` | `resolve_fork_boundary` + `fork_session`（199 行） | `9a5c897b` |
+| `kernel/session/state/event_store.py` | `remap_compact_markers`（48 行） | `9a5c897b` |
+| `kernel/session/store.py` | `materialize_projection`（13 行） | `9a5c897b` |
+| `interfaces/api/routers/chat.py` | `POST /chat/session/{id}/fork`（52 行） | `9a5c897b` |
+| `interfaces/api/schemas/chat.py` | `ForkSessionRequest/Response`（22 行） | `9a5c897b` |
+| `interfaces/cli/__init__.py` | `session fork` 注册与分发（11 行） | `9a5c897b` |
+| `interfaces/cli/commands/session.py` | `cmd_session_fork`（54 行） | `9a5c897b` |
+| `kernel/session/db.py` | migration v7 `fork_meta_json` + `_row_to_session` 透出 | `19607e4c` |
+| `foundation/storage/platform_store.py` | `update_event_data` 写入原语（18 行） | `19607e4c` |
+
+本任务自身的配套提交：
+
+| commit | 内容 |
+|---|---|
+| `07593d14` | docs(research)：三方功能对比分析 + 本实施规划 |
+| `14115f67` | feat(session)：WebUI 三消息动作 + fork 配置段 + `fork.created` SSE 三处接线 + 39 例新增测试 + GLOSSARY 词条 + README 数字同步 |
+
+### 9.3 处置决策与理由
+
+- **不改写他人 commit**：并行执行流仍在同分支工作，rebase 会重写他人提交
+  （规约：Git First —— 不覆盖/回退他人改动），风险高于收益。
+- **以 commit message + 本节 + CHANGELOG 三处交叉指明**：`14115f67` 的 message
+  写明后端代码所在 commit；本节给出逐文件对照表；
+  [CHANGELOG.md](../../CHANGELOG.md) 顶部条目给出用户视角的说明。
+- **功能完整性未受影响**：全量回归在后端代码已进入仓库的状态下通过
+  （后端 8317 / 前端 1607），无孤儿改动、无悬空引用。
+
+### 9.4 遗留处置选项（需维护者裁决）
+
+| 选项 | 代价 | 适用 |
+|---|---|---|
+| A. 保持现状（本次采用） | 后端实现混在清理批次 commit 里，历史可读性下降 | 并行执行流仍在工作 |
+| B. 交互式 rebase 拆分后端部分 | 需并行执行流停止；重写他人 commit | 执行流结束后，由维护者执行 |
+| C. 追加一个「说明性」commit 指向关系 | 不改历史，但增加噪声 | 已用 commit message + 文档替代 |
+
+**建议**：待并行执行流结束后，由维护者决定是否执行 B；在此之前以本文档为准。

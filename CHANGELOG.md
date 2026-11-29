@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Added（2026-11-28 · 会话分叉与回合导航）
+
+**新会话分叉 + 三个消息级动作**——把事件溯源里预留但未启用的分叉能力接上产品面。
+语义见 [GLOSSARY.md](GLOSSARY.md)「分叉 / 回合导航」，方案与实施修订见
+[docs/design/session-fork-turn-navigation-plan-20261128.md](docs/design/session-fork-turn-navigation-plan-20261128.md)。
+
+| 入口 | 行为 |
+|---|---|
+| **重试本回合**（助手消息） | 复制本回合用户消息之前的前缀到新会话，在新会话自动重发原内容 |
+| **编辑并分叉**（用户消息） | 复制到该消息之前，新会话预填草稿（不自动发送） |
+| **从此分叉**（任意消息） | 复制含该回合的前缀到新会话，打开即用 |
+| `POST /api/chat/session/{id}/fork` | 边界定位（`at_message_id`+`boundary` / `at_seq`）；409 运行中、404 未知、400 非法边界 |
+| `session fork <id>`（CLI） | `--at-message` / `--at-seq` / `--boundary` |
+
+**内核**：`SessionService.fork_session` + `resolve_fork_boundary`（事件级边界解析）、
+`EventStore.remap_compact_markers`（compact marker 的 `compacted_until_seq` 仿射重映射）、
+`SessionStore.materialize_projection`（fork 后 messages 物化表重建）、
+migration v7 `sessions.fork_meta_json`（血缘：`forked_from` / `forked_at_seq` / `boundary_message_id`）。
+标题自动编号 `原标题 · 分叉N`；源会话保持完整不动，运行态（attempts/队列/SSE 订阅）不复制。
+
+**WebUI**：`chat-ui-config.json` 新增 `fork` 配置段（`allowFork` 开关 + 文案，JSON 缺段自动回退代码内默认）、
+`forkActions.ts`（分叉 API / 草稿预填 / 开新标签）、`fork.created` SSE 三处接线。
+
+**验证**：后端全量 8317 通过、前端全量 1607 通过、新增 39 例（内核 16 + 契约 7 + CLI 6 + 前端 10）、
+tsc 与 ruff 干净、分层门禁上行违规 0。
+
+### ⚠ 留痕：后端实现的 commit 归属分散（非本次批量改动引起）
+
+本次实施期间，仓库有**并行的 ruff 存量清理执行流**在同分支推进
+（`8f8cb699` 方案 + `19607e4c` 批1 + `9a5c897b` 批2+3），其提交使用全量暂存，
+把当时**尚未提交的本任务后端改动一并卷入**。因此后端内核代码**不在**本条目的
+配套提交里，归属如下：
+
+| 后端改动 | 所在 commit |
+|---|---|
+| `kernel/session/service.py`（`fork_session` + `resolve_fork_boundary`，199 行） | `9a5c897b` |
+| `kernel/session/state/event_store.py`（`remap_compact_markers`） | `9a5c897b` |
+| `kernel/session/store.py`（`materialize_projection`） | `9a5c897b` |
+| `interfaces/api/routers/chat.py` + `schemas/chat.py`（fork 端点与契约） | `9a5c897b` |
+| `interfaces/cli/__init__.py` + `commands/session.py`（`session fork` 子命令） | `9a5c897b` |
+| `kernel/session/db.py`（migration v7 `fork_meta_json`） | `19607e4c` |
+| `foundation/storage/platform_store.py`（`update_event_data` 原语） | `19607e4c` |
+
+配套提交：`14115f67`（WebUI 三消息动作 + 配置段 + SSE 接线 + 39 例测试 + GLOSSARY 词条）、
+`07593d14`（对比分析与实施规划文档）。
+
+**未做历史改写**：并行执行流仍在同分支工作，改写他人提交的风险高于收益；
+功能完整性由 `14115f67` 的 commit message 交叉指明。按维护者裁决，如需把后端部分
+拆成独立提交，应在并行执行流结束后另行处理（交互式 rebase），本次不做。
+
 ## Deprecated（2026-11-19 公告 · 删除需另行审批）
 
 旧聊天队列 API（`SessionService` 的 9 个出口）进入弃用期。src 生产调用已全 0；
