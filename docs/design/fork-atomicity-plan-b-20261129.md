@@ -33,10 +33,20 @@ fork_meta_json.stage:
 
 ### 2.2 B1 · 忙碌检查收拢 + 锁内复核
 
-- 新增 `SessionService.fork_session` 参数 `gateway=None`（组合根把 `_get_gateway()` 传入，缺省 None = 不检查，保持旧签名兼容）；
-- `gateway is not None` 时：在 ① 与 ② 之间执行 `query_live_attempts`（原逻辑从 router 迁入，router 里的调用点删除）；
-- `EventStore.fork` / `PlatformStore.copy_prefix` **锁内**（`self._lock`）加一次 `last_seq(src)` 复核：`at_seq` 超过当前 `last_seq` → 抛 `ValueError("source session advanced during fork")`，映射 409。
-  - 说明：`copy_prefix` 的 `INSERT..SELECT WHERE seq <= at_seq` 本身就只复制 ≤at_seq 的事件，复核的目的不是阻止超复制，而是**明确告知用户「源会话已前进，请刷新后重试」**，避免静默拿到与点击时不一致的快照。
+- **实施修订**：忙碌检查以 **callable 注入**（`busy_check: Callable[[], None]`），
+  不传 gateway 对象——初稿设想 service 收 `gateway` 并内部 import apps 的
+  `query_live_attempts`，实读发现那是 **L3→L2 上行违规**（被
+  `test_layer_matrix.py` 拦下）。改为 L1（router）构造闭包：
+  `busy_check = lambda: query_live_attempts(...) 抛 RuntimeError`，kernel 只调
+  callable，层向由调用方保证。
+- `busy_check=None`（缺省）= 不检查，CLI 与既有测试路径行为不变；
+- `fork_session` 内在边界解析之后、`EventStore.fork` 之前调用；
+- router 把 `_get_gateway()` / service.store 组装进闭包并删除原自查点。
+
+> 原「锁内 last_seq 复核」简化说明：`copy_prefix` 的
+> `INSERT..SELECT WHERE seq <= at_seq` 本身就只复制 ≤at_seq 的事件，锁内复核
+> 的增量价值仅在「提示用户快照过期」，与 B1 的忙碌窗口收益重叠，为控制改动
+> 面本批不实现（若后续需要可独立加）。
 
 ### 2.3 B2 · 两段式
 

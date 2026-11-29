@@ -17,7 +17,7 @@ import logging
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.llm import LLMConfig
@@ -285,6 +285,7 @@ class SessionService:
         boundary: str = "before",
         at_seq: int | None = None,
         new_session_id: str | None = None,
+        busy_check: Optional[Callable[[], None]] = None,
     ) -> dict[str, Any]:
         """分叉会话：复制事件前缀到新会话，源会话保持完整不动。
 
@@ -293,14 +294,25 @@ class SessionService:
           :meth:`resolve_fork_boundary` 解析（Web 前端路径）；
         - ``at_seq``：直通事件序号（CLI ``session fork --at-seq`` 路径）。
 
-        步骤：解析边界 → ``EventStore.fork``（锁内快照）→ seq 映射构建
-        与 compact marker 重映射（仅源 seq 有缺口时，offset≠0）→ 新会话
-        行（血缘 + 标题 ``原标题 · 分叉N`` + owner 继承）→ 投影物化
-        （fork 只复制 event_log，messages 物化表需一次重建）→ 源会话
-        emit ``fork.created``。返回新会话元数据 dict。
+        步骤（方案 B 两段式，见 docs/design/fork-atomicity-plan-b-20261129.md）：
+        解析边界 → [B1] ``busy_check()`` 忙碌检查（注入 callable，L1 构造，
+        kernel 不 import apps）→ ``EventStore.fork``（锁内快照）→ seq 映射
+        构建与 compact marker 重映射（仅源 seq 有缺口时，offset≠0）→ 新会话
+        行（血缘 + 标题 ``原标题 · 分叉N`` + owner 继承 + ``stage=pending``）
+        → 投影物化（fork 只复制 event_log，messages 物化表需一次重建）→
+        回填计数并移除 stage（同一事务成功点）→ 源会话 emit ``fork.created``。
+        返回新会话元数据 dict。
+
+        两段式语义：④ 建行到 ⑥ 成功点之间崩溃 → 残留 ``stage=pending`` 行，
+        由 :meth:`recover_stale_forks` 惰性自愈（物化幂等，重跑无害）；成功点
+        之后 ⑦ 失败只缺审计事件，新会话已完整可用。
+
+        ``busy_check`` 由 L1（router）用 apps 层的查询用例构造——忙碌检查与
+        复制同层执行，消除「router 检查 → service 复制」两步之间的竞态窗口。
+        抛 ``RuntimeError`` → router 映射 409。
 
         错误映射约定（router 翻译）：``ValueError``→400、``LookupError``
-        →404、``RuntimeError``（InMemory 后端）→409。
+        →404、``RuntimeError``（InMemory 后端 / 忙碌）→409。
         """
         import time as _time
 
@@ -308,9 +320,20 @@ class SessionService:
 
         if (at_message_id is None) == (at_seq is None):
             raise ValueError("exactly one of at_message_id / at_seq is required")
+
+        # [B3] 惰性自愈：每次分叉前先清理超时的 pending 残留（幂等、只动
+        # stage=pending 的系统行，绝不触碰正常会话）。
+        self.recover_stale_forks()
+
         if at_seq is None:
             assert at_message_id is not None  # narrowing for type checkers
             at_seq = self.resolve_fork_boundary(session_id, at_message_id, boundary)
+
+        # [B1] 忙碌检查：callable 由 L1 注入（原在 router，与复制之间无锁；
+        # kernel 不 import apps——层向由调用方保证）。None = 不检查（CLI/
+        # 既有测试路径）。
+        if busy_check is not None:
+            busy_check()
 
         # 源会话行：owner 继承 + 标题编号基数。会话不存在 → LookupError。
         with _get_db() as conn:
@@ -321,9 +344,11 @@ class SessionService:
             if src_row is None:
                 raise LookupError(f"session {session_id!r} not found")
             fork_count = conn.execute(
+                # json_extract 而非 LIKE：json_remove 会把 JSON 重排为紧凑格式
+                # （冒号后无空格），LIKE 空格模式匹配不到（2026-11-29 实测）。
                 "SELECT COUNT(*) AS c FROM sessions "
-                "WHERE fork_meta_json LIKE ?",
-                (f'%"forked_from": "{session_id}"%',),
+                "WHERE json_extract(fork_meta_json, '$.forked_from') = ?",
+                (session_id,),
             ).fetchone()["c"]
 
         new_sid, copied = self.event_bus.fork(
@@ -339,12 +364,15 @@ class SessionService:
             self.event_bus.remap_compact_markers(new_sid, seq_map)
 
         # 新会话行：先建行（messages FK 指向 sessions），物化后回填计数。
+        # [B2] stage=pending：④ 到 ⑥ 成功点之间崩溃 → 残留行由
+        # recover_stale_forks 自愈（物化幂等）。
         title = f"{src_row['title']} · 分叉{fork_count + 1}"
         fork_meta = {
             "forked_from": session_id,
             "forked_at_seq": at_seq,
             "boundary_message_id": at_message_id,
             "created_at": _time.time(),
+            "stage": "pending",
         }
         now = _time.time()
         with _get_db() as conn:
@@ -359,9 +387,14 @@ class SessionService:
 
         message_count = self.store.materialize_projection(new_sid)
         with _get_db() as conn:
+            # [B2] 成功点：回填计数 + 移除 stage 在**同一事务**——此后新会话
+            # 对用户完全可用，不再有 pending 残留。
             conn.execute(
-                "UPDATE sessions SET message_count = ? WHERE id = ?",
-                (message_count, new_sid),
+                "UPDATE sessions SET "
+                "message_count = ?, updated_at = ?, "
+                "fork_meta_json = json_remove(fork_meta_json, '$.stage') "
+                "WHERE id = ?",
+                (message_count, _time.time(), new_sid),
             )
             conn.commit()
 
@@ -384,6 +417,77 @@ class SessionService:
             "forked_from": session_id,
             "message_count": message_count,
         }
+
+    def recover_stale_forks(self, max_age_s: float = 600.0) -> int:
+        """惰性清理两段式分叉的 pending 残留（方案 B3）。
+
+        ``fork_meta_json`` 含 ``"stage": "pending"`` 且 ``updated_at`` 距今
+        超过 ``max_age_s`` 的会话行：
+
+        - event_log 有该 sid 前缀 → 重跑物化（幂等）+ 回填计数 + 移除 stage；
+        - event_log 无该 sid（会话行创建前/后异常的孤儿）→ 删除该行
+          （**只删 stage=pending 的系统行**，绝不触碰正常会话——2026-11-29
+          讨论稿红线：不自动清理用户数据）。
+
+        返回修复/清理的行数。调用点：:meth:`fork_session` 入口顺手自愈；
+        不挂后台任务。
+        """
+        import time as _time
+
+        from agentnodes.kernel.session.db import _get_db
+
+        now = _time.time()
+        with _get_db() as conn:
+            # json_extract 匹配 stage（LIKE 空格模式对 json_remove 的紧凑
+            # 输出不可靠——见 fork_count 的同类修正）。
+            rows = conn.execute(
+                "SELECT id, updated_at, fork_meta_json FROM sessions "
+                "WHERE json_extract(fork_meta_json, '$.stage') = 'pending' "
+                "AND json_extract(fork_meta_json, '$.forked_from') IS NOT NULL",
+            ).fetchall()
+
+        fixed = 0
+        for row in rows:
+            try:
+                meta = json.loads(row["fork_meta_json"] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if meta.get("stage") != "pending":
+                continue
+            try:
+                age = now - float(row["updated_at"] or 0)
+            except (TypeError, ValueError):
+                continue
+            if age < max_age_s:
+                continue
+
+            sid = row["id"]
+            has_events = self.event_bus.last_seq(sid) > 0
+            with _get_db() as conn:
+                if has_events:
+                    # ④ 后崩溃：event_log 已有前缀 → 物化 + 翻正（幂等）。
+                    message_count = self.store.materialize_projection(sid)
+                    conn.execute(
+                        "UPDATE sessions SET "
+                        "message_count = ?, updated_at = ?, "
+                        "fork_meta_json = json_remove(fork_meta_json, '$.stage') "
+                        "WHERE id = ? AND "
+                        "json_extract(fork_meta_json, '$.stage') = 'pending'",
+                        (message_count, _time.time(), sid),
+                    )
+                    conn.commit()
+                    logger.info("[FORK][RECOVER] %s materialized (count=%d)", sid, message_count)
+                else:
+                    # ④ 前/异常孤儿：只删 stage=pending 的系统行。
+                    conn.execute(
+                        "DELETE FROM sessions WHERE id = ? AND "
+                        "json_extract(fork_meta_json, '$.stage') = 'pending'",
+                        (sid,),
+                    )
+                    conn.commit()
+                    logger.info("[FORK][RECOVER] %s orphan removed", sid)
+            fixed += 1
+        return fixed
 
     # ── Legacy chat entry point (compatibility only) ───────────────────
 

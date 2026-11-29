@@ -378,36 +378,39 @@ async def fork_session(session_id: str, body: ForkSessionRequest, request: Reque
     前端在新会话上继续编排（本端点不触发 LLM）。运行中会话 409
     （D3：防止前端对生成中的回合做重试式分叉；快照本身由
     ``copy_prefix`` 锁内保证）。
+
+    方案 B（2026-11-29）：忙碌检查收拢进 service（gateway 透传，检查与
+    复制同层）；两段式 + ``recover_stale_forks`` 惰性自愈见
+    ``fork-atomicity-plan-b-20261129.md``。
     """
     from agentnodes.interfaces.api.authz import enforce_session_owned
     enforce_session_owned(request, session_id)
 
-    # D3：忙碌会话拒绝（Gateway 实时状态 × 存储记录，apps/chat 查询用例）。
+    service = _get_session_service()
+    gateway = _get_gateway()
+
+    # [B1] 忙碌检查构造为 callable 注入 service（L1 可 import apps；kernel
+    # 不行）。检查在 service 内、紧贴复制执行，消除原「router 检查 →
+    # service 复制」两步之间的竞态窗口。
     from agentnodes.apps.chat.attempts_query import query_live_attempts
 
-    live = query_live_attempts(
-        session_id,
-        store=_get_session_service().store,
-        gateway=_get_gateway(),
-    )
-    if any(a.get("status") in ("running", "queued") for a in live):
-        raise HTTPException(
-            status_code=409,
-            detail="会话正在运行，请先停止后再分叉",
-        )
+    def _busy_check() -> None:
+        live = query_live_attempts(session_id, store=service.store, gateway=gateway)
+        if any(a.get("status") in ("running", "queued") for a in live):
+            raise RuntimeError("会话正在运行，请先停止后再分叉")
 
-    service = _get_session_service()
     try:
         result = service.fork_session(
             session_id,
             at_message_id=body.at_message_id,
             boundary=body.boundary,
             at_seq=body.at_seq,
+            busy_check=_busy_check,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:
-        # InMemory 后端（降级模式）无法承载可分叉会话
+        # InMemory 后端（降级模式）无法承载可分叉会话；[B1] 忙碌拒绝
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
