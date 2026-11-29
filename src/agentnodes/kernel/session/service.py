@@ -17,6 +17,7 @@ import logging
 import uuid
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
 from agentnodes.foundation.config import settings as _settings
@@ -232,9 +233,24 @@ class SessionService:
             None,
         )
         if target is None:
-            raise LookupError(
-                f"message {message_id!r} not found in session {session_id!r} "
-                "(no message_received/assistant_message boundary event)"
+            # N7（2026-11-29 真机 F8 联测）：失败回合的助手消息（如 429
+            # 中途失败）只有流式事件、没有 assistant_message 边界——但它在
+            # 投影里是一等消息行，UI 照样提供「从此分叉」。回退：取全事件
+            # 流里**最后一个**携带该 message_id 的事件充当隐式助手边界
+            # （该消息的终点），解析语义与正常助手消息一致。
+            stream = self.event_bus.replay(session_id, from_seq=0)
+            hits = [
+                ev for ev in stream
+                if ev.data.get("message_id") == message_id
+            ]
+            if not hits:
+                raise LookupError(
+                    f"message {message_id!r} not found in session {session_id!r} "
+                    "(no message_received/assistant_message boundary event)"
+                )
+            last = hits[-1]
+            target = SimpleNamespace(
+                type="assistant_message", seq=last.seq, data=last.data,
             )
         user_starts = [
             ev for ev in boundaries if ev.type == "message_received"
@@ -242,23 +258,31 @@ class SessionService:
         if boundary == "before":
             anchor = target
             if target.type == "assistant_message":
-                # 回合锚点：同 attempt 的用户消息；attempt 缺失或不匹配
-                # （legacy 会话）时退化为该助手事件之前最近的一个回合起点。
+                # 回合锚点：同 attempt 的用户消息。真实会话 message_received
+                # 双发（queued + processing 均带 attempt_id，2026-11-29 F8
+                # 真机 N8）——必须取**首次 emission**（min seq，回合真正
+                # 起点）；取 processing 副本会让 at_seq 落在本回合用户消息
+                # 之后，重试分叉把用户消息复制进去造成重复（fork17 实测）。
                 attempt_id = target.data.get("attempt_id")
-                candidates = [
-                    ev for ev in reversed(user_starts) if ev.seq < target.seq
-                ]
+                preceding = [ev for ev in user_starts if ev.seq < target.seq]
                 anchor = None
                 if attempt_id is not None:
-                    anchor = next(
-                        (
-                            ev for ev in candidates
-                            if ev.data.get("attempt_id") == attempt_id
-                        ),
-                        None,
-                    )
-                if anchor is None and candidates:
-                    anchor = candidates[0]
+                    matches = [
+                        ev for ev in preceding
+                        if ev.data.get("attempt_id") == attempt_id
+                    ]
+                    if matches:
+                        anchor = matches[0]  # ascending replay → 首次 emission
+                if anchor is None and preceding:
+                    # legacy 回退（attempt 缺失/不匹配）：最近回合的首次
+                    # emission——按 message_id 去重后取最后一个回合起点。
+                    seen: set[str] = set()
+                    turn_starts = [
+                        ev for ev in preceding
+                        if ev.data.get("message_id") not in seen
+                        and not seen.add(ev.data.get("message_id"))
+                    ]
+                    anchor = turn_starts[-1] if turn_starts else None
                 if anchor is None:
                     raise ValueError(
                         f"assistant message {message_id!r} has no preceding user turn"
@@ -362,6 +386,13 @@ class SessionService:
             prefix = self.event_bus.replay(session_id, from_seq=0, limit=at_seq)
             seq_map = {ev.seq: rank for rank, ev in enumerate(prefix, start=1)}
             self.event_bus.remap_compact_markers(new_sid, seq_map)
+
+        # [F8-P0] 身份重映射——复制事件原样携带源 message 身份（message_id /
+        # text_id / call_id 等），而投影物化表以这些 id 为全局主键 UPSERT，
+        # 分叉物化会把源会话的投影行改属到分叉名下（真机实测源消息 10→6→2，
+        # event_log 完好）。与 D4 同型：只改写分叉副本的事件数据，源零接触。
+        if copied > 0:
+            self.event_bus.remap_message_identity(new_sid)
 
         # 新会话行：先建行（messages FK 指向 sessions），物化后回填计数。
         # [B2] stage=pending：④ 到 ⑥ 成功点之间崩溃 → 残留行由

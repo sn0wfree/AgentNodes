@@ -99,3 +99,69 @@ fork_meta_json.stage:
 - 不合并 `PlatformStore` 与 `kernel/session/db.py` 两套连接/锁（存储层不变量）；
 - 不加后台定时任务（惰性清理只在 fork 入口触发）；
 - 不删任何非 `stage=pending` 的数据。
+
+## 6. F8 真机验收发现的 P0 与实施修订（2026-11-29）
+
+### 6.1 事故：分叉物化把源会话投影行改属到分叉名下
+
+F8 真机联测（API 直打 `POST /api/chat/session/{id}/fork`，源会话
+`748e50ba`，10 消息 / 326 事件）发现：每次分叉后**源会话的
+`GET /messages` 逐步变少**（10→6→2），而 `event_log` 完好（仅追加
+`fork.created` 审计）。
+
+根因链（实读确认）：
+
+1. `copy_prefix` 原样复制事件数据——复制事件携带**与源相同的
+   `message_id` / `user_message_id` / `text_id` / `call_id` / part id**；
+2. `materialize_projection(new_sid)` 投影复制事件 → `ProjectedMessage.id`
+   即源消息 id → `flush` 以这些 id 做**全局主键** UPSERT
+   （`messages` 用 `ON CONFLICT(id) DO UPDATE SET session_id=...`、
+   `message_parts` 用 `INSERT OR REPLACE`）→ **源会话的投影行被改属到
+   分叉名下**（`GET /api/chat/session/{id}/messages` 直读 `messages` 表）；
+3. 每次分叉偷走其前缀覆盖的行 → 源投影按分叉前缀阶梯缩短（10→6→2 与
+   各次分叉的 `at_seq` 精确吻合）。
+
+既有 51 个 fork 测试未拦截：契约/单测只断言分叉侧产物，未在物化后复读
+源侧投影行归属。
+
+### 6.2 修复：fork 身份重映射（`EventStore.remap_message_identity`）
+
+与 D4 compact 重映射同型——**只改写分叉副本的事件数据，源零接触**：
+
+- `fork_session` 在 `copy_prefix`（+ 可能的 compact marker 重映射）之后、
+  建行/物化之前调用 `self.event_bus.remap_message_identity(new_sid)`；
+- 方法语义：收集本会话（分叉副本）全部事件数据中的身份值 → 每个旧值
+  派生新 uuid4 → 递归改写事件 `data`（仅命中身份键 `_IDENTITY_KEYS` =
+  `message_id` / `user_message_id` / `text_id` / `call_id` /
+  `compaction_id` / `id` 且值在映射内的字符串）；
+- 映射分叉内全局一致：`tool_result` 仍命中重映射后的 `tool_call`，
+  `compact.ended` 嵌套 `messages` 列表一并改写；
+- 事件行 `id` / `seq` / `type` 不变（SSE 语义、`Last-Event-ID` 游标、
+  既有事件 id 去重不受影响）。
+
+### 6.3 新契约与遗留影响
+
+- **分叉会话的消息身份是分叉私有 id**（与源零交集）——前端按会话内
+  消息 id 操作（编辑/分叉边界解析都面向所在会话），行为不变；
+- `session.created` 事件 `data.session_id` 保留源会话 id（历史事实，
+  投影不读它，不重映射）；
+- 修复**之前**创建的分叉（含本轮联测产生的测试分叉）其复制事件仍携带
+  旧 id——由一次性修复脚本补跑 remap + 物化 + 计数回填解决（真机实测：
+  11 个分叉行重映射 12–22 个 id，源会话恢复 10 条，跨会话共享消息 id =
+  0），不写进产品代码路径；
+- 回归测试 `tests/test_fork_identity_isolation.py`（14 例）：源投影行
+  零变化（真机 10→2 的精确回归）、双分叉隔离、id 零交集、身份键集覆盖
+  （真机键审计驱动扩至 8 键：message_id / user_message_id /
+  assistant_message_id / boundary_message_id / text_id / call_id /
+  compaction_id / id）与嵌套列表穿透、tool 链一致性、事件行身份不变、
+  空会话零改写、N7 失败回合可分叉 4 例、N8 双发锚点 3 例。
+
+### 6.4 同批连带修复（F8 验收发现，细节见 a0 取证文档 §8）
+
+- **N7**：失败回合助手消息无边界事件 → 分叉 404；`resolve_fork_boundary`
+  增加隐式边界回退（全事件流最后一个携带该 message_id 的事件）；
+- **N8**：`message_received` 双发（queued + processing 均带 attempt_id）
+  下，助手消息 before 回溯的 `reversed` 扫描取到 processing 副本当锚点 →
+  at_seq 落在本回合用户消息之后 → 重试分叉复制用户消息（fork17 实测
+  「收到」×2）；改为按 attempt_id 匹配后取 min seq，legacy 回退同步取
+  最近回合首次 emission。修复后 fork18 at_seq=262、用户消息恰 1 条。

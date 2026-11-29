@@ -36,6 +36,49 @@ logger = logging.getLogger(__name__)
 #: 「实时新事件」——error 回放不弹 toast，实时错误照常提示。
 REPLAY_DONE_TYPE = "replay.done"
 
+#: 事件数据里「消息身份」字段全集（fork 身份重映射用，2026-11-29 F8-P0）。
+#: - message_id / user_message_id：消息行身份（messages 表全局主键）；
+#: - assistant_message_id：message_received 携带的配对助手消息 id
+#:   （双 ID 修正的伴生字段，2026-11-29 真机键审计发现）；
+#: - boundary_message_id：fork.created / fork_meta 引用的边界消息 id；
+#: - text_id：text part 身份（message_parts 全局主键）；
+#: - call_id / id：tool_call/tool_result 及 html/chart 等 part 身份；
+#: - compaction_id：compact 标记身份。
+#: 改写仅在「值 ∈ 收集到的身份值映射」时发生，不会误伤同名键的其他语义。
+_IDENTITY_KEYS = frozenset({
+    "message_id", "user_message_id", "assistant_message_id",
+    "boundary_message_id", "text_id", "call_id", "compaction_id", "id",
+})
+
+
+def _walk_identity_values(node: Any, out: set) -> None:
+    """递归收集身份字段的字符串值（dict/list 容器穿透，含嵌套）。"""
+    if isinstance(node, dict):
+        for key, val in node.items():
+            if key in _IDENTITY_KEYS and isinstance(val, str):
+                out.add(val)
+            else:
+                _walk_identity_values(val, out)
+    elif isinstance(node, list):
+        for item in node:
+            _walk_identity_values(item, out)
+
+
+def _apply_identity_map(node: Any, mapping: dict) -> Any:
+    """按映射递归改写身份值；未命中的键值原样保留（容器重建）。"""
+    if isinstance(node, dict):
+        return {
+            key: (
+                mapping[val]
+                if key in _IDENTITY_KEYS and isinstance(val, str) and val in mapping
+                else _apply_identity_map(val, mapping)
+            )
+            for key, val in node.items()
+        }
+    if isinstance(node, list):
+        return [_apply_identity_map(item, mapping) for item in node]
+    return node
+
 
 # ── EventStore ──────────────────────────────────────────────────────
 
@@ -543,6 +586,59 @@ class EventStore:
             ):
                 rewritten += 1
         return rewritten
+
+    def remap_message_identity(self, session_id: str) -> dict[str, str]:
+        """fork 身份重映射：复制事件的 message 身份改写为分叉私有 id。
+
+        背景（2026-11-29 F8 真机联测发现的 P0）：``copy_prefix`` 原样复制
+        事件数据，其中 message_id / user_message_id / text_id / call_id 等
+        身份值与源会话相同；而 messages / message_parts 物化表以这些 id 为
+        **全局主键** UPSERT（``ON CONFLICT(id) DO UPDATE`` /
+        ``INSERT OR REPLACE``）——分叉 ``materialize_projection`` 时会把源
+        会话的投影行改属到分叉名下（真机实测源会话消息 10→6→2，
+        event_log 本身完好）。
+
+        语义：收集本会话全部事件数据中的身份值 → 每个旧值派生一个新的
+        uuid4 → 递归改写事件 data（仅命中 :data:`_IDENTITY_KEYS` 且值在
+        映射内的字符串）。事件行 id / seq / type 不变；源会话零接触。
+        映射分叉内全局一致——tool_result 仍命中重映射后的 tool_call，
+        compact.ended 嵌套 messages 列表一并改写。
+
+        Returns:
+            旧→新 id 映射（日志与测试用）；无身份值或 InMemory 后端返回 {}。
+            由 ``fork_session`` 在复制后调用**一次**——重复调用会把已重映射
+            的 id 再次替换（数据仍自洽，但 id 会变，无调用方这样做）。
+        """
+        if isinstance(self._backend, InMemoryStore):
+            return {}
+        rows = self._ps.replay_rows(session_id, from_seq=0)
+        values: set[str] = set()
+        parsed: list[tuple[str, dict]] = []
+        for row in rows:
+            try:
+                data = json.loads(row["data_json"])
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if isinstance(data, dict):
+                parsed.append((row["id"], data))
+                _walk_identity_values(data, values)
+        mapping = {old: str(uuid.uuid4()) for old in sorted(values)}
+        if not mapping:
+            return {}
+        rewritten = 0
+        for event_id, data in parsed:
+            new_data = _apply_identity_map(data, mapping)
+            if self._ps.update_event_data(
+                session_id,
+                event_id,
+                json.dumps(new_data, ensure_ascii=False, default=str),
+            ):
+                rewritten += 1
+        logger.info(
+            "[FORK][IDENTITY] %s remapped %d ids across %d events",
+            session_id, len(mapping), rewritten,
+        )
+        return mapping
 
     def count(self, session_id: str | None = None) -> int:
         """Total events (optionally filtered by session)."""
