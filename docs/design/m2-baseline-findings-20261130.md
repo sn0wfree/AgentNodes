@@ -207,3 +207,23 @@ reload 分支 `:127` 调用）。开发态 reload 与任何 factory 直启都踩
 - **D1 的选项 a（可信自托管）更有依据**：definitions 团队资产语义、
   goal 显式逃生门都是该形态下的自洽设计。
 - 其余裁决项（D2/D3/D4）不变。
+
+## 7. 用户裁决（2026-11-30 · 本节覆盖 §4/§5 的选项与建议）
+
+| # | 事项 | **裁决** | 对实施的影响 |
+|---|---|---|---|
+| D1 | 隔离威胁模型 | **a. 可信自托管** | G4 shell 沙箱 / G5 隔离 worker / G6 网络限制**移出 M2**，以部署文档披露代替；另立项（Windows 无原生沙箱，成本更高）。与业界 self-hosted 默认形态一致 |
+| D2 | legacy 双轨处置 | **b. 另立清理批删除** | `send_message` / `_session_queues` / 旧超时实现不冻结、不修齐——单独立清理批删除（可与 C901 待删事件桥合并）；M2-A/B 只改 gateway 生产侧，不碰将删代码 |
+| D3 | 审批持久化 | **a. 完整落 DB** | pending 请求与历史全部落 SQLite，支持跨重启恢复审批——自研路线、无业界先例（调研已披露），用户明确接受；M2-C 按完整版实施（非缩编版） |
+| D4 | kernel 层 user_id 纵深 | **a. 只修实际缺口** | 收口 G2 kill-switch、G11 schedule workspace、G9 plan 禁 shell；authz 的 4 个特例 wrapper 仅审计记录不改动 |
+
+**D5 批次切分（按裁决重排，取代 §5 建议表）**：
+
+| 批 | 内容 | 量 |
+|---|---|---|
+| **M2-A 快修包**（6 项，全 S） | A3-G2（扩大版：lifespan + CLI --reload 统一挂 consumer，幂等）；A3-G1 僵尸行启动收敛为 interrupted；G2 kill-switch 收紧（仅 canonical 变量、启动日志明示）；G9 gateway 路径 plan 禁 shell 开关位；A3-G8 工具拒绝专用事件；G11 schedule workspace 路径校验 | ~6 项 |
+| **M2-B 取消语义**（M） | 取消传播到审批等待 + `_pending` 清理 + 审批 future×consumer 线程真机验证；排队消息逐条取消降为 P2 可选（CLI 特性、服务端少见） | 1-2 项 |
+| **M2-C 审批完整持久化**（M） | pending 请求 + 审批历史落 SQLite、重启恢复、SSE 重放审批态（按 D3=a 完整版） | 1 项 |
+| **M2-D 凭据**（M） | token 吊销/刷新（G8）——按 D4=a 不做 kernel 纵深 | 1 项 |
+| **清理批**（另立，与 M2 并行不混批） | 删除 legacy `send_message` / `_session_queues` / 旧超时路径（D2=b），可并 C901 待删事件桥 | L |
+| **另立项**（D1=a） | G4 shell 沙箱、G5 隔离 worker 接生产、G6 网络限制、A3-G3 持久化队列——部署文档披露 + 后续专项 | L×3 + L |
