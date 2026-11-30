@@ -149,3 +149,61 @@
 | **M2-C 审批持久化**（M，视 D3） | pending/历史落 DB、重启恢复、SSE 重放审批态 | 1 项 |
 | **M2-D 凭据与纵深**（M，视 D4） | token 吊销/刷新；（若 D4=b）kernel user_id 纵深另批 | 1-2 项 |
 | **另立项**（视 D1） | G4 shell 沙箱、G5 隔离 worker 接生产、G6 网络限制、A3-G3 持久化队列、A3-G9 双轨清理 | L×4 + M |
+
+## 6. 复核记录（2026-11-30 · 承重项逐条实读验证）
+
+对两路 agent 报告的全部承重结论做独立实读复核。**11 项确认、2 项修正、
+1 项范围扩大**——以下为对 §1-§5 的勘误与再定性：
+
+### 6.1 确认项（file:line 复核一致）
+
+- A3-G1 僵尸行：`apps/chat/attempts_query.py:69-73` 注释自认「僵尸行…不得
+  当作活跃返回」——查询侧显示过滤、行永不收敛 ✓
+- A3-G4 取消不逐条：`gateway.py:362-382` cancel_session 仅 `mailbox.pause()`
+  + `_cancel_active_run`，无排队项移除原语、无终态落表 ✓
+- G2 goal kill-switch：`goal.py:30-35` 三个环境变量旁路 ✓（注意：**默认
+  全部强制**，需显式设 0 才关闭——是「显式逃生门」而非默认漏洞）
+- G4 shell：`kernel/agent/builtin_tools/shell_tools.py:127` `shell=True`、
+  `:26-33` 六条黑名单、timeout clamp 1..120、cwd=workspace ✓
+- G3 审批内存态：`approvals.py:99` `_pending` dict、`:101` history list、
+  `:162-170` 300s 超时 → 自动 DENY(permanent=False) ✓
+- G7 kernel 不感知用户：`authz.py:32-35` 直连 kernel `_get_db`，user_id
+  仅 L1 门禁 ✓（缓解注记：docstring 载明 21 个调用点已收拢为单一 helper
+  ——风险从「每端点实现漂移」降为「调用点遗漏」）
+- Plan 白名单 10 工具 `loop_events.py:233-245`、policy 层 plan 恒禁 shell
+  `apps/chat/policy.py:25,37`（SHELL_BLOCKED_MODES）✓
+- legacy `send_message` 零生产调用（全 src 仅定义处 1 个命中）✓
+- `event_schema.py:172` 注释自认 session_key/run_id 恒 NULL ✓
+- 协作式取消：`graph_engine.py:303` 节点边界查 cancel_scope ✓
+
+### 6.2 修正项
+
+| # | 原结论 | 复核后 |
+|---|---|---|
+| **G1** | 「workflow definitions 写端点无归属隔离，任何登录用户可删/改他人定义——高危」 | **降级为设计使然**：DELETE 端点 `workflow.py:567-585` 有 `_verify_admin(x_admin_token)` 保护（P5-5③ 裁决：definitions=团队资产，读共享、破坏性写需 admin token）；create/copy 无归属同为注释载明的设计。**多租户威胁模型下才成缺口**——从 M2-A 快修包移除，改为 D1=b 时的可选项（definitions 按 user_id 命名空间化） |
+| G4 路径 | `apps/builtin_tools/shell_tools.py` | 实际在 `kernel/agent/builtin_tools/shell_tools.py`（文档勘误） |
+
+### 6.3 范围扩大
+
+**A3-G2**：不止「uvicorn 直启」——CLI serve 的 **--reload 分支
+（`server.py:102-118`）同样不调用 `_start_gateway_consumer()`**（仅非
+reload 分支 `:127` 调用）。开发态 reload 与任何 factory 直启都踩坑。
+修法不变（lifespan 或 create_app 统一挂钩），仍 S 级，且必要性更强。
+（当前真机后端 = CLI serve 非 reload → consumer 在跑，F8 实测消息可执行
+与此吻合。）
+
+### 6.4 复核新增观察
+
+- `authz.py:20-31` docstring 载明 4 个**本地特例 wrapper**（goal 旁路 /
+  chat study-404 重建 / permission 条件检查 / workflow live-runner 短路）
+  有意绕过公共 helper——这 4 个 wrapper 是 G7 类遗漏风险的实际落点，
+  M2-D（若做纵深）应逐个审计；其中 goal 旁路即 G2。
+
+### 6.5 对裁决建议的修订
+
+- **D5 M2-A 快修包由 7 项修订为 6 项**：A3-G2（扩大版）、A3-G1、G2
+  （重定性：默认强制，收紧为「仅 canonical 变量可关 + 启动日志明示」）、
+  G9、A3-G8、G11。G1 移出（降级）。
+- **D1 的选项 a（可信自托管）更有依据**：definitions 团队资产语义、
+  goal 显式逃生门都是该形态下的自洽设计。
+- 其余裁决项（D2/D3/D4）不变。
