@@ -17,14 +17,19 @@ lifespan（:77-125）无 consumer 挂钩。`start_consumer`（gateway.py:632-657
 
 **改法**：
 
-1. 把 recover / 指纹 / start 的启动逻辑收拢为一个可复用函数（可放
-   `interfaces/api/composition.py` 或 app.py 内），在 `create_app` 的 lifespan
-   启动段调用；`finally` 中补 `stop_consumer()`；
+1. 把 recover / 指纹 / start 的启动逻辑收拢为 `_start_gateway_consumer()`
+   等 4 个 helper（app.py 模块级，降低 `create_app` 复杂度），在 `create_app`
+   的 lifespan 启动段调用；`finally` 中补 `_shutdown_gateway_consumer()`；
 2. `create_app` 新增 `start_gateway_consumer: bool = False` 参数（显式
-   opt-in）——CLI 两分支通过 factory kwargs 显式传 True（reload 分支用
-   `uvicorn.run(..., extra_kwargs/…)` 或等价方式注入；若 factory 无法传参，
-   改为 env 显式开关 `AGENTNODES_START_GATEWAY_CONSUMER=1` 由 CLI 两分支设置，
-   默认关——判据只用显式开关，不探测 pytest）；
+   opt-in）——CLI 两分支通过参数/partial 显式传 True：非 reload 直接给
+   `create_app(start_gateway_consumer=True)`；reload 分支把
+   `functools.partial(create_app, start_gateway_consumer=True)` 作为 factory
+   传给 uvicorn（uvicorn 支持 callable factory）。
+   **实施修订（真机踩坑）**：原方案曾用 env 开关 `AGENTNODES_START_GATEWAY_CONSUMER`，
+   但 CLI 测试里 `os.environ[...] = "1"` 是**直接赋值**，monkeypatch 无法自动
+   还原 → 污染后续 P51/r2 测试的 `create_app()`，导致真实 consumer 抢先构造
+   gateway 单例、FakeClient 注入失败（P51 8 例 + r2 1 例全量失败）。
+   改为纯显式参数后彻底消除全局状态；不探测 pytest、不读 env；
 3. 删除 CLI :127/:173 两处旧调用，避免双重语义；保留日志
    `[STARTUP] gateway consumer started`。
 
@@ -46,7 +51,10 @@ lifespan（:77-125）无 consumer 挂钩。`start_consumer`（gateway.py:632-657
 - 在 lifespan 启动段（与项 1 同处，顺序：先收敛再起 consumer）执行
   `UPDATE attempts SET status='failed', error='interrupted by restart',
   completed_at=<now> WHERE status IN ('pending','running')`；
-- 连接复用 `kernel/session/db.py:_get_db()` / `_ensure_schema(conn)`；
+- 连接**不用** `_get_db()` 的 thread-local 长连接——lifespan 跑在事件循环线程，
+  该缓存连接会长期持有写锁，测试/多工作区下别的线程 INSERT 直接
+  `database is locked`（真机教训：全量 18 例 search_like + 8 例 P51 被此击垮）。
+  改为函数内 `sqlite3.connect(...timeout=10)` 自管短连接、用完即关；
 - 记录收敛行数到启动日志；`eligible` 判定只认 STATUS 列文本，不依赖 DB CHECK。
 
 **验收**：构造 pending/running 行 → 重启 create_app → 行变 failed 且
@@ -103,10 +111,13 @@ apps（层矩阵会拦），常量从 `kernel/session/loop_events.py` 取。
 **改法**：
 
 - `EventType` 增 `TOOL_DENIED = "tool.denied"`；
-- 在**有 session 上下文的层** emit：首选 `composition.py` 的 permission
-  回调（:178-205，同款 on_request 钩子）已能感知拒绝 decision——在
-  decision=DENY/ASK-timeout 时经 event_bus emit（带 tool_name / reason /
-  attempt_id），复用现有 SSE fanout；
+- **实施修订（实读发现）**：原方案首选 composition.py 的 permission 回调，
+  但 evaluator 的 `on_decision` dict **不带 session_id / tool_call_id**，且
+  `rule` 字段是字符串而非 dict——无法在 L1 组装带归属的事件。改为在
+  `kernel/agent/tools/core.py` 的两处 DENY 分支（ainvoke 异步 :698、
+  invoke_sync 同步 :795）直接 emit：那里有 `ctx.session_id` / `ctx.message_id`
+  / 工具名 / target / 规则，复用既有 `ctx.emit_event`（display tools 同款 SSE
+  出口），层内合规、zero cross-layer injection；
 - 投影不挂 handler（纯观测事件，不影响消息状态）；
 - 前端接线**仅列出不改**：`sse.ts` / `chat.ts` 若要显示拒绝提示，另批做。
 
@@ -123,14 +134,21 @@ apps（层矩阵会拦），常量从 `kernel/session/loop_events.py` 取。
 
 **改法**：
 
-- create 时取已 resolve 的 workspace 根，`target = Path(req.workspace_path).resolve()`，
-  要求 `target.is_relative_to(root)` 且是目录，否则 400（错误文案明示根）；
-- executor 派发前复用同一判据做纵深防御（即使 DB 被手工改坏也不执行）；
-- 复用现有 `PathWhitelist` 而非新写路径逻辑；调用方在 L1/L2，层向合规。
+- create 时经 `foundation/utils/path_scope.resolve_workspace()` 校验：
+  必须存在且是目录、不得是盘符/卷根或用户主目录根，否则 400；
+- executor 派发前后复用同一判据做纵深防御（即使 DB 被手工改坏也不执行）；
+- **实施修订（实跑发现）**：原方案写的是「必须位于 settings 工作区根内」，
+  但 `workspace_path` 的设计本就是**显式覆盖**默认工作区（多工作区部署 +
+  既有 23 例契约测试用 tmp_path 覆盖），强制 containment 会把合法用法
+  全部打断。D1=可信自托管下，威胁目标是防误配/宿主敏感根，而非锁死目录，
+  故改为上述 2 条判据；错误信息保留 `workspace_path` 字样兼容既有断言。
+- 判据放在 L4 foundation 新模块（L1 router 与 L2 executor 双向合规），
+  不复用 `PathWhitelist`——后者约束的是工作区内的相对 write/read roots，
+  与本项「外部传入的 workspace 根」互补而非同类。
 
-**验收**：workspace_path 指向根外/文件/不存在 → 400 且无 job 落库；
-正常路径行为零变化（`tests/test_api_schedule_router.py`、
-`tests/test_scheduled_executor.py`）。
+**验收**：workspace_path 指向不存在/文件/卷根/主目录根 → 400 且无 job 落库；
+正常路径（含显式覆盖工作区的 tmp_path）行为零变化
+（`tests/test_api_schedule_router.py`、`tests/test_scheduled_executor.py`）。
 
 ## 7. 实施顺序与批次
 
@@ -144,7 +162,25 @@ apps（层矩阵会拦），常量从 `kernel/session/loop_events.py` 取。
 6 项可一批提交（全 S 级、同主题 M2-A）或拆 2 批（1+2 一批、3-6 一批），
 视测试时长决定——默认一批。
 
-## 8. 不做（裁决边界）
+## 8. 部署披露（D1=a 可信自托管）
+
+按 D1 裁决，以下限制**以部署文档披露代替沙箱建设**——本仓库不承诺
+OS 级隔离；使用者应只在可信内网/单机环境授予 shell 与网络工具权限：
+
+- `shell` 工具以 `subprocess.run(shell=True, cwd=workspace)` 执行（六条
+  字符串黑名单仅挡明显破坏命令）——**opt-in 后等同主机级执行**，不是
+  安全边界；
+- `webfetch` 无 SSRF/host 白名单，`StaticSandbox.allow_network` 是 stub；
+- 隔离 worker 未接生产（POSIX 禁用）；
+- 多用户隔离 = 应用层 RBAC + owner 过滤，**无 OS 级 per-user 隔离**；
+- 关闭 goal IDOR 校验需显式设置 canonical `AGENTNODES_ENFORCE_STUDY_IDOR=0`，
+  仅限可信内网排障，旧名已忽略。
+
+（业界依据：Claude Code 官方明确「权限规则不是安全边界」；三大
+self-hosted 平台均为应用层 RBAC；Windows 原生沙箱生态缺失——见
+[m2-industry-practices-20261130.md](./m2-industry-practices-20261130.md)。）
+
+## 9. 不做（裁决边界）
 
 - 不做 shell 沙箱 / 隔离 worker / 网络限制（D1=a，另立项）；
 - 不碰 legacy `send_message` / `_session_queues` / 旧超时（D2=b，另批删除）；

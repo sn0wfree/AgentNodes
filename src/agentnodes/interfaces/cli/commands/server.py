@@ -99,6 +99,8 @@ def cmd_webui_serve(args) -> int:
     # in-process branch so the whole server process shares one ledger.
     if getattr(args, "goal_db", None):
         os.environ["AGENTNODES_GOAL_DB_PATH"] = args.goal_db
+    # M2-A / A3-G2：consumer 启动权收归 create_app 的 lifespan，显式参数传入
+    # （不用 env——直接赋值 os.environ 会污染后续 create_app 测试的真机踩坑）。
     if getattr(args, "reload", False):
         # Push CLI args into env so create_app() picks them up on each reload.
         # **批 E-2**：写规范名——读取层只认 canonical（写旧名会被静默忽略，
@@ -109,8 +111,10 @@ def cmd_webui_serve(args) -> int:
         if static_dir:
             os.environ["AGENTNODES_STATIC_DIR"] = str(Path(static_dir).resolve())
 
+        from functools import partial
+
         uvicorn.run(
-            "agentnodes.interfaces.api.app:create_app",
+            partial(create_app, start_gateway_consumer=True),
             factory=True,
             host=args.host,
             port=args.port,
@@ -123,13 +127,9 @@ def cmd_webui_serve(args) -> int:
             hypotheses_path=getattr(args, "hypotheses_path", None),
             static_dir=static_dir,
             cors_origins=env_config.get("cors_origins"),
+            start_gateway_consumer=True,
         )
-        gw = _start_gateway_consumer()
-        try:
-            uvicorn.run(app, host=args.host, port=args.port)
-        finally:
-            if gw is not None:
-                gw.stop_consumer()
+        uvicorn.run(app, host=args.host, port=args.port)
 
     return 0
 
@@ -157,8 +157,10 @@ def cmd_api_serve(args) -> int:
         if getattr(args, "hypotheses_path", None):
             os.environ["AGENTNODES_HYPOTHESES_PATH"] = args.hypotheses_path
 
+        from functools import partial
+
         uvicorn.run(
-            "agentnodes.interfaces.api.app:create_app",
+            partial(create_app, start_gateway_consumer=True),
             factory=True,
             host=args.host,
             port=args.port,
@@ -169,13 +171,9 @@ def cmd_api_serve(args) -> int:
             workspace_path=workspace if workspace.exists() else None,
             goal_db_path=getattr(args, "goal_db", None),
             hypotheses_path=getattr(args, "hypotheses_path", None),
+            start_gateway_consumer=True,
         )
-        gw = _start_gateway_consumer()
-        try:
-            uvicorn.run(app, host=args.host, port=args.port)
-        finally:
-            if gw is not None:
-                gw.stop_consumer()
+        uvicorn.run(app, host=args.host, port=args.port)
 
     return 0
 

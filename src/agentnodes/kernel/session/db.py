@@ -24,6 +24,7 @@ import logging
 import re
 import sqlite3
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -641,6 +642,41 @@ def _get_db_at(db_path: Path | str) -> sqlite3.Connection:
         conn.commit()
         cache[db_path] = conn
     return conn
+
+
+def recover_unfinished_attempts(conn: sqlite3.Connection | None = None) -> int:
+    """启动时把遗留的非终态 attempt 收敛为 failed（M2-A / A3-G1，2026-11-30）。
+
+    进程重启后 attempts 表里 pending/running 行的执行上下文（asyncio task /
+    Gateway mailbox）已丢失——查询侧虽然会按 ``gateway.attempt_state()`` 丢弃
+    僵尸行（``apps/chat/attempts_query.py``），但行本身永不收敛，终态不可信、
+    审计脏数据。业界服务端平台的重启基准就是「标记中断 + 用户手动 resume」
+    （见 docs/design/m2-industry-practices-20261130.md 轴 4）。
+
+    复用 ``AttemptStatus.FAILED`` 枚举（**不新增 INTERRUPTED**）——避免
+    DDL / 枚举严格解析 / 前端三态映射三处联动。error 字段明示原因，
+    completed_at 填收敛时间。由 app lifespan 在启动段调用一次，幂等：
+    只 UPDATE 仍处于 pending/running 的行，重复调用返回 0。
+    """
+    # 自管短连接、用完即关：lifespan 跑在事件循环线程，thread-local 缓存的
+    # 连接可能长期持有（写锁）——测试/多工作区下会在别的线程 INSERT 撞锁。
+    own = conn is None
+    if own:
+        conn = sqlite3.connect(str(_get_db_path()), timeout=10.0)
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        cur = conn.execute(
+            "UPDATE attempts SET status = 'failed', "
+            "error = 'interrupted by restart', completed_at = ? "
+            "WHERE status IN ('pending', 'running')",
+            (now,),
+        )
+        if cur.rowcount:
+            conn.commit()
+        return cur.rowcount
+    finally:
+        if own:
+            conn.close()
 
 
 def _row_to_session(row: sqlite3.Row) -> dict:

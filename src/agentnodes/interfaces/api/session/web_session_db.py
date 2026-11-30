@@ -35,6 +35,7 @@ from agentnodes.kernel.session.db import (  # noqa: F401
     _validate_identifier,
     ensure_session_row,
     logger,
+    recover_unfinished_attempts,
 )
 
 __all__ = [
@@ -56,4 +57,5 @@ __all__ = [
     "_validate_identifier",
     "ensure_session_row",
     "logger",
+    "recover_unfinished_attempts",
 ]

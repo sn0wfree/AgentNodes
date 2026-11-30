@@ -22,7 +22,7 @@ CLI / MCP / TUI / web 四通道共用同一套会话能力。
 from __future__ import annotations
 
 from agentnodes.kernel.session.backfill_event_log import backfill_event_log
-from agentnodes.kernel.session.db import ensure_session_row
+from agentnodes.kernel.session.db import ensure_session_row, recover_unfinished_attempts
 from agentnodes.kernel.session.history_convert import MAX_HISTORY_CHARS
 from agentnodes.kernel.session.models import (
     Attempt,
@@ -94,6 +94,8 @@ __all__ = [
     "backfill_event_log",
     # 批次 B2：会话库（schema / 迁移 / 连接 / 行映射）
     "ensure_session_row",
+    # M2-A / A3-G1：启动时的僵尸 attempt 收敛
+    "recover_unfinished_attempts",
     # 批次 B3：行为簇（service / store / projector / loop_events）
     "SessionService",
     "SessionStore",

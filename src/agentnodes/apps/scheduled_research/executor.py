@@ -25,7 +25,6 @@ import logging
 import subprocess
 import threading
 import time
-from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
 from agentnodes.apps.scheduled_research.cron_parser import next_cron_trigger
@@ -169,15 +168,18 @@ class ScheduledResearchExecutor:
 
     async def _dispatch_async(self, job: ScheduledResearchJob) -> None:
         """Dispatch a single job (awaits async dispatch_fn)."""
-        # Pre-check: skip jobs with non-existent workspace (test cleanup, stale jobs)
-        if job.workspace and not Path(job.workspace).exists():
-            logger.warning(
-                "Job %s skipped: workspace not found (%s)",
-                job.id, job.workspace,
-            )
-            self._schedule_next(job)
-            self._store.update(job)
-            return
+        # M2-A / G11：纵深复检——DB 可能被手工改坏，派发前再确认 workspace
+        # 仍在允许的工作区根内（与 L1 create 端点同一判据）。
+        if job.workspace:
+            from agentnodes.foundation.utils.path_scope import resolve_workspace
+
+            try:
+                resolve_workspace(job.workspace)
+            except ValueError as exc:
+                logger.warning("Job %s skipped: %s", job.id, exc)
+                self._schedule_next(job)
+                self._store.update(job)
+                return
 
         self._mark_running(job)
         try:
@@ -199,15 +201,17 @@ class ScheduledResearchExecutor:
 
     def _dispatch(self, job: ScheduledResearchJob) -> Optional[Awaitable[Optional[str]]]:
         """Sync variant of ``_dispatch_async`` — may return an awaitable."""
-        # Pre-check: skip jobs with non-existent workspace
-        if job.workspace and not Path(job.workspace).exists():
-            logger.warning(
-                "Job %s skipped: workspace not found (%s)",
-                job.id, job.workspace,
-            )
-            self._schedule_next(job)
-            self._store.update(job)
-            return None
+        # M2-A / G11：同步派发同样做 workspace containment 复检。
+        if job.workspace:
+            from agentnodes.foundation.utils.path_scope import resolve_workspace
+
+            try:
+                resolve_workspace(job.workspace)
+            except ValueError as exc:
+                logger.warning("Job %s skipped: %s", job.id, exc)
+                self._schedule_next(job)
+                self._store.update(job)
+                return None
 
         self._mark_running(job)
         try:

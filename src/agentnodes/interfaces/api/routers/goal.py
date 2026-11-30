@@ -18,20 +18,13 @@ def _session_owned(request: Request, session_id: str) -> None:
     Reuses web_session's ownership check so goal endpoints scoped to a
     session can't read/mutate another user's goals.
 
-    Two opt-out switches, checked in order:
-
-    1. ``AGENTNODES_ENFORCE_STUDY_IDOR=0`` —— canonical（未设 = 强制校验）；
-    2. ``AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY=0`` —— 旧开关的**规范名**
-       （默认 ``1`` = 开）；历史名 ``SR_ENFORCE_STUDY_IDOR`` 仍生效
-       （见 ``settings.LEGACY_LIVE_ENVS``）。
-
-    两者语义不同（默认值不同），所以不能合并成一个。
+    M2-A / G2（2026-11-30）：**唯一** opt-out =
+    ``AGENTNODES_ENFORCE_STUDY_IDOR=0``（canonical，未设 = 强制校验）。
+    旧的 ``..._LEGACY`` / ``SR_ENFORCE_STUDY_IDOR`` 旁路已删除（复核定性：
+    默认本来就强制，是显式逃生门而非默认漏洞；只保留 canonical 一门，
+    残留旧名由 lifespan 启动时打 warning）。关闭校验仅限可信内网排障。
     """
     if _settings.get_str("AGENTNODES_ENFORCE_STUDY_IDOR").strip() == "0":
-        return
-    if _settings.get_str("AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY") == "0":
-        return
-    if (_settings.get_legacy("SR_ENFORCE_STUDY_IDOR", "") or "") == "0":
         return
     from agentnodes.interfaces.api.authz import enforce_session_owned
     enforce_session_owned(request, session_id)

@@ -20,12 +20,82 @@ from agentnodes.foundation.config import settings as _settings
 logger = logging.getLogger(__name__)
 
 
+def _startup_recover_attempts() -> None:
+    """M2-A / A3-G1：收敛遗留 pending/running attempt 为 failed（幂等）。"""
+    try:
+        from agentnodes.kernel.session.db import recover_unfinished_attempts
+
+        recovered = recover_unfinished_attempts()
+        if recovered:
+            logger.info(
+                "[STARTUP] recovered %d stale attempts → failed (interrupted by restart)",
+                recovered,
+            )
+    except Exception as exc:  # noqa: BLE001 — 收敛失败不阻断启动
+        logger.warning("[STARTUP] attempt recovery failed: %s", exc)
+
+
+def _startup_warn_legacy_goal_env() -> None:
+    """M2-A / G2：残留的 goal IDOR 旧环境变量一次性 warning。"""
+    try:
+        from agentnodes.foundation.config import settings as settings_mod
+
+        stale = [
+            u.old_name
+            for u in settings_mod.legacy_usage()
+            if "ENFORCE_STUDY_IDOR" in u.old_name
+        ]
+        if stale:
+            logger.warning(
+                "[STARTUP] ignored legacy goal IDOR env(s): %s — "
+                "use AGENTNODES_ENFORCE_STUDY_IDOR only",
+                ", ".join(stale),
+            )
+    except Exception as exc:  # noqa: BLE001 — 诊断失败不阻断
+        logger.warning("[STARTUP] goal legacy env audit failed: %s", exc)
+
+
+def _startup_gateway_consumer(*, opt_in: bool) -> bool:
+    """M2-A / A3-G2：lifespan 内启动常驻 consumer；返回是否成功启动。
+
+    判据只有显式 ``opt_in``（CLI 两分支通过参数/partial 传入）——不读 env，
+    避免 CLI 测试遗留的全局 env 污染后续 create_app 的测试（真机踩过）。
+    """
+    if not opt_in:
+        return False
+    try:
+        from agentnodes.interfaces.cli.commands.server import (
+            _start_gateway_consumer,
+        )
+
+        _start_gateway_consumer()
+        logger.info("[STARTUP] gateway consumer started via lifespan")
+        return True
+    except Exception as exc:  # noqa: BLE001 — 失败降级，/chat/send 回落同步
+        logger.warning("[STARTUP] gateway consumer not started: %s", exc)
+        return False
+
+
+def _shutdown_gateway_consumer() -> None:
+    """M2-A / A3-G2：进程退出时停止 lifespan 启动的 consumer。"""
+    try:
+        from agentnodes.kernel.gateway import get_gateway
+
+        stop = getattr(get_gateway(), "stop_consumer", None)
+        if stop:
+            stop()
+        logger.info("[SHUTDOWN] gateway consumer stopped")
+    except Exception as exc:  # noqa: BLE001 — 关闭失败不阻断
+        logger.warning("[SHUTDOWN] gateway consumer stop failed: %s", exc)
+
+
 def create_app(
     workspace_path: Optional[Path] = None,
     goal_db_path: Optional[str] = None,
     hypotheses_path: Optional[str] = None,
     static_dir: Optional[str] = None,
     cors_origins: Optional[list] = None,
+    start_gateway_consumer: bool = False,
 ) -> FastAPI:
     """创建 FastAPI app。
 
@@ -35,6 +105,10 @@ def create_app(
         hypotheses_path: Hypotheses file path.
         static_dir: Static files directory (e.g. `webui/static/`). If exists, will be served at `/`.
         cors_origins: CORS allowed origins (default: `["*"]` for dev).
+        start_gateway_consumer: 显式 opt-in——真实服务入口（CLI serve 的
+            reload / 非 reload 两分支）传 True 以在 lifespan 内启动常驻
+            Gateway consumer；测试与 TestClient 默认 False 不起线程
+            （M2-A / A3-G2，2026-11-30）。判据是显式参数，不探测 pytest。
     """
     # 日志统一入口（docs/guides/logging-unified-entry-design-20261102.md §4.4）：
     # web 面 console → stderr；AGENTNODES_LOG_LEVEL / AGENTNODES_LOG_JSON / AGENTNODES_LOG_FILE
@@ -87,6 +161,13 @@ def create_app(
         """
         logger.info("[STARTUP] SessionService ready (DI container)")
 
+        # M2-A 启动序列：旧环境变量 warning → attempt 收敛 → consumer。
+        _startup_warn_legacy_goal_env()
+        _startup_recover_attempts()
+        consumer_started = _startup_gateway_consumer(
+            opt_in=start_gateway_consumer
+        )
+
         task = asyncio.create_task(_refresh_model_catalog_async())
 
         # Scheduled research daemon: migrate legacy JSON jobs once, then
@@ -112,6 +193,8 @@ def create_app(
         try:
             yield
         finally:
+            if consumer_started:
+                _shutdown_gateway_consumer()
             try:
                 schedule_executor.stop()
                 task.cancel()

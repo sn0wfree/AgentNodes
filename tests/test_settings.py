@@ -169,6 +169,10 @@ def test_no_phantom_declarations():
         # 同上：B2.4 4d 灰度白名单，经 settings.get_str(ISOLATION_TOOLS_ENV)
         # 常量形态读取（kernel/agent/loop/_isolated_exec.py）。
         "AGENTNODES_ISOLATION_TOOLS",
+        # M2-A/G2（2026-11-30）：goal IDOR 旧名已从 goal.py 删除读取，
+        # 声明保留供 legacy_usage() 启动时发现并打 warning（app.py
+        # _startup_warn_legacy_goal_env），属诊断用途的保留声明。
+        "AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY",
     }
     phantom = sorted(set(settings.ENV_TABLE) - used - RESERVED)
     assert not phantom, (

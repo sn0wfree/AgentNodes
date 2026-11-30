@@ -304,10 +304,11 @@ _DECLARED: tuple[Setting, ...] = (
     _s("AGENTNODES_CHAT_WAIT_TIMEOUT", "api", "",
        "chat 等待超时（旧名，秒）"),
     _s("AGENTNODES_ENFORCE_STUDY_IDOR", "api", "",
-       "study IDOR 校验（=0 关闭；新名）"),
+       "study IDOR 校验（=0 关闭；唯一开关，M2-A/G2）"),
+    # M2-A/G2：旧名已不再被 goal.py 读取，但保留声明让 legacy_usage()
+    # 能在启动时发现并打 warning（见 app._startup_warn_legacy_goal_env）。
     _s("AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY", "api", "1",
-       "study IDOR 校验（旧名 SR_ENFORCE_STUDY_IDOR，默认 1=开；"
-       "与上一个语义不同，不能合并）"),
+       "study IDOR 校验旧名（已忽略——请用 AGENTNODES_ENFORCE_STUDY_IDOR）"),
     _s("AGENTNODES_PLATFORM_STORE", "api", "",
        "PlatformStore 开关（0/false 关闭）"),
 

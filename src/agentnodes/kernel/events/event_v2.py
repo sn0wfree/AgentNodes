@@ -114,6 +114,10 @@ class EventType:
     # POST /api/chat/permission/respond which calls gateway.respond().
     PERMISSION_REQUEST = "permission_request"
     PERMISSION_RESULT = "permission_result"
+    # M2-A / A3-G8：工具被拒绝的专用可观测事件（2026-11-30）。
+    # 此前 DENY 只返回 JSON error envelope，SSE 侧无法区分「拒绝」与其他错误。
+    # 纯观测事件——投影不挂 handler，不影响消息状态。
+    TOOL_DENIED = "tool.denied"
 
     # Iteration
     ITER_START = "iter_start"

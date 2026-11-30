@@ -103,12 +103,11 @@ async def schedule_create(req: ScheduleCreateRequest, request: Request):
 
     _require_owner(request, req.session_id)
 
-    from pathlib import Path
-    if not Path(req.workspace_path).exists():
-        raise HTTPException(
-            status_code=400,
-            detail=f"workspace_path does not exist: {req.workspace_path}",
-        )
+    from agentnodes.foundation.utils.path_scope import resolve_workspace
+    try:
+        workspace_path = resolve_workspace(req.workspace_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if not req.cron and not req.interval_seconds:
         raise HTTPException(status_code=400, detail="must set cron or interval_seconds")
@@ -133,7 +132,7 @@ async def schedule_create(req: ScheduleCreateRequest, request: Request):
     config = {k: v for k, v in config.items() if v is not None}
 
     job = ScheduledResearchJob(
-        workspace=req.workspace_path,
+        workspace=str(workspace_path),
         strategy_name=req.strategy_name,
         prompt=req.objective,
         cron=req.cron,

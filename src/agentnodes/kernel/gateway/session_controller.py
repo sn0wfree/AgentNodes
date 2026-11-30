@@ -44,6 +44,22 @@ def _fence_domain(session_key: str) -> str:
     return physical_session_id(session_key)
 
 
+def _restrict_plan_tools(request: Any, allowed: list[str] | None) -> list[str] | None:
+    """M2-A / G9：plan 模式请求级禁 shell（保持 _execute 复杂度不超标）。
+
+    gateway 注册表是进程级单例（无 per-request 视图），evaluator 的 ASK
+    兜底不足以构成纵深防御。layer 纪律：kernel 不得 import apps 的 policy，
+    复用 kernel 本地只读集合（loop_events._PLAN_READONLY_TOOLS）。
+    """
+    if str(request.payload.get("mode") or "") != "plan":
+        return allowed
+    from agentnodes.kernel.session.loop_events import _PLAN_READONLY_TOOLS
+
+    if allowed is None:
+        return list(_PLAN_READONLY_TOOLS)
+    return [name for name in allowed if name in _PLAN_READONLY_TOOLS]
+
+
 @dataclass(frozen=True)
 class RunResult:
     turn_id: str
@@ -339,6 +355,10 @@ class SessionController:
                 [name for name in _allowed_tools if isinstance(name, str)]
                 if isinstance(_allowed_tools, list)
                 else None
+            )
+            # M2-A / G9：plan 模式请求级禁 shell（helper 见模块底部）
+            self._turn_allowed_tools = _restrict_plan_tools(
+                request, self._turn_allowed_tools
             )
             correlation_token = _event_correlation.set(run_meta.get("event_correlation_id"))
             try:

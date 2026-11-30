@@ -696,6 +696,26 @@ class BaseTool(ABC):
         if decision.action == PermissionAction.ALLOW:
             return
         if decision.action == PermissionAction.DENY:
+            # M2-A / A3-G8：拒绝是独立可观测事件——此前只有 JSON error
+            # envelope，SSE 侧无法区分「拒绝」与一般工具错误。ctx.emit_event
+            # 是工具侧既有 SSE 出口（display tools 已用），session_id / 工具
+            # 名 / target / 规则全在本地，无需跨层注入。
+            if getattr(ctx, "emit_event", None) is not None:
+                try:
+                    ctx.emit_event("tool.denied", {
+                        "tool_name": self.name,
+                        "target": decision.target,
+                        "pattern": (
+                            f"{decision.rule.permission}:{decision.rule.pattern}"
+                            if decision.rule is not None else ""
+                        ),
+                        "hard": bool(getattr(decision, "hard", False)),
+                        "reason": getattr(decision, "reason", "") or "",
+                        "session_id": getattr(ctx, "session_id", "") or "",
+                        "message_id": getattr(ctx, "message_id", "") or "",
+                    })
+                except Exception:  # noqa: BLE001 — 事件失败不影响拒绝判定
+                    pass
             err = PermissionDeniedError(
                 f"Permission denied: {self.name} pattern={decision.pattern}",
                 rule=decision.rule,
@@ -773,6 +793,23 @@ class BaseTool(ABC):
         if decision.action == PermissionAction.ALLOW:
             return
         if decision.action == PermissionAction.DENY:
+            # M2-A / A3-G8：同步路径同样发 tool.denied（best effort）。
+            if getattr(ctx, "emit_event", None) is not None:
+                try:
+                    ctx.emit_event("tool.denied", {
+                        "tool_name": self.name,
+                        "target": decision.target,
+                        "pattern": (
+                            f"{decision.rule.permission}:{decision.rule.pattern}"
+                            if decision.rule is not None else ""
+                        ),
+                        "hard": bool(getattr(decision, "hard", False)),
+                        "reason": getattr(decision, "reason", "") or "",
+                        "session_id": getattr(ctx, "session_id", "") or "",
+                        "message_id": getattr(ctx, "message_id", "") or "",
+                    })
+                except Exception:  # noqa: BLE001 — 事件失败不影响拒绝判定
+                    pass
             raise PermissionDeniedError(
                 f"Permission denied: {self.name} pattern={decision.pattern}",
                 rule=decision.rule,
