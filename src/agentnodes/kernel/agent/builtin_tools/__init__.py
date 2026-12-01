@@ -28,7 +28,12 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from agentnodes.kernel.agent.builtin_tools.file_tools import ListFilesTool, ReadFileTool, WriteFileTool
+from agentnodes.kernel.agent.builtin_tools.file_tools import (
+    EditFileTool,
+    ListFilesTool,
+    ReadFileTool,
+    WriteFileTool,
+)
 from agentnodes.kernel.agent.builtin_tools.help_tools import ToolHelpTool
 from agentnodes.kernel.agent.builtin_tools.options_tools import OptionsPricingTool
 from agentnodes.kernel.agent.builtin_tools.workspace_tools import (
@@ -110,6 +115,11 @@ def build_default_registry(workspace: Path | None = None) -> ToolRegistry:
     r.register(ReadFileTool())
     r.register(ListFilesTool())
     r.register(WriteFileTool())
+    # M3-A / D6=a：精确编辑（old/new 唯一匹配替换）
+    r.register(EditFileTool())
+    # M3-A：工作区内容搜索（正则，只读）
+    from agentnodes.kernel.agent.builtin_tools.grep_tools import GrepTool
+    r.register(GrepTool())
     r.register(GitDiffTool())
     r.register(ListHistoryTool())
     r.register(ListSkillsTool())

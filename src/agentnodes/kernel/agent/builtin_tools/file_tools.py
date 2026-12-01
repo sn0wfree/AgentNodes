@@ -1,9 +1,16 @@
-"""文件工具: read_file / list_files / write_file（沙箱 + AST 守卫）。"""
+"""文件工具: read_file / list_files / write_file / edit_file（沙箱 + AST 守卫）。
+
+M3-A（2026-12-01）：read 带行号+大小上限、list 递归+上限、write 原子写+
+写前备份、新增 edit_file 精确编辑工具。
+"""
 
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
+from pathlib import Path
 
+from agentnodes.foundation.utils.io_utils import atomic_write_text
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
 from agentnodes.kernel.agent.sandbox import (
     PathValidationError,
@@ -17,6 +24,40 @@ from agentnodes.kernel.agent.tools.core import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: M3-A：单次 read 的最大字符量（超过即拒，提示分片）。
+MAX_READ_CHARS = 256_000
+#: M3-A：list 单次返回的最大条目数（超出截断并标记）。
+MAX_LIST_ENTRIES = 200
+#: M3-A：write/edit 写前备份目录（工作区内、.agentnodes hard-deny 区）。
+EDIT_BACKUP_DIR = ".agentnodes/edit-backups"
+
+
+def _backup_existing(workspace: Path, resolved: Path) -> Path | None:
+    """M3-A/C：目标已存在时，把原文留档到 edit-backups（返回备份路径）。
+
+    备份是**工具内部系统行为**：`.agentnodes/**` 在工具 hard-deny 区
+    （防 LLM 通过工具读写凭据），但备份必须落在那里才不被工具链触碰——
+    本函数由 write/edit 在服务端调用，不经 PathWhitelist，属受控内部写。
+    文件名 `<UTC 时间戳>__<relpath 转义>`；`/`→`%2F` 保平铺可读。
+    """
+    if not resolved.exists() or not resolved.is_file():
+        return None
+    try:
+        content = resolved.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None  # 不可解码（二进制）不备份——M3-A 范围只覆盖文本
+    rel = resolved.relative_to(workspace).as_posix()
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+    backup = workspace / EDIT_BACKUP_DIR / f"{ts}__{rel.replace('/', '%2F')}"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(backup, content)
+    return backup
+
+
+def _write_atomic(resolved: Path, content: str) -> None:
+    """M3-A：原子写入（temp + os.replace，复用 foundation 实现）。"""
+    atomic_write_text(resolved, content, mode=0o644)
 
 
 
@@ -126,6 +167,18 @@ class ReadFileTool(BaseTool):
                 extra={"resolved_path": str(resolved)},
             )
 
+        # M3-A：先 stat 拒超限（不再整文件读入后才发现过大）。
+        size = resolved.stat().st_size
+        if size > MAX_READ_CHARS:
+            return err_actionable(
+                f"file too large: {size} chars > limit {MAX_READ_CHARS}",
+                received=path,
+                fix="read in slices with offset/limit "
+                    "(e.g. limit=500, offset=0 then offset=500)",
+                tool="read",
+                extra={"size_bytes": size, "max_chars": MAX_READ_CHARS},
+            )
+
         try:
             content = resolved.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -142,16 +195,22 @@ class ReadFileTool(BaseTool):
             )
 
         all_lines = content.splitlines()
+        total = len(all_lines)
         if offset:
             all_lines = all_lines[offset:]
         if limit is not None:
             all_lines = all_lines[: int(limit)]
-        output = "\n".join(all_lines)
+        # M3-A：cat -n 风格行号——LLM 可引用行号配合 edit_file 精确编辑。
+        numbered = [
+            f"{idx:>5}\t{text}"
+            for idx, text in enumerate(all_lines, start=(offset or 0) + 1)
+        ]
+        output = "\n".join(numbered)
 
         return tool_ok({
             "path": str(resolved),
             "content": output,
-            "total_lines": len(content.splitlines()),
+            "total_lines": total,
             "returned_lines": len(all_lines),
         })
 
@@ -202,6 +261,7 @@ class ListFilesTool(BaseTool):
         ctx: ToolContext,
         path: str = ".",
         pattern: str | None = None,
+        recursive: bool = False,
     ) -> str:
         if ctx.workspace is None:
             return err_actionable(
@@ -230,25 +290,29 @@ class ListFilesTool(BaseTool):
                 tool="list",
             )
 
-        entries = []
+        # M3-A：recursive=True 走 rglob（pattern 含 ** 时生效）；
+        # .gitignore 解析首版不做（噪声由 max_entries 截断兜底）。
         if pattern:
-            for p in sorted(target.glob(pattern)):
-                entries.append({
-                    "name": p.name,
-                    "type": "dir" if p.is_dir() else "file",
-                    "size": p.stat().st_size if p.is_file() else None,
-                })
+            it = target.rglob(pattern) if recursive else target.glob(pattern)
         else:
-            for p in sorted(target.iterdir()):
-                entries.append({
-                    "name": p.name,
-                    "type": "dir" if p.is_dir() else "file",
-                    "size": p.stat().st_size if p.is_file() else None,
-                })
+            it = target.rglob("*") if recursive else target.iterdir()
+
+        truncated = False
+        entries: list[dict] = []
+        for p in sorted(it):
+            if len(entries) >= MAX_LIST_ENTRIES:
+                truncated = True
+                break
+            entries.append({
+                "name": str(p.relative_to(target)) if recursive else p.name,
+                "type": "dir" if p.is_dir() else "file",
+                "size": p.stat().st_size if p.is_file() else None,
+            })
         return tool_ok({
             "path": str(target),
             "entries": entries,
             "count": len(entries),
+            "truncated": truncated,
         })
 
 
@@ -355,9 +419,11 @@ class WriteFileTool(BaseTool):
                 tool="write",
             )
 
+                # M3-A：写前备份已存在文件（M3-C 有限回退的基线），再原子写入。
         try:
+            backup = _backup_existing(workspace, resolved)
             resolved.parent.mkdir(parents=True, exist_ok=True)
-            resolved.write_text(content, encoding="utf-8")
+            _write_atomic(resolved, content)
         except OSError as exc:
             return err_actionable(
                 f"write failed: {exc}",
@@ -368,4 +434,170 @@ class WriteFileTool(BaseTool):
         return tool_ok({
             "path": str(resolved),
             "bytes_written": len(content.encode("utf-8")),
+            "backup": str(backup) if backup else None,
+        })
+
+
+# ── 3. EditFileTool（M3-A / D6=a，2026-12-01）───────────────────────
+
+
+class EditFileTool(BaseTool):
+    """精确编辑：old_string → new_string 唯一匹配替换（带备份 + 原子写回）。
+
+    # ── 工具说明书 ──────────────────────────────
+    # 版本: 1.0.0 (M3-A / D6=a)
+    #
+    # ## 用途
+    # 对工作区内已存在的文件做**精确片段替换**（先 read 取行号与原文，
+    # 再用本工具替换片段）——避免 write 整文件覆盖在大文件上丢内容。
+    #
+    # ## 参数
+    # - path: 相对 workspace 的文件路径 (必填, 限写白名单)
+    # - old_string: 要替换的精确原文 (必填, 唯一匹配除非 replace_all)
+    # - new_string: 替换后的新文本 (必填, 可为空串=删除片段)
+    # - replace_all: 替换全部出现 (默认 false=必须唯一匹配)
+    #
+    # ## 示例
+    # {"path": "strategies/m/strategy.py",
+    #  "old_string": "PARAMS = {}", "new_string": "PARAMS = {'n': 20}"}
+    #
+    # ## 边界
+    # 写工具 (effects=fs); .py 走 AST 守卫; 写前自动备份原文;
+    # old_string 不存在/多处出现且未 replace_all → error (actionable)。
+    #
+    # ## 相关工具
+    # read_file (取行号与原文); write_file (整文件覆盖)
+    # ─────────────────────────────────────────────
+    """
+
+    name = "edit"
+    description = (
+        "精确替换文件片段: old_string→new_string (须唯一匹配, 或 "
+        "replace_all=true 全部替换); .py 做 AST 检查; 写前自动备份。"
+    )
+    repeatable = True
+    strict = True
+    category = "文件"
+    effects = frozenset({EFFECT_FS})
+
+    def execute(
+        self,
+        ctx: ToolContext,
+        path: str,
+        old_string: str,
+        new_string: str,
+        replace_all: bool = False,
+    ) -> str:
+        if ctx.workspace is None:
+            return err_actionable(
+                "missing workspace context",
+                fix="AgentLoop 注入 workspace; 直接调用时传 ctx",
+                tool="edit",
+            )
+        workspace = ctx.workspace
+
+        for pname, val in (("path", path), ("old_string", old_string),
+                           ("new_string", new_string)):
+            if not isinstance(val, str) or not val:
+                if not (pname == "new_string" and val == ""):
+                    return err_actionable(
+                        f"missing or invalid '{pname}'",
+                        received=type(val).__name__,
+                        expected="non-empty string "
+                                 "(new_string may be empty = delete snippet)",
+                        tool="edit",
+                    )
+
+        # AST guard for .py files (same as write)
+        if path.endswith(".py"):
+            wl_probe = PathWhitelist(
+                workspace=workspace,
+                write_roots=ctx.write_roots,
+                read_roots=ctx.read_roots,
+            )
+            try:
+                _probe = wl_probe.resolve_read(path)
+                current_for_ast = _probe.read_text(encoding="utf-8")
+            except (PathValidationError, OSError, UnicodeDecodeError):
+                current_for_ast = ""
+            ok, msg = validate_python_source(
+                current_for_ast.replace(old_string, new_string)
+            )
+            if not ok:
+                return err_actionable(
+                    f"AST validation failed after edit: {msg}",
+                    fix="remove dangerous code (exec/eval, blocked imports); "
+                        "see sandbox rules",
+                    tool="edit",
+                )
+
+        wl = PathWhitelist(
+            workspace=workspace,
+            write_roots=ctx.write_roots,
+            read_roots=ctx.read_roots,
+        )
+        try:
+            resolved = wl.resolve_write(path)
+        except PathValidationError as exc:
+            return err_actionable(
+                str(exc),
+                received=path,
+                expected="a relative path inside the workspace",
+                fix="use a workspace-relative path; absolute paths and "
+                    "'..' escapes are rejected",
+                tool="edit",
+            )
+        if not resolved.exists() or not resolved.is_file():
+            return err_actionable(
+                f"file not found: {path} (edit requires an existing file; "
+                "use write_file to create one)",
+                received=path,
+                fix="read the file first, then edit; create new files with write_file",
+                tool="edit",
+            )
+        try:
+            current = resolved.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return err_actionable(
+                f"file is not valid UTF-8: {path}",
+                fix="binary files are not editable with edit_file",
+                tool="edit",
+            )
+
+        occurrences = current.count(old_string)
+        if occurrences == 0:
+            return err_actionable(
+                "old_string not found in file",
+                received=old_string[:200],
+                fix="read_file first and copy the exact text (whitespace "
+                    "matters); snippets must match byte-for-byte",
+                tool="edit",
+            )
+        if occurrences > 1 and not replace_all:
+            return err_actionable(
+                f"old_string matches {occurrences} locations",
+                received=old_string[:200],
+                fix="include more surrounding context to make it unique, "
+                    "or pass replace_all=true to replace every occurrence",
+                tool="edit",
+            )
+
+        count = occurrences if replace_all else 1
+        new_content = current.replace(old_string, new_string)
+
+        try:
+            backup = _backup_existing(workspace, resolved)
+            _write_atomic(resolved, new_content)
+        except OSError as exc:
+            return err_actionable(
+                f"edit failed: {exc}",
+                fix="check filesystem permissions and disk space",
+                tool="edit",
+            )
+
+        return tool_ok({
+            "path": str(resolved),
+            "replacements": count,
+            "total_lines": len(new_content.splitlines()),
+            "backup": str(backup) if backup else None,
         })

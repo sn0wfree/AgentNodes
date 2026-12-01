@@ -98,11 +98,15 @@ DEFAULT_RULES: list[PermissionRule] = list(
 
 
 def _is_auto_allowed(tool_name: str) -> bool:
-    """R0 tools (pure read / list) never trigger a prompt."""
+    """R0 tools (pure read / list / search) never trigger a prompt.
+
+    M3-A：``grep`` 为新增内容搜索（纯只读）——进 R0 与 plan 只读集。
+    """
     return tool_name in {
         Permission.READ_FILE.value,
         Permission.LIST_FILES.value,
         Permission.LIST_HISTORY.value,
+        "grep",
     }
 
 

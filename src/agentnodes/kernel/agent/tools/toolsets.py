@@ -58,6 +58,8 @@ TOOLSETS: dict[str, list[str]] = {
     "coder": [
         "read",
         "list",
+        "grep",
+        "edit",
         "write",
         "git_diff",
         "list_history",
@@ -96,6 +98,8 @@ TOOLSETS: dict[str, list[str]] = {
     "general": [
         "read",
         "list",
+        "grep",
+        "edit",
         "write",
         "git_diff",
         "list_history",

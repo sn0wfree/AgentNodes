@@ -231,7 +231,7 @@ def _bootstrap_workspace(workspace: Path) -> None:
 # 删除是行为中性的；同款清理见下方 goal 工具的历史注释。
 # 门禁：kernel 不得含业务名词（check_kernel_nouns）。
 _PLAN_READONLY_TOOLS = frozenset({
-    "read", "list",
+    "read", "list", "grep",
     "websearch", "webfetch", "read_document",
     "list_history", "git_diff", "list_skills", "skill",
     "tool_help",

@@ -236,13 +236,20 @@ class TestCrossThreadBridge:
             resp = tool_side["task"].result()
             assert resp.action == PermissionAction.ALLOW
         finally:
+            # 先让 tool 线程的 run_forever 停下（stop 回调），join 后再
+            # close——close 一个仍在运行的 loop 会 RuntimeError（偶发
+            # teardown 崩溃的根因）。
             for lp in (tool_loop, main_loop):
                 try:
                     lp.call_soon_threadsafe(lp.stop)
                 except Exception:  # noqa: BLE001
                     pass
-            tool_loop.close()
-            main_loop.close()
+            t.join(timeout=2)
+            for lp in (tool_loop, main_loop):
+                try:
+                    lp.close()
+                except RuntimeError:
+                    pass
 
 
 class TestCancelEndpointWiring:
