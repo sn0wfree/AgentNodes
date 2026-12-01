@@ -144,7 +144,8 @@ class PermissionGateway:
         return self._evaluator
 
     @property
-    def pending(self) -> dict[str, asyncio.Future[PermissionResponse]]:
+    def pending(self) -> dict[str, tuple[asyncio.Future[PermissionResponse], str]]:
+        """快照：tool_call_id → (future, owner session_id)（M2-B 起为元组）。"""
         return dict(self._pending)
 
     @property
