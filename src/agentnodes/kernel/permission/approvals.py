@@ -22,7 +22,7 @@ import asyncio
 import logging
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Protocol, runtime_checkable
 
 from agentnodes.kernel.permission.evaluator import PermissionEvaluator
 from agentnodes.kernel.permission.rules_io import DEFAULT_RULES_PATH, load_rules, save_rule
@@ -66,6 +66,32 @@ RequestHook = Callable[[str, PermissionDecision, dict[str, Any]], None]
 # 前端收不到审批结果，无法可靠撤掉审批对话框。
 ResultHook = Callable[[str, str, str, str], None]
 
+# ── Persistence port（M2-C / D3=a，2026-12-01）─────────────────────
+# 审批请求全历史落库的端口。实现由 composition 注入（SQLite 自管短连接）；
+# 缺省 None = 不持久化（CLI/测试零影响）。全部 best-effort：实现内部
+# 吞异常记 warning——持久化失败绝不能打断审批流程本身。
+@runtime_checkable
+class PermissionPersister(Protocol):
+    def on_created(self, entry: dict[str, Any]) -> None:
+        """ASK 挂起时 INSERT pending 行（entry 含脱敏 args）。"""
+        ...
+
+    def on_resolved(
+        self,
+        tool_call_id: str,
+        *,
+        action: str,
+        reason: str,
+        permanent: bool,
+        source: str,
+    ) -> None:
+        """终态 UPDATE：source ∈ {user, timeout, cancelled}。"""
+        ...
+
+    def recover_pending(self) -> int:
+        """启动 sweep：遗留 pending → interrupted。返回行数。"""
+        ...
+
 
 class PermissionGateway:
     """Tracks pending permission requests keyed by ``tool_call_id``.
@@ -85,6 +111,7 @@ class PermissionGateway:
         mode: str | PermissionMode = PermissionMode.default(),
         interactive: bool = True,
         on_result: ResultHook | None = None,
+        persister: PermissionPersister | None = None,
     ) -> None:
         if evaluator is None:
             # 批次 6：模式预设 + 用户 YAML 叠加（load_rules 在 _load_ruleset）
@@ -103,6 +130,7 @@ class PermissionGateway:
         self._timeout_s = timeout_s
         self._on_request = on_request
         self._on_result = on_result
+        self._persister = persister
         self._mode = PermissionMode.from_value(mode)
         # tool_call_id -> (Future[PermissionResponse], owner session_id)
         self._pending: dict[str, tuple[asyncio.Future[PermissionResponse], str]] = {}
@@ -122,6 +150,11 @@ class PermissionGateway:
     @property
     def history(self) -> list[dict[str, Any]]:
         return list(self._history)
+
+    @property
+    def persister(self) -> PermissionPersister | None:
+        """M2-C：持久化端口（composition 注入；None = 不持久化）。"""
+        return self._persister
 
     # ── Lifecycle ──────────────────────────────────────────────
 
@@ -159,6 +192,20 @@ class PermissionGateway:
         session_id = str(args.get("__session_id__", "") or "")
         self._pending[tool_call_id] = (future, session_id)
 
+        # M2-C：pending 行落库（best-effort——持久化失败不打断审批）。
+        if self._persister is not None:
+            try:
+                self._persister.on_created({
+                    "tool_call_id": tool_call_id,
+                    "session_id": session_id,
+                    "tool_name": tool_name,
+                    "target": decision.target,
+                    "pattern": decision.pattern,
+                    "args": _safe_args(args),
+                })
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("permission persister on_created failed: %s", exc)
+
         # Fire the SSE / UI hook so the user knows there's a prompt.
         if self._on_request is not None:
             try:
@@ -167,11 +214,13 @@ class PermissionGateway:
                 logger.warning("permission on_request hook failed: %s", exc)
 
         started = time.monotonic()
+        source = "user"
         try:
             response = await asyncio.wait_for(
                 future, timeout=self._timeout_s,
             )
         except asyncio.TimeoutError:
+            source = "timeout"
             response = PermissionResponse(
                 action=PermissionAction.DENY,
                 permanent=False,
@@ -197,8 +246,25 @@ class PermissionGateway:
                 },
             )
 
+        # M2-B：cancel_pending 收敛的 future 带 reason="cancelled"——source 归类。
+        if source == "user" and response.reason == "cancelled":
+            source = "cancelled"
+
         if response.permanent:
             self._persist(response, tool_name, decision, args)
+
+        # M2-C：终态落库（唯一出口——与 PERMISSION_RESULT emit 同点，防重复）。
+        if self._persister is not None:
+            try:
+                self._persister.on_resolved(
+                    tool_call_id,
+                    action=response.action.value,
+                    reason=response.reason,
+                    permanent=response.permanent,
+                    source=source,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("permission persister on_resolved failed: %s", exc)
 
         # M2-B：审批终态通知（PERMISSION_RESULT 事件此前零 emit）。
         self._fire_result(tool_call_id, response.action.value, response.reason, session_id)

@@ -296,6 +296,33 @@ def _run_schema_migrations(
         # Nullable —— 普通会话恒为 NULL，不占用空间。
         _add_column(conn, "sessions", "fork_meta_json", "TEXT")
         conn.execute("PRAGMA user_version = 7")
+    if version < 8:
+        # M2-C（2026-12-01，D3=a 完整版）：审批请求全历史落库。
+        # status: pending → resolved（action/reason/source 落终态）
+        #        → interrupted（重启 sweep：执行上下文已死，诚实标记）。
+        # 语义边界见 docs/design/m2c-persistence-plan-20261201.md §0。
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS permission_requests ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "tool_call_id TEXT NOT NULL UNIQUE, "
+            "session_id TEXT NOT NULL, "
+            "tool_name TEXT NOT NULL, "
+            "target TEXT, "
+            "pattern TEXT, "
+            "args_json TEXT, "
+            "status TEXT NOT NULL DEFAULT 'pending', "
+            "action TEXT, "
+            "reason TEXT, "
+            "permanent INTEGER, "
+            "source TEXT, "
+            "created_at TEXT, "
+            "resolved_at TEXT)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_perm_req_session "
+            "ON permission_requests(session_id, created_at)"
+        )
+        conn.execute("PRAGMA user_version = 8")
 
 
 def _ensure_fts_table(conn: sqlite3.Connection) -> None:

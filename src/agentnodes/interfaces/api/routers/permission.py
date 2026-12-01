@@ -10,12 +10,33 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/history")
+async def permission_history(
+    request: Request,
+    session_id: str = Query(..., min_length=1),
+    limit: int = Query(50, ge=1, le=200),
+    status: str | None = Query(None),
+) -> dict:
+    """M2-C：查询会话的审批历史（时间倒序，归属校验）。
+
+    每行：tool_call_id / tool_name / target / status(pending|resolved|
+    interrupted) / action / reason / source(user|timeout|cancelled|
+    interrupted) / created_at / resolved_at。
+    """
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    from agentnodes.interfaces.api.composition import query_permission_history
+
+    enforce_session_owned(request, session_id)
+    items = query_permission_history(session_id, limit=limit, status=status)
+    return {"status": "ok", "session_id": session_id, "items": items}
 
 
 class PermissionResponseRequest(BaseModel):

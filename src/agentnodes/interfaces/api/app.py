@@ -164,6 +164,22 @@ def create_app(
         # M2-A 启动序列：旧环境变量 warning → attempt 收敛 → consumer。
         _startup_warn_legacy_goal_env()
         _startup_recover_attempts()
+        # M2-C：遗留 pending 审批 → interrupted（执行上下文已死，诚实标记）。
+        try:
+            from agentnodes.interfaces.api.composition import (
+                get_permission_gateway,
+            )
+
+            p = get_permission_gateway().persister
+            if p is not None:
+                recovered = p.recover_pending()
+                if recovered:
+                    logger.info(
+                        "[STARTUP] marked %d stale permission request(s) interrupted",
+                        recovered,
+                    )
+        except Exception as exc:  # noqa: BLE001 — sweep 失败不阻断启动
+            logger.warning("[STARTUP] permission sweep failed: %s", exc)
         consumer_started = _startup_gateway_consumer(
             opt_in=start_gateway_consumer
         )

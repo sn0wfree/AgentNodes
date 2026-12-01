@@ -162,6 +162,138 @@ def _push_event(session_id: str, event_type: str, data: Any) -> None:
         logger.warning("[SSE] emit %s failed session=%s: %s", event_type, session_id, exc)
 
 
+class _SqlitePermissionPersister:
+    """M2-C：审批请求落 session DB（D3=a 完整版）。
+
+    **自管短连接**（M2-A 教训）：gateway 跑在 consumer daemon 线程，
+    thread-local 长连接跨线程持锁。每次调用开独立连接、用完即关。
+    全部 best-effort：异常向上抛由 gateway 统一吞（不打断审批）。
+    """
+
+    def _connect(self):
+        import sqlite3
+
+        from agentnodes.kernel.session.db import _get_db_path
+
+        conn = sqlite3.connect(str(_get_db_path()), timeout=10.0)
+        conn.execute("PRAGMA busy_timeout = 5000")
+        return conn
+
+    def on_created(self, entry: dict[str, Any]) -> None:
+        import json as _json
+        from datetime import datetime, timezone
+
+        conn = self._connect()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO permission_requests "
+                "(tool_call_id, session_id, tool_name, target, pattern, "
+                "args_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?, "
+                "'pending', ?)",
+                (
+                    entry["tool_call_id"],
+                    entry.get("session_id", ""),
+                    entry.get("tool_name", ""),
+                    entry.get("target", ""),
+                    entry.get("pattern", ""),
+                    _json.dumps(entry.get("args") or {}, ensure_ascii=False),
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def on_resolved(
+        self,
+        tool_call_id: str,
+        *,
+        action: str,
+        reason: str,
+        permanent: bool,
+        source: str,
+    ) -> None:
+        from datetime import datetime, timezone
+
+        conn = self._connect()
+        try:
+            conn.execute(
+                "UPDATE permission_requests SET status='resolved', action=?, "
+                "reason=?, permanent=?, source=?, resolved_at=? "
+                "WHERE tool_call_id=?",
+                (
+                    action,
+                    reason,
+                    1 if permanent else 0,
+                    source,
+                    datetime.now(timezone.utc).isoformat(),
+                    tool_call_id,
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def recover_pending(self) -> int:
+        from datetime import datetime, timezone
+
+        conn = self._connect()
+        try:
+            cur = conn.execute(
+                "UPDATE permission_requests SET status='interrupted', "
+                "source='interrupted', resolved_at=? WHERE status='pending'",
+                (datetime.now(timezone.utc).isoformat(),),
+            )
+            conn.commit()
+            return cur.rowcount
+        finally:
+            conn.close()
+
+
+def query_permission_history(
+    session_id: str,
+    *,
+    limit: int = 50,
+    status: str | None = None,
+) -> list[dict[str, Any]]:
+    """M2-C：按会话查询审批历史（时间倒序）。L1 history 端点专用。"""
+    import json as _json
+    import sqlite3 as _sq
+
+    conn = _sq.connect(_get_db_path_safe(), timeout=10.0)
+    conn.row_factory = _sq.Row
+    try:
+        sql = (
+            "SELECT tool_call_id, tool_name, target, pattern, args_json, "
+            "status, action, reason, permanent, source, created_at, "
+            "resolved_at FROM permission_requests WHERE session_id = ?"
+        )
+        params: list[Any] = [session_id]
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 200)))
+        rows = conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+    out = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item["args"] = _json.loads(item.pop("args_json") or "{}")
+        except (ValueError, TypeError):
+            item["args"] = {}
+        out.append(item)
+    return out
+
+
+def _get_db_path_safe() -> str:
+    from agentnodes.kernel.session.db import _get_db_path
+
+    return str(_get_db_path())
+
+
 def get_permission_gateway(request: Any = None) -> Any:
     """Lazy-init the process-wide PermissionGateway（第四轮 C3 单一归属）。
 
@@ -222,6 +354,7 @@ def get_permission_gateway(request: Any = None) -> Any:
     gateway = PermissionGateway(
         on_request=_push_sse,
         on_result=_push_result,
+        persister=_SqlitePermissionPersister(),
     )
     _permission_gateway_cache["default"] = gateway
     return gateway
