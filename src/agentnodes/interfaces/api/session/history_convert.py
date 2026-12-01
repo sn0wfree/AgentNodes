@@ -9,6 +9,7 @@
 
 from agentnodes.kernel.session.history_convert import (  # noqa: F401
     MAX_HISTORY_CHARS,
+    MAX_HISTORY_IMAGE_URL_CHARS,
     _append_tool_results,
     _build_tool_indexes,
     _convert_one_history_message,
@@ -24,6 +25,7 @@ from agentnodes.kernel.session.history_convert import (  # noqa: F401
 
 __all__ = [
     "MAX_HISTORY_CHARS",
+    "MAX_HISTORY_IMAGE_URL_CHARS",
     "logger",
     "_HistoryConvertContext",
     "_append_tool_results",

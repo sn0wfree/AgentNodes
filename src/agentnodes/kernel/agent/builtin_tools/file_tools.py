@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 from agentnodes.foundation.utils.io_utils import atomic_write_text
+from agentnodes.kernel.agent.builtin_tools import edit_backups
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
 from agentnodes.kernel.agent.sandbox import (
     PathValidationError,
@@ -37,32 +37,36 @@ EDIT_BACKUP_DIR = ".agentnodes/edit-backups"
 
 
 def _backup_existing(
-    workspace: Path, resolved: Path
-) -> tuple[Path | None, str | None]:
-    """M3-A/C：目标已存在时，把原文留档到 edit-backups。
+    workspace: Path, resolved: Path, *, after_content: str | None = None
+) -> tuple[str, str | None] | None:
+    """M3-C1：**staged** 备份原文（不更新 index、不裁剪——C1 两段式阶段一）。
 
-    返回 ``(备份路径, 原文内容)``；目标不存在/非文件/不可解码时返回
-    ``(None, None)``。
+    返回 ``(version_id, 原文内容)``；目标不存在时返回 ``None``。
+    调用方在目标写成功后必须 ``edit_backups.confirm_version(...)``（成功点：
+    纳入 index + 裁剪）；目标写失败时 ``edit_backups.discard_staged(...)``
+    丢弃 staged（无幻影版本、旧历史不被裁剪）。
 
     备份是**工具内部系统行为**：`.agentnodes/**` 在工具 hard-deny 区
-    （防 LLM 通过工具读写凭据），但备份必须落在那里才不被工具链触碰——
-    本函数由 write/edit 在服务端调用，不经 PathWhitelist，属受控内部写。
-    文件名 `<UTC 时间戳>__<relpath 转义>`；`/`→`%2F` 保平铺可读。
-
-    M3-B：原文一并返回，供 file_edit 事件携带（old_content）——不额外 IO。
+    （防 LLM 通过工具读写凭据），本函数由 write/edit 在服务端调用，
+    不经 PathWhitelist，属受控内部写。
     """
-    if not resolved.exists() or not resolved.is_file():
-        return None, None
+    if not resolved.exists():
+        return None
     try:
         content = resolved.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None, None  # 不可解码（二进制）不备份——M3-A 范围只覆盖文本
+    except UnicodeDecodeError as exc:
+        raise OSError(f"cannot back up non-UTF-8 file: {resolved}") from exc
     rel = resolved.relative_to(workspace).as_posix()
-    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
-    backup = workspace / EDIT_BACKUP_DIR / f"{ts}__{rel.replace('/', '%2F')}"
-    backup.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(backup, content)
-    return backup, content
+    meta = edit_backups.stage_backup(
+        workspace,
+        rel,
+        content,
+        after_hash=(
+            edit_backups.sha1_text(after_content)
+            if after_content is not None else None
+        ),
+    )
+    return meta["version_id"], content
 
 
 def _emit_file_edit(
@@ -112,6 +116,42 @@ def _emit_file_edit(
 def _write_atomic(resolved: Path, content: str) -> None:
     """M3-A：原子写入（temp + os.replace，复用 foundation 实现）。"""
     atomic_write_text(resolved, content, mode=0o644)
+
+
+def _confirm_and_backup_path(
+    workspace: Path, resolved: Path, staged: tuple[str, str] | None, tool: str
+) -> tuple[str | None, str | None]:
+    """M3-C1 两段式阶段三：confirm staged 版本，返回 (backup_path, partial_err)。
+
+    成功 → (内容路径, None)；confirm 失败 → (None, 部分成功错误——目标已
+    写入，如实返回；staged 保留供诊断)。
+    """
+    if staged is None:
+        return None, None
+    rel = resolved.relative_to(workspace).as_posix()
+    try:
+        edit_backups.confirm_version(workspace, rel, staged[0])
+        return str(edit_backups._content_path(workspace, rel, staged[0])), None
+    except OSError as exc:
+        return None, err_actionable(
+            f"file written but version recording failed: {exc}",
+            fix="写入已生效；版本链未更新（staged 备份保留在 "
+                ".agentnodes/edit-backups，可人工恢复）",
+            tool=tool,
+            extra={"staged_version": staged[0]},
+        )
+
+
+def _discard_staged_on_failure(
+    workspace: Path, resolved: Path, staged: tuple[str, str] | None
+) -> None:
+    """目标写失败时丢弃 staged（目标未变，无幻影版本）。"""
+    if staged is not None:
+        edit_backups.discard_staged(
+            workspace,
+            resolved.relative_to(workspace).as_posix(),
+            staged[0],
+        )
 
 
 
@@ -417,6 +457,7 @@ class WriteFileTool(BaseTool):
     category = "文件"
     effects = frozenset({EFFECT_FS})
 
+    @edit_backups.workspace_locked
     def execute(self, ctx: ToolContext, path: str, content: str) -> str:
         if ctx.workspace is None:
             return err_actionable(
@@ -473,17 +514,32 @@ class WriteFileTool(BaseTool):
                 tool="write",
             )
 
-                # M3-A：写前备份已存在文件（M3-C 有限回退的基线），再原子写入。
+        # M3-C1 两段式：stage（写前原文，不动 index/不裁剪）→ 目标原子写 →
+        # confirm（纳入 index + 裁剪，成功点）。
+        # - stage 失败 → error，目标不变；
+        # - 目标写失败 → discard staged，error，目标不变，**无幻影版本**；
+        # - confirm 失败 → 目标**已写入**，如实返回错误并保留 staged 供诊断。
+        staged = None
         try:
-            backup, old_content = _backup_existing(workspace, resolved)
+            staged = _backup_existing(
+                workspace, resolved, after_content=content
+            )
             resolved.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(resolved, content)
         except OSError as exc:
+            _discard_staged_on_failure(workspace, resolved, staged)
             return err_actionable(
                 f"write failed: {exc}",
                 fix="check filesystem permissions and disk space",
                 tool="write",
             )
+
+        old_content = staged[1] if staged is not None else None
+        backup_path, partial_err = _confirm_and_backup_path(
+            workspace, resolved, staged, "write"
+        )
+        if partial_err:
+            return partial_err
 
         # M3-B：覆盖写 → emit file_edit（首写无旧内容 = 无 diff，不发）。
         if old_content is not None and old_content != content:
@@ -492,7 +548,8 @@ class WriteFileTool(BaseTool):
         return tool_ok({
             "path": str(resolved),
             "bytes_written": len(content.encode("utf-8")),
-            "backup": str(backup) if backup else None,
+            "backup": backup_path,
+            "backup_version": staged[0] if staged is not None else None,
         })
 
 
@@ -538,6 +595,7 @@ class EditFileTool(BaseTool):
     category = "文件"
     effects = frozenset({EFFECT_FS})
 
+    @edit_backups.workspace_locked
     def execute(
         self,
         ctx: ToolContext,
@@ -643,15 +701,26 @@ class EditFileTool(BaseTool):
         count = occurrences if replace_all else 1
         new_content = current.replace(old_string, new_string)
 
+        # M3-C1 两段式（同 write）：stage → 目标原子写 → confirm。
+        staged = None
         try:
-            backup, _old = _backup_existing(workspace, resolved)
+            staged = _backup_existing(
+                workspace, resolved, after_content=new_content
+            )
             _write_atomic(resolved, new_content)
         except OSError as exc:
+            _discard_staged_on_failure(workspace, resolved, staged)
             return err_actionable(
                 f"edit failed: {exc}",
                 fix="check filesystem permissions and disk space",
                 tool="edit",
             )
+
+        backup_path, partial_err = _confirm_and_backup_path(
+            workspace, resolved, staged, "edit"
+        )
+        if partial_err:
+            return partial_err
 
         # M3-B：emit file_edit（old=编辑前全文，new=编辑后全文）。
         _emit_file_edit(ctx, str(resolved), current, new_content)
@@ -660,5 +729,6 @@ class EditFileTool(BaseTool):
             "path": str(resolved),
             "replacements": count,
             "total_lines": len(new_content.splitlines()),
-            "backup": str(backup) if backup else None,
+            "backup": backup_path,
+            "backup_version": staged[0] if staged is not None else None,
         })
