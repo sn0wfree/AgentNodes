@@ -7,6 +7,7 @@ M3-A（2026-12-01）：read 带行号+大小上限、list 递归+上限、write 
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,30 +30,83 @@ logger = logging.getLogger(__name__)
 MAX_READ_CHARS = 256_000
 #: M3-A：list 单次返回的最大条目数（超出截断并标记）。
 MAX_LIST_ENTRIES = 200
+#: M3-B：file_edit 事件里 old/new 内容各上限（超出截断，防 SSE 膨胀）。
+MAX_DIFF_CHARS = 64_000
 #: M3-A：write/edit 写前备份目录（工作区内、.agentnodes hard-deny 区）。
 EDIT_BACKUP_DIR = ".agentnodes/edit-backups"
 
 
-def _backup_existing(workspace: Path, resolved: Path) -> Path | None:
-    """M3-A/C：目标已存在时，把原文留档到 edit-backups（返回备份路径）。
+def _backup_existing(
+    workspace: Path, resolved: Path
+) -> tuple[Path | None, str | None]:
+    """M3-A/C：目标已存在时，把原文留档到 edit-backups。
+
+    返回 ``(备份路径, 原文内容)``；目标不存在/非文件/不可解码时返回
+    ``(None, None)``。
 
     备份是**工具内部系统行为**：`.agentnodes/**` 在工具 hard-deny 区
     （防 LLM 通过工具读写凭据），但备份必须落在那里才不被工具链触碰——
     本函数由 write/edit 在服务端调用，不经 PathWhitelist，属受控内部写。
     文件名 `<UTC 时间戳>__<relpath 转义>`；`/`→`%2F` 保平铺可读。
+
+    M3-B：原文一并返回，供 file_edit 事件携带（old_content）——不额外 IO。
     """
     if not resolved.exists() or not resolved.is_file():
-        return None
+        return None, None
     try:
         content = resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return None  # 不可解码（二进制）不备份——M3-A 范围只覆盖文本
+        return None, None  # 不可解码（二进制）不备份——M3-A 范围只覆盖文本
     rel = resolved.relative_to(workspace).as_posix()
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
     backup = workspace / EDIT_BACKUP_DIR / f"{ts}__{rel.replace('/', '%2F')}"
     backup.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(backup, content)
-    return backup
+    return backup, content
+
+
+def _emit_file_edit(
+    ctx: ToolContext,
+    file_path: str,
+    old_content: str,
+    new_content: str,
+) -> None:
+    """M3-B：emit ``file_edit`` 事件（断头管线接通——前端 FileEditBlock 早已就绪）。
+
+    载荷与前端 ``FileEditPart``（webui/frontend/src/stores/chat.ts:47-52）
+    严格同形；走既有 ``ctx.emit_event`` 通道（事件名直进 event_bus →
+    投影 → SSE → 前端）。**best-effort**：事件失败不影响工具成功。
+
+    大内容护栏：old/new 各限 ``MAX_DIFF_CHARS``，超出截断并置
+    ``truncated``——避免整文件进 SSE 与 event_log。
+    """
+    emit = getattr(ctx, "emit_event", None)
+    if emit is None:
+        return
+
+    def _clip(text: str) -> tuple[str, bool]:
+        if len(text) <= MAX_DIFF_CHARS:
+            return text, False
+        return text[:MAX_DIFF_CHARS], True
+
+    old_clipped, old_trunc = _clip(old_content)
+    new_clipped, new_trunc = _clip(new_content)
+    payload = {
+        "id": f"file_edit_{uuid.uuid4().hex[:12]}",
+        "type": "file_edit",
+        "file_path": file_path,
+        "old_content": old_clipped,
+        "new_content": new_clipped,
+        # 投影需要父 assistant message（_ensure_assistant_message 读
+        # data["message_id"]）——ctx.message_id 由 AgentLoop 注入。
+        "message_id": getattr(ctx, "message_id", "") or "",
+    }
+    if old_trunc or new_trunc:
+        payload["truncated"] = True
+    try:
+        emit("file_edit", payload)
+    except Exception:  # noqa: BLE001 — 事件失败不影响工具成功
+        logger.warning("file_edit emit failed for %s", file_path, exc_info=True)
 
 
 def _write_atomic(resolved: Path, content: str) -> None:
@@ -421,7 +475,7 @@ class WriteFileTool(BaseTool):
 
                 # M3-A：写前备份已存在文件（M3-C 有限回退的基线），再原子写入。
         try:
-            backup = _backup_existing(workspace, resolved)
+            backup, old_content = _backup_existing(workspace, resolved)
             resolved.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(resolved, content)
         except OSError as exc:
@@ -430,6 +484,10 @@ class WriteFileTool(BaseTool):
                 fix="check filesystem permissions and disk space",
                 tool="write",
             )
+
+        # M3-B：覆盖写 → emit file_edit（首写无旧内容 = 无 diff，不发）。
+        if old_content is not None and old_content != content:
+            _emit_file_edit(ctx, str(resolved), old_content, content)
 
         return tool_ok({
             "path": str(resolved),
@@ -586,7 +644,7 @@ class EditFileTool(BaseTool):
         new_content = current.replace(old_string, new_string)
 
         try:
-            backup = _backup_existing(workspace, resolved)
+            backup, _old = _backup_existing(workspace, resolved)
             _write_atomic(resolved, new_content)
         except OSError as exc:
             return err_actionable(
@@ -594,6 +652,9 @@ class EditFileTool(BaseTool):
                 fix="check filesystem permissions and disk space",
                 tool="edit",
             )
+
+        # M3-B：emit file_edit（old=编辑前全文，new=编辑后全文）。
+        _emit_file_edit(ctx, str(resolved), current, new_content)
 
         return tool_ok({
             "path": str(resolved),
