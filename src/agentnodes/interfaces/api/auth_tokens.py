@@ -143,10 +143,15 @@ def _b64_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(padded)
 
 
-def create_token(user_id: str, *, ttl: int = TOKEN_TTL_SECONDS) -> str:
-    """Create a signed token for ``user_id``."""
+def create_token(user_id: str, *, ttl: int = TOKEN_TTL_SECONDS, ver: int = 0) -> str:
+    """Create a signed token for ``user_id``.
+
+    M2-D（G8）：``ver`` 内嵌用户的 token epoch——改密/重置/登出全部设备
+    时 epoch+1，旧 ver 的 token 在 middleware 比对处失效。旧调用方不传
+    ver 视为 0（与用户行默认 epoch 一致，平滑升级）。
+    """
     payload = json.dumps(
-        {"sub": user_id, "exp": time.time() + ttl},
+        {"sub": user_id, "exp": time.time() + ttl, "ver": ver},
         separators=(",", ":"),
     ).encode()
     encoded = _b64_encode(payload)
@@ -154,8 +159,12 @@ def create_token(user_id: str, *, ttl: int = TOKEN_TTL_SECONDS) -> str:
     return f"{encoded}.{_b64_encode(signature)}"
 
 
-def verify_token(token: str) -> Optional[str]:
-    """Verify signature + expiry; return user_id or None."""
+def verify_token(token: str, *, expected_ver: Optional[int] = None) -> Optional[str]:
+    """Verify signature + expiry; return user_id, or None.
+
+    M2-D：``expected_ver`` 给定时（middleware 路径），token 内嵌 ver 与
+    用户当前 epoch 不匹配 → None（已吊销）。旧 token 无 ver 视为 0。
+    """
     try:
         encoded, signature_b64 = token.rsplit(".", 1)
         expected = hmac.new(
@@ -167,6 +176,18 @@ def verify_token(token: str) -> Optional[str]:
         payload = json.loads(_b64_decode(encoded))
         if payload.get("exp", 0) < time.time():
             return None
+        if expected_ver is not None and int(payload.get("ver", 0)) != expected_ver:
+            return None
         return payload.get("sub")
     except Exception:
         return None
+
+
+def token_version(token: str) -> int:
+    """读 token 内嵌 ver（不验签——调用方在验签后使用）。非法返回 0。"""
+    try:
+        encoded, _ = token.rsplit(".", 1)
+        payload = json.loads(_b64_decode(encoded))
+        return int(payload.get("ver", 0))
+    except Exception:
+        return 0

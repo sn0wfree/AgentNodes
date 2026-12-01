@@ -63,6 +63,12 @@ class UserDB:
             conn.execute(
                 "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"
             )
+        # M2-D（2026-12-01，G8）：token epoch——改密/重置/登出全部设备时
+        # +1，middleware 比对 token 内嵌 ver 与本列，旧 token 立即失效。
+        if "token_epoch" not in cols:
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN token_epoch INTEGER NOT NULL DEFAULT 0"
+            )
         conn.commit()
 
     def close(self) -> None:
@@ -114,6 +120,34 @@ class UserDB:
             )
             conn.commit()
         return cur.rowcount > 0
+
+    def bump_token_epoch(self, user_id: str) -> int:
+        """M2-D（G8）：token epoch +1 —— 该用户所有已签发 token 立即失效。
+
+        触发点：改密 / admin 重置密码 / 登出全部设备。返回新 epoch；
+        用户不存在返回 -1（调用方自行处理）。
+        """
+        conn = self._get_conn()
+        with self._lock:
+            cur = conn.execute(
+                "UPDATE users SET token_epoch = token_epoch + 1 WHERE id = ?",
+                (user_id,),
+            )
+            if cur.rowcount == 0:
+                return -1
+            new_epoch = conn.execute(
+                "SELECT token_epoch FROM users WHERE id = ?", (user_id,)
+            ).fetchone()[0]
+            conn.commit()
+        return int(new_epoch)
+
+    def get_token_epoch(self, user_id: str) -> int:
+        """读当前 token epoch（用户不存在返回 -1）。"""
+        conn = self._get_conn()
+        row = conn.execute(
+            "SELECT token_epoch FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        return -1 if row is None else int(row[0])
 
     def update_user(
         self,

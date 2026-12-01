@@ -172,6 +172,8 @@ async def reset_password(
     db = _get_user_db()
     _target_user(user_id, admin)
     db.update_password(user_id, _hash_password(body.new_password))
+    # M2-D（G8）：被重置账号的既有 token 全部吊销（踢下线）。
+    db.bump_token_epoch(user_id)
     _record_audit("admin.reset_password", {"user_id": user_id, "by": admin})
     return {"message": "Password reset"}
 

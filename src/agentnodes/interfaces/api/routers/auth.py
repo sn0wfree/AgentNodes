@@ -96,10 +96,10 @@ def _is_legacy_hash(stored: str) -> bool:
     return not _PWHASH_RE.match(stored)
 
 
-def _create_token(user_id: str) -> str:
-    """Create a signed token for the user (24h expiry)."""
+def _create_token(user_id: str, ver: int = 0) -> str:
+    """Create a signed token for the user (24h expiry, M2-D 带内嵌 epoch)."""
     from agentnodes.interfaces.api.auth_tokens import create_token
-    return create_token(user_id)
+    return create_token(user_id, ver=ver)
 
 
 def _user_public(user: dict) -> dict:
@@ -125,9 +125,32 @@ async def get_current_user_id(request: Request) -> str:
     The middleware stores the verified token's user_id on
     ``request.state.user_id`` (see api/middleware.py). Unauthenticated
     requests that pass through a public prefix get ``"anonymous"``.
+
+    M2-D（G8）：``/api/auth/*`` 在 middleware 的 PUBLIC 前缀里——带 token
+    的端点（me / refresh / logout-all / change-password）在这里**补一次
+    epoch 吊销校验**（middleware 对 public 前缀不比对）。已吊销 token
+    → 401。
     """
     user_id = getattr(request.state, "user_id", None)
-    return user_id or "anonymous"
+    user_id = user_id or "anonymous"
+    if user_id == "anonymous":
+        return user_id
+
+    token = request.headers.get("Authorization", "")
+    if token.startswith("Bearer "):
+        from agentnodes.interfaces.api.auth_tokens import token_version
+
+        db = _get_user_db()
+        user = db.get_user_by_id(user_id)
+        if user is not None and int(
+            user.get("token_epoch", 0)
+        ) != token_version(token[len("Bearer "):]):
+            from fastapi import HTTPException
+
+            raise HTTPException(
+                status_code=401, detail="Token revoked — sign in again",
+            )
+    return user_id
 
 
 # ── User DB (lazy init with workspace path) ──────────────────
@@ -174,7 +197,7 @@ async def register(body: UserCreate):
         body.display_name or body.username,
         _hash_password(body.password),
     )
-    token = _create_token(user["id"])
+    token = _create_token(user["id"], ver=db.get_token_epoch(user["id"]))
     return TokenResponse(
         access_token=token,
         user=_user_public(user),
@@ -197,11 +220,47 @@ async def login(body: UserLogin):
     if _is_legacy_hash(user["password_hash"]):
         db.update_password(user["id"], _hash_password(body.password))
 
-    token = _create_token(user["id"])
+    # M2-D：token 内嵌当前 epoch（middleware 比对吊销用）。
+    token = _create_token(user["id"], ver=db.get_token_epoch(user["id"]))
     return TokenResponse(
         access_token=token,
         user=_user_public(user),
     )
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh_token(user_id: str = Depends(get_current_user_id)):
+    """M2-D：滑动续期——用当前有效 token 换一枚新 exp 的 token。
+
+    旧 token 自然过期（无需显式吊销）；ver 取用户当前 epoch——若期间
+    发生改密/登出全部设备，middleware 已拒绝旧 token，到不了这里。
+    """
+    if not user_id or user_id == "anonymous":
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    db = _get_user_db()
+    user = db.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not bool(user.get("is_active", 1)):
+        raise HTTPException(status_code=403, detail="Account is disabled")
+
+    token = _create_token(user["id"], ver=db.get_token_epoch(user["id"]))
+    return TokenResponse(access_token=token, user=_user_public(user))
+
+
+@router.post("/logout-all")
+async def logout_all_devices(user_id: str = Depends(get_current_user_id)):
+    """M2-D（G8）：登出全部设备——epoch+1，该用户所有已签发 token 立即失效。
+
+    返回新 epoch（诊断用）。重新登录才能继续访问。
+    """
+    if not user_id or user_id == "anonymous":
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    db = _get_user_db()
+    new_epoch = db.bump_token_epoch(user_id)
+    if new_epoch < 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"message": "All sessions revoked", "token_epoch": new_epoch}
 
 
 @router.get("/me")
@@ -244,4 +303,7 @@ async def change_password(
         raise HTTPException(status_code=401, detail="Old password incorrect")
 
     db.update_password(user["id"], _hash_password(body.new_password))
-    return {"message": "Password updated"}
+    # M2-D（G8）：改密即吊销该用户全部旧 token（止损）——当前 token 也在
+    # 内（ver 不再匹配），客户端需用新密码重新登录。
+    new_epoch = db.bump_token_epoch(user["id"])
+    return {"message": "Password updated", "token_epoch": new_epoch}

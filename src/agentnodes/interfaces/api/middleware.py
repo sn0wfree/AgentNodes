@@ -107,11 +107,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Invalid or expired token"},
             )
 
-        # Disabled accounts are rejected at every request.
-        if not self._is_active(user_id):
+        # Disabled / revoked accounts are rejected at every request.
+        # M2-D（G8）：_check_user 顺带比对 token 内嵌 ver 与用户当前
+        # token_epoch（改密/重置/登出全部设备 → 旧 token 吊销）。
+        check = self._check_user(user_id, token)
+        if check == "disabled":
             return JSONResponse(
                 status_code=403,
                 content={"detail": "Account is disabled"},
+            )
+        if check == "revoked":
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Token revoked — sign in again"},
             )
 
         request.state.user_id = user_id
@@ -141,27 +149,51 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return verify_token(token)
 
     def _is_active(self, user_id: str) -> bool:
-        """Return False if the user exists but is disabled.
-
-        DB errors fail CLOSED (return False → 403): the disabled-account
-        check must not be bypassable by a database fault. Availability
-        recovers when the DB does; silently treating an unreadable user
-        table as "active" would let disabled accounts keep operating.
-        """
+        """既有兼容锚（测试用）：仅禁用状态布尔判定（不含 token epoch）。"""
         try:
             from agentnodes.interfaces.api.user_db import get_user_db
+
+            user = get_user_db().get_user_by_id(user_id)
+            if user is None:
+                return True
+            return bool(user.get("is_active", 1))
+        except Exception:
+            return False
+
+    def _check_user(self, user_id: str, token: str) -> str:
+        """M2-D：账号状态 + token epoch 吊销比对（一次 DB 查询双检）。
+
+        返回：
+        - ``"ok"``：账号启用且 token ver 匹配；
+        - ``"disabled"``：账号被禁用 → 403；
+        - ``"revoked"``：token ver 与用户当前 token_epoch 不匹配 → 401
+          （改密/重置/登出全部设备后旧 token 就属此类）；
+        - ``"unknown"``：用户不存在 → 放行走下游 401/404（既有语义）。
+
+        DB errors fail CLOSED（→ "disabled" → 403）：既有语义不变——
+        禁用账号检查不可被数据库故障绕过。
+        """
+        import logging
+
+        try:
+            from agentnodes.interfaces.api.auth_tokens import token_version
+            from agentnodes.interfaces.api.user_db import get_user_db
+
             db = get_user_db()
             user = db.get_user_by_id(user_id)
-            if user is not None:
-                return bool(user.get("is_active", 1))
-            return True  # unknown user id → let downstream 401/404
+            if user is None:
+                return "unknown"  # unknown user id → let downstream 401/404
+            if not bool(user.get("is_active", 1)):
+                return "disabled"
+            if int(user.get("token_epoch", 0)) != token_version(token):
+                return "revoked"
+            return "ok"
         except Exception:
             # Fail closed, and log loudly so an outage is diagnosable
             # (the old comment said "never fail-open" while returning
             # True — exactly the opposite).
-            import logging
             logging.getLogger(__name__).warning(
                 "auth: user lookup failed for %s — failing closed", user_id,
                 exc_info=True,
             )
-            return False
+            return "disabled"
