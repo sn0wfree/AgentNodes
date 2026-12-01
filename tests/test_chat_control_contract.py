@@ -811,10 +811,12 @@ def test_cancel_and_resume_response_shapes(client, monkeypatch):
         json={"session_id": session_id, "attempt_id": "attempt-1"},
     )
     assert cancelled.status_code == 200, cancelled.text
+    # M2-B：cancelled_pending = 本次取消一并清理的待批审批请求数（可观察性）。
     assert cancelled.json() == {
         "status": "cancelled",
         "session_id": session_id,
         "attempt_id": "attempt-1",
+        "cancelled_pending": 0,
     }
 
     resumed = client.post(

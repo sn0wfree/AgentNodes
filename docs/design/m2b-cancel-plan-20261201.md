@@ -42,6 +42,22 @@ kernel 服务，层向合规（kernel 不互相 import）。interrupt 路径
 
 ## 2. 真机验证（审批 × consumer 线程桥接——基线「未验证」项）
 
+### 2.1 实施修订（真机验证揪出两个真实缺陷）
+
+1. **跨 loop set_result 不唤醒等待者**（基线「未验证」项落地为缺陷）：
+   审批 future 活在**工具执行所在的 event loop**（gateway consumer
+   daemon 线程），而 `/cancel` 端点与前端 `respond` 跑在 **uvicorn 主
+   loop**——直接 `future.set_result()` 跨 loop 不会唤醒等待者（await 挂到
+   300s 超时）。**修复**：`_resolve_future_threadsafe()` 按 loop 归属分派
+   （同 loop 直接 set，跨 loop 走 `call_soon_threadsafe`，loop 已关闭时
+   降级直接 set）。`respond()` 同样受益（此前也有此缺陷）。
+2. **终态通知重复 emit**：cancel_pending 直接 emit + await_request 出口
+   emit → 每次取消前端收到**两条** `permission_result`（真机实测 seq
+   2+5）。**修复**：终态通知的**唯一出口**是 `await_request` 收尾（它拿到
+   权威 response），`cancel_pending` 只负责 resolve future。
+
+### 2.2 验证步骤
+
 1. 配一个 ask 规则（或用默认 preset 对写工具 ask），发一条触发审批的消息；
 2. 观察 SSE `permission_request` 帧 → 对话框出现；
 3. 在对话框挂起时 **POST /cancel** → 预期：`permission_result{deny,

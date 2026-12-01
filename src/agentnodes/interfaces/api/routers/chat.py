@@ -335,6 +335,19 @@ async def cancel_attempt(body: CancelRequest, request: Request):
     enforce_session_owned(request, body.session_id)
     gateway = _get_gateway()
 
+    # M2-B：先清掉该会话挂在审批握手上的待批请求——否则 run 已取消，
+    # 审批 future 仍会挂到 300s 超时（用户已不在那个对话框里）。
+    # L1 组合两个 kernel 服务，层向合规（kernel 之间不互相 import）。
+    try:
+        from agentnodes.interfaces.api.composition import get_permission_gateway
+
+        cancelled_pending = get_permission_gateway(request).cancel_pending(
+            body.session_id
+        )
+    except Exception as exc:  # noqa: BLE001 — 清理失败不阻断取消
+        logger.warning("cancel: pending approval cleanup failed: %s", exc)
+        cancelled_pending = 0
+
     if body.attempt_id and (
         gateway.attempt_state(body.session_id, body.attempt_id) == "running"
     ):
@@ -344,13 +357,22 @@ async def cancel_attempt(body: CancelRequest, request: Request):
                 "status": "cancelled",
                 "session_id": body.session_id,
                 "attempt_id": body.attempt_id,
+                "cancelled_pending": cancelled_pending,
             }
 
     ok = gateway.cancel_session(body.session_id)
     if ok:
-        return {"status": "cancelled", "session_id": body.session_id}
+        return {
+            "status": "cancelled",
+            "session_id": body.session_id,
+            "cancelled_pending": cancelled_pending,
+        }
 
-    return {"status": "no_active_attempt", "session_id": body.session_id}
+    return {
+        "status": "no_active_attempt",
+        "session_id": body.session_id,
+        "cancelled_pending": cancelled_pending,
+    }
 
 
 class QueueResumeRequest(BaseModel):

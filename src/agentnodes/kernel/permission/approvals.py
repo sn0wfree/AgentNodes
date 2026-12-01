@@ -59,6 +59,13 @@ def _ruleset_for_mode(
 # (tool_call_id, decision, args) -> None
 RequestHook = Callable[[str, PermissionDecision, dict[str, Any]], None]
 
+# ── Result hook signature: gateway -> SSE / TUI（M2-B / A3-G5，2026-12-01）──
+# (tool_call_id, action, reason, owner_session_id) -> None
+# 三个终态触发：用户 respond / 超时自动 DENY / cancel_pending 清理。
+# 用途：PERMISSION_RESULT 事件此前**已注册但零 emit**（event_v2.py:116），
+# 前端收不到审批结果，无法可靠撤掉审批对话框。
+ResultHook = Callable[[str, str, str, str], None]
+
 
 class PermissionGateway:
     """Tracks pending permission requests keyed by ``tool_call_id``.
@@ -77,6 +84,7 @@ class PermissionGateway:
         *,
         mode: str | PermissionMode = PermissionMode.default(),
         interactive: bool = True,
+        on_result: ResultHook | None = None,
     ) -> None:
         if evaluator is None:
             # 批次 6：模式预设 + 用户 YAML 叠加（load_rules 在 _load_ruleset）
@@ -94,6 +102,7 @@ class PermissionGateway:
         self._rules_path = rules_path
         self._timeout_s = timeout_s
         self._on_request = on_request
+        self._on_result = on_result
         self._mode = PermissionMode.from_value(mode)
         # tool_call_id -> (Future[PermissionResponse], owner session_id)
         self._pending: dict[str, tuple[asyncio.Future[PermissionResponse], str]] = {}
@@ -191,7 +200,92 @@ class PermissionGateway:
         if response.permanent:
             self._persist(response, tool_name, decision, args)
 
+        # M2-B：审批终态通知（PERMISSION_RESULT 事件此前零 emit）。
+        self._fire_result(tool_call_id, response.action.value, response.reason, session_id)
+
         return response
+
+    def _fire_result(
+        self,
+        tool_call_id: str,
+        action: str,
+        reason: str,
+        session_id: str,
+    ) -> None:
+        """触发 on_result hook（失败不影响审批流程本身）。"""
+        if self._on_result is None:
+            return
+        try:
+            self._on_result(tool_call_id, action, reason or "", session_id or "")
+        except Exception as exc:  # noqa: BLE001 — 钩子失败不影响判定
+            logger.warning("permission on_result hook failed: %s", exc)
+
+    def cancel_pending(self, session_id: str, reason: str = "cancelled") -> int:
+        """取消该会话所有待批请求（M2-B / A3-G5，2026-12-01）。
+
+        run 被取消时，挂在审批握手上的 future 原本会一直等到 300s 超时
+        （用户已不在那个对话框里）；这里把匹配 owner 的 future 直接置为
+        DENY(reason)，``await_request`` 立即返回 → 工具走既有
+        ``PermissionDeniedError`` 失败路径 → run 在节点边界干净收尾。
+
+        **跨线程安全**（真机验证发现）：审批 future 活在**工具执行所在的
+        事件循环**（gateway consumer daemon 线程），而 ``/cancel`` 端点跑
+        在 uvicorn 主循环——直接 ``future.set_result()`` 跨 loop 不唤醒等待者
+        （await 挂到超时）。这里按 loop 归属分派：同 loop 直接 set，跨 loop
+        走 ``call_soon_threadsafe``。
+
+        幂等：无匹配返回 0；重复调用不重复触发钩子（条目已 pop）。
+        返回清理条数。
+        """
+        if not session_id:
+            return 0
+        cleared = 0
+        for tool_call_id, entry in list(self._pending.items()):
+            owner = entry[1] if isinstance(entry, tuple) else ""
+            if owner != session_id:
+                continue
+            future = entry[0] if isinstance(entry, tuple) else entry
+            self._pending.pop(tool_call_id, None)
+            if not future.done():
+                self._resolve_future_threadsafe(future, PermissionResponse(
+                    action=PermissionAction.DENY,
+                    permanent=False,
+                    reason=reason,
+                ))
+                cleared += 1
+            # **不在此 emit**：终态通知的唯一出口是 ``await_request`` 收尾
+            # （它拿到权威的 response）。这里再 emit 一次会让前端收到
+            # 重复的 permission_result（真机实测每次 cancel 两条）。
+        if cleared:
+            logger.info(
+                "permission: cancelled %d pending request(s) for session %s",
+                cleared, session_id,
+            )
+        return cleared
+
+    @staticmethod
+    def _resolve_future_threadsafe(
+        future: "asyncio.Future[PermissionResponse]",
+        response: PermissionResponse,
+    ) -> None:
+        """在 future 所属事件循环上设置结果（跨 loop 用 call_soon_threadsafe）。"""
+        try:
+            loop = future.get_loop()
+        except Exception:  # noqa: BLE001 — 拿不到 loop 就退化为直接 set
+            loop = None
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if loop is None or loop is running:
+            future.set_result(response)
+            return
+        try:
+            loop.call_soon_threadsafe(future.set_result, response)
+        except RuntimeError:
+            # loop 已关闭（工具线程已退出）——直接 set 不会有人等，但不留悬挂
+            if not future.done():
+                future.set_result(response)
 
     def respond(
         self,
@@ -200,14 +294,20 @@ class PermissionGateway:
     ) -> bool:
         """Front-end reply. Returns True if a pending request was
         resolved; False when the id is unknown (already timed out
-        or answered)."""
+        or answered).
+
+        **跨线程安全**（M2-B 真机验证发现）：future 活在工具执行所在的
+        事件循环（consumer daemon 线程），respond 来自 uvicorn 主循环——
+        直接 set_result 不唤醒等待者。统一走
+        :meth:`_resolve_future_threadsafe`。
+        """
         entry = self._pending.get(tool_call_id)
         if entry is None:
             return False
         future = entry[0] if isinstance(entry, tuple) else entry
         if future.done():
             return False
-        future.set_result(response)
+        self._resolve_future_threadsafe(future, response)
         return True
 
     def owner_session_of(self, tool_call_id: str) -> str | None:

@@ -200,8 +200,28 @@ def get_permission_gateway(request: Any = None) -> Any:
         except Exception as exc:  # noqa: BLE001
             logger.warning("permission SSE push failed: %s", exc)
 
+    def _push_result(tool_call_id, action, reason, session_id):
+        """M2-B：审批终态 emit PERMISSION_RESULT（此前该事件零 emit）。
+
+        三个终态触发：用户 respond / 超时自动 DENY / cancel_pending 清理。
+        前端据此撤掉审批对话框（前端消费接线另批）。
+        """
+        try:
+            from agentnodes.kernel.events.event_v2 import EventType
+
+            if not session_id:
+                return  # 无会话归属 = 无订阅者，drop（与 _push_sse 同口径）
+            _push_event(session_id, EventType.PERMISSION_RESULT, {
+                "tool_call_id": tool_call_id,
+                "action": action,
+                "reason": reason,
+            })
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("permission result SSE push failed: %s", exc)
+
     gateway = PermissionGateway(
         on_request=_push_sse,
+        on_result=_push_result,
     )
     _permission_gateway_cache["default"] = gateway
     return gateway

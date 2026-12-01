@@ -57,6 +57,8 @@ class ChatCancelResponse(BaseModel):
     status: str
     session_id: str
     attempt_id: Optional[str] = None
+    #: M2-B：随本次取消一并清理的待批审批请求数（可观察性）。
+    cancelled_pending: int = 0
 
 
 class ChatQueueResumeResponse(BaseModel):
