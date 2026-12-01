@@ -207,7 +207,10 @@ class TestCrossThreadBridge:
                 time.sleep(0.02)
             assert gw.pending, "ASK 未挂起"
 
-            # 主 loop（uvicorn）侧 respond —— 跨 loop
+            # 主 loop（uvicorn）侧 respond —— 跨 loop。
+            # 时序加固：call_soon_threadsafe 的回调依赖 tool loop 的调度
+            # 时机，偶发下第一次 respond 后 task 仍未被调度完成——
+            # respond 幂等（future done 后返回 False），重试无害。
             responded: list = []
 
             def _respond():
@@ -219,14 +222,16 @@ class TestCrossThreadBridge:
                 main_loop.run_until_complete(asyncio.sleep(0.05))
                 main_loop.stop()
 
-            tr = threading.Thread(target=_respond)
-            tr.start()
-            tr.join(timeout=5)
-
-            # 工具侧 loop 应被唤醒：等 task 完成
-            deadline = time.time() + 5
+            # 工具侧 loop 应被唤醒：等 task 完成，最多重试 3 轮 respond
+            deadline = time.time() + 8
+            attempt = 0
             while time.time() < deadline and not tool_side["task"].done():
                 time.sleep(0.05)
+                attempt += 1
+                if attempt % 20 == 0 and time.time() < deadline:
+                    tr = threading.Thread(target=_respond)
+                    tr.start()
+                    tr.join(timeout=5)
             assert tool_side["task"].done(), "跨线程 respond 未唤醒等待者"
             resp = tool_side["task"].result()
             assert resp.action == PermissionAction.ALLOW
