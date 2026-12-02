@@ -20,7 +20,7 @@ D3 的目标：受控启用 → 全链路验证 → 真机验收 → 才能宣�
 | 缺口 | 现象 | 证据 | 后果 |
 |---|---|---|---|
 | G1 入口未传 images | `/send_async` 与 `/send` 调 `_send_via_gateway(...)` 时**没有 images 参数** → `SendTurnInput.images` 永远为空 | `interfaces/api/routers/chat.py:279-292`、`:900-902`；`_send_via_gateway` 签名无 images | 链路虽通，但请求侧根本没把图传下去 |
-| G2 事实源丢图 | `/send_async` 的 `message_received` 由 **router 自己发射**（`:308`），且在 send_turn 的发射之后；投影 handler 是**整条替换** `state.messages[message_id] = message` | `chat.py:308-319`；`projection_handlers.py::_on_message_received` | 后到的 router 发射不带 images → **投影里的 image parts 被抹掉**（刷新即丢图） |
+| G2 事实源丢图 | `/send_async` 路径上 send_turn 在 `receipt_only` 分支**早退**（`send_turn.py:582-589`）→ **不发** `message_received`；该路径唯一的事实源发射是 router 自己的（`chat.py:308-319`），**不带 images** → 投影里没有 image part | `chat.py:308-319`；`send_turn.py:582-589` | **不是「被覆盖」，是「压根没带上」**——Web 主路径的图片永远不进投影（刷新即丢图）。另注：投影 handler 是整条替换（`state.messages[message_id] = message`），所以若将来两条路径都发射，**后到的会抹掉先到的 image parts** |
 | G3 准入位置太晚 | 准入在 `send_turn._admit_images`，而 `/send_async` **先创建 attempt + 发 attempt.created**（`:256-275`）才调 `_send_via_gateway` | `chat.py:256-279` | 违反 D1「attempt/事件副作用之前拒绝」 |
 
 ## 2. 设计
