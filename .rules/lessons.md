@@ -623,3 +623,29 @@ Application Control 拦，Windows 全量 129 failed / 127 errors（A/B 判定非
 
 **流程注**：包装层从落地到删除间隔半天，两个 commit 各自独立可回滚；删除前经
 维护者明确确认（R-020：删除是最后工序）。
+
+---
+
+## 2026-12-02 · 用 shell 文本管道改源码会把文件压成一行（本机 PowerShell 实证）
+
+**背景**：为把两个模块里的私有函数改名（`_resolve_config` → 公开名
+`resolve_model_config`），在 cmd 里跑了
+`(Get-Content f -Encoding UTF8) -replace ... | Set-Content f -Encoding UTF8 -NoNewline`。
+结果 `apps/chat/images.py`（43 行）与 `apps/chat/send_turn.py`（553 行）
+被**压成单行**——行分隔符全部丢失，文件长度几乎不变但语法直接崩。
+
+**证据**：`Get-Content f | Measure-Object -Line` 返回 **1**；`Select-String`
+命中的行号全变成 1；两个文件都已在 git 里 → `git checkout HEAD -- <file>`
+秒级恢复。
+
+**防法**：
+1. **改源码不用 shell 文本管道**。用 Edit/Write 工具，或写 Python 脚本做
+   「读整文件 → 替换 → 断言非空 → 写回」。本机 `Get-Content | Set-Content`
+   会丢行分隔符；`Set-Content -NoNewline` 更会把数组元素直接拼接。
+2. **同名覆写前先确认该文件已提交**。未提交时 `git checkout HEAD --` 会连带
+   丢掉新改动——本次两个文件的新改动确实丢了（重做即可，但白干一轮）。
+3. **批量改写后立刻做结构自检**：行数 +
+   `python -c "import ast,pathlib; ast.parse(pathlib.Path(f).read_text(encoding='utf-8'))"`，
+   别等测试报 SyntaxError 才发现。
+4. 同类事故提醒：内联 `python -c "..."` 写**多行**脚本在本机会被 cmd 引号吃掉
+   而**静默无输出**——凡多行脚本，一律落成 `.py` 文件再跑（`tmp/probe/*.py`）。
