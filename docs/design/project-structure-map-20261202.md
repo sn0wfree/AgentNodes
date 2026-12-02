@@ -11,7 +11,7 @@
 | 口径 | 统计 | 说明 |
 |---|---|---|
 | **官方层归属** | **472 文件 / 101,090 行** | 按 `layer_matrix` 的**模块归属**判定（`evals` 记在 L3 是"让它不报违规"的记账位，`layer_matrix.py:68-74`）；`check_framework_numbers.py` 与架构图用此口径 |
-| **目录口径** | 466 文件 / 99,853 行 | 按物理目录数；与官方差 6 文件 / 1,237 行，全部来自 `src/agentnodes/evals/`（按模块归属落到 L3） |
+| **目录口径** | 466 文件 / 99,853 行 | 按物理目录数；与官方差 6 文件 / 1,237 行，主要来自 `src/agentnodes/evals/`（按模块归属落到 L3） |
 | 测试 | 619 文件 / 139,508 行 | `tests/` |
 | 前端 | 336 文件 / 58,789 行（其中 **149 个测试文件**） | `webui/frontend/src/` |
 | 文档 | `docs/design/*.md` **210 份** · `docs/*.html` 9 份 | |
@@ -34,9 +34,10 @@ src/agentnodes/                                     472 文件 / 101,090 行
 │   ├── evolution/         3 / 803
 │   ├── agent_plugins/     5 / 708
 │   ├── algo/              2 / 326
+│   ├── swarm_presets/     1 / 26
 │   └── 顶层               5 / 1,214    （capabilities · data_store_registry · workspace_setup）
 │
-├── kernel/       L3   234 文件 / 53,989 行    ← 平台机制（无业务判断）
+├── kernel/       L3   234 文件 / 53,995 行    ← 平台机制（无业务判断）
 │   ├── session/          20 / 8,997    ★★ 事实源：event_log + 投影 + 消息 part + attempts
 │   ├── agent/loop/       14 / 4,929    ★★ 核心任务区：循环体
 │   ├── agent/strategy/   21 / 1,615    ★★ 核心任务区：Step/Decider 协议与注册表
@@ -162,7 +163,12 @@ src/agentnodes/                                     472 文件 / 101,090 行
 | L3 能力面列出 `agent / permission / memory / context / hooks+skills` | **缺 `session`（20 文件 / 9.0k 行）** | **最大的包没进图**（S9） |
 | L2 列出 `因子与数据 / 回测与验证 / 进化与能力供给` | 2026-11-05 做减法后 **data_source/compute_factor/db/tools/data_import/data_readiness/preflight 已移除**（图内橙字标注），现存 `goal`(19)/`chat`(10)/`evolution`(3)/`algo`(2)/`agent_plugins`(5) | 图已是"旧版+移除标注"，不再是现状结构 |
 | `472 文件 / 101,090 行`（页脚） | ✅ 一致 | 仍准确 |
-| `agent · AgentLoop（22.5k，最大子模块）` | `agent/*` 实测约 31k（117 文件） | 偏低 |
+
+> **刷新记录（2026-12-02）**：L2/L3 簇已按本测绘刷新进 `architecture-diagram.html`
+> （goal 重引入实况、session 进图、agent 簇实数、三簇小计可加总校验）；
+> 层间矩阵边数同日复验不变（L2→L3 49 · L2→L4 21 · L3→L4 107 · 上行违规全 0）。
+> 本节其余「判定」列保留为刷新前的取证记录。
+| `agent · AgentLoop（22.5k，最大子模块）` | `agent/*` 实测 24.0k（117 文件） | 偏低 |
 
 **建议**：架构图的 L3/L2 簇需要按本次测绘刷新（尤其补 `session`），否则它会持续误导"核心在哪"。
 但**这属于图的重绘，不是代码改动**，建议单独一批（图内 SVG 手写坐标，需要逐框核对）。
