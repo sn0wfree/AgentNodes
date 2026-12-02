@@ -16,8 +16,6 @@ from agentnodes.kernel.session.state.cache import CacheConfig
 from agentnodes.kernel.session.state.event_store import EventStore
 from agentnodes.kernel.events.event_v2 import EventType, EventV2
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 async def es(tmp_path):

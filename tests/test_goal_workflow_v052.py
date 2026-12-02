@@ -21,7 +21,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 # Ensure pytest-asyncio picks up all async test functions.
-pytestmark = pytest.mark.asyncio
 
 from agentnodes.interfaces.cli.tui.workers.workflow_worker import (
     WorkflowWorker,

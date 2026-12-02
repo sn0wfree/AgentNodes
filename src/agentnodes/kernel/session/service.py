@@ -15,7 +15,7 @@ import asyncio
 import json
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
@@ -1895,7 +1895,13 @@ from agentnodes.kernel.session.part_accumulate import (  # noqa: E402,F401
 
 
 def _utc_now_iso() -> str:
-    return datetime.utcnow().isoformat()
+    """当前 UTC 时间的 ISO 字符串（naive，秒级精度）。
+
+    2026-12-02（既有问题 E4）：`datetime.utcnow()` 在 Python 3.12 起弃用、
+    未来会移除。改用 `datetime.now(timezone.utc).replace(tzinfo=None)`：
+    仍是 **naive UTC** ISO 字符串（与旧实现逐字节相同），只是不再走弃用路径。
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
 
 
 def auto_title_session(session_id: str, content: str, max_len: int = 30) -> Optional[str]:

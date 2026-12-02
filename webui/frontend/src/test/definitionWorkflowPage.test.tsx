@@ -301,6 +301,15 @@ describe('DefinitionWorkflowPage (Dify-style info bar)', () => {
   it('shows empty state with the workflow dropdown listing definitions', async () => {
     render(<MemoryRouter><DefinitionWorkflowPage /></MemoryRouter>)
     await waitFor(() => expect(screen.getByText('选择或新建工作流')).toBeTruthy())
+    // 下拉选项来自并行的 definitions.list：空态文案先到，选项后到。
+    // 只等空态文案就断言 options 属于竞态（2026-12-02 偶发失败根因，
+    // 见 docs/design/preexisting-issues-fix-20261202.md §6），
+    // 因此先等选项真的出现，再断言整组值。
+    await waitFor(() =>
+      expect(
+        within(screen.getByTitle('切换工作流定义')).getByText('my_flow')
+      ).toBeInTheDocument()
+    )
     const select = screen.getByTitle('切换工作流定义') as HTMLSelectElement
     expect(Array.from(select.options).map((o) => o.value)).toEqual(
       expect.arrayContaining(['plan_execute_auto', 'my_flow']),

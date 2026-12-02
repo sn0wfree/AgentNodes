@@ -26,8 +26,6 @@ from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
 from agentnodes.kernel.agent.tools.core import ToolRegistry
 from agentnodes.kernel.gateway.gateway import Gateway
 
-pytestmark = pytest.mark.asyncio
-
 
 def _make_loop(*, timeout_s, max_iterations=5, stream_mode=True):
     loop = AgentLoop(

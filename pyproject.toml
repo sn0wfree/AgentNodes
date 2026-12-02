@@ -90,6 +90,10 @@ agentnodes = ["templates/**/*", "templates/.prompts/**/*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# pytest-asyncio：显式写死 fixture loop 作用域（= 该插件的未来默认值）。
+# 不写则每次全量都刷 PytestDeprecationWarning，且未来版本会静默改行为
+# （既有问题 E2，见 docs/design/preexisting-issues-fix-20261202.md）。
+asyncio_default_fixture_loop_scope = "function"
 # Honor @pytest.mark.xdist_group markers via loadgroup distribution so
 # same-group tests land on the same worker (avoids parallel pollution
 # e.g. test_workflow_segment_loop — see tech-debt ⑥).

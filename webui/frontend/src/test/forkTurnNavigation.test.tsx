@@ -103,7 +103,7 @@ describe('MessageActions — 分叉按钮', () => {
   it('allowFork=true 渲染重试本回合 + 从此分叉', () => {
     chatUiConfig.fork = {
       labels: {
-        forkFromHere: '从此分叉', retryTurn: '重试本回合',
+        forkFromHere: '从此分叉', retryTurn: '重试本回合（仅重发文本）',
         editAndFork: '编辑并分叉', forkedToast: '已分叉',
         draftSaveFailed: '草稿保存失败',
       },
@@ -118,7 +118,7 @@ describe('MessageActions — 分叉按钮', () => {
   it('allowFork=false 隐藏分叉按钮、保留重新生成', () => {
     chatUiConfig.fork = {
       labels: {
-        forkFromHere: '从此分叉', retryTurn: '重试本回合',
+        forkFromHere: '从此分叉', retryTurn: '重试本回合（仅重发文本）',
         editAndFork: '编辑并分叉', forkedToast: '已分叉',
         draftSaveFailed: '草稿保存失败',
       },
@@ -201,7 +201,7 @@ describe('MessageBubble — 编辑并分叉', () => {
   it('allowFork=false 时编辑态不出现分叉按钮', () => {
     chatUiConfig.fork = {
       labels: {
-        forkFromHere: '从此分叉', retryTurn: '重试本回合',
+        forkFromHere: '从此分叉', retryTurn: '重试本回合（仅重发文本）',
         editAndFork: '编辑并分叉', forkedToast: '已分叉',
         draftSaveFailed: '草稿保存失败',
       },
@@ -278,7 +278,7 @@ describe('MessageBubble — 用户消息独立「从此分叉」（2026-11-29 �
   it('allowFork=false 时不提供该入口', () => {
     chatUiConfig.fork = {
       labels: {
-        forkFromHere: '从此分叉', retryTurn: '重试本回合',
+        forkFromHere: '从此分叉', retryTurn: '重试本回合（仅重发文本）',
         editAndFork: '编辑并分叉', forkedToast: '已分叉',
         draftSaveFailed: '草稿保存失败',
       },

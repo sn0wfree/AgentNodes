@@ -141,3 +141,6 @@ tmp/
 
 # xdist per-worker halt state (conftest.py creates these)
 tests/.halt/
+
+# pytest-testmon local incremental test database
+.testmondata*

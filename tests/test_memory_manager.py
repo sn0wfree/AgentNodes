@@ -16,8 +16,6 @@ from agentnodes.kernel.session.state.memory_manager import (
     resolve_db_path,
 )
 
-pytestmark = pytest.mark.asyncio
-
 
 # ── Fixtures ───────────────────────────────────────────────────────
 

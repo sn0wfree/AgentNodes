@@ -17,8 +17,6 @@ from agentnodes.kernel.session.state.memory_manager import (
     UnifiedMemoryManager,
 )
 
-pytestmark = pytest.mark.asyncio
-
 
 
 def _make_projection_sink(db_path):

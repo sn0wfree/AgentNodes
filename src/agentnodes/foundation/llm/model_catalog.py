@@ -6,6 +6,14 @@ Layers (in order):
                 refreshed from models.dev (jsdelivr → raw github)
   L3 Default  — _default_fallback.json for unknown providers/models
 
+**L1 先于 L2（2026-12-02 裁决，既有问题 E5）**：bundled TOML 是「按渠道策展、
+含实测记录」的元数据；models.dev 的渠道条目常常是占位（description/
+release_date 为空、能力位全 false）。若让缓存先命中，能力会被误判成
+「不支持」——实测 minimax/MiniMax-M3.1-Flash 的渠道占位条目就与仓库自带
+的实测 TOML（modalities 含 image、tool_call/reasoning 为 true）冲突。
+磁盘缓存仍服务**没有策展数据**的模型。详见
+``docs/design/preexisting-issues-fix-20261202.md`` §2.4。
+
 Public API:
     ModelCatalog  - singleton-style class with get_info / refresh_async
     get_model_info(provider, model) - module-level convenience
@@ -426,14 +434,19 @@ class ModelCatalog:
         *,
         user_config: Any | None = None,
     ) -> ModelInfo:
-        """Return ModelInfo using user_config → cache → bundled → fallback.
+        """Return ModelInfo using user_config → bundled → cache → fallback.
 
-        Resolution order:
+        Resolution order (2026-12-02 变更，见既有问题 E5）：
           1. user_config (LLMConfig with model_context_tokens set)
           2. In-memory cache
-          3. Disk cache (fresh or stale — both serve as "have cached data")
-          4. Bundled TOML in core/llm/data/providers/<id>/<model>.toml
+          3. **Bundled TOML** in foundation/llm/data/providers/<id>/<model>.toml
+          4. Disk cache (fresh or stale — both serve as "have cached data")
           5. Default fallback (_default_fallback.json)
+
+        为什么 bundled 在磁盘缓存之前：bundled 是我们**按渠道策展、含实测**
+        的元数据；models.dev 的渠道条目往往更粗（占位条目：description/
+        release_date 空、能力位全 false）。缓存先命中就会把策展数据压掉，
+        能力判定随之出错。缓存仍服务没有策展数据的模型。
 
         Always returns successfully. Latency is bounded by the disk
         read at <1ms.
@@ -453,19 +466,19 @@ class ModelCatalog:
         if cache_key in self._memory_cache:
             return self._memory_cache[cache_key]
 
-        # 3. Disk cache (any entry, fresh or stale)
+        # 3. Bundled data — 策展元数据优先于远端缓存（2026-12-02 裁决）
+        bundled_info = self._lookup_bundled(provider, model, dev_id)
+        if bundled_info is not None:
+            self._memory_cache[cache_key] = bundled_info
+            return bundled_info
+
+        # 4. Disk cache (any entry, fresh or stale)
         cache = _read_cache()
         entry = cache.get(cache_key)
         if entry:
             info = self._entry_to_model_info(entry, source_override="cached")
             self._memory_cache[cache_key] = info
             return info
-
-        # 4. Bundled data
-        bundled_info = self._lookup_bundled(provider, model, dev_id)
-        if bundled_info is not None:
-            self._memory_cache[cache_key] = bundled_info
-            return bundled_info
 
         # 5. Generic fallback
         info = _fallback_to_model_info(

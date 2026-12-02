@@ -11,8 +11,6 @@ from agentnodes.kernel.session.state.event_store import (
     EventV2,
 )
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def tmp_db(tmp_path: Path) -> Path:
