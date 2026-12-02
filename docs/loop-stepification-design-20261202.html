@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loop Step 化 · 现状对照与目标形态（2026-12-02）</title>
+<style>
+  :root{
+    --bg:#f6f8fb; --card:#fff; --card2:#f8fafc; --line:#e2e8f0; --line2:#cbd5e1;
+    --tx:#0f172a; --tx2:#334155; --mut:#64748b; --mut2:#94a3b8;
+    --acc:#0284c7; --acc2:#e0f2fe; --accb:#7dd3fc;
+    --bad:#dc2626; --bad2:#fee2e2; --warn:#b45309; --warn2:#fef3c7;
+    --ok:#16a34a; --ok2:#dcfce7; --vio:#7c3aed; --vio2:#ede9fe;
+    --shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0b1220; --card:#111a2b; --card2:#0f172a; --line:#243349; --line2:#334155;
+      --tx:#e6edf7; --tx2:#cbd5e1; --mut:#94a3b8; --mut2:#64748b;
+      --acc:#38bdf8; --acc2:#0c4a6e; --accb:#0ea5e9;
+      --bad:#f87171; --bad2:#4c1d1d; --warn:#fbbf24; --warn2:#453411;
+      --ok:#4ade80; --ok2:#14532d; --vio:#a78bfa; --vio2:#3b0764;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:1500px;margin:0 auto;padding:26px 22px 70px}
+  h1{font-size:23px;font-weight:650;margin:0 0 6px;letter-spacing:.2px}
+  .sub{color:var(--mut);font-size:13px;margin:0 0 4px;max-width:1050px}
+  .task{display:inline-flex;align-items:center;gap:8px;margin:10px 0 20px;padding:7px 14px;border-radius:999px;
+    background:var(--acc2);border:1px solid var(--accb);color:var(--tx);font-size:13px;font-weight:600}
+  .task b{color:var(--acc)}
+  h2{font-size:15.5px;font-weight:650;margin:34px 0 4px;padding-bottom:9px;border-bottom:1px solid var(--line);
+     display:flex;align-items:baseline;gap:10px}
+  h2 .n{font:600 11px/1 ui-monospace,Consolas,monospace;color:var(--mut);background:var(--card2);
+    border:1px solid var(--line);padding:4px 7px;border-radius:5px}
+  h3{font-size:13.5px;font-weight:650;margin:16px 0 8px;color:var(--tx2)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
+  .card.tight{padding:12px 14px}
+  .cap{font:600 11px/1 ui-monospace,Consolas,monospace;color:var(--mut);letter-spacing:.4px;
+       display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .cap .pill{font-size:10px;padding:3px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--mut2)}
+  .cap .pill.bad{border-color:var(--bad);color:var(--bad);background:var(--bad2)}
+  .cap .pill.ok{border-color:var(--ok);color:var(--ok);background:var(--ok2)}
+  .cap .pill.acc{border-color:var(--accb);color:var(--acc);background:var(--acc2)}
+  .mono{font-family:ui-monospace,Consolas,monospace}
+  .loc{font:11px/1.5 ui-monospace,Consolas,monospace;color:var(--mut2)}
+
+  /* 阶段行 */
+  .row{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+  .stg{flex:1 1 0;min-width:86px;position:relative;padding:8px 10px;border:1px solid var(--line2);
+       background:var(--card2);border-radius:9px;margin-right:16px}
+  .stg:last-child{margin-right:0}
+  .stg .t{font-size:12px;font-weight:650;color:var(--tx)}
+  .stg .s{font:10.5px/1.45 ui-monospace,Consolas,monospace;color:var(--mut2);margin-top:3px}
+  .stg.gate{background:var(--vio2);border-color:var(--vio)}
+  .stg.gate .t{color:var(--vio)}
+  .stg.exec{background:var(--acc2);border-color:var(--accb)}
+  .stg.exec .t{color:var(--acc)}
+  .stg.final{background:var(--ok2);border-color:var(--ok)}
+  .stg.final .t{color:var(--ok)}
+  .stg.bad{background:var(--bad2);border-color:var(--bad)}
+  .stg.bad .t{color:var(--bad)}
+  .stg+.stg::before{content:"›";position:absolute;left:-13px;top:50%;transform:translateY(-50%);
+    color:var(--mut2);font-size:15px;font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+  .chip{font:11px/1.45 ui-monospace,Consolas,monospace;padding:3px 7px;border-radius:6px;
+    border:1px solid var(--line2);color:var(--mut);background:var(--card)}
+  .chip.acc{border-color:var(--accb);color:var(--acc);background:var(--acc2)}
+  .chip.vio{border-color:var(--vio);color:var(--vio);background:var(--vio2)}
+  .chip.bad{border-color:var(--bad);color:var(--bad);background:var(--bad2)}
+  .chip.warn{border-color:var(--warn);color:var(--warn);background:var(--warn2)}
+  .chip.ok{border-color:var(--ok);color:var(--ok);background:var(--ok2)}
+  .note{font-size:12.5px;color:var(--mut);margin:9px 2px 0}
+  .note b{color:var(--tx2)}
+  .flag{border-left:3px solid var(--bad);background:var(--bad2);border-radius:0 9px 9px 0;
+        padding:9px 12px;margin:10px 0 0;font-size:12.5px}
+  .flag b{color:var(--bad)}
+  .flag .loc{display:block;margin-top:3px}
+  .ok-note{border-left:3px solid var(--ok);background:var(--ok2);border-radius:0 9px 9px 0;
+        padding:9px 12px;margin:10px 0 0;font-size:12.5px}
+  .ok-note b{color:var(--ok)}
+
+  /* 泳道 */
+  .lane{display:grid;grid-template-columns:118px 1fr;gap:10px;align-items:center;margin:7px 0}
+  .lane .who{font-size:11.5px;color:var(--mut);text-align:right;font-weight:600}
+  .lane .flow{display:flex;align-items:center;gap:0;flex-wrap:wrap}
+  .box{padding:7px 10px;border:1px solid var(--line2);background:var(--card2);border-radius:8px;font-size:12px}
+  .box.acc{border-color:var(--accb);background:var(--acc2);color:var(--acc);font-weight:600}
+  .box.vio{border-color:var(--vio);background:var(--vio2);color:var(--vio);font-weight:600}
+  .box.ok{border-color:var(--ok);background:var(--ok2);color:var(--ok);font-weight:600}
+  .box.bad{border-color:var(--bad);background:var(--bad2);color:var(--bad);font-weight:600}
+  .arw{color:var(--mut2);padding:0 7px;font-weight:700;font-size:14px}
+  .star{color:var(--warn);font-weight:700}
+
+  /* 契约表 */
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--card2);color:var(--tx2);font-weight:650;font-size:11.5px}
+  td.k{font-weight:650;white-space:nowrap;color:var(--tx)}
+  tr:last-child td{border-bottom:none}
+  code{font:11.5px ui-monospace,Consolas,monospace;background:var(--card2);border:1px solid var(--line);
+       padding:1px 5px;border-radius:5px;color:var(--tx2)}
+  .steps{counter-reset:s;list-style:none;padding:0;margin:8px 0 0}
+  .steps li{counter-increment:s;position:relative;padding:8px 0 8px 32px;border-bottom:1px dashed var(--line)}
+  .steps li:last-child{border-bottom:none}
+  .steps li::before{content:counter(s);position:absolute;left:0;top:8px;width:20px;height:20px;border-radius:50%;
+    background:var(--acc2);border:1px solid var(--accb);color:var(--acc);font:700 11px/19px ui-monospace,Consolas,monospace;text-align:center}
+  .steps b{color:var(--tx)}
+  footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);color:var(--mut);font-size:11.5px}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:12px 2px 0;font-size:11.5px;color:var(--mut)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:11px;height:11px;border-radius:3px;border:1px solid var(--line2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Loop Step 化 · 现状对照与目标形态</h1>
+  <p class="sub">
+    当前核心任务：<b>把 loop 优化、step 化</b>。本文对照「今天的两套循环体」与「step 化后的目标形态」，
+    并给出消息/工具的数据流泳道。所有锚点均为 <code>file:line</code>，可复核。
+  </p>
+  <div class="task">核心任务 · <b>Loop 优化 + Step 化</b> —— 先给骨架装尺子（参照实现 + 差分 + 不变量），再拆解归位</div>
+
+  <!-- ═══════════ 1. 现状 ═══════════ -->
+  <h2><span class="n">1</span>现状：同一套语义，两块石头</h2>
+  <p class="note">
+    默认走 <b>skeleton</b>（<code>core.py:1077-1095</code> 引擎选择）；<b>legacy</b> 是遗留网（U6 待删）。
+    两者用 parity 测试对齐（<code>test_loop_engine_equivalence.py</code> / <code>test_engine_parity.py</code>）——
+    但它们只保证<b>彼此一致</b>，不保证<b>它们对</b>。
+  </p>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="cap"><span class="pill bad">legacy · 遗留</span> <span class="mono">core.py:1294-1563（270 行，手写 for 循环体）</span></div>
+      <div class="row">
+        <div class="stg"><div class="t">Prepare</div><div class="s">_prepare_run</div></div>
+        <div class="stg gate"><div class="t">判定</div><div class="s">内联 if</div></div>
+        <div class="stg exec"><div class="t">LLM</div><div class="s">llm_call</div></div>
+        <div class="stg gate"><div class="t">判定</div><div class="s">内联 if</div></div>
+        <div class="stg exec"><div class="t">工具</div><div class="s">tool_execution</div></div>
+        <div class="stg bad"><div class="t">收尾</div><div class="s">for-else</div></div>
+      </div>
+      <div class="chips">
+        <span class="chip warn">判定全部内联</span><span class="chip warn">事件在循环里 emit</span>
+        <span class="chip warn">预算/trace/git 混居</span><span class="chip warn">ctx 双副本需 rebind</span>
+        <span class="chip bad">异常路径不发 loop_end/iter_end</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cap"><span class="pill acc">skeleton · 默认</span> <span class="mono">engine.py:330-525（195 行，闸位化）</span></div>
+      <div class="row">
+        <div class="stg"><div class="t">ATTACH</div><div class="s">分发器接管</div></div>
+        <div class="stg gate"><div class="t">PRECHECK</div><div class="s">deciders_for</div></div>
+        <div class="stg exec"><div class="t">REASON</div><div class="s">compaction→injector→llm</div></div>
+        <div class="stg gate"><div class="t">DECIDE①</div><div class="s">after_reason</div></div>
+        <div class="stg exec"><div class="t">ACT</div><div class="s">tool_execution</div></div>
+        <div class="stg gate"><div class="t">DECIDE②</div><div class="s">after_act</div></div>
+        <div class="stg final"><div class="t">FINALIZE</div><div class="s">幂等漏斗</div></div>
+      </div>
+      <div class="chips">
+        <span class="chip acc">闸位已成型</span><span class="chip vio">判定 = 10 个 decider</span>
+        <span class="chip warn">pre_act 闸空置</span><span class="chip warn">CONTINUE 被忽略</span>
+        <span class="chip bad">双判定系统并存</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="flag">
+    <b>缺口 A · 熔断在默认路径上不阻止工具执行</b>：
+    <code>CircuitBreakerDecider</code> 自述检查点应为 <code>pre_act</code>（工具执行前），
+    实际被注册在 <code>precheck</code>（<code>policy/modes.py:149-158</code>），
+    而 precheck 只处理 <code>Decision.STOP</code>、忽略 <code>CONTINUE</code>（<code>engine.py:346-361</code>）；
+    <code>pre_act</code> 闸存在但无 decider（<code>engine.py:406-411</code>）。
+    legacy 本有这层语义（<code>core.py:1466-1472</code>）→ skeleton 丢失；且<b>无 loop 级 e2e 测试</b>。
+    <span class="loc">deciders.py:301-319 · modes.py:149-158 · engine.py:346-361,406-411 · core.py:1466-1472</span>
+  </div>
+  <div class="flag">
+    <b>缺口 B · 工具内的 attempt 超时被吞成普通错误</b>：
+    <code>_call_step</code> 捕获 <code>Exception</code>（含 <code>AttemptTimeoutError</code>）→ 转成
+    <code>StepResult.fail</code>，最终落到引擎兜底 → <code>stop_reason="error"</code> 而非 <code>"timeout"</code>。
+    <span class="loc">core.py:697-708 → engine_adapters.py:149-152 → engine.py:499-504</span>
+  </div>
+
+  <!-- ═══════════ 2. 目标 ═══════════ -->
+  <h2><span class="n">2</span>目标：step 化后的形态</h2>
+  <p class="note">
+    引擎只剩<b>调度</b>：两类可插拔件 + 一条流水线 + 一个收尾漏斗。
+    <b>判定</b>只读（<code>Decider.decide → (Decision, reason)</code>），
+    <b>执行</b>产出结果（<code>Step.handle → StepResult{output, events}</code>），
+    横切关注点全部移出到<b>钩子/分发器</b>——「最多环境，最少拐杖」在代码结构上的落地。
+  </p>
+
+  <div class="card">
+    <div class="cap"><span class="pill ok">目标 · step 化</span> <span class="mono">单一循环体 run_stream（终态规范：loop-final-design-20261112.md）</span></div>
+    <div class="row">
+      <div class="stg"><div class="t">Prepare</div><div class="s">Step</div></div>
+      <div class="stg gate"><div class="t">PRECHECK</div><div class="s">Deciders</div></div>
+      <div class="stg exec"><div class="t">REASON</div><div class="s">Steps（可组合）</div></div>
+      <div class="stg gate"><div class="t">DECIDE</div><div class="s">Deciders</div></div>
+      <div class="stg exec"><div class="t">ACT</div><div class="s">Steps</div></div>
+      <div class="stg gate"><div class="t">OBSERVE</div><div class="s">Deciders</div></div>
+      <div class="stg final"><div class="t">FINALIZE</div><div class="s">幂等漏斗</div></div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="card tight" style="background:var(--card2)">
+        <h3 style="margin-top:0">两类协议（一种货币）</h3>
+        <table>
+          <tr><td class="k">Decider</td><td><code>decide(input, ctx) → (Decision, reason)</code><br>
+            <span class="loc">只读判定，驱动控制流；不写 ctx、不发事件</span></td></tr>
+          <tr><td class="k">Step</td><td><code>handle(input, ctx) → StepResult{output, events}</code><br>
+            <span class="loc">产出数据产物；事件随返回值走，不靠回调副作用</span></td></tr>
+          <tr><td class="k">Pipeline</td><td>串行组合：上一 output = 下一 input，events 累积，fail-fast</td></tr>
+        </table>
+      </div>
+      <div class="card tight" style="background:var(--card2)">
+        <h3 style="margin-top:0">移出 loop 体的横切关注点</h3>
+        <div class="chips">
+          <span class="chip ok">事件 → Distributor（三写）</span>
+          <span class="chip ok">预算 → BudgetHook</span>
+          <span class="chip ok">审批/HITL → pause 原语</span>
+          <span class="chip ok">trace/指标 → TelemetryHook</span>
+          <span class="chip ok">注入 → ContextHub（装配层）</span>
+          <span class="chip ok">权限 → 工具侧闸（不进 loop）</span>
+        </div>
+        <p class="note" style="margin-top:9px">
+          判据：<b>环境</b>（模型给不了的物理条件）留在基础设施；<b>拐杖</b>（替模型做判断）尽量不做。
+          每移出一项，都要能说清它相对「最朴素的 loop」改变了什么——否则不许移。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ 3. 数据流 ═══════════ -->
+  <h2><span class="n">3</span>数据流泳道：消息与工具的循环</h2>
+  <div class="card">
+    <div class="lane"><div class="who">消息历史</div><div class="flow">
+      <span class="box">messages[]</span><span class="arw">→</span>
+      <span class="box acc">llm_call</span><span class="arw">→</span>
+      <span class="box acc">assistant<span class="star">★</span><br><span class="loc">tool_calls[]</span></span>
+      <span class="arw">→</span>
+      <span class="box acc">tool_execution</span><span class="arw">→</span>
+      <span class="box acc">tool 结果<span class="star">★</span></span><span class="arw">→</span>
+      <span class="box">messages[]<span class="star">★</span> rebind</span>
+    </div></div>
+    <div class="lane"><div class="who">事实源</div><div class="flow">
+      <span class="box ok">event_log<span class="star">★</span>（append-only）</span><span class="arw">→</span>
+      <span class="box">投影 messages / message_parts</span><span class="arw">→</span>
+      <span class="box">刷新读回</span>
+    </div></div>
+    <div class="lane"><div class="who">实时通道</div><div class="flow">
+      <span class="box ok">event_log</span><span class="arw">→</span>
+      <span class="box vio">SSE 单轨（Last-Event-ID + replay.done）</span><span class="arw">→</span>
+      <span class="box">chatStore → 消息流 / diff / 上下文环</span>
+    </div></div>
+    <div class="lane"><div class="who">不在流里</div><div class="flow">
+      <span class="box bad">loop 状态只在内存</span><span class="arw" style="color:var(--bad)">✕</span>
+      <span class="box">迭代位置 / 消息历史 / 预算 / hash 窗口 / inbox / 审批 / 挂起</span>
+      <span class="arw" style="color:var(--bad)">✕</span>
+      <span class="box bad">崩溃不可恢复（重试=整轮重来）</span>
+    </div></div>
+    <p class="note">
+      <span class="star">★</span> = 数据点（消息进出的唯一出入口）。投影 handler 是<b>整条替换</b>
+      <code>state.messages[id] = message</code>，所以两条路径都发射同一 message_id 时，<b>后到者会抹掉先到者</b>。
+    </p>
+  </div>
+
+  <!-- ═══════════ 4. 落地 ═══════════ -->
+  <h2><span class="n">4</span>落地顺序：先装尺子，再拆解归位</h2>
+  <div class="grid2">
+    <div class="card">
+      <div class="cap"><span class="pill acc">阶段 1 · 把最朴素的 agent 做对</span></div>
+      <ol class="steps">
+        <li><b>语义契约</b>（8 条不变量 + <code>Decision</code> 四值终止词汇）——文档即规范</li>
+        <li><b>参照实现</b>：约百行、零外部依赖，是语义的<b>唯一可执行说明书</b></li>
+        <li><b>bare 形态</b>：槽位覆盖（4 判定 + compaction）+ 显式 minimal 旁路位（注入/事件/trace/预算）——<b>零新代码路径</b></li>
+        <li><b>三侧差分</b>：参照 / bare / 生产默认路径；允许差异必须登记且带过期条件</li>
+        <li><b>不变量门禁</b>：I1–I8 进常规全量（不需模型/网络/DB）</li>
+        <li><b>侵入点清单</b>：逐条判定 环境 / 拐杖 / 已有归属 → 阶段 2 排期</li>
+      </ol>
+    </div>
+    <div class="card">
+      <div class="cap"><span class="pill bad">先裁决 · 两个缺口</span></div>
+      <p class="note" style="margin-top:0">用尺子裁，不靠猜。二选一：<b>改实现</b>（对齐契约）或 <b>改契约</b>（留裁决记录）。</p>
+      <table>
+        <tr><td class="k">缺口 A</td><td>熔断打开 → 工具执行<b>必须</b>被跳过（契约）→ 修注册闸位或补 <code>pre_act</code> decider</td></tr>
+        <tr><td class="k">缺口 B</td><td>attempt 超时的终止原因<b>必须</b>是 <code>timeout</code> 而非 <code>error</code>（契约）→ <code>_call_step</code> 需放行该异常</td></tr>
+      </table>
+      <div class="ok-note">
+        <b>纪律</b>：现有实现若违反不变量，这是<b>发现</b>不是阻塞——先记录违例，再决定改实现还是改契约；
+        <b>不得为了让测试变绿而弱化不变量</b>。
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><i class="sw" style="background:var(--acc2);border-color:var(--accb)"></i>执行型（Step / 变形）</span>
+    <span><i class="sw" style="background:var(--vio2);border-color:var(--vio)"></i>判定型（Decider / 闸位）</span>
+    <span><i class="sw" style="background:var(--ok2);border-color:var(--ok)"></i>收尾 / 已达成</span>
+    <span><i class="sw" style="background:var(--bad2);border-color:var(--bad)"></i>缺口 / 已知不一致</span>
+    <span><i class="sw" style="background:var(--warn2);border-color:var(--warn)"></i>待归位（可外移）</span>
+  </div>
+
+  <footer>
+    现状测绘 2026-12-02（loop 全量 file:line）· 路线见 <code>docs/design/agent-spine-roadmap-20261202.md</code> ·
+    阶段 1 计划见 <code>docs/design/agent-stage1-bare-loop-plan-20261202.md</code> ·
+    数据流全图见 <code>docs/design/current-data-flow-20261202.md</code>
+  </footer>
+</div>
+</body>
+</html>
