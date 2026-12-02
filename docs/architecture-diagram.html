@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>架构 v9.1（四层堆叠 · 功能模块化）</title>
+<title>架构 v10.3（四层堆叠 · 功能模块化 · Loop step 化）</title>
 <style>
   body{margin:0;background:#f8fafc;color:#0f172a;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
@@ -25,7 +25,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>架构 v10.2 · 四层堆叠 · 功能模块化</h1>
+  <h1>架构 v10.3 · 四层堆叠 · 功能模块化 · Loop step 化</h1>
   <p class="sub">
     依赖只向下流：<b>L1 interfaces → L2 apps → L3 kernel → L4 foundation</b>。
     每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（472 文件 / 101,090 行，AST 实测）。
@@ -381,6 +381,207 @@
   <span><b>红虚线</b>＝上行违规（仅 0 条，棘轮锁定）</span>
   <span><b>白框</b>＝功能模块 · <b>浅蓝框</b>＝本轮新增/重点模块</span>
   <span><b>做减法</b>：移除的模块归档到 <code>testcase/golden/</code>，图内<b>橙字</b>为"已移除"标记</span>
+</div>
+
+<h2>Loop step 化：现状 → 目标（2026-12-02）</h2>
+<p class="sub" style="margin-bottom:10px">
+  当前核心任务：<b>把 loop 优化、step 化</b>。左半是今天的<b>两块石头</b>（同一套语义两份实现），
+  右半是<b>step 化后的目标形态</b>（单一循环体 + 两类协议 + 一个漏斗）。
+  锚点均为 <code>file:line</code>，可复核；配套
+  <code>docs/design/agent-spine-roadmap-20261202.md</code>（长期路线）、
+  <code>docs/design/agent-stage1-bare-loop-plan-20261202.md</code>（阶段 1 计划）。
+</p>
+
+<div class="scroll">
+<svg viewBox="0 0 1600 706" width="1600" height="706" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="a3" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L8,5 L0,10" fill="none" stroke="#0ea5e9" stroke-width="2"/>
+    </marker>
+    <marker id="a4" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L8,5 L0,10" fill="none" stroke="#64748b" stroke-width="1.6"/>
+    </marker>
+  </defs>
+
+  <!-- ═══ 现状 · legacy ═══ -->
+  <rect x="24" y="16" width="760" height="182" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="44" y="42" class="dom" fill="#b91c1c">legacy · 遗留网</text>
+  <text x="190" y="42" class="loc">core.py:1294-1563 · 270 行手写 for 循环体</text>
+  <g>
+    <rect x="44" y="56" width="104" height="54" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="96" y="78" class="st" text-anchor="middle" fill="#0f172a" font-weight="600">Prepare</text>
+    <text x="96" y="96" class="loc" text-anchor="middle">_prepare_run</text>
+    <rect x="162" y="56" width="104" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="214" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">判定</text>
+    <text x="214" y="96" class="loc" text-anchor="middle">内联 if</text>
+    <rect x="280" y="56" width="104" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="332" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">LLM</text>
+    <text x="332" y="96" class="loc" text-anchor="middle">llm_call</text>
+    <rect x="398" y="56" width="104" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="450" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">判定</text>
+    <text x="450" y="96" class="loc" text-anchor="middle">内联 if</text>
+    <rect x="516" y="56" width="104" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="568" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">工具</text>
+    <text x="568" y="96" class="loc" text-anchor="middle">tool_execution</text>
+    <rect x="634" y="56" width="104" height="54" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="1"/>
+    <text x="686" y="78" class="st" text-anchor="middle" fill="#b91c1c" font-weight="600">收尾</text>
+    <text x="686" y="96" class="loc" text-anchor="middle">for-else</text>
+    <path class="arrow" d="M148,83 L160,83"/><path class="arrow" d="M266,83 L278,83"/>
+    <path class="arrow" d="M384,83 L396,83"/><path class="arrow" d="M502,83 L514,83"/>
+    <path class="arrow" d="M620,83 L632,83"/>
+  </g>
+  <text x="44" y="136" class="rm">▪ 判定全部内联 · 事件在循环里 emit · 预算/trace/git 混居</text>
+  <text x="44" y="156" class="rm">▪ ctx 双副本需 rebind（漏 rebind → provider 400）</text>
+  <text x="44" y="176" style="font-size:11px;fill:#dc2626">▪ 异常路径不发 loop_end / iter_end（与 skeleton 不一致）</text>
+
+  <!-- ═══ 现状 · skeleton ═══ -->
+  <rect x="816" y="16" width="760" height="182" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="836" y="42" class="dom" fill="#0369a1">skeleton · 默认路径</text>
+  <text x="1000" y="42" class="loc">engine.py:330-525 · 195 行 · 闸位化</text>
+  <g>
+    <rect x="836" y="56" width="92" height="54" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="882" y="78" class="st" text-anchor="middle" fill="#0f172a" font-weight="600">ATTACH</text>
+    <text x="882" y="96" class="loc" text-anchor="middle">分发器接管</text>
+    <rect x="940" y="56" width="92" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="986" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">PRECHECK</text>
+    <text x="986" y="96" class="loc" text-anchor="middle">deciders_for</text>
+    <rect x="1044" y="56" width="92" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="1090" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">REASON</text>
+    <text x="1090" y="96" class="loc" text-anchor="middle">compact→llm</text>
+    <rect x="1148" y="56" width="92" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="1194" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">DECIDE①</text>
+    <text x="1194" y="96" class="loc" text-anchor="middle">after_reason</text>
+    <rect x="1252" y="56" width="92" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="1298" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">ACT</text>
+    <text x="1298" y="96" class="loc" text-anchor="middle">tool_execution</text>
+    <rect x="1356" y="56" width="92" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="1402" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">DECIDE②</text>
+    <text x="1402" y="96" class="loc" text-anchor="middle">after_act</text>
+    <rect x="1460" y="56" width="92" height="54" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="1506" y="78" class="st" text-anchor="middle" fill="#15803d" font-weight="600">FINALIZE</text>
+    <text x="1506" y="96" class="loc" text-anchor="middle">幂等漏斗</text>
+    <path class="arrow" d="M928,83 L938,83"/><path class="arrow" d="M1032,83 L1042,83"/>
+    <path class="arrow" d="M1136,83 L1146,83"/><path class="arrow" d="M1240,83 L1250,83"/>
+    <path class="arrow" d="M1344,83 L1354,83"/><path class="arrow" d="M1448,83 L1458,83"/>
+    <path d="M1402,112 C1402,132 986,132 986,112" fill="none" stroke="#64748b" stroke-width="1.6"
+          stroke-dasharray="6 4" marker-end="url(#a4)"/>
+    <text x="1194" y="130" class="loc" text-anchor="middle">下一轮（iteration+1）</text>
+  </g>
+  <text x="836" y="156" class="rm">▪ pre_act 闸空置（无 decider）· CONTINUE 被忽略 · 双判定系统并存</text>
+  <text x="836" y="176" class="loc">parity 测试只保证两套实现<tspan font-weight="600">一致</tspan>（test_loop_engine_equivalence / test_engine_parity），不保证它们<tspan font-weight="600">对</tspan></text>
+
+  <!-- ═══ 缺口 ═══ -->
+  <rect x="24" y="212" width="760" height="86" rx="12" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+  <text x="44" y="236" class="dom" fill="#b91c1c">缺口 A · 熔断在默认路径上不阻止工具执行</text>
+  <text x="44" y="256" style="font-size:11.5px;fill:#7f1d1d">CircuitBreakerDecider 自述检查点应为 pre_act（工具执行前），实际注册在 precheck；</text>
+  <text x="44" y="274" style="font-size:11.5px;fill:#7f1d1d">precheck 只处理 Decision.STOP、忽略 CONTINUE → 熔断打开仍执行工具（legacy 有此语义，skeleton 丢失）</text>
+  <text x="44" y="291" class="loc" fill="#991b1b">deciders.py:301-319 · modes.py:149-158 · engine.py:346-361,406-411 · core.py:1466-1472 · 无 loop 级 e2e</text>
+
+  <rect x="816" y="212" width="760" height="86" rx="12" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+  <text x="836" y="236" class="dom" fill="#b91c1c">缺口 B · 工具内的 attempt 超时被吞成普通错误</text>
+  <text x="836" y="256" style="font-size:11.5px;fill:#7f1d1d">_call_step 捕获 Exception（含 AttemptTimeoutError）→ 转成 StepResult.fail → 落到引擎兜底；</text>
+  <text x="836" y="274" style="font-size:11.5px;fill:#7f1d1d">最终 stop_reason="error" 而非 "timeout"（终止原因失真，超时与真错误不可区分）</text>
+  <text x="836" y="291" class="loc" fill="#991b1b">core.py:697-708 → engine_adapters.py:149-152 → engine.py:499-504</text>
+
+  <!-- ═══ 目标 · step 化 ═══ -->
+  <text x="24" y="330" class="dom" fill="#15803d">目标 · step 化后的形态（单一循环体 run_stream · 终态规范 loop-final-design-20261112）</text>
+  <g>
+    <rect x="24" y="342" width="200" height="58" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="124" y="366" class="st" text-anchor="middle" fill="#0f172a" font-weight="600">Prepare</text>
+    <text x="124" y="386" class="loc" text-anchor="middle">Step</text>
+    <rect x="244" y="342" width="200" height="58" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="344" y="366" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">PRECHECK</text>
+    <text x="344" y="386" class="loc" text-anchor="middle">Deciders（只读判定）</text>
+    <rect x="464" y="342" width="200" height="58" rx="9" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="564" y="366" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">REASON</text>
+    <text x="564" y="386" class="loc" text-anchor="middle">Steps（可组合）</text>
+    <rect x="684" y="342" width="200" height="58" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="784" y="366" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">DECIDE</text>
+    <text x="784" y="386" class="loc" text-anchor="middle">Deciders</text>
+    <rect x="904" y="342" width="200" height="58" rx="9" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="1004" y="366" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">ACT</text>
+    <text x="1004" y="386" class="loc" text-anchor="middle">Steps</text>
+    <rect x="1124" y="342" width="200" height="58" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="1224" y="366" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">OBSERVE</text>
+    <text x="1224" y="386" class="loc" text-anchor="middle">Deciders</text>
+    <rect x="1344" y="342" width="200" height="58" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="1444" y="366" class="st" text-anchor="middle" fill="#15803d" font-weight="600">FINALIZE</text>
+    <text x="1444" y="386" class="loc" text-anchor="middle">幂等漏斗（一切出口）</text>
+    <path class="arrow" d="M224,371 L242,371"/><path class="arrow" d="M444,371 L462,371"/>
+    <path class="arrow" d="M664,371 L682,371"/><path class="arrow" d="M884,371 L902,371"/>
+    <path class="arrow" d="M1104,371 L1122,371"/><path class="arrow" d="M1324,371 L1342,371"/>
+  </g>
+
+  <rect x="24" y="416" width="760" height="92" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="44" y="440" class="dom">两类协议（一种货币）</text>
+  <text x="44" y="460" class="st"><tspan font-family="Consolas,monospace">Decider.decide(input, ctx) → (Decision, reason)</tspan> — 只读判定，驱动控制流</text>
+  <text x="44" y="478" class="st"><tspan font-family="Consolas,monospace">Step.handle(input, ctx) → StepResult{output, events}</tspan> — 产出数据产物</text>
+  <text x="44" y="496" class="loc">事件随返回值走，不靠回调副作用 · Pipeline(*steps) 串行组合：上一 output = 下一 input，fail-fast</text>
+
+  <rect x="816" y="416" width="760" height="92" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1"/>
+  <text x="836" y="440" class="dom" fill="#15803d">移出 loop 体的横切关注点</text>
+  <text x="836" y="460" class="st" fill="#15803d">事件 → Distributor（三写）· 预算 → BudgetHook · 审批/HITL → pause 原语</text>
+  <text x="836" y="478" class="st" fill="#15803d">trace/指标 → TelemetryHook · 注入 → ContextHub（装配层）· 权限 → 工具侧闸（不进 loop）</text>
+  <text x="836" y="496" class="loc">判据：<tspan font-weight="600">环境</tspan>留基础设施、<tspan font-weight="600">拐杖</tspan>尽量不做；每移出一项要能说清它相对「最朴素的 loop」改变了什么</text>
+
+  <!-- ═══ 数据流泳道 ═══ -->
+  <text x="24" y="538" class="dom">数据流：消息与工具的循环（<tspan fill="#b45309">★</tspan> = 数据点）</text>
+  <text x="112" y="562" class="loc" text-anchor="end">消息历史</text>
+  <g>
+    <rect x="124" y="546" width="118" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="183" y="563" class="st" text-anchor="middle">messages[]</text>
+    <rect x="278" y="546" width="96" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="326" y="563" class="st" text-anchor="middle" fill="#0369a1">llm_call</text>
+    <rect x="410" y="546" width="170" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="495" y="563" class="st" text-anchor="middle" fill="#0369a1">assistant ★ tool_calls[]</text>
+    <rect x="616" y="546" width="128" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="680" y="563" class="st" text-anchor="middle" fill="#0369a1">tool_execution</text>
+    <rect x="780" y="546" width="116" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="838" y="563" class="st" text-anchor="middle" fill="#0369a1">tool 结果 ★</text>
+    <rect x="932" y="546" width="180" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="1022" y="563" class="st" text-anchor="middle">messages[] ★ rebind</text>
+    <text x="259" y="563" class="st">→</text><text x="391" y="563" class="st">→</text>
+    <text x="597" y="563" class="st">→</text><text x="761" y="563" class="st">→</text>
+    <text x="913" y="563" class="st">→</text>
+  </g>
+  <text x="112" y="592" class="loc" text-anchor="end">事实源</text>
+  <g>
+    <rect x="124" y="576" width="200" height="26" rx="7" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="224" y="593" class="st" text-anchor="middle" fill="#15803d">event_log ★（append-only）</text>
+    <rect x="360" y="576" width="230" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="475" y="593" class="st" text-anchor="middle">投影 messages / message_parts</text>
+    <rect x="626" y="576" width="120" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="686" y="593" class="st" text-anchor="middle">刷新读回</text>
+    <text x="341" y="593" class="st">→</text><text x="607" y="593" class="st">→</text>
+  </g>
+  <text x="112" y="622" class="loc" text-anchor="end">实时通道</text>
+  <g>
+    <rect x="124" y="606" width="120" height="26" rx="7" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="184" y="623" class="st" text-anchor="middle" fill="#15803d">event_log</text>
+    <rect x="280" y="606" width="290" height="26" rx="7" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="425" y="623" class="st" text-anchor="middle" fill="#5b21b6">SSE 单轨（Last-Event-ID + replay.done）</text>
+    <rect x="606" y="606" width="300" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="756" y="623" class="st" text-anchor="middle">chatStore → 消息流 / diff / 上下文环</text>
+    <text x="261" y="623" class="st">→</text><text x="587" y="623" class="st">→</text>
+  </g>
+  <text x="112" y="652" class="loc" text-anchor="end">不在流里</text>
+  <g>
+    <rect x="124" y="636" width="180" height="26" rx="7" fill="#fee2e2" stroke="#dc2626" stroke-width="1"/>
+    <text x="214" y="653" class="st" text-anchor="middle" fill="#b91c1c">loop 状态只在内存</text>
+    <rect x="340" y="636" width="400" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="540" y="653" class="st" text-anchor="middle">迭代位置 / 消息历史 / 预算 / hash 窗口 / inbox / 审批 / 挂起</text>
+    <rect x="776" y="636" width="260" height="26" rx="7" fill="#fee2e2" stroke="#dc2626" stroke-width="1"/>
+    <text x="906" y="653" class="st" text-anchor="middle" fill="#b91c1c">崩溃不可恢复（重试 = 整轮重来）</text>
+    <text x="317" y="653" class="st" fill="#dc2626">✕</text><text x="753" y="653" class="st" fill="#dc2626">✕</text>
+  </g>
+  <text x="24" y="688" class="loc">★ = 消息进出的唯一出入口；投影 handler 是整条替换 state.messages[id] = message → 两条路径都发射同一 message_id 时，后到者会抹掉先到者。</text>
+</svg>
+</div>
+
+<div class="legend">
+  <span><b>紫框</b>＝判定型（Decider / 闸位）· <b>蓝框</b>＝执行型（Step）· <b>绿框</b>＝收尾/已达成 · <b>红框</b>＝缺口</span>
+  <span><b>落地顺序</b>：语义契约（8 条不变量）→ 参照实现（唯一可执行说明书）→ bare 形态（零新代码路径）→ 三侧差分 → 不变量门禁 → 侵入点清单</span>
+  <span><b>先裁决两个缺口</b>：改实现 或 改契约，二选一；<b>不得为让测试变绿而弱化不变量</b></span>
 </div>
 
 <h2>层职责与模块化原则</h2>
