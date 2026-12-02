@@ -120,6 +120,11 @@ def build_default_registry(workspace: Path | None = None) -> ToolRegistry:
     # M3-A：工作区内容搜索（正则，只读）
     from agentnodes.kernel.agent.builtin_tools.grep_tools import GrepTool
     r.register(GrepTool())
+    # M3-C：有限回退（工具侧写入的写前备份 → 冲突判定回退）
+    from agentnodes.kernel.agent.builtin_tools.restore_tools import (
+        RestoreFileTool,
+    )
+    r.register(RestoreFileTool())
     r.register(GitDiffTool())
     r.register(ListHistoryTool())
     r.register(ListSkillsTool())

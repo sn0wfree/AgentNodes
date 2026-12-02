@@ -38,10 +38,11 @@ logger = logging.getLogger(__name__)
 
 #: registry 真实工具名 -> 枚举规范名（缺陷 2，2026-11-11）。
 #: 事实源：``build_default_registry()`` 的工具名 vs ``Permission`` 枚举值。
-#: 目前只有 web_fetch 一处分歧；新增工具时**两边名字必须对齐**，
+#: 名称不一致的工具须登记别名；新增工具时**两边名字必须对齐**，
 #: 分歧就登记到这里（R-018：安全判定必须认真实调用形态）。
 _TOOL_ALIASES: dict[str, str] = {
     "webfetch": Permission.WEB_FETCH.value,
+    "restore_file": Permission.EDIT.value,
 }
 
 

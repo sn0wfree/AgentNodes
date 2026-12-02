@@ -190,6 +190,8 @@ _DECLARED: tuple[Setting, ...] = (
     # ── 存储保留（domain: storage）─────────────────────────────
     _i("AGENTNODES_BLOB_TTL_DAYS", "storage", 365,
        "blob 清理 TTL（天，财务合规保留期）；消费者 scripts/cleanup_blobs.py"),
+    _i("AGENTNODES_EDIT_BACKUP_TTL_DAYS", "storage", 30,
+       "编辑备份保留天数，0 表示不按时间清理"),
 
     # ── 引擎与 agent（domain: engine）──────────────────────────
     _s("AGENTNODES_ENGINE", "engine", "",
