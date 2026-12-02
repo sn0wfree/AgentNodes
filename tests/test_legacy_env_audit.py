@@ -23,7 +23,6 @@ import pytest
 
 from agentnodes.foundation.config import settings as S
 
-
 # ── settings 层：legacy_usage ───────────────────────────────
 
 
@@ -107,7 +106,6 @@ def test_audit_does_not_mutate_environ():
 
 def test_audit_does_not_emit_alias_warnings():
     """审计不该产生 settings 的弃用告警噪声。"""
-    import logging
 
     S.reset_warnings()
     with caplog_at("agentnodes.foundation.config.settings") as cap:
@@ -240,8 +238,8 @@ def _run_cli(monkeypatch, env: dict, argv: list[str]) -> tuple[int, str]:
         monkeypatch.setenv(k, v)
 
     args = argparse.Namespace(action="audit-legacy", json=False)
-    import io
     import contextlib
+    import io
 
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -298,8 +296,8 @@ def test_cli_masks_secret_values(monkeypatch):
 def test_cli_json_output(monkeypatch):
     """--json 输出可被解析，字段齐全。"""
     import argparse
-    import io
     import contextlib
+    import io
 
     from agentnodes.interfaces.cli.commands import config_cmd
 

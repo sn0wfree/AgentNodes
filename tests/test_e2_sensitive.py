@@ -5,15 +5,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-
-import pytest
 
 from agentnodes.foundation.llm.config_audit import (
     _key_fingerprint,
     detect_issues,
 )
-
 
 # ── _key_fingerprint ─────────────────────────────────────
 
@@ -107,7 +103,7 @@ def test_gateway_fingerprint_emit_failure_degrades(monkeypatch):
 
 def test_sensitive_keys_exclusion_mechanism_works():
     """机制锁定：加入 SENSITIVE_KEYS 的字段不得影响指纹。"""
-    from dataclasses import dataclass, replace
+    from dataclasses import dataclass
 
     from agentnodes.kernel.orchestration import config_hub as ch
 

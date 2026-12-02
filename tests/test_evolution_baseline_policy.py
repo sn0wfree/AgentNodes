@@ -107,9 +107,8 @@ class TestBaselineRollingMedian:
     def test_delegation_from_rsi_wiring_equivalent(self, monkeypatch):
         """薄委托等价：rsi_wiring._baseline_metric 返回 BaselinePolicy 实例。"""
         import agentnodes.interfaces.rsi_wiring as rw
-        from agentnodes.apps.evolution.baseline_policy import BaselinePolicy as BP
-
         import agentnodes.kernel.evolution.golden_eval as ge
+        from agentnodes.apps.evolution.baseline_policy import BaselinePolicy as BP
 
         def fake_run(tasks, *, seed, size=ge.DEFAULT_SAMPLE_SIZE):
             return ge.GoldenEvalResult(

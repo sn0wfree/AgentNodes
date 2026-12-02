@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from agentnodes.foundation.llm import LLMConfig
 from agentnodes.kernel.agent.builtin_tools import (
     ToolHelpTool,
     build_default_registry,
@@ -21,7 +22,6 @@ from agentnodes.kernel.agent.tools.core import (
     BaseTool,
     ToolRegistry,
 )
-from agentnodes.foundation.llm import LLMConfig
 
 
 class SampleEffectTool(BaseTool):

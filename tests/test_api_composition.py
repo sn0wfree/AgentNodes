@@ -103,8 +103,8 @@ class TestPermissionGatewaySingleton:
 
         # fallback（dependencies.get_session_service 的裸构造形态）
         monkeypatch.setenv("AGENTNODES_SESSION_DB", str(Path(tmpdir) / "b.db"))
-        from agentnodes.kernel.session.store import SessionStore
         from agentnodes.kernel.session.state.event_store import EventStore
+        from agentnodes.kernel.session.store import SessionStore
 
         store = SessionStore(Path(tmpdir) / "b.db")
         bus = EventStore(Path(tmpdir) / "b.db")

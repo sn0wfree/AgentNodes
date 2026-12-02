@@ -86,7 +86,6 @@ def real_server():
     # ``Invalid credentials`` 随机失败（实测：单跑 3 passed、五套件合跑
     # 4 个 error）。这里给一个临时 HOME，让 seed_admin_if_empty 自己生成
     # 随机密码并落盘到该目录，测试再从同一个文件读回。
-    import tempfile
 
     home = Path(tempfile.mkdtemp(prefix="real_llm_home_"))
     env["USERPROFILE"] = str(home)

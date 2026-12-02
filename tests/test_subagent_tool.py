@@ -13,10 +13,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.builtin_tools.subagent_tool import (
     MAX_SUBAGENTS,
@@ -24,7 +24,6 @@ from agentnodes.kernel.agent.builtin_tools.subagent_tool import (
 )
 from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 # ── Helpers ──────────────────────────────────────────────────────────
 

@@ -3,15 +3,15 @@
 See docs/archive/undated/claim-validation-badge-design.md §7.2.
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 from pathlib import Path
 
 import pytest
+from llm_client_mock import patch_llm_client
 
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 
 @pytest.fixture(autouse=True)

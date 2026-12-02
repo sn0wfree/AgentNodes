@@ -46,6 +46,7 @@ class TestGatewayTurnBudget(unittest.TestCase):
     @staticmethod
     def _run_gateway_submit(mode):
         from types import SimpleNamespace
+
         from agentnodes.interfaces.api.routers import chat as chat_router
         from agentnodes.kernel.orchestration import Receipt
 

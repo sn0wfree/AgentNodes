@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -37,6 +36,36 @@ requires_live = pytest.mark.skipif(
 _MAX_ITER = 6
 #: 单用例 token 预算（成本控制）。
 _BUDGET_TOKENS = 30_000
+
+
+def _resolve_real_home():
+    """真实宿主 home（conftest 的 _home_sandbox 在重定向前记录了它）。"""
+    try:
+        from _home_sandbox import REAL_HOME  # type: ignore
+
+        return REAL_HOME
+    except Exception:  # noqa: BLE001
+        import os
+        from pathlib import Path
+
+        return Path(os.environ.get("USERPROFILE") or Path.home())
+
+
+def _parse_host_dotenv(real_home):
+    """解析宿主 .env（第一个存在的文件生效），返回键值表。"""
+    for dotenv in (real_home / ".agentnodes" / ".env",
+                   real_home / ".quantnodes" / ".env"):
+        if not dotenv.exists():
+            continue
+        values: dict = {}
+        for line in dotenv.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, _, v = line.partition("=")
+            values[k.strip()] = v.strip().strip('"').strip("'")
+        return values
+    return {}
 
 
 def _load_real_llm_config():
@@ -55,19 +84,11 @@ def _load_real_llm_config():
     """
     import json
     import os
-    from pathlib import Path
 
     from agentnodes.foundation.llm import LLMConfig
 
-    # 1) 真实 home（conftest 的 _home_sandbox 在重定向前记录了它）
-    try:
-        from _home_sandbox import REAL_HOME  # type: ignore
-
-        real_home = REAL_HOME
-    except Exception:  # noqa: BLE001
-        real_home = Path(os.environ.get("USERPROFILE") or Path.home())
-
-    # 2) 读宿主 llm.json
+    # 1) 宿主 llm.json
+    real_home = _resolve_real_home()
     cfg_path = None
     for cand in (real_home / ".agentnodes" / "llm.json",
                  real_home / ".quantnodes" / "llm.json"):
@@ -88,19 +109,8 @@ def _load_real_llm_config():
         if k not in entry and llm.get(k):
             entry[k] = llm[k]
 
-    # 3) 从宿主 .env 解析 api_key（entry 里是 env:VAR 形式）
-    env_values: dict[str, str] = {}
-    for dotenv in (real_home / ".agentnodes" / ".env",
-                   real_home / ".quantnodes" / ".env"):
-        if not dotenv.exists():
-            continue
-        for line in dotenv.read_text(encoding="utf-8", errors="ignore").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, _, v = line.partition("=")
-            env_values[k.strip()] = v.strip().strip('"').strip("'")
-        break
+    # 2) 从宿主 .env 解析 api_key（entry 里是 env:VAR 形式）
+    env_values = _parse_host_dotenv(real_home)
 
     api_key = str(entry.get("api_key") or "")
     if api_key.startswith("env:"):
@@ -266,7 +276,7 @@ async def test_live_fix_bug_and_verify(tmp_path: Path):
     )
 
     loop = _build_loop(tmp_path)
-    r = await _run(
+    await _run(
         loop,
         "工作区里 calc.py 有个 bug，test_calc.py 会失败。"
         "请读这两个文件，修好 calc.py，然后运行 pytest test_calc.py 验证通过。",

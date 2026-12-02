@@ -12,7 +12,6 @@
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from agentnodes.foundation.llm import LLMConfig
@@ -55,7 +54,9 @@ def test_retry_policy_explicit_changes_attempt_count(tmp_path: Path):
     用一个总是抛瞬态错误的自定义工具数调用次数。
     """
     from agentnodes.kernel.agent.tools.core import (
-        TRANSIENT_TOOL_ERRORS, BaseTool, ToolRegistry,
+        TRANSIENT_TOOL_ERRORS,
+        BaseTool,
+        ToolRegistry,
     )
 
     calls = {"n": 0}
@@ -82,8 +83,8 @@ def test_retry_policy_explicit_changes_attempt_count(tmp_path: Path):
             workspace=ws, max_iterations=1,
             retry_policy=retry_policy,
         )
-        from agentnodes.kernel.agent.loop.core import LoopResult
         from agentnodes.foundation.llm import ToolCall
+        from agentnodes.kernel.agent.loop.core import LoopResult
         tc = ToolCall(id="c1", name="flaky_probe", arguments={})
         loop._run_coro_sync = None  # noqa: F841 — 仅确保属性访问不炸
         # 直接走 sync 核心（避免 LLM mock）
@@ -120,7 +121,8 @@ def test_hypothesis_capability_is_absent():
     """前提验证：该 capability 确实未注册（否则上一条的默认值应保持 True）。"""
     import agentnodes.apps.capabilities  # noqa: F401
     from agentnodes.kernel.agent.capability import (
-        CapabilityNotFound, resolve,
+        CapabilityNotFound,
+        resolve,
     )
 
     try:

@@ -11,9 +11,6 @@ tests used to reach). Targets, per coverage report:
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 
 from agentnodes.kernel.swarm.runtime import AgentResult, AgentStatus
@@ -95,7 +92,7 @@ def test_empty_plan_returns_early(tmp_path):
         "planner": AgentResult(agent_id="planner", status=AgentStatus.SUCCESS,
                                output="no plan here", summary="s", artifacts={}),
     })
-    engine = compiler.compile(pre_completed=compiler._run_state.results)
+    compiler.compile(pre_completed=compiler._run_state.results)
     state = {"run": compiler._run_state}
     from agentnodes.kernel.workflow.graph_compiler import CompiledRunState as S
     # 直接调用 plan 节点 fn

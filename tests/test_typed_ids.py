@@ -5,8 +5,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentnodes.foundation.utils.ids import AttemptId, MessageId, SessionId
@@ -41,8 +39,9 @@ class TestTypedIds:
 
     def test_service_layer_uses_typed_ids(self):
         """SessionService.cancel accepts AttemptId."""
-        from agentnodes.interfaces.api.session.service import SessionService
         import inspect
+
+        from agentnodes.interfaces.api.session.service import SessionService
 
         sig = inspect.signature(SessionService.cancel)
         param = sig.parameters["attempt_id"]
@@ -50,16 +49,18 @@ class TestTypedIds:
         assert param.annotation is not None
 
     def test_service_cancel_session_uses_typed_ids(self):
-        from agentnodes.interfaces.api.session.service import SessionService
         import inspect
+
+        from agentnodes.interfaces.api.session.service import SessionService
 
         sig = inspect.signature(SessionService.cancel_session)
         param = sig.parameters["session_id"]
         assert param.annotation is not None
 
     def test_agent_loop_uses_session_id(self):
-        from agentnodes.kernel.agent.loop.core import AgentLoop
         import inspect
+
+        from agentnodes.kernel.agent.loop.core import AgentLoop
 
         sig = inspect.signature(AgentLoop.__init__)
         param = sig.parameters["session_id"]

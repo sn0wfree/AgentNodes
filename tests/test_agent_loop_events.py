@@ -5,18 +5,17 @@ the vibe-trading-inspired expansion. Each test captures all events
 emitted during a single run and asserts on their structure.
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client, patch_llm_client_full
 
 import json
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-import pytest
+from llm_client_mock import patch_llm_client, patch_llm_client_full
 
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 
 class EventSink:

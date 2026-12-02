@@ -19,11 +19,10 @@ from unittest.mock import MagicMock
 
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.policy.deciders import Decision, Decider, TextFinalDecider
 from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.agent.loop.engine import LoopEngine
+from agentnodes.kernel.agent.policy.deciders import Decider, Decision, TextFinalDecider
 from agentnodes.kernel.agent.strategy import LoopContext
-
 
 # ── 测试替身 ─────────────────────────────────────────────────────────
 

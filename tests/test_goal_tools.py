@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.apps.goal import EvidenceInput, GoalStore
 from agentnodes.apps.goal_tools import (
     AddEvidenceTool,
     CompleteGoalTool,
@@ -16,8 +16,8 @@ from agentnodes.apps.goal_tools import (
     ListGoalsTool,
     register_goal_tools,
 )
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.tools.core import ToolContext, ToolRegistry
-from agentnodes.apps.goal import EvidenceInput, GoalStore
 
 # ── Goal Tool Unit Tests ────────────────────────────────────────────
 

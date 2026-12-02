@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from agentnodes.foundation.llm import LLMConfig, ToolCall
 from agentnodes.kernel.agent.loop.core import AgentLoop, LoopResult
 from agentnodes.kernel.agent.tools.core import (
     EFFECT_DB,
@@ -21,7 +22,6 @@ from agentnodes.kernel.agent.tools.core import (
     ToolError,
     ToolRegistry,
 )
-from agentnodes.foundation.llm import LLMConfig, ToolCall
 
 
 class V2Tool(BaseTool):

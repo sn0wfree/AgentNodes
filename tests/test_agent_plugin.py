@@ -23,7 +23,6 @@ from agentnodes.kernel.agent.plugins.dag_config import (
 from agentnodes.kernel.agent.plugins.plugin import AgentPlugin
 from agentnodes.kernel.agent.plugins.registry import (
     AgentPluginRegistry,
-    get_default_registry,
 )
 
 TEMPLATES_DIR = (

@@ -16,20 +16,18 @@
 拿到 resume 值后按值决定 CONTINUE / STOP。
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 import threading
 import time
-from collections import Counter
 from pathlib import Path
 
-import pytest
+from llm_client_mock import patch_llm_client
 
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.policy.deciders import Decision, Decider
 from agentnodes.kernel.agent.loop.core import AgentLoop
+from agentnodes.kernel.agent.policy.deciders import Decider, Decision
 from agentnodes.kernel.agent.signals.pause import CANCELLED, PauseHandle
 
 USAGE = {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150}

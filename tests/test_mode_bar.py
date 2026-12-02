@@ -40,7 +40,6 @@ import pytest
 from agentnodes.interfaces.cli.interactive.main import InteractiveContext
 from agentnodes.interfaces.cli.tui.app import ResearchApp
 from agentnodes.interfaces.cli.tui.keybindings import TUI_BINDINGS
-from agentnodes.interfaces.cli.tui.session import ChatSession
 from agentnodes.interfaces.cli.tui.widgets.mode_bar import ModeBar
 
 # ================================================================

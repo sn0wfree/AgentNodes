@@ -330,8 +330,6 @@ class TestParentAndBranchRoundTrip:
         """Simulate a pre-A3 row by INSERTing directly without the new
         columns — replay() must still work and use default values.
         """
-        from agentnodes.kernel.session.state.memory_manager import resolve_db_path
-        import sqlite3
         # `es` fixture may have its own DB; reach the EventStore's path
         # by going through the backend connection.
         conn = es._backend._ensure_conn()  # type: ignore[attr-defined]

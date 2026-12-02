@@ -6,15 +6,10 @@ store 全替身）——它们是 goal 执行的记账核心。
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-import pytest
-
 from agentnodes.apps.goal.workflow import (
     GoalEvidenceCollector,
     GoalWorkflowState,
 )
-
 
 # ── GoalWorkflowState ───────────────────────────────────────
 

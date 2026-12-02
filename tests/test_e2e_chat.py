@@ -11,6 +11,7 @@ import asyncio
 import os
 
 import pytest
+
 # E2E 是 opt-in 车道：playwright 未安装时整个模块降级为 skip（而非
 # 收集错误——那会让 batch_gate 的 collect 锚点多出 5 个假错误）。
 # E2E 是 opt-in 车道（与 visual/catalog/persist 一致）：默认全量 pytest 里

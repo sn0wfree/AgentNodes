@@ -11,13 +11,13 @@ import time
 
 import pytest
 
-from agentnodes.kernel.session import db as kdb
 from agentnodes.interfaces.cli.commands.session import (
     cmd_session_delete,
     cmd_session_list,
     cmd_session_search,
     cmd_session_show,
 )
+from agentnodes.kernel.session import db as kdb
 
 
 @pytest.fixture

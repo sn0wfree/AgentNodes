@@ -34,7 +34,6 @@ from agentnodes.kernel.agent.factory.chat_loop import build_default_permission_e
 from agentnodes.kernel.agent.tools.context import build_tool_context
 from agentnodes.kernel.permission import PermissionDeniedError
 
-
 # ── 前提：生产装配形态（R-018：工具名取 registry，evaluator 取生产 builder）──
 
 

@@ -5,8 +5,6 @@
 """
 from __future__ import annotations
 
-import pytest
-
 from agentnodes.kernel.evolution.skip_monitor import (
     DEFAULT_ESCALATION_THRESHOLD,
     ESCALATING_REASONS,

@@ -21,10 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from agentnodes.foundation.llm import LLMConfig
 from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.gateway.session_controller import SessionController
-
 
 # ── 1. 占位 seed ─────────────────────────────────────────
 

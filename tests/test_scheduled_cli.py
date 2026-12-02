@@ -190,7 +190,7 @@ def test_list_resolves_relative_workspace(store_env, capsys, monkeypatch):
 
 
 def test_list_filters_by_workspace(store_env):
-    jid = _make_job(store_env)
+    _make_job(store_env)
     other = store_env.parent / "other-ws"
     other.mkdir(exist_ok=True)
     # 不同 workspace 的任务不应出现在过滤结果里
@@ -244,6 +244,6 @@ def test_add_schedule_subparsers_registers_all_commands():
     # 每个 known 命令都能 parse（不抛 SystemExit）
     for cmd in known:
         try:
-            ns = parser.parse_args([cmd, "--help"])
+            parser.parse_args([cmd, "--help"])
         except SystemExit:
             pass   # --help 以 0 退出，能到这说明子命令存在

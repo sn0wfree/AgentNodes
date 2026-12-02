@@ -27,7 +27,6 @@ from agentnodes.foundation.observability import (
     dual_log,
 )
 from agentnodes.foundation.observability.logging_setup import (
-    LOG_DIR,
     _HANDLER_MARK,
     resolve_level,
 )

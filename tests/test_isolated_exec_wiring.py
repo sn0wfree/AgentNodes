@@ -152,7 +152,10 @@ class TestRunIsolated:
         """ctx 与 approval_decider 透传到 seam（回调不入 wire 由 codec 保证）。"""
         patch_isolation["fake"] = _result()
         ctx = SimpleNamespace(workspace=None)
-        decider = lambda req: "deny"
+
+        def decider(req):
+            return "deny"
+
         run_isolated(
             "write", {}, remaining_budget_s=3.0,
             ctx=ctx, approval_decider=decider,

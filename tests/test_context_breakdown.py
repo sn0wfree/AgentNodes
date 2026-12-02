@@ -12,7 +12,6 @@ from agentnodes.kernel.context.breakdown import (
     BREAKDOWN_KEYS,
     MCP_TOOL_PREFIX,
     estimate_context_breakdown,
-    estimate_tokens_cjk,
     estimate_tokens_text_cjk,
 )
 
@@ -185,7 +184,7 @@ def test_cjk_estimator_handles_mixed_text():
 
 def test_public_estimate_tokens_unchanged():
     """公共函数不能被 CJK 改动污染 —— compact/loop 仍用 chars/3。"""
-    from agentnodes.foundation.utils.token_utils import estimate_tokens, CHARS_PER_TOKEN
+    from agentnodes.foundation.utils.token_utils import CHARS_PER_TOKEN, estimate_tokens
 
     msgs = [{"role": "user", "content": "你好世界"}]  # 4 字符
     assert estimate_tokens(msgs) == max(1, int(4 / CHARS_PER_TOKEN)) == 1

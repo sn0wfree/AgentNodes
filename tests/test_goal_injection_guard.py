@@ -18,7 +18,6 @@ reproduction script inside the design doc; here we unit-test the injector.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -27,11 +26,10 @@ import pytest
 # ``resolve("goal.context")`` 取上下文实现，未 import apps 时该 kind 缺失，
 # 续跑分支只会静默返回 False。与本目录其它需要业务能力的测试同一约定。
 import agentnodes.apps  # noqa: F401,E402
-
+from agentnodes.foundation.llm import LLMResponse
 from agentnodes.kernel.agent.context.injector import (
     GoalContinuationInjector,
 )
-from agentnodes.foundation.llm import LLMResponse
 
 GOOD_JSON = json.dumps({
     "action": "optimize_param",

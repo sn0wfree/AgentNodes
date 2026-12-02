@@ -18,10 +18,10 @@ def _args(**kw) -> argparse.Namespace:
 
 @pytest.fixture(scope="module")
 def real_skills():
-    from agentnodes.kernel.skills import SkillRegistry
     from pathlib import Path
 
     import agentnodes
+    from agentnodes.kernel.skills import SkillRegistry
 
     skills_dir = Path(agentnodes.__file__).parent / "templates" / ".skills"
     registry = SkillRegistry()

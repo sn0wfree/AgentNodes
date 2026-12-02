@@ -9,21 +9,21 @@ Covers the three capabilities absorbed from SwarmWorker:
 All defaults keep the pre-existing behavior (backward compat).
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 import time
 from pathlib import Path
 
 import pytest
+from llm_client_mock import patch_llm_client
 
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import (
     WRAP_UP_NUDGE_TEXT,
     WRAP_UP_RATIO,
     AgentLoop,
 )
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 # ── Helpers ──────────────────────────────────────────────────────────
 

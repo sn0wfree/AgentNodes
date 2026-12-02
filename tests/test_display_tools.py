@@ -16,7 +16,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.events.event_v2 import EventType, EventV2
 from agentnodes.interfaces.api.session.projector import ProjectedSession, Projector
 from agentnodes.kernel.agent.builtin_tools.display_tools import (
     ShowChartTool,
@@ -26,6 +25,7 @@ from agentnodes.kernel.agent.builtin_tools.display_tools import (
     _svg_curve,
 )
 from agentnodes.kernel.agent.tools.core import ToolContext
+from agentnodes.kernel.events.event_v2 import EventType, EventV2
 
 
 class _Ctx(ToolContext):

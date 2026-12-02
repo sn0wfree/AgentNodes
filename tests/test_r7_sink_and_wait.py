@@ -87,9 +87,11 @@ def test_concurrent_add_and_broadcast_is_safe():
 
     t1 = threading.Thread(target=broadcaster)
     t2 = threading.Thread(target=adder)
-    t1.start(); t2.start()
+    t1.start()
+    t2.start()
     t2.join()
-    stop.set(); t1.join(2.0)
+    stop.set()
+    t1.join(2.0)
     # 未抛 RuntimeError: set changed size during iteration
     assert True
 
@@ -186,7 +188,9 @@ def test_two_requests_same_session_do_not_duplicate_events():
     assert delivered.count("1:text_delta") == 1
     assert len(gw._sinks) == 2
 
-    close1(); close2(); unsub1()
+    close1()
+    close2()
+    unsub1()
     assert len(gw._sinks) == 0
 
 

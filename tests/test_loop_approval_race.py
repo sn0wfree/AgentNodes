@@ -16,16 +16,15 @@
 本文件用**确定性方式**复现（不靠 sleep 竞速）：直接模拟「决策先到」。
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
-import threading
 import time
 
 import pytest
+from llm_client_mock import patch_llm_client
 
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 
 class MockLLM:

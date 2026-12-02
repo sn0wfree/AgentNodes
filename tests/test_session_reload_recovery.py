@@ -38,9 +38,9 @@ def temp_db(monkeypatch, tmp_path):
 @pytest.fixture
 def session_service(temp_db):
     from agentnodes.interfaces.api.routers.web_session import _get_db
-    from tests._fixtures.legacy_events import EventBus
     from agentnodes.interfaces.api.session.service import SessionService
     from agentnodes.interfaces.api.session.store import SessionStore
+    from tests._fixtures.legacy_events import EventBus
     _get_db().close()  # ensure schema exists on temp_db
 
     bus = EventBus()

@@ -16,9 +16,6 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pytest
-
-from agentnodes.kernel.agent.tools import exec_registry
 from agentnodes.kernel.agent.plugins.dag_config import AgentNodeConfig
 from agentnodes.kernel.agent.plugins.executor import (
     AgentExecutionResult,
@@ -27,7 +24,7 @@ from agentnodes.kernel.agent.plugins.executor import (
 )
 from agentnodes.kernel.agent.plugins.plugin import AgentPlugin
 from agentnodes.kernel.agent.plugins.registry import AgentPluginRegistry
-
+from agentnodes.kernel.agent.tools import exec_registry
 
 # ── AgentExecutionResult ────────────────────────────────────────────
 

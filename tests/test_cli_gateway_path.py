@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
-
 
 def test_cli_has_no_legacy_agent_loop_path(monkeypatch):
     """P5-1c ④：门退役后 CLI 只有 Gateway 一条路径。

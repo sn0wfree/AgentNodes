@@ -17,8 +17,6 @@ import os
 import re
 from pathlib import Path
 
-import pytest
-
 from agentnodes.foundation.config import settings
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "agentnodes"

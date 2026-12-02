@@ -4,16 +4,13 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta, timezone
 
-import pytest
-
-from agentnodes.kernel.orchestration.mailbox import Mailbox
 from agentnodes.kernel.orchestration.contracts import (
-    DEFAULT_QUEUE_MODE,
     QueueMode,
     SourceKind,
     WorkKind,
     WorkRequest,
 )
+from agentnodes.kernel.orchestration.mailbox import Mailbox
 
 
 def make_req(text="q", mode=None, key="chat:s", idem=None, deadline=None):

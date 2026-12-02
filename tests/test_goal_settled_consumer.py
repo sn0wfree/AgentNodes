@@ -21,7 +21,6 @@ from agentnodes.interfaces.goal_settled_consumer import (
     should_trigger,
 )
 
-
 # ── 判据强度 ─────────────────────────────────────────────────────────
 
 

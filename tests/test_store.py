@@ -352,7 +352,7 @@ class TestSessionStoreConn(unittest.TestCase):
         tmpdir = tempfile.mkdtemp()
         nested = Path(tmpdir) / "subdir" / "test.db"
         store = SessionStore(nested)
-        with store._conn() as conn:
+        with store._conn():
             self.assertTrue(nested.parent.exists())
         import shutil
         shutil.rmtree(tmpdir)

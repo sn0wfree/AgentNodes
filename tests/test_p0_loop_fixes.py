@@ -16,7 +16,6 @@ Covers three P0 bugs found in the study-subsystem audit:
 """
 
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 import threading
@@ -25,13 +24,14 @@ from pathlib import Path
 
 import httpx
 import pytest
+from llm_client_mock import patch_llm_client
 
-from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop.core import AgentLoop, _run_coro_in_sync
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.foundation.llm.errors import LLMAuthError, LLMRateLimitError
 from agentnodes.foundation.llm.openai_client import _raise_for_status
 from agentnodes.foundation.llm.provider import get_provider
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.kernel.agent.loop.core import AgentLoop, _run_coro_in_sync
 
 # ── Helpers (mirror test_agent_loop.py) ──────────────────────────────
 

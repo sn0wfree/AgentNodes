@@ -34,7 +34,7 @@ dependencies = [
     "prompt-toolkit>=3.0",  # REPL input layer (Phase A)
     "textual>=0.50",        # Full-screen Textual TUI (Phase B v0.4.0)
     "markdownify>=0.13",    # HTML → Markdown (Phase 2: Web I/O)
-    "duckduckgo-search>=7.0",  # Free web search, no API key (Phase 2: Web I/O)
+    "ddgs>=9.0",  # Free web search, no API key (Phase 2: Web I/O；2026-12-02 自 duckduckgo-search 更名迁移；search.py 保留旧包名回退)
     "tomli>=2.0; python_version<'3.11'",  # TOML parser for Python <3.11 (model_catalog)
 ]
 
@@ -125,7 +125,9 @@ line-length = 120
 # testcase/ holds frozen golden snapshots of code that was removed from the
 # package during the AgentNodes split. They are reference material, not
 # maintained source — never lint or format them.
-extend-exclude = ["testcase"]
+# tests/attic/ 同理：冻结的旧测试档案（部分文件连语法都不完整，且不满足
+# test_*.py 命名、不会被 pytest 收集）——2026-12-02 起同样不 lint。
+extend-exclude = ["testcase", "tests/attic"]
 
 [tool.ruff.lint]
 select = ["F", "E", "W", "I", "C90"]

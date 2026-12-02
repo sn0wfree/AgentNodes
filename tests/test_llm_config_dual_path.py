@@ -21,7 +21,6 @@ import pytest
 from agentnodes.foundation.llm import config as C
 from agentnodes.foundation.llm import quantnodes_bridge as QB
 
-
 # ── 1. 路径链定义 ────────────────────────────────────────────────────
 
 

@@ -20,16 +20,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentnodes.kernel.agent.prompt.schema_extractor import (
-    AgentSchema,
     FieldHints,
-    extract_agent_schema,
-    load_all_schemas,
     _extract_json_blocks,
+    _find_balanced_end,
     _find_output_section,
-    _parse_hints_from_line,
     _infer_type,
     _is_core_field,
-    _find_balanced_end,
+    _parse_hints_from_line,
+    extract_agent_schema,
+    load_all_schemas,
 )
 
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "src" / "agentnodes" / "templates" / ".prompts"
@@ -177,6 +176,7 @@ class TestStripHintComments:
         """End-to-end: prompt with # @label: comments parses into a schema
         with the hint label populated."""
         import tempfile
+
         from agentnodes.kernel.agent.prompt.schema_extractor import extract_agent_schema
         with tempfile.TemporaryDirectory() as td:
             (Path(td) / "test_role.md").write_text(
@@ -213,6 +213,7 @@ class TestStripTrailingCommas:
 
     def test_extracts_schema_with_trailing_commas(self):
         import tempfile
+
         from agentnodes.kernel.agent.prompt.schema_extractor import extract_agent_schema
         with tempfile.TemporaryDirectory() as td:
             (Path(td) / "demo.md").write_text(

@@ -11,7 +11,6 @@ import pytest
 from agentnodes.kernel.permission.evaluator import PermissionEvaluator
 from agentnodes.kernel.permission.rules_io import load_rules, save_rule
 from agentnodes.kernel.permission.schema import (
-    DEFAULT_HARD_DENY,
     MODE_PRESETS,
     HardDenyRule,
     Permission,
@@ -19,7 +18,6 @@ from agentnodes.kernel.permission.schema import (
     PermissionMode,
     PermissionRule,
 )
-
 
 # ── P1 · hard_deny 层 ─────────────────────────────────────────────────
 

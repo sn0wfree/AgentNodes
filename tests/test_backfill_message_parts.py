@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+
 import agentnodes.kernel.session.db as _wsdb  # B2: patch 实现模块，不是垫片
 
 ROOT_PATH = Path(__file__).resolve().parents[1]
@@ -20,7 +21,6 @@ sys.path.insert(0, str(ROOT_PATH))
 def temp_db(tmp_path, monkeypatch):
     db_path = tmp_path / "test.db"
     monkeypatch.setenv("AGENTNODES_WORKSPACE", str(tmp_path))
-    import agentnodes.interfaces.api.routers.web_session as ws
     monkeypatch.setattr(_wsdb, "_get_db_path", lambda: db_path)
     yield db_path
 

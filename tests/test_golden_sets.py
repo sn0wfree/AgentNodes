@@ -42,7 +42,6 @@ from agentnodes.kernel.orchestration.genome_version import (  # noqa: E402
     GenomeVersionStore,
 )
 
-
 # ── 测试替身 ─────────────────────────────────────────────────────────
 
 

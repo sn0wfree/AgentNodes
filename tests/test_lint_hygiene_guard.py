@@ -16,26 +16,24 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "agentnodes"
+TESTS = ROOT / "tests"
 
 #: 已清理、必须保持为零的类别。
-#: - I001 未排序 import（2026-11-28 批 1 清 113 处）
-#: - F401 未用 import（2026-11-28 批 2 清 103 处）
-#: - F811 重复定义 / F821 未定义名（2026-11-27 P0 批 2 清 6 处）
-#: - F841 未用变量（2026-11-28 批 3 清 6 处）
+#: - I001 未排序 import（2026-11-28 批 1 清 113 处；2026-12-02 tests 侧清 ~200 处）
+#: - F401 未用 import（2026-11-28 批 2 清 103 处；2026-12-02 tests 侧清 ~180 处）
+#: - F811 重复定义 / F821 未定义名（2026-11-27 P0 批 2 清 6 处；tests 侧 2026-12-02）
+#: - F841 未用变量（2026-11-28 批 3 清 6 处；tests 侧 2026-12-02 清 16 处）
 _ZERO_RULES = ("I001", "F401", "F811", "F821", "F841")
 
 
-def _ruff(select: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [
-            sys.executable, "-m", "ruff", "check", str(SRC),
-            "--select", select,
-            "--output-format", "concise",
-        ],
-        capture_output=True,
-        text=True,
-        cwd=str(ROOT),
-    )
+def _ruff(select: str, *, include_tests: bool = False) -> subprocess.CompletedProcess:
+    argv = [
+        sys.executable, "-m", "ruff", "check",
+        str(SRC), *( [str(TESTS)] if include_tests else [] ),
+        "--select", select,
+        "--output-format", "concise",
+    ]
+    return subprocess.run(argv, capture_output=True, text=True, cwd=str(ROOT))
 
 
 def test_cleaned_lint_categories_stay_at_zero():
@@ -43,6 +41,20 @@ def test_cleaned_lint_categories_stay_at_zero():
     proc = _ruff(",".join(_ZERO_RULES))
     assert proc.returncode == 0, (
         "ruff 报出已清理类别的违规（I001/F401/F811/F821/F841）：\n"
+        + proc.stdout
+        + proc.stderr
+    )
+
+
+def test_cleaned_lint_categories_stay_at_zero_in_tests():
+    """tests/ 侧（排除 attic 冻结档）同类违规保持为零。
+
+    2026-12-02 大清理（446 自动 + 26 手工）后纳入门禁；tests/attic 与
+    testcase/ 一样在 pyproject ruff 的 extend-exclude 里，天然不计。
+    """
+    proc = _ruff(",".join(_ZERO_RULES), include_tests=True)
+    assert proc.returncode == 0, (
+        "tests/ 报出已清理类别的违规（I001/F401/F811/F821/F841）：\n"
         + proc.stdout
         + proc.stderr
     )

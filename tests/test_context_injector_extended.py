@@ -12,13 +12,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentnodes.kernel.agent.context.injector import (
-    ContextInjector,
-    GoalContinuationInjector,
     GoalContextInjector,
+    GoalContinuationInjector,
     TodosInjector,
     build_default_injectors,
 )
-
 
 # ── Edge cases ────────────────────────────────────────────────────
 

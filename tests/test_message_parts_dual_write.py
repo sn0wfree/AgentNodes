@@ -8,8 +8,6 @@ The read path is unchanged in this commit. Commit 5 will switch it.
 """
 from __future__ import annotations
 
-import agentnodes.kernel.session.db as _wsdb  # B2: patch 实现模块，不是垫片
-
 import json
 import sqlite3
 import sys
@@ -17,6 +15,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+import agentnodes.kernel.session.db as _wsdb  # B2: patch 实现模块，不是垫片
 
 # Add the src directory to the path so we can import agentnodes
 SRC_PATH = Path(__file__).resolve().parents[1] / "src"

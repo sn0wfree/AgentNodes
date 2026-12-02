@@ -13,11 +13,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from agentnodes.foundation.llm.config import LLMConfig
 from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.agent.tools.core import ToolRegistry
 from agentnodes.kernel.hooks.composite import AgentHook, CompositeHook
 from agentnodes.kernel.hooks.context import AgentHookContext
-from agentnodes.foundation.llm.config import LLMConfig
 
 # ── Test Hooks ─────────────────────────────────────────────
 

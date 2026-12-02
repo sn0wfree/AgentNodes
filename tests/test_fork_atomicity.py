@@ -19,13 +19,11 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.session.models import Attempt, AttemptId, AttemptStatus
 from agentnodes.kernel.session.service import SessionService
 from agentnodes.kernel.session.state.event_store import EventStore
 from agentnodes.kernel.session.store import SessionStore
@@ -170,7 +168,7 @@ class TestTwoPhaseStage:
 class TestRecoverStaleForks:
     def test_orphan_pending_row_is_removed(self, env):
         """event_log 无前缀的孤儿 pending 行 → 删除。"""
-        svc, bus, db = env["service"], env["bus"], env["db_path"]
+        svc, _bus, db = env["service"], env["bus"], env["db_path"]
         svc.create_session("src", user_id="u1")
         # 手工造一个孤儿：有会话行（pending、过期）但 event_log 无副本
         stale = json.dumps({
@@ -197,7 +195,7 @@ class TestRecoverStaleForks:
 
     def test_recent_pending_row_is_left_alone(self, env):
         """max_age_s 未到的 pending 行不清理（避免误删正在进行的分叉）。"""
-        svc, bus, db = env["service"], env["bus"], env["db_path"]
+        svc, _bus, db = env["service"], env["bus"], env["db_path"]
         svc.create_session("src", user_id="u1")
         fresh = json.dumps({
             "forked_from": "src", "forked_at_seq": 2,

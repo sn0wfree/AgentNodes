@@ -7,8 +7,6 @@ Uses low-iteration password hashing to keep PBKDF2 cost fast in tests.
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from fastapi.testclient import TestClient
 

@@ -2,9 +2,7 @@
 """check_kernel_scc 门禁单测（顺序④尾部）。"""
 from __future__ import annotations
 
-import ast
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest

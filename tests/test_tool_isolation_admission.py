@@ -2,6 +2,7 @@
 """4c-B2.1：isolatable 声明准入门槛的契约测试（纯声明面，零执行）。"""
 from __future__ import annotations
 
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 from agentnodes.kernel.agent.tools.isolation_admission import (
     TIMEOUT_CAPABILITY_ISOLATABLE,
     TIMEOUT_CAPABILITY_UNSTOPPABLE,
@@ -9,7 +10,6 @@ from agentnodes.kernel.agent.tools.isolation_admission import (
     declared_capability,
     effective_capability,
 )
-from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 
 
 class _Tool(BaseTool):

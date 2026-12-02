@@ -20,7 +20,6 @@ from agentnodes.apps.goal.workflow import (
 )
 from agentnodes.apps.goal.workflow_hook import GoalWorkflowHook
 
-
 CFG = GoalWorkflowConfig(
     name="resume_flow",
     description="checkpoint-resume 集成测试",
@@ -236,7 +235,6 @@ def test_resume_and_continue_waits_for_lease_then_releases(
     import threading
 
     import agentnodes.kernel.swarm.runtime as rt_mod
-
     from agentnodes.kernel.gateway.session_lease import SessionExecutionLease
 
     store = FakeStore()
@@ -305,7 +303,6 @@ def test_resume_and_continue_releases_lease_on_runtime_failure(
 ):
     """异常路径也释放（finally）：execute 抛错 → 租约归还。"""
     import agentnodes.kernel.swarm.runtime as rt_mod
-
     from agentnodes.kernel.gateway.session_lease import SessionExecutionLease
 
     store = FakeStore()

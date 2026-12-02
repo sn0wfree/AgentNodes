@@ -13,9 +13,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from agentnodes.foundation.llm.config import LLMConfig
 from agentnodes.kernel.agent.compact.core import CompactConfig
 from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.foundation.llm.config import LLMConfig
 
 # ── _persist_compaction_event propagates errors ──────────────
 

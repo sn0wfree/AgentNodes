@@ -18,7 +18,6 @@ from agentnodes.kernel.session.state.memory_manager import (
 )
 
 
-
 def _make_projection_sink(db_path):
     """Projector 必须注入：append 走事件流，没有 sink 则 messages 表永远为空。
 

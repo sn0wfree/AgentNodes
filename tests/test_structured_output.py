@@ -1,8 +1,8 @@
 """Tests for StructuredOutputParser (Phase 9: 4-layer degradation)."""
 from __future__ import annotations
 
-from agentnodes.foundation.llm.structured_output import StructuredOutputParser
 from agentnodes.foundation.llm.parser import parse_tool_arguments
+from agentnodes.foundation.llm.structured_output import StructuredOutputParser
 
 # ── StructuredOutputParser.parse() ─────────────────────────────────
 

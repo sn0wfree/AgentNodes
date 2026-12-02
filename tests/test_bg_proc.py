@@ -3,7 +3,6 @@ liveness detection (independent of backtest/study)."""
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import time
 import unittest

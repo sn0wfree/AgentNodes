@@ -8,12 +8,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
-
-import pytest
 
 from agentnodes.kernel.swarm.runtime import (
-    AgentCall,
     AgentResult,
     AgentStatus,
     SwarmPreset,

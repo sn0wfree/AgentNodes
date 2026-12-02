@@ -9,8 +9,6 @@ and live queues; event_log persistence stays round-scoped.
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 

@@ -79,7 +79,8 @@ def test_subscribe_sentinel_disabled_by_default(tmp_path):
 def test_subscribe_replay_sentinel_marks_boundary(tmp_path):
     """开启后：回放批次结束 yield replay.done（空 id/seq=0）。"""
     from agentnodes.kernel.session.state.event_store import (
-        EventStore, REPLAY_DONE_TYPE,
+        REPLAY_DONE_TYPE,
+        EventStore,
     )
 
     store = EventStore(db_path=tmp_path / "events.db")
@@ -101,8 +102,8 @@ def test_subscribe_replay_sentinel_marks_boundary(tmp_path):
 def test_replay_sentinel_frame_has_no_id_line():
     """哨兵 SSE 帧无 id 行（不推进前端 Last-Event-ID 游标）。"""
     from agentnodes.interfaces.api.routers.chat import _format_event_v2
-    from agentnodes.kernel.session.state.event_store import REPLAY_DONE_TYPE
     from agentnodes.kernel.events.event_v2 import EventV2
+    from agentnodes.kernel.session.state.event_store import REPLAY_DONE_TYPE
 
     sentinel = EventV2(
         id="", aggregate_id="s1", seq=0, type=REPLAY_DONE_TYPE, data={},

@@ -130,27 +130,34 @@ class TestNoOpHook(unittest.TestCase):
         self.assertFalse(NoOpHook().wants_streaming())
 
 
-class TestMaybeAwait(unittest.TestCase):
+class TestMaybeAwait:
+    """maybe_await 契约。
+
+    2026-12-02 修复：原为 unittest.TestCase 内的 ``async def`` 方法——
+    **unittest 驱动器不执行 async 测试**，四个用例此前一直在静默空转
+    （协程从未 await → RuntimeWarning/DeprecationWarning，断言从未跑）。
+    改为普通 pytest 类，由 pytest-asyncio（asyncio_mode=auto）真正驱动。
+    """
 
     async def test_sync_callable(self) -> None:
         result = await maybe_await(lambda x: x + 1, 5)
-        self.assertEqual(result, 6)
+        assert result == 6
 
     async def test_async_callable(self) -> None:
         async def add(a, b):
             return a + b
         result = await maybe_await(add, 3, 4)
-        self.assertEqual(result, 7)
+        assert result == 7
 
     async def test_value_direct(self) -> None:
         result = await maybe_await(42)
-        self.assertEqual(result, 42)
+        assert result == 42
 
     async def test_awaitable_value(self) -> None:
         async def returns_10():
             return 10
         result = await maybe_await(returns_10())
-        self.assertEqual(result, 10)
+        assert result == 10
 
 
 if __name__ == "__main__":

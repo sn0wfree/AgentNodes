@@ -15,14 +15,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.events.event_v2 import EventType, EventV2
-from agentnodes.interfaces.api.session.projector import ProjectedSession, Projector
 from agentnodes.apps.goal.events import (
     CHANGE_TYPE_COMPLETE,
     CHANGE_TYPE_CREATE,
     CHANGE_TYPE_EVIDENCE,
     build_goal_updated_payload,
 )
+from agentnodes.interfaces.api.session.projector import ProjectedSession, Projector
+from agentnodes.kernel.events.event_v2 import EventType, EventV2
 
 
 def _snapshot(goal_id="g1", objective="评估动量因子", progress=45, n_criteria=2,

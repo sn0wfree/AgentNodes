@@ -11,22 +11,23 @@
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 import pytest
 
+from agentnodes.kernel.agent.tools._isolation_context import IsolationContextError
 from agentnodes.kernel.agent.tools.isolation import (
+    _EOF,
     ACTUAL_STATES,
     ApprovalProxy,
     IsolationChannel,
     ReadResult,
     UnsupportedPlatform,
-    _EOF,
-    _PosixAdapter,
     _normalize_ctx_wire,
+    _PosixAdapter,
     build_worker_adapter,
     isolate_tool_call,
 )
-from agentnodes.kernel.agent.tools._isolation_context import IsolationContextError
 
 
 def test_approval_proxy_defaults_to_deny():
@@ -171,7 +172,6 @@ def test_stale_row_discarded_and_counted(monkeypatch):
     拦截 channel.send 捕获真实 call_id，注入「stale + 当前」两行：
     _execute_on_channel 必须丢弃 stale、接纳当前，discarded_rows==1。
     """
-    import json
 
     from agentnodes.kernel.agent.tools.isolation import (
         IsolationChannel,

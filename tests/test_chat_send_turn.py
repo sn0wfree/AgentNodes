@@ -176,7 +176,9 @@ def test_ensure_sink_idempotent():
     installed = []
 
     def factory():
-        sink = lambda kind, data: installed.append((kind, data))
+        def sink(kind, data):
+            installed.append((kind, data))
+
         return sink
 
     assert gw.ensure_sink("k", factory) is True

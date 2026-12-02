@@ -9,16 +9,17 @@ Verifies that:
    (the "Done.×2" bug fix).
 """
 from __future__ import annotations
-from llm_client_mock import patch_client_achat
 
 import asyncio
 import tempfile
 from pathlib import Path
 from typing import Any
 
+from llm_client_mock import patch_client_achat
+
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 # ---------------------------------------------------------------- helpers
 

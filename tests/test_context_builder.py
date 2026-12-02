@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from agentnodes.foundation.llm import LLMConfig
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.context.core import (
     ContextBuilder,
     estimate_tokens,
 )
 from agentnodes.kernel.agent.tools.core import ToolRegistry
-from agentnodes.foundation.llm import LLMConfig
 from agentnodes.kernel.memory.persistent import PersistentMemory
 
 # ── Token estimation ─────────────────────────────────────────────────

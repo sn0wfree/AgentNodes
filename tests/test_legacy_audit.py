@@ -12,16 +12,10 @@
 """
 from __future__ import annotations
 
-import os
-import sys
-import tempfile
 import textwrap
 from pathlib import Path
 
-import pytest
-
 from agentnodes.kernel.agent.telemetry.legacy_audit import (
-    LEGACY_ENGINE_SYMBOL,
     _repo_root,
     audit_legacy_engine,
     audit_legacy_engine_text,
@@ -117,7 +111,7 @@ def _make_min_repo(root: Path, *, with_legacy: bool) -> None:
     src = root / "src"
     src.mkdir(parents=True, exist_ok=True)
     if with_legacy:
-        (src / "engine.py").write_text(textwrap.dedent(f"""
+        (src / "engine.py").write_text(textwrap.dedent("""
             async def _run_loop_core(task):
                 return task
 

@@ -15,8 +15,6 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from agentnodes.kernel.events.event_v2 import EventType, EventV2
 from agentnodes.kernel.session.projector import (
     ProjectedSession,

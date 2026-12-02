@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# 2026-11-05：evals/ 已收编进 src/agentnodes/evals/（随包分发）。
+# 用目标模块的 __file__ 定位，而不是数 parent 层数——包再搬家时自愈。
+import agentnodes.evals.scorecard as _scorecard_mod
 from agentnodes.evals.scorecard import (  # noqa: E402
     GoldenTask,
     RunRecord,
@@ -18,10 +21,6 @@ from agentnodes.evals.scorecard import (  # noqa: E402
     normalized_cost,
     score_run,
 )
-
-# 2026-11-05：evals/ 已收编进 src/agentnodes/evals/（随包分发）。
-# 用目标模块的 __file__ 定位，而不是数 parent 层数——包再搬家时自愈。
-import agentnodes.evals.scorecard as _scorecard_mod
 
 GOLDEN = Path(_scorecard_mod.__file__).parent / "golden_tasks.jsonl"
 

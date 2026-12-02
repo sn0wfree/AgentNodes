@@ -81,14 +81,22 @@ def web_search(
 
 
 def _duckduckgo_search(query: str, max_results: int) -> str:
-    """DuckDuckGo fallback (kept separate for testability)."""
+    """DuckDuckGo fallback (kept separate for testability).
+
+    2026-12-02：``duckduckgo_search`` 已更名为 ``ddgs``（旧包每次导入都发
+    RuntimeWarning）。新包提供同一个 ``DDGS`` 类（``ddgs.text`` 同签名），
+    直接迁移；旧名保留为回退，两包都未安装时给可操作错误。
+    """
     try:
-        from duckduckgo_search import DDGS
+        from ddgs import DDGS
     except ImportError:
-        return json.dumps({
-            "status": "error",
-            "error": "duckduckgo-search package not installed. Install with: pip install duckduckgo-search",
-        }, ensure_ascii=False)
+        try:
+            from duckduckgo_search import DDGS  # type: ignore[no-redef]
+        except ImportError:
+            return json.dumps({
+                "status": "error",
+                "error": "ddgs package not installed. Install with: pip install ddgs",
+            }, ensure_ascii=False)
 
     try:
         _backoff.wait()

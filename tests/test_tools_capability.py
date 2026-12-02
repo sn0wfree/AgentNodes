@@ -13,16 +13,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.agent.sandbox import (
-    ExecutionSandbox,
-    StaticSandbox,
-)
-from agentnodes.kernel.agent.tools.core import ToolContext
-from agentnodes.kernel.agent.tools.capability import (
-    ToolCapabilityError,
-    get_data_store,
-    get_sandbox,
-)
 # W7/W10 (2026-11-04): the concrete registry moved to apps — it adapts
 # ``apps.db``, so it lives at L2; only the ``DataStore`` Protocol stayed in
 # L4. Importing ``get_store`` from ``foundation.storage`` has failed since
@@ -34,6 +24,16 @@ from agentnodes.kernel.agent.tools.capability import (
 # 这样测的是「ToolContext 能装任意 DataStore 实现」，比依赖具体 provider 更准。
 from agentnodes.apps.data_store_registry import get_store, register_store
 from agentnodes.foundation.storage.data_store import DataStore
+from agentnodes.kernel.agent.sandbox import (
+    ExecutionSandbox,
+    StaticSandbox,
+)
+from agentnodes.kernel.agent.tools.capability import (
+    ToolCapabilityError,
+    get_data_store,
+    get_sandbox,
+)
+from agentnodes.kernel.agent.tools.core import ToolContext
 
 
 class _FakeStore:

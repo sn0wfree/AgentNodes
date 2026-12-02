@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from agentnodes.interfaces.api.routers.web_session import _ensure_schema
-from agentnodes.kernel.events.event_v2 import EventType, EventV2
 from agentnodes.interfaces.api.session.projector import Projector
+from agentnodes.kernel.events.event_v2 import EventType, EventV2
 
 
 @pytest.fixture()

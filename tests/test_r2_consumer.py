@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import sqlite3
-import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,7 +24,6 @@ from agentnodes.kernel.orchestration import (
     WorkKind,
     WorkRequest,
 )
-
 
 # ── 假件 ─────────────────────────────────────────────────
 
@@ -110,7 +108,6 @@ def test_run_answer_absent_when_fenced():
 
 
 def test_consumer_drives_submitted_turn():
-    from agentnodes.kernel.gateway import Gateway
 
     gw = Gateway(client=FakeClient())
     assert not gw.consumer_running()
@@ -127,7 +124,6 @@ def test_consumer_drives_submitted_turn():
 
 
 def test_start_consumer_is_idempotent():
-    from agentnodes.kernel.gateway import Gateway
 
     gw = Gateway(client=FakeClient())
     gw.start_consumer()
@@ -140,7 +136,6 @@ def test_start_consumer_is_idempotent():
 
 
 def test_wait_turn_unknown_session_times_out():
-    from agentnodes.kernel.gateway import Gateway
 
     gw = Gateway(client=FakeClient())
     assert gw.wait_turn("chat:never", timeout=0.05) is None
@@ -262,7 +257,7 @@ def _wait_for_rows(db_path: Path, want: int, timeout: float = 8.0) -> list[sqlit
 def test_receipt_contract_and_async_persistence(tmp_path, monkeypatch):
     db_path = tmp_path / "r2.db"
     monkeypatch.setenv("AGENTNODES_WORKSPACE", str(tmp_path))
-    
+
     import agentnodes.interfaces.api.routers.web_session as ws
     import agentnodes.kernel.session.db as wsdb  # B2: patch 实现模块，不是垫片
 
@@ -317,7 +312,7 @@ def test_sync_fallback_when_no_consumer(tmp_path, monkeypatch):
     """消费者未跑（现有测试/部署形态）→ 同步契约逐字节保留（等价门）。"""
     db_path = tmp_path / "r2b.db"
     monkeypatch.setenv("AGENTNODES_WORKSPACE", str(tmp_path))
-    
+
     import agentnodes.interfaces.api.routers.web_session as ws
     import agentnodes.kernel.session.db as wsdb  # B2: patch 实现模块，不是垫片
 

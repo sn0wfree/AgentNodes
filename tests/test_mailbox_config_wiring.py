@@ -18,15 +18,15 @@ import pytest
 from agentnodes.kernel.gateway import reset_gateway
 from agentnodes.kernel.gateway.gateway import Gateway
 from agentnodes.kernel.orchestration.config_hub import ConfigError
-from agentnodes.kernel.orchestration.mailbox import (
-    DEFAULT_AGING_S,
-    DEFAULT_CAP,
-    DEFAULT_STEER_CAP,
-)
 from agentnodes.kernel.orchestration.contracts import (
     QueueMode,
     WorkKind,
     WorkRequest,
+)
+from agentnodes.kernel.orchestration.mailbox import (
+    DEFAULT_AGING_S,
+    DEFAULT_CAP,
+    DEFAULT_STEER_CAP,
 )
 
 

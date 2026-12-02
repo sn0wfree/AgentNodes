@@ -6,9 +6,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-import pytest
+from unittest.mock import MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -19,7 +17,6 @@ class TestTraceLlmRequestHashes:
     def _make_loop(self):
         """Create a minimal AgentLoop-like object for testing."""
         from agentnodes.kernel.agent.loop.core import AgentLoop
-        from agentnodes.kernel.agent.tools.core import ToolRegistry
 
         loop = object.__new__(AgentLoop)
         loop.session_id = "test_session"
@@ -29,7 +26,6 @@ class TestTraceLlmRequestHashes:
 
     def test_hash_fields_present(self):
         """llm_request entry contains system_prompt_hash, tools_hash, history_hash."""
-        from agentnodes.kernel.agent.loop.core import AgentLoop
 
         loop = self._make_loop()
         messages = [

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from fastapi.testclient import TestClient
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from agentnodes.interfaces.api.app import create_app
 from agentnodes.interfaces.api.auth_tokens import create_token
@@ -111,8 +111,8 @@ def test_send_async_prechecks_history_only_once(client, monkeypatch):
 @pytest.mark.parametrize("second_session", ["s1", "s2"])
 @pytest.mark.parametrize("engine_kind", ["custom", "llm", "agent", "agent_tool", "failed"])
 async def test_gateway_chat_bridges_are_turn_scoped(monkeypatch, second_session, engine_kind):
-    from agentnodes.interfaces.api.routers import chat as chat_router
     from agentnodes.foundation.llm.parser import StreamChunk, parse_chat_response
+    from agentnodes.interfaces.api.routers import chat as chat_router
     from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
     from agentnodes.kernel.gateway.gateway import Gateway
 
@@ -379,27 +379,8 @@ async def test_gateway_sync_waits_for_exact_turn_with_consumer(monkeypatch, scen
     assert len(gateway._sinks) == 1
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("wait", [False, True])
-@pytest.mark.parametrize("engine_kind", ["custom", "agent", "promoted"])
-@pytest.mark.parametrize("origin", ["chat", "external"])
-async def test_gateway_chat_steer_follows_the_run_that_applies_it(
-    monkeypatch, wait, engine_kind, origin,
-):
-    import asyncio
-    import threading
-
-    from agentnodes.interfaces.api.routers import chat as chat_router
-    from agentnodes.foundation.llm.parser import StreamChunk, parse_chat_response
-    from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
-    from agentnodes.kernel.gateway import api_chat_request
-    from agentnodes.kernel.gateway.gateway import Gateway
-
-    started = threading.Event()
-    release = threading.Event()
-    queued = threading.Event()
-    settled = threading.Event()
-    pushed = []
+def _make_steer_engine(engine_kind, started, release):
+    """steer 契约测试用引擎：promoted 走双 run，其余走 steer_inbox 合流。"""
 
     class Engine:
         def run(self, state):
@@ -413,6 +394,14 @@ async def test_gateway_chat_steer_follows_the_run_that_applies_it(
             return {"answer": "|".join(
                 [state["messages"][-1]["content"], *state["steer_inbox"].drain()]
             )}
+
+    return Engine
+
+
+def _make_steer_client(started, release):
+    import asyncio
+
+    from agentnodes.foundation.llm.parser import StreamChunk, parse_chat_response
 
     class Client:
         parse_response = staticmethod(parse_chat_response)
@@ -433,6 +422,12 @@ async def test_gateway_chat_steer_follows_the_run_that_applies_it(
                 content = "|".join(m["content"] for m in messages if m["role"] == "user")
                 yield StreamChunk(delta_content=content, finish_reason="stop")
 
+    return Client()
+
+
+def _make_echo_registry():
+    from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
+
     class EchoTool(BaseTool):
         name = "echo"
         description = "echo"
@@ -441,11 +436,38 @@ async def test_gateway_chat_steer_follows_the_run_that_applies_it(
         def execute(self, **kwargs):
             return "ok"
 
-    registry = ToolRegistry() if engine_kind == "agent" else None
-    if registry is not None:
-        registry.register(EchoTool())
+    registry = ToolRegistry()
+    registry.register(EchoTool())
+    return registry
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", [False, True])
+@pytest.mark.parametrize("engine_kind", ["custom", "agent", "promoted"])
+@pytest.mark.parametrize("origin", ["chat", "external"])
+async def test_gateway_chat_steer_follows_the_run_that_applies_it(
+    monkeypatch, wait, engine_kind, origin,
+):
+    import asyncio
+    import threading
+
+    from agentnodes.interfaces.api.routers import chat as chat_router
+    from agentnodes.kernel.gateway import api_chat_request
+    from agentnodes.kernel.gateway.gateway import Gateway
+
+    started = threading.Event()
+    release = threading.Event()
+    queued = threading.Event()
+    settled = threading.Event()
+    pushed = []
+
+    registry = _make_echo_registry() if engine_kind == "agent" else None
     gateway = Gateway(
-        client=Client(), engine_factory=Engine if engine_kind != "agent" else None,
+        client=_make_steer_client(started, release),
+        engine_factory=(
+            _make_steer_engine(engine_kind, started, release)
+            if engine_kind != "agent" else None
+        ),
         registry=registry, stream=True, max_iterations=2,
     )
     unsubscribe = gateway.add_sink(

@@ -28,7 +28,6 @@ from agentnodes.kernel.orchestration.ticket import (
 )
 from agentnodes.kernel.orchestration.ticket_store import TicketStore
 
-
 # ── fixtures ─────────────────────────────────────────────────────────
 
 

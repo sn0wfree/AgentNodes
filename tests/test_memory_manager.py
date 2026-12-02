@@ -16,7 +16,6 @@ from agentnodes.kernel.session.state.memory_manager import (
     resolve_db_path,
 )
 
-
 # ── Fixtures ───────────────────────────────────────────────────────
 
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
@@ -16,6 +16,7 @@ def _bearer(user_id: str = "tester") -> dict:
 
 def _build_app():
     from fastapi import FastAPI
+
     from agentnodes.interfaces.api.middleware import AuthMiddleware
     from agentnodes.interfaces.api.routers import search as search_router
     app = FastAPI()

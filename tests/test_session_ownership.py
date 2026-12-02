@@ -43,7 +43,6 @@ class _FakeConn:
 @pytest.fixture
 def fake_db(monkeypatch):
     """把 helper lazy import 的 _get_db 换成可观测的假连接工厂。"""
-    calls = []
 
     def _install(row):
         conn = _FakeConn(row)

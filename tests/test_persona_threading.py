@@ -87,9 +87,9 @@ def _setup_full_db(db_path: Path) -> None:
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
-    from tests._fixtures.legacy_events import EventBus
     from agentnodes.interfaces.api.session.service import SessionService
     from agentnodes.interfaces.api.session.store import SessionStore
+    from tests._fixtures.legacy_events import EventBus
 
     monkeypatch.setenv("AGENTNODES_WORKSPACE", str(tmp_path))
     db = tmp_path / "test.db"

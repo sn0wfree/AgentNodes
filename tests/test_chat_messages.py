@@ -2,9 +2,6 @@
 """3a.1 探针：apps/chat.messages 的逐字段断言（四种 message_received 形状）。"""
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
 from agentnodes.apps.chat.messages import (

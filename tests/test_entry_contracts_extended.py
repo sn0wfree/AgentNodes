@@ -23,12 +23,10 @@ from agentnodes.kernel.orchestration import (
     RejectReason,
     SourceKind,
     WorkKind,
-    WorkRequest,
     validate_work_request,
 )
 from agentnodes.kernel.orchestration.entry_point import EntryPoint
 from tests.test_entry_contracts import EventProbe, FakeClock, make_req
-
 
 # ── 五行默认表逐源断言 ──────────────────────────────────
 
@@ -240,8 +238,7 @@ def test_no_asyncio_or_threading_in_boundary_modules():
     """
     import inspect
 
-    from agentnodes.kernel.orchestration import contracts, mailbox
-    from agentnodes.kernel.orchestration import entry_point
+    from agentnodes.kernel.orchestration import contracts, entry_point, mailbox
 
     for module in (contracts, mailbox, entry_point):
         source = inspect.getsource(module)

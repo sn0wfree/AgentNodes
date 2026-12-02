@@ -1,19 +1,20 @@
 """Tests for PR6-c3 extensions: compression + heartbeat + trace + git commit."""
 
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+from llm_client_mock import patch_llm_client
+
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import (
     AgentLoop,
     LoopResult,
 )
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 # ── Helpers ──────────────────────────────────────────────────────────
 

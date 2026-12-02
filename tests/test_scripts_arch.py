@@ -11,7 +11,6 @@ monkeypatch 工具模块的 ROOT/PKG_DIR 指向它，隔离且可控；同时各
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 

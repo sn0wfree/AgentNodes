@@ -6,7 +6,6 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-
 from strategy_research.core.agent.plugin import AgentPlugin
 from strategy_research.core.agent.registry import AgentPluginRegistry
 from strategy_research.core.study.graph import GraphEdge, GraphNode, StudyGraph
@@ -177,7 +176,6 @@ class TestRebuildPhaseOutputs:
 
     def test_full_dag_round(self, monkeypatch, workspace, minimal_registry):
         """End-to-end: standard DAG → legacy-shaped result dict."""
-        from strategy_research.core.agent import executor as exec_mod
 
         # Register python+evaluator builtins for backtest/decide.
         from strategy_research.core.agent import exec_registry
@@ -282,7 +280,6 @@ class TestRebuildPhaseOutputs:
                     agent_id=plugin.id, status="error",
                     output="", error="llm blew up", elapsed_s=0.0,
                 )
-            from strategy_research.core.agent import exec_registry
             payloads = getattr(minimal_registry, "_payloads", {})
             payload = payloads.get(plugin.id, {})
             output = json.dumps(payload, ensure_ascii=False)
@@ -339,8 +336,9 @@ class TestEngineDispatch:
 
     def test_engine_dag_maps_to_langgraph(self):
         """engine='dag' is mapped to langgraph in phase_engine."""
-        from strategy_research.core.study import phase_engine
         import inspect
+
+        from strategy_research.core.study import phase_engine
         src = inspect.getsource(phase_engine.run_round_phases)
         assert "langgraph" in src
 
@@ -350,6 +348,7 @@ class TestPlanDagAsync:
         """study_plan_dag must use asyncio.to_thread to avoid blocking
         the event loop during the synchronous LLM call."""
         import inspect
+
         from strategy_research.api.routers.study import study_plan_dag
         src = inspect.getsource(study_plan_dag)
         assert "asyncio.to_thread" in src

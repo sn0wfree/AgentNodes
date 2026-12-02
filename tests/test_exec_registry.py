@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from agentnodes.kernel.agent.tools import exec_registry
 
-
 # ── python_executor table ────────────────────────────────────────────
 
 
@@ -27,8 +26,12 @@ class TestRegisterPythonExecutor:
 
     def test_overwrite_replaces(self):
         """Registering the same name twice keeps the latest binding."""
-        first = lambda **kw: "first"
-        second = lambda **kw: "second"
+
+        def first(**kw):
+            return "first"
+
+        def second(**kw):
+            return "second"
 
         exec_registry.register_python_executor("_t_py_overwrite", first)
         exec_registry.register_python_executor("_t_py_overwrite", second)
@@ -60,8 +63,11 @@ class TestRegisterEvaluator:
         assert exec_registry.get_evaluator("_never_registered_xyz") is None
 
     def test_overwrite_replaces(self):
-        first = lambda **kw: "first"
-        second = lambda **kw: "second"
+        def first(**kw):
+            return "first"
+
+        def second(**kw):
+            return "second"
 
         exec_registry.register_evaluator("_t_ev_overwrite", first)
         exec_registry.register_evaluator("_t_ev_overwrite", second)

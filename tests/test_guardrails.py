@@ -13,7 +13,6 @@ from agentnodes.kernel.agent.guards.guardrails import (
     scan_user_input,
 )
 
-
 # ── pattern detection ─────────────────────────────────────────
 
 

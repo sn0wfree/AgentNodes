@@ -18,8 +18,6 @@ import inspect
 from collections import Counter
 from pathlib import Path
 
-import pytest
-
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import AgentLoop

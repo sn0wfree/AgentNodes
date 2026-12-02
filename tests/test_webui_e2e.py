@@ -108,12 +108,11 @@ class TestE2EFlow:
         EventStore.subscribe）。重放语义等价改写为对 EventStore 的验证：
         push 3 个事件 → 从中间 id 回放应得到其后的事件。
         """
-        from pathlib import Path
 
         from agentnodes.kernel.session.state.event_store import EventStore
 
         store = EventStore(db_path=tmp_path / "replay.db")
-        eid1 = store.emit("replay-test", "text_delta", {"text": "a"}).id
+        store.emit("replay-test", "text_delta", {"text": "a"})
         eid2 = store.emit("replay-test", "text_delta", {"text": "b"}).id
         eid3 = store.emit("replay-test", "text_delta", {"text": "c"}).id
 

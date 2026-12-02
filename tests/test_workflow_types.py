@@ -10,7 +10,6 @@ import pytest
 
 from agentnodes.kernel.swarm.types import AgentCall, AgentStatus, SwarmHook
 
-
 # ── AgentStatus ─────────────────────────────────────────────────────
 
 
@@ -187,7 +186,11 @@ class TestWorkflowTypesShim:
         """Importing from the package root still works (used by tests)."""
         from agentnodes.kernel.workflow import (
             AgentCall as PkgAgentCall,
+        )
+        from agentnodes.kernel.workflow import (
             AgentStatus as PkgAgentStatus,
+        )
+        from agentnodes.kernel.workflow import (
             SwarmHook as PkgSwarmHook,
         )
         assert PkgAgentCall is AgentCall

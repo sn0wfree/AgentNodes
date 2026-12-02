@@ -6,7 +6,6 @@ SwarmRuntime（不真跑 agents）；cancel 用假 run_id 走未找到分支。
 from __future__ import annotations
 
 import argparse
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -25,9 +24,8 @@ def _args(**kw) -> argparse.Namespace:
 
 @pytest.fixture
 def preset_name():
-    from agentnodes.kernel.swarm import list_presets
-
     from agentnodes.apps import swarm_presets as sp
+    from agentnodes.kernel.swarm import list_presets
 
     presets = list_presets(sp.PRESETS_DIR)
     assert presets, "内置 preset 资产缺失"
@@ -42,9 +40,8 @@ class TestSwarmList:
         assert "asset_allocation_committee" in out or "agents" in out
 
     def test_preset_count_matches_assets(self, capsys):
-        from agentnodes.kernel.swarm import list_presets
-
         from agentnodes.apps import swarm_presets as sp
+        from agentnodes.kernel.swarm import list_presets
 
         n = len(list_presets(sp.PRESETS_DIR))
         cmd_swarm_list(_args())

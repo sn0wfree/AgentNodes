@@ -5,22 +5,13 @@ from __future__ import annotations
 import asyncio
 import sys
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock, patch
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.agent.context.injector import (
-    ContextInjector,
-    GoalContextInjector,
-    TodosInjector,
-    GoalContinuationInjector,
-    build_default_injectors,
-)
 from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.kernel.agent.tools.core import ToolRegistry, BaseTool
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 
 
 class _FakeConfig:

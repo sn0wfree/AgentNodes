@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.foundation.llm.errors import LLMError
 from agentnodes.foundation.llm.parser import StreamChunk
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 # ── Helpers ──────────────────────────────────────────────────────────
 

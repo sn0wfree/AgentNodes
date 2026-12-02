@@ -7,7 +7,6 @@ Verifies that:
 4. Token-by-token accumulation works end-to-end.
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 import tempfile
@@ -15,9 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from llm_client_mock import patch_llm_client
 
-from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.foundation.llm import LLMConfig, LLMResponse
 from agentnodes.foundation.llm.errors import (
     LLMAuthError,
@@ -27,6 +25,8 @@ from agentnodes.foundation.llm.errors import (
     LLMServerError,
     LLMTimeoutError,
 )
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 # ---------------------------------------------------------------- helpers
 

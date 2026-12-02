@@ -25,11 +25,11 @@ _posix_only = pytest.mark.skipif(
     os.name == "nt", reason="POSIX permission semantics unavailable on Windows"
 )
 
-from agentnodes.interfaces.cli.commands import llm as llm_cmd
 from agentnodes.foundation.llm import LLMConfig
 from agentnodes.foundation.llm.config import (
     ENV_PROFILE_ACTIVE,
 )
+from agentnodes.interfaces.cli.commands import llm as llm_cmd
 
 PROFILE_JSON = {
     "llm": {

@@ -29,12 +29,12 @@ from pathlib import Path
 import pytest
 
 from agentnodes.foundation.llm import LLMConfig, LLMResponse
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.agent.telemetry.agent_telemetry import (
     compose_ctx_hash_id,
     compute_c_digest,
 )
-from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop.core import AgentLoop
 
 ROOT = Path(__file__).resolve().parents[1]
 

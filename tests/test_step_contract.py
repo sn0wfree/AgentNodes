@@ -19,7 +19,6 @@ AST 只认**代码节点**：形参 / 名字 / 属性 / 关键字实参。
 from __future__ import annotations
 
 import ast
-import os
 import re
 import subprocess
 from pathlib import Path

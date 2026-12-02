@@ -9,11 +9,7 @@ Tests for:
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
-
 import pytest
-
 
 # ── YAML DAG Loading Tests ─────────────────────────────────────────
 
@@ -55,6 +51,7 @@ class TestYamlDagLoading:
 
     def test_load_dag_from_json(self, tmp_path):
         import json
+
         from strategy_research.core.study.integration import load_dag_from_json
 
         dag_data = {
@@ -102,6 +99,7 @@ class TestYamlDagLoading:
 class TestEnhancedRunner:
     def test_create_enhanced_runner(self, tmp_path):
         from unittest.mock import MagicMock
+
         from strategy_research.core.study.integration import create_enhanced_runner
 
         # Create mock study and store
@@ -125,6 +123,7 @@ class TestEnhancedRunner:
 
     def test_create_enhanced_runner_with_dag(self, tmp_path):
         from unittest.mock import MagicMock
+
         from strategy_research.core.study.integration import create_enhanced_runner
 
         study = MagicMock()
@@ -152,6 +151,7 @@ class TestEnhancedRunner:
 class TestEnhancedScheduler:
     def test_create_enhanced_scheduler(self):
         from unittest.mock import MagicMock
+
         from strategy_research.core.study.integration import create_enhanced_scheduler
 
         store = MagicMock()
@@ -169,7 +169,8 @@ class TestEnhancedScheduler:
 class TestIntegration:
     def test_run_study_with_dag(self, tmp_path):
         """Test running a study with YAML DAG configuration."""
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import MagicMock
+
         from strategy_research.core.study.integration import (
             create_enhanced_runner,
             load_dag_from_yaml,
@@ -224,7 +225,8 @@ class TestIntegration:
     def test_checkpoint_persistence(self, tmp_path):
         """Test that checkpoints persist across manager instances."""
         from strategy_research.core.study.checkpoint import (
-            CheckpointManager, CheckpointConfig,
+            CheckpointConfig,
+            CheckpointManager,
         )
 
         # Create checkpoint manager

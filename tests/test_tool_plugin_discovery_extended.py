@@ -6,12 +6,10 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentnodes.kernel.agent.builtin_tools import _discover_tool_plugins
-from agentnodes.kernel.agent.tools.core import ToolRegistry, BaseTool
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 
 
 class _TestTool(BaseTool):

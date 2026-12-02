@@ -7,8 +7,6 @@
 """
 from __future__ import annotations
 
-import pytest
-
 from agentnodes.apps.chat.session_views import (
     delete_session_by_id,
     list_recent_sessions,

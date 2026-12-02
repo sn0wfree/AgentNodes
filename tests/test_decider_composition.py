@@ -16,11 +16,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from agentnodes.kernel.agent.policy.deciders import (
-    Decision,
     Decider,
+    Decision,
     ExternalTerminationDecider,
 )
 
@@ -150,7 +148,6 @@ def test_external_termination_wired_via_modes_injection():
 
 def test_deciders_module_does_not_import_interfaces():
     """U4 首版曾直读 is_halted 触发 L3>L1 违规——钉住不回归。"""
-    from pathlib import Path
 
     src = Path(__file__).resolve().parents[1] / (
         "src/agentnodes/kernel/agent/policy/deciders.py")

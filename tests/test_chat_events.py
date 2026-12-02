@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from agentnodes.apps.chat.events import (
-    ChatEvent,
     ENGINE_TO_PRODUCT,
     STREAM_PASSTHROUGH_KINDS,
+    ChatEvent,
     translate_engine_event,
 )
 from agentnodes.kernel.events.event_v2 import EventType

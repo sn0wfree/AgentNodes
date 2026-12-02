@@ -7,10 +7,6 @@ halt/loop、调用方只传业务参数、两宿主确实走同一入口。
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-import pytest
-
 from agentnodes.interfaces.rsi_host import RsiHost, build_rsi_host
 
 
@@ -31,8 +27,12 @@ class TestRsiHost:
             captured.update(kw)
             return FakeOutcome()
 
-        halt = lambda: (False, "")
-        builder = lambda gw, emit, seed: object()
+        def halt():
+            return (False, "")
+
+        def builder(gw, emit, seed):
+            return object()
+
         host = RsiHost(fake_run_once, halt, builder)
 
         out = host.run_cycle(session_id="s1", seed=7, force=True)

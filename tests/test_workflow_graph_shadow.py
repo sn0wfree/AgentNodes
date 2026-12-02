@@ -12,7 +12,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from agentnodes.kernel.swarm.runtime import AgentStatus
 from agentnodes.kernel.workflow.builtin import load_definition
 from agentnodes.kernel.workflow.executor import WorkflowRunner
 from agentnodes.kernel.workflow.graph_compiler import WorkflowGraphCompiler
@@ -188,24 +187,12 @@ def test_shadow_plan_execute_approval_matches(tmp_path):
     assert old_events == new_events
 
 
-@pytest.mark.skip(reason=_DATA_DEPENDENT_REASON)
-def test_shadow_plan_execute_auto_matches(tmp_path):
-    old_events: list[str] = []
-    old = _run_old("plan_execute_auto", tmp_path,
-                   loop_factory=FakeLoop(), events=old_events)
-    new_events: list[str] = []
-    new = _run_new("plan_execute_auto", tmp_path,
-                   loop_factory=FakeLoop(), events=new_events)
-
-    assert sorted(old.pre_completed) == sorted(new.results)
-    assert old_events == new_events
-
-
 def test_shadow_plan_execute_auto_matches(tmp_path):
     """plan_execute_auto：planner 展开 plan_1/plan_2 → evaluator stop。
 
     事件序列在 replan 环上有意不比（参照实现只重述静态段语义）；
     环本身的语义由 test_workflow_segment_loop.py 的真实用例锁定。
+    （2026-12-02 删除了上方被本定义遮死的 skip 版同名死代码。）
     """
     old_events: list[str] = []
     old = _run_old("plan_execute_auto", tmp_path,

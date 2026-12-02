@@ -18,7 +18,9 @@ from agentnodes.apps.goal.audit import (
     rows_for,
 )
 
-_E = lambda eid, cid: {"evidence_id": eid, "criterion_id": cid}
+
+def _E(eid, cid):
+    return {"evidence_id": eid, "criterion_id": cid}
 
 
 def _snapshot(criteria, evidence):
@@ -163,8 +165,8 @@ class TestCompletionStrategyBehavior:
     async def test_auto_strategy_uses_rows_for_shape(self):
         """Auto 经 rows_for 产出 per-criterion 行形（必填过滤 + 回退）。"""
         from agentnodes.apps.goal.completion_strategy import (
-            CompletionContext,
             AutoCompleteStrategy,
+            CompletionContext,
         )
 
         calls = []

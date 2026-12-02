@@ -19,13 +19,12 @@ delta/生命周期事件压队；run_stream 每个步骤间隙 drain 并 yield�
 （与 legacy 一致）——两条负向断言钉住。
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 from collections import Counter
 from pathlib import Path
 
-import pytest
+from llm_client_mock import patch_llm_client
 
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry

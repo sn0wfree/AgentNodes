@@ -18,11 +18,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentnodes.interfaces.api.session.projector import (
-    Projector,
     ProjectedMessage,
     ProjectedSession,
+    Projector,
 )
-from agentnodes.kernel.events.event_v2 import EventType, EventV2
 
 
 def _setup_db(db_path: Path) -> None:

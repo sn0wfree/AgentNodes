@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 from agentnodes.kernel.orchestration import (
-    MailboxConfig,
     QueueMode,
     SourceKind,
     WorkKind,
@@ -23,7 +22,7 @@ from agentnodes.kernel.orchestration.config_hub import (
     PlatformConfig,
     load_platform_config,
 )
-from agentnodes.kernel.orchestration.mailbox import Mailbox, QueueItem
+from agentnodes.kernel.orchestration.mailbox import Mailbox
 
 
 class FakeClock:

@@ -22,7 +22,6 @@ from agentnodes.kernel.orchestration import (
     WorkRequest,
 )
 
-
 # ── 假件 ─────────────────────────────────────────────────
 
 
@@ -350,7 +349,6 @@ def test_per_turn_model_with_provider_prefix_splits_and_validates(monkeypatch):
 
 def test_per_turn_model_unknown_provider_rejected(monkeypatch):
     """R5 拒绝语义：未知 provider 的 per-turn 覆盖必须拒绝，不静默降级。"""
-    import pytest
     from types import SimpleNamespace
 
     import agentnodes.foundation.llm.config as llm_config

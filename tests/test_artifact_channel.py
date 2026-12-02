@@ -1,8 +1,6 @@
 """artifact 通道测试 —— 阈值分流 / 落盘 / 登记 / 读回校验 / 目录布局。"""
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from agentnodes.foundation.storage.artifact_channel import (

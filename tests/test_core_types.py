@@ -18,7 +18,6 @@ from agentnodes.kernel.agent._core_types import (
 )
 from agentnodes.kernel.agent.policy.step_adapters import FnStreamingHandler
 
-
 # ── StepResult ────────────────────────────────────────────────────────
 
 

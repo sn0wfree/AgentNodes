@@ -26,7 +26,6 @@ from agentnodes.kernel.gateway import (
     scheduler_request,
 )
 from agentnodes.kernel.orchestration import (
-    EntryPoint,
     QueueMode,
     SourceKind,
     WorkKind,
@@ -537,8 +536,6 @@ def test_verify_invariants_passes():
 
 def test_invariant_violation_rejects_startup():
     """不变量被破坏时，启动自检必须拒启（结构验证）。"""
-    from agentnodes.kernel.gateway import InvariantViolation, invariants
-
     # 直接验证检查器本身可失败：构造一个必失败的 Invariant 并跑
     from agentnodes.kernel.gateway.invariants import Invariant, InvariantViolation
 

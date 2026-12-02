@@ -8,24 +8,21 @@ import json
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from agentnodes.foundation.utils.registry import Registry
 from agentnodes.kernel.agent.context.injector import (
-    ContextInjector,
-    GoalContinuationInjector,
     GoalContextInjector,
     TodosInjector,
     build_default_injectors,
 )
 from agentnodes.kernel.agent.loop.core import AgentLoop, LoopResult
-from agentnodes.kernel.agent.tools.core import ToolGuard, ToolRegistry, BaseTool
-from agentnodes.foundation.utils.registry import Registry
-
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 
 # ══════════════════════════════════════════════════════════════════
 # P1-A: ContextInjector advanced edge cases

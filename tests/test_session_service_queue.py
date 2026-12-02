@@ -217,7 +217,7 @@ class TestExitVsEnqueueHandoff:
         svc._session_queues["s"].put_nowait({"attempt_id": a1.attempt_id})
 
         svc._processing_sessions.add("s")
-        consumer = asyncio.create_task(svc._process_session_queue("s"))
+        asyncio.create_task(svc._process_session_queue("s"))
         await asyncio.wait_for(first_done.wait(), timeout=3.0)
         # 给 handoff 分支一点时间重启消费者
         await asyncio.sleep(0.2)

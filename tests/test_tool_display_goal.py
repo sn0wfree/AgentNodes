@@ -9,13 +9,13 @@ import json
 
 import pytest
 
-from agentnodes.kernel.agent.builtin_tools.display_tools import (
-    ShowChartTool,
-    ShowReportTool,
-)
 from agentnodes.apps.goal_tools import (
     GetGoalStatusTool,
     ListGoalsTool,
+)
+from agentnodes.kernel.agent.builtin_tools.display_tools import (
+    ShowChartTool,
+    ShowReportTool,
 )
 from agentnodes.kernel.agent.tools.core import ToolContext
 

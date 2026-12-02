@@ -7,8 +7,6 @@ R-006 服务路径 override=False 有意不同）；② 读的是 onboard 实际
 """
 from __future__ import annotations
 
-import pytest
-
 from agentnodes.interfaces.cli.commands.llm import reload_user_dotenv
 
 

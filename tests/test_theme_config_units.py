@@ -27,7 +27,6 @@ from agentnodes.interfaces.api.routers.system import (  # noqa: E402
     _iter_theme_declarations,
 )
 
-
 # ── _is_color_value ────────────────────────────────────────────────
 
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from agentnodes.kernel.dag import topological_layers
 from agentnodes.kernel.swarm.preset_loader import find_preset, list_presets, load_preset
 from agentnodes.kernel.swarm.runtime import (
     AgentResult,
@@ -11,7 +12,6 @@ from agentnodes.kernel.swarm.runtime import (
     SwarmResult,
     SwarmRuntime,
 )
-from agentnodes.kernel.dag import topological_layers
 from agentnodes.kernel.workflow.types import AgentCall, AgentStatus
 
 # ── Preset Loader Tests ────────────────────────────────────

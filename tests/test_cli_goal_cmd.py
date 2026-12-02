@@ -147,7 +147,6 @@ class TestCheckpointResumeLeaseWiring:
     路径零 lease 触点，checkpoint 恢复的 DAG 可与 Gateway chat 并发。"""
 
     def test_resume_passes_gateway_lease(self, console, fresh_db, monkeypatch):
-        import asyncio
         from types import SimpleNamespace
 
         from agentnodes.apps.goal import workflow as wf_mod

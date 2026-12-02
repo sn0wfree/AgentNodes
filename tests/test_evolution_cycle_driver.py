@@ -7,7 +7,6 @@ halt 与闭环装配按宿主注入契约以 stub 驱动，不触真实 Gateway 
 """
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -219,7 +218,10 @@ class TestMakeLoopBuilder:
 
         gw = SimpleNamespace(store="S", genome="G")
         builder = cd.make_loop_builder(fake_build)
-        emit = lambda kind, data: emitted.append((kind, data))
+
+        def emit(kind, data):
+            emitted.append((kind, data))
+
         loop = builder(gw, emit, 7)
 
         assert loop.name == "loop"

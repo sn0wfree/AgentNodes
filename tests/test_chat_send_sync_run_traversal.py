@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from fastapi.testclient import TestClient
 
+import agentnodes.kernel.session.db as _wsdb  # B2: patch 实现模块，不是垫片
 from agentnodes.interfaces.api.app import create_app
 from agentnodes.interfaces.api.auth_tokens import create_token
-import agentnodes.kernel.session.db as _wsdb  # B2: patch 实现模块，不是垫片
 
 
 @pytest.fixture

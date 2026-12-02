@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from agentnodes.kernel.session.state.event_store import EventStore
 from agentnodes.foundation.storage.event_schema import (
     ENVELOPE_COLUMNS,
 )
+from agentnodes.kernel.session.state.event_store import EventStore
 
 
 @pytest.fixture()

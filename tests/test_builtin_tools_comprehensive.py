@@ -10,9 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.agent.tools.core import ToolRegistry, BaseTool
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-
+from agentnodes.kernel.agent.tools.core import ToolRegistry
 
 # ── Options Pricing Tool ─────────────────────────────────────────
 
@@ -156,7 +155,6 @@ class TestSkillWorkspaceOverride:
         return fake
 
     def test_load_skill_prefers_workspace_version(self, tmp_path, monkeypatch):
-        import json
 
         monkeypatch.setattr(
             "agentnodes.kernel.skills.registry.BUNDLED_SKILLS_DIR",
@@ -178,7 +176,6 @@ class TestSkillWorkspaceOverride:
         assert "workspace body" in payload["content"]
 
     def test_list_skills_sees_bundled_and_workspace(self, tmp_path, monkeypatch):
-        import json
 
         monkeypatch.setattr(
             "agentnodes.kernel.skills.registry.BUNDLED_SKILLS_DIR",

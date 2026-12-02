@@ -1,21 +1,21 @@
 """Tests for AgentExecutor + exec_registry (unified engine, Phase 3)."""
 from __future__ import annotations
-from llm_client_mock import patch_client_achat
 
 from pathlib import Path
 
 import pytest
+from llm_client_mock import patch_client_achat
 
-from agentnodes.kernel.agent.tools import exec_registry
 from agentnodes.apps.agent_plugins.quant import BUILTIN_PLUGINS
+from agentnodes.foundation.llm import LLMConfig, LLMResponse
+from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.agent.plugins.dag_config import AgentNodeConfig
 from agentnodes.kernel.agent.plugins.executor import (
     AgentExecutor,
     first_two_sentences,
 )
 from agentnodes.kernel.agent.plugins.registry import AgentPluginRegistry
-from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.foundation.llm import LLMConfig, LLMResponse
+from agentnodes.kernel.agent.tools import exec_registry
 
 PLUGINS = {p.id: p for p in BUILTIN_PLUGINS}
 _orig_loop_init = AgentLoop.__init__

@@ -18,6 +18,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from agentnodes.kernel.agent.capability import (
+    CapabilityNotFound,
+    get_default_registry,
+    reset_default_registry,
+)
 from agentnodes.kernel.evolution import (
     EVOLUTION_TOOLS,
     EvolutionAgent,
@@ -27,12 +32,6 @@ from agentnodes.kernel.evolution import (
     Trajectory,
 )
 from agentnodes.kernel.evolution.tools import TOOL_IMPLS
-from agentnodes.kernel.agent.capability import (
-    CapabilityNotFound,
-    get_default_registry,
-    reset_default_registry,
-)
-
 
 # ── 数据源替身 ───────────────────────────────────────────────────────
 

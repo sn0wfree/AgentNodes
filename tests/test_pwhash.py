@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from agentnodes.interfaces.api.routers.auth import (
     _hash_password,
-    _verify_password,
     _is_legacy_hash,
+    _verify_password,
 )
 
 

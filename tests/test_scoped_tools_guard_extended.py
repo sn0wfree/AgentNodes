@@ -6,12 +6,9 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.agent.tools.core import ToolGuard, ToolRegistry, BaseTool
-
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 
 # ── Test tools ────────────────────────────────────────────────────
 

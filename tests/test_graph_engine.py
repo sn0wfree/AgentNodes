@@ -18,7 +18,6 @@ class Probe:
 
 
 def test_nodes_run_in_registration_order():
-    order: list[str] = []
     engine = GraphEngine()
     engine.add_node("a", lambda s: {**s, "order": s.get("order", []) + ["a"]})
     engine.add_node("b", lambda s: {**s, "order": s.get("order", []) + ["b"]})

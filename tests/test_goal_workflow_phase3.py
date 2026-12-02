@@ -44,9 +44,6 @@ from agentnodes.apps.goal.event_bus import (
     MetricsObserver,
     WorkflowEventBus,
 )
-from agentnodes.kernel.swarm.expression_evaluator import (
-    evaluate_condition,
-)
 from agentnodes.apps.goal.workflow import (
     GoalAgentConfig,
     GoalWorkflowConfig,
@@ -55,6 +52,9 @@ from agentnodes.apps.goal.workflow import (
     GoalWorkflowState,
 )
 from agentnodes.apps.goal.workflow_hook import GoalWorkflowHook
+from agentnodes.kernel.swarm.expression_evaluator import (
+    evaluate_condition,
+)
 from agentnodes.kernel.swarm.runtime import AgentResult, SwarmPreset, SwarmRuntime
 from agentnodes.kernel.workflow.types import AgentStatus, SwarmHook
 

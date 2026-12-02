@@ -9,9 +9,9 @@ import pytest
 
 from agentnodes.kernel.runtimes.graph_engine import (
     END,
+    INTERRUPT_KEY,
     GraphEngine,
     GraphInterrupt,
-    INTERRUPT_KEY,
 )
 
 

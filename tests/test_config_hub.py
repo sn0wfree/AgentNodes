@@ -6,7 +6,6 @@ import pytest
 from agentnodes.kernel.orchestration.config_hub import (
     ConfigError,
     GatewayConfig,
-    PlatformConfig,
     config_fingerprint,
     load_platform_config,
 )
@@ -34,7 +33,6 @@ def test_file_layer_overrides_defaults(tmp_path):
 
 
 def test_env_layer_overrides_file_layer():
-    cfg_file = None  # 只测 env 层直接盖默认
     config = load_platform_config(
         env={"QNODES_MAILBOX__CAP": "3", "QNODES_GATEWAY__AUTO_RESUME": "true"}
     )

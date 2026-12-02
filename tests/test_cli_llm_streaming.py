@@ -11,14 +11,14 @@ from unittest import mock
 
 import pytest
 
+from agentnodes.foundation.llm.errors import LLMError, LLMTimeoutError
+from agentnodes.foundation.llm.parser import StreamChunk
 from agentnodes.interfaces.cli.llm_streaming import (
     _build_messages,
     _consume_sync_stream,
     stream_chat_to_tui,
 )
 from agentnodes.interfaces.cli.tui.session import ChatSession
-from agentnodes.foundation.llm.errors import LLMError, LLMTimeoutError
-from agentnodes.foundation.llm.parser import StreamChunk
 
 
 @pytest.fixture(autouse=True)

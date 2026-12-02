@@ -15,12 +15,11 @@
 （U1 后收尾齐全）。
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 from pathlib import Path
 
-import pytest
+from llm_client_mock import patch_llm_client
 
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
