@@ -98,6 +98,19 @@ no-progress 审批、pause/resume、trace/指标、事件分发），只保留
 **权限闸不关**（安全底线，文章讲的「环境」不是可选项）。
 用途有三：① 尺子的一侧；② 新人/我们自己的入门与调试入口；③ 回归基线。
 
+> **可行性已核实（零新代码路径）**：`LoopStrategy` 是 **9 个槽位 + 一包配置**
+> ——5 个执行型（`pre_run` / `llm_call` / `compaction` / `tool_execution` /
+> `finalization`）+ 4 个判定型（`stop` / `continuation` / `progress` /
+> `resilience`），数值旋钮在 `LoopConfig`
+> （`kernel/agent/strategy/loop_strategy.py:50-80`）；`CustomStrategy` 支持
+> **逐槽覆盖**（`strategy/factory.py:120-149`），注册表入口是
+> `register_strategy(...)`（`strategy/__init__.py:103` 已有 `react`、`minimal`）。
+> 因此 `bare` = **注册表里的第 5 个 strategy**，与 `minimal`（one-shot、无工具，
+> `strategy/minimal.py`）同族：**有工具、会循环、但不带任何外围机制**。
+> 需要新增的只有几个 no-op 槽（`custom_steps.py` 目前只有
+> `NoOpToolExecutionStep` 一个 no-op，compaction/continuation/progress/
+> resilience 需补最小实现）。
+
 **③ 参照实现（reference loop）**——约百行的**无外部依赖**最小实现
 （假模型 + 假工具，纯内存，不碰事件总线/DB/gateway/权限/网络），
 输入场景 → 输出「消息序列 + 工具调用序列 + 终止原因」。
