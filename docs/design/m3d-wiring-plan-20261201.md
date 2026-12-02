@@ -85,3 +85,61 @@ False**（source=cached，modalities=None）。含义：
 路径限定中文 commit（不 push）。D3 端到端需真实 vision provider——
 先核 MiniMax-M3.1-Flash 的 modalities，支持则真机发图验收，不支持则
 列阻塞待用户切模型。
+
+## 7. 实施状态（2026-12-02）→ **D1/D2 已落地，入口保持拒绝**
+
+### 7.1 四步落地情况
+
+| 步骤 | 状态 | 落点 |
+|---|---|---|
+| §1.1 `SendTurnInput.images` + payload 透传 | ✅ | `apps/chat/send_turn.py`：`images: list[str] \| None = None`；`api_chat_request(..., images=inp.images)` |
+| §1.2 三处发射带 images | ✅ | `seed_user` / persist `emit(message_received)` / `record_user_message` 三处均附 `images`（无图时不出现该键，零回归） |
+| §1.3 入口翻转 | ⏸ **按裁决保持拒绝** | `interfaces/api/routers/chat.py::_reject_unavailable_images` 仍在校验后无条件 422。能力准入改由 apps 层 `_admit_images` 承担（attempt / 事件副作用之前），入口翻转留待 D3 受控启用时一次完成 |
+| §1.4 历史带图放行 | ✅（模型感知） | `_precheck_history`：含图历史时按「生效模型是否确认支持视觉」判定——支持则放行，不支持/未知 → `ImageHistoryUnavailable` |
+
+### 7.2 新增准入语义（`_admit_images`，apps/chat/send_turn.py）
+
+顺序：**形状/签名/大小校验**（`apps.chat.images.validate_images`）→ **生效
+模型解析**（`build_llm_config()` → `inp.model` 覆盖，与执行端
+`cfg.model = model` 同语义）→ **fail-closed 能力判定**
+（`vision.model_supports_images` + catalog）→ 不通过即
+`ImageNotSupportedError`（零 submit、零事件、零 attempt）。
+
+### 7.3 回归
+
+`tests/test_m3d_send_images.py` 9 例：payload 透传 / 无图零变化 / 发射带图 /
+无图不发射 / 不支持模型准入拒绝且零副作用 / 畸形图拒绝 / vision 模型放行 /
+含图历史放行 / 含图历史在非视觉模型下仍拒。
+
+### 7.4 catalog 源冲突（新发现，D3 前置）
+
+`model_catalog.get_info` 的取值优先级是 **用户配置 → 磁盘缓存(cached) →
+bundled → fallback**，磁盘缓存压过 bundled 自策数据。实测：
+
+| 模型 | source | supports_vision |
+|---|---|---|
+| minimax/MiniMax-M3.1-Flash | **cached** | **False**（但本地 TOML 明确声明 `input = ["text","image","video"]`） |
+| moonshotai/kimi-k2.5 | bundled | True |
+| openai/gpt-4o-mini | bundled | True |
+| alibaba/qwen-plus | bundled | False |
+
+含义：当前模型会被 gating 诚实拒绝（正确行为）；D3 真机验收有三条路——
+刷缓存 / 设 `model_supports_vision` 覆盖 / 切 `kimi-k2.5` 或 `gpt-4o-mini`。
+缓存压过 bundled 属系统性隐患，建议单独立项治理。
+
+### 7.5 提交范围裁决（2026-12-02，用户裁定）
+
+**整条链路原子提交**：入口侧（`apps/chat/send_turn.py`、
+`interfaces/api/routers/chat.py`）依赖两个未跟踪模块
+（`apps/chat/images.py`、`foundation/llm/vision.py`）与 15 个未提交的执行侧
+文件；只提入口侧会造成「已受理但图片丢失」——D1 明令禁止的失败模式。
+故 M3-D 全链路（校验器 + gating + 执行侧 + 投影 + 前端配置 + 回归）与
+M3-C 的两处残留（`settings.py` 声明 `AGENTNODES_EDIT_BACKUP_TTL_DAYS`、
+`builtin_tools/__init__.py` 注册 `RestoreFileTool`）一次原子提交。
+
+### 7.6 M3-C 残留：HEAD 曾经是红的（2026-12-02 修复）
+
+`edit_backups._prune` 读 `settings.get_int("AGENTNODES_EDIT_BACKUP_TTL_DAYS")`；
+未声明的设置名返回 `None`（实测），`if ttl < 0` 抛 `TypeError` →
+**已提交的 restore 路径在 HEAD 上必然失败**；同时 `RestoreFileTool` 未注册
+（HEAD 工具数 19，工作树 20）。两处均为上次路径限定提交的疏漏，本次一并补齐。

@@ -58,6 +58,7 @@ class LoopEngineSpec:
     session_id: str = ""
     #: no-progress 用户批准续跑（批次 10 的 approved_continuation）
     progress_approved: bool = False
+    images: list[str] | None = None
 
 
 @dataclass

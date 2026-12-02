@@ -194,11 +194,21 @@ class LoopPrepare:
             task=spec.task,
             context=spec.context,
             history=spec.history,
+            images=getattr(spec, "images", None),
         )
         # ★ 接线点：strategy.pre_run 槽位（原 loop._prepare_run 直调已删）
         r = loop._strategy.pre_run.handle(None, ctx)
         if not r.success:
             raise RuntimeError(f"pre_run failed: {r.error}")
+        if ctx.images:
+            content = ctx.messages[-1].get("content") if ctx.messages else None
+            image_urls = [
+                part.get("image_url", {}).get("url")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "image_url"
+            ] if isinstance(content, list) else []
+            if image_urls != ctx.images:
+                raise RuntimeError("pre_run did not preserve the current images")
         # 批次 12 S1：每轮 run 重置委派计数（legacy 在 _run_loop_core:799
         # 做同一件事；漏了会让 subagent 的 per-turn 上限跨调用累积）
         try:

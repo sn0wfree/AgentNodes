@@ -248,6 +248,11 @@ def _serialize_message(msg: dict[str, Any], tool_max_chars: int = TOOL_OUTPUT_MA
     content = msg.get("content", "") or ""
 
     if role == "user":
+        if isinstance(content, list):
+            from agentnodes.foundation.utils.token_utils import content_text_and_image_count
+
+            text, image_count = content_text_and_image_count(content)
+            content = " ".join([text, *["[image]"] * image_count]).strip()
         return f"[User]: {content}"
 
     if role == "system":

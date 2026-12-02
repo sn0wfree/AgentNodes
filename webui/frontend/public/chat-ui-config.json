@@ -136,9 +136,10 @@
     }
   },
   "contextUsage": {
-    "_comment": "§9 复核批：后端细拆 10 个细粒度段（system_prompt/user_text/assistant_text/tool_calls/tool_results/meta_user_context/skills/tool_prompt/system_tool_schemas/mcp_tool_schemas），这里配置聚合成展示行。改分组/改名只改此文件，不用改代码。source 引用后端段 key，可多个聚合为一行。",
+    "_comment": "后端细拆 11 个细粒度段，图片为粗略估算；这里配置聚合成展示行。source 引用后端段 key，可多个聚合为一行。",
     "groups": [
       { "key": "messages", "label": "历史消息", "colorVar": "--viz-1", "source": ["user_text", "assistant_text"] },
+      { "key": "images", "label": "图片（估算）", "colorVar": "--viz-2", "source": ["images"] },
       { "key": "tool_traffic", "label": "工具流量", "colorVar": "--viz-8", "source": ["tool_calls", "tool_results"] },
       { "key": "system_prompt", "label": "系统提示", "colorVar": "--viz-3", "source": ["system_prompt"] },
       { "key": "meta_user_context", "label": "用户上下文", "colorVar": "--viz-5", "source": ["meta_user_context"] },

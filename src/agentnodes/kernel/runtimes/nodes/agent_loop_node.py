@@ -146,8 +146,15 @@ def make_agent_loop_node(loop: Any) -> NodeFn:
         messages = list(state.get("messages") or [])
         task = ""
         history: list[dict] = []
+        images: list[str] = []
         if messages:
-            task = str(messages[-1].get("content") or "")
+            content = messages[-1].get("content") or ""
+            if isinstance(content, list):
+                from agentnodes.foundation.llm.vision import split_image_message_content
+
+                task, images = split_image_message_content(content)
+            else:
+                task = str(content)
             history = messages[:-1]
 
         # steer 注入通道（R2.2）：react 在每次 LLM 调用前 drain；
@@ -157,7 +164,10 @@ def make_agent_loop_node(loop: Any) -> NodeFn:
         if inbox is not None:
             loop._inbox_drain_hook = inbox.drain
 
-        result = _run_coro_in_sync(loop.arun(task, history=history))
+        if images:
+            result = _run_coro_in_sync(loop.arun(task, history=history, images=images))
+        else:
+            result = _run_coro_in_sync(loop.arun(task, history=history))
         if result.error:
             # react 语义：异常冒泡 → controller 捕获 → run.failed + settled。
             # ``DefaultLLMCallStep`` 已把任意 LLM 异常折叠成

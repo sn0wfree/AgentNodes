@@ -51,6 +51,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _reject_unavailable_images(body: ChatMessage) -> None:
+    if body.images:
+        from agentnodes.apps.chat.images import ImageValidationError, validate_images
+
+        try:
+            validate_images(body.images)
+        except ImageValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=422,
+            detail="图片输入尚未接通，请先移除图片再发送。",
+        )
+
+
 def _shell_tools_enabled(mode: str | None = None) -> bool:
     """Whether the ``run_command`` shell tool should be offered to the agent.
 
@@ -179,6 +193,7 @@ async def send_async(body: ChatMessage, request: Request):
     # Ownership check: only the session owner may post messages
     from agentnodes.interfaces.api.authz import enforce_session_owned
     enforce_session_owned(request, body.session_id)
+    _reject_unavailable_images(body)
 
     # ── /goal command intercept 已随 apps/goal 移除（2026-11-04 批次 2）──
     # ── /study command intercept 已随 apps/study 移除（2026-11-05 批次 3）──
@@ -218,7 +233,11 @@ async def send_async(body: ChatMessage, request: Request):
 
     try:
         prevalidated_history = usecase.precheck_history(
-            usecase.SendTurnInput(session_id=body.session_id, content=body.content),
+            usecase.SendTurnInput(
+                session_id=body.session_id, content=body.content,
+                # M3-D D1：能力解析与执行端一致（body.model 覆盖生效模型）
+                model=body.model,
+            ),
             usecase.HistoryDeps(
                 load_history=service.load_history,
                 build_llm_config=_build_llm_config,
@@ -226,6 +245,8 @@ async def send_async(body: ChatMessage, request: Request):
         )
     except usecase.HistoryUnavailable as exc:
         raise HTTPException(status_code=500, detail=exc.detail) from exc
+    except usecase.ImageHistoryUnavailable as exc:
+        raise HTTPException(status_code=422, detail=exc.detail) from exc
     import uuid
 
     user_message_id = str(uuid.uuid4())
@@ -559,6 +580,7 @@ async def _send_via_gateway(
     )
     error_map = {
         usecase.HistoryUnavailable: 500,
+        usecase.ImageHistoryUnavailable: 422,
         usecase.QueueFull: 429,
         usecase.EntryRejected: 400,
         usecase.WaitTimeout: 504,
@@ -867,6 +889,7 @@ async def send_sync(body: ChatMessage, request: Request):
     # Ownership check: only the session owner may post messages
     from agentnodes.interfaces.api.authz import enforce_session_owned
     enforce_session_owned(request, body.session_id)
+    _reject_unavailable_images(body)
 
     # R2.1c（E1=C）：?wait=true 保留同步 reply 语义（外部脚本用户）；
     # 默认 receipt 型——submit 即回，答案走 SSE。

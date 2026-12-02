@@ -50,6 +50,8 @@ __all__ = [
     "SendTurnResult",
     "SendTurnError",
     "HistoryUnavailable",
+    "ImageHistoryUnavailable",
+    "ImageNotSupportedError",
     "QueueFull",
     "EntryRejected",
     "WaitTimeout",
@@ -68,13 +70,21 @@ __all__ = [
 class SendTurnError(Exception):
     """send-turn 用例错误基类；``detail`` 是 wire 兼容的 error body。"""
 
-    def __init__(self, detail: dict[str, Any]) -> None:
+    def __init__(self, detail: dict[str, Any] | str) -> None:
         self.detail = detail
         super().__init__(str(detail))
 
 
 class HistoryUnavailable(SendTurnError):
     pass
+
+
+class ImageHistoryUnavailable(SendTurnError):
+    pass
+
+
+class ImageNotSupportedError(SendTurnError):
+    """M3-D D1：当前轮图片模型能力准入失败（attempt/事件副作用之前）。"""
 
 
 class QueueFull(SendTurnError):
@@ -135,6 +145,10 @@ class SendTurnInput:
     # send_turn 跳过二次预检（重复 A 修复）。信任模型与所有注入依赖同款：
     # 只有同一请求内刚预检的结果才应传入；apps 不验证来源。
     prevalidated_history: list[dict] | None = None
+    # M3-D D1/D2：本轮用户图片（base64 data URL，入口已过 validate_images
+    # 与模型能力准入）。随 WorkRequest payload 进执行节点（多模态构建），
+    # 并随 message_received 事件落投影（image part → 刷新回放自愈）。
+    images: list[str] | None = None
 
     @property
     def turn_max_iterations(self) -> int | None:
@@ -392,6 +406,45 @@ def _event_bridge(
 # ── 内部 seam 3：历史预检（先验证，再创建 Attempt）──────────────────
 
 
+def _admit_images(inp: SendTurnInput, cfg: Any) -> None:
+    """M3-D D1 准入：当前轮图片的校验与模型能力检查。
+
+    在 attempt/事件/队列副作用之前调用（m3d-image-input-plan 契约）：
+    - 形状/签名/大小校验（apps.chat.images.validate_images）；
+    - 能力解析与执行端同源：``build_llm_config()`` → ``inp.model`` 覆盖
+      （与 ``_run_attempt`` 的 ``cfg.model = model`` 同语义）→
+      ``model_supports_images`` fail-closed。
+    不支持 → :class:`ImageNotSupportedError`（router 映射 422）。
+    """
+    if not inp.images:
+        return
+    import copy
+
+    from agentnodes.apps.chat.images import ImageValidationError, validate_images
+    from agentnodes.foundation.llm.model_catalog import get_default_catalog
+    from agentnodes.foundation.llm.vision import model_supports_images
+
+    try:
+        validate_images(inp.images)
+    except ImageValidationError as exc:
+        raise ImageNotSupportedError({
+            "error": "image_invalid", "reason": str(exc),
+        }) from exc
+    resolved = cfg
+    if cfg is not None and inp.model:
+        try:
+            resolved = copy.copy(cfg)
+            resolved.model = inp.model
+        except Exception:  # noqa: BLE001 — 不可变配置则按原模型判定
+            resolved = cfg
+    if not model_supports_images(resolved, get_default_catalog()):
+        raise ImageNotSupportedError({
+            "error": "image_model_unsupported",
+            "model": (inp.model or getattr(resolved, "model", "")),
+            "reason": "当前模型未确认支持图片输入，请更换支持视觉的模型。",
+        })
+
+
 def _precheck_history(inp: SendTurnInput, deps: HistoryDeps) -> list[dict]:
     """严格读契约：历史读取失败 → HistoryUnavailable，submit 不发生。"""
     try:
@@ -400,13 +453,33 @@ def _precheck_history(inp: SendTurnInput, deps: HistoryDeps) -> list[dict]:
             cfg and getattr(cfg, "compact_config", None)
             and cfg.compact_config.keep_all_compactions_in_history
         )
-        return deps.load_history(inp.session_id, keep_all)
+        history = deps.load_history(inp.session_id, keep_all)
     except Exception as exc:  # noqa: BLE001 —— 转为明确错误，不静默降级
         logger.exception("send_turn: history load failed for session %s", inp.session_id)
         raise HistoryUnavailable({
             "error": "history_unavailable", "reason": str(exc),
             "session_id": inp.session_id,
         }) from exc
+    from agentnodes.foundation.utils.token_utils import content_text_and_image_count
+
+    if any(content_text_and_image_count(message.get("content"))[1] for message in history):
+        # M3-D D1：模型感知——支持视觉的模型放行含图历史（多模态 content
+        # 由 history_convert 预算内构建）；不支持/未知 → 仍拒绝。
+        from agentnodes.foundation.llm.model_catalog import get_default_catalog
+        from agentnodes.foundation.llm.vision import model_supports_images
+
+        resolved = cfg
+        if resolved is not None and inp.model:
+            import copy
+
+            try:
+                resolved = copy.copy(resolved)
+                resolved.model = inp.model
+            except Exception:  # noqa: BLE001
+                resolved = cfg
+        if not model_supports_images(resolved, get_default_catalog()):
+            raise ImageHistoryUnavailable("当前模型未确认支持图片，无法处理包含图片的会话历史。")
+    return history
 
 
 # ── 主用例：唯一外部 seam ───────────────────────────────────────────
@@ -442,6 +515,9 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
         ))
     )
 
+    # ①b M3-D D1：当前轮图片准入（校验 + 模型能力，attempt/事件副作用之前）。
+    _admit_images(inp, deps.build_llm_config())
+
     gw = deps.gateway
     _install_answer_persister(gw, deps)
     user_mid = inp.user_message_id or str(uuid.uuid4())
@@ -471,6 +547,7 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
         seed_user=({
             "message_id": user_mid, "user_message_id": user_mid,
             "role": "user", "content": inp.content, "created_at": time.time(),
+            **({"images": inp.images} if inp.images else {}),
         } if turn_persist else None),
         persist=turn_persist,
     )
@@ -479,6 +556,7 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
         receipt = gw.entry.submit(
             api_chat_request(
                 inp.session_id, inp.content, history=history,
+                images=inp.images,
                 max_iterations=inp.turn_max_iterations,
                 queue_mode=inp.queue_mode,
                 attempt_id=inp.attempt_id,
@@ -515,6 +593,7 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
             deps.emit(inp.session_id, "message_received", {
                 "message_id": user_mid, "user_message_id": user_mid,
                 "role": "user", "content": inp.content, "created_at": time.time(),
+                **({"images": inp.images} if inp.images else {}),
             })
         except Exception as exc:  # noqa: BLE001
             logger.warning("send_turn: user persist failed: %s", exc)
@@ -526,6 +605,7 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
     record_user_message(
         deps.emit, session_id=inp.session_id, message_id=user_mid,
         content=inp.content, created_at=time.time(),
+        **({"images": inp.images} if inp.images else {}),
     )
 
     try:

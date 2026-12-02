@@ -8,7 +8,7 @@ import {
 /**
  * 上下文用量环（R-014 H2）—— SVG 分段圆环。
  *
- * 后端 `context.breakdown` SSE 事件携带**细粒度段**（§9 复核批：10 段，
+ * 后端 `context.breakdown` SSE 事件携带**细粒度段**（11 段，
  * 见 kernel/context/breakdown.py）；展示行由 chat-ui-config.json 的
  * ``contextUsage.groups`` **配置聚合**（改分组/改名只改配置）。
  * 常态为小环（~20px，单色 tone），hover 时父级弹层展示聚合明细。

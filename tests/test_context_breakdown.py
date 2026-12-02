@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""上下文细拆单测（§9 复核批：后端细拆 10 段，前端配置聚合）。
+"""上下文细拆单测（后端细拆 11 段，前端配置聚合）。
 
 归属是角色驱动（非位置切片）：
 - 末条 user 手写文本计入 user_text（扣除注入前缀）→ 修复「当前轮缺位」
@@ -26,7 +26,7 @@ class _Item:
 def test_all_fine_keys_present():
     result = estimate_context_breakdown([], [])
     assert set(result) == set(BREAKDOWN_KEYS)
-    assert len(BREAKDOWN_KEYS) == 10
+    assert len(BREAKDOWN_KEYS) == 11
 
 
 def test_system_prompt_and_dialogue_split():

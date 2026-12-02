@@ -19,7 +19,6 @@ from agentnodes.kernel.orchestration import (
     WorkKind,
 )
 
-
 # ── session_key 归一 ─────────────────────────────────────
 
 
@@ -76,6 +75,25 @@ def test_images_map_to_expected_default_mode(req_fn, args, expected_source, expe
 def test_api_chat_payload_has_only_text():
     req = api_chat_request("s", "内容")
     assert set(req.payload) == {"text"}
+
+
+def test_image_request_is_queued_without_mutation_or_image_audit_payload():
+    image = "data:image/png;base64,iVBORw0KGgo="
+    images = [image]
+    events = []
+    entry = EntryPoint(sink=lambda kind, data: events.append((kind, data)))
+    request = api_chat_request("s", "look", images=images)
+    images.clear()
+    assert request.queue_mode is QueueMode.FOLLOWUP
+    assert entry.submit(request).accepted
+    queued = entry.mailbox_for("chat:s").poll_due()
+    assert queued.payload["images"] == [image]
+    assert all(image not in str(event) for event in events)
+
+
+def test_image_request_rejects_text_only_steering():
+    with pytest.raises(ValueError, match="steer"):
+        api_chat_request("s", "look", images=["image"], queue_mode=QueueMode.STEER)
 
 
 def test_api_chat_adapter_preserves_compatibility_fields():

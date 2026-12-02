@@ -44,6 +44,48 @@ def _fence_domain(session_key: str) -> str:
     return physical_session_id(session_key)
 
 
+def _attach_images(messages: list[dict], images: object) -> list[dict]:
+    """M3-D：把本轮图片挂到当前用户消息上（OpenAI 兼容多模态 content 数组）。
+
+    图片不转成字符串、不进上下文前缀——只替换末条 user 消息的 content。
+    """
+    if not images:
+        return messages
+    if not isinstance(images, list) or not all(
+        isinstance(image, str) for image in images
+    ):
+        raise ValueError("images must be a list of data URLs")
+    from agentnodes.foundation.llm.vision import image_message_content
+
+    messages[-1] = {
+        **messages[-1],
+        "content": image_message_content(messages[-1]["content"], images),
+    }
+    return messages
+
+
+def _assert_image_capability(
+    messages: list[dict], has_images: bool, config: Any,
+) -> None:
+    """M3-D：执行时二次防线——模型必须**确认**支持视觉（fail-closed）。
+
+    当前轮带图，或历史里含图（多模态 content），都要过这一关；不支持
+    → 明确失败（run.failed 可观察），不把图片当纯文本送出。
+    """
+    from agentnodes.foundation.utils.token_utils import content_text_and_image_count
+
+    if not has_images and not any(
+        content_text_and_image_count(message.get("content"))[1]
+        for message in messages
+    ):
+        return
+    from agentnodes.foundation.llm.model_catalog import get_default_catalog
+    from agentnodes.foundation.llm.vision import model_supports_images
+
+    if not model_supports_images(config, get_default_catalog()):
+        raise ValueError("selected model does not have confirmed image support")
+
+
 def _restrict_plan_tools(request: Any, allowed: list[str] | None) -> list[str] | None:
     """M2-A / G9：plan 模式请求级禁 shell（保持 _execute 复杂度不超标）。
 
@@ -379,6 +421,8 @@ class SessionController:
             # B1-b：pre-run 上下文（goal/memory）经 ContextHub 注入——与
             # AgentLoop 路径同一契约（块在前、当前输入在后）。
             messages = self._inject_context(messages, session_id)
+            images = request.payload.get("images")
+            messages = _attach_images(messages, images)
             state = {
                 "messages": messages,
                 "session_id": session_id,
@@ -386,6 +430,10 @@ class SessionController:
                 "run_id": run_id,
                 "event_correlation_id": run_meta["event_correlation_id"],
             }
+            _assert_image_capability(
+                messages, bool(images),
+                self._turn_config or getattr(self._client, "config", None),
+            )
             for key in (
                 "attempt_id", "assistant_message_id", "mode", "thinking",
             ):

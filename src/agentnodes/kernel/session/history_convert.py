@@ -10,6 +10,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 MAX_HISTORY_CHARS = 12000
+MAX_HISTORY_IMAGE_URL_CHARS = 28 * 1024 * 1024
 
 
 @dataclasses.dataclass
@@ -196,6 +197,16 @@ def _convert_one_history_message(
         return []
 
     entry: dict[str, Any] = {"role": role, "content": content or ""}
+    if role == "user":
+        image_urls = [
+            p["url"] for p in parts
+            if isinstance(p, dict) and p.get("type") == "image"
+            and isinstance(p.get("url"), str) and p["url"]
+        ]
+        if image_urls:
+            from agentnodes.foundation.llm.vision import image_message_content
+
+            entry["content"] = image_message_content(content, image_urls)
     msg_seq = getattr(msg, "seq", None)
     if isinstance(msg_seq, int):
         entry["seq"] = msg_seq
@@ -207,7 +218,7 @@ def _convert_one_history_message(
             entry["tool_calls"] = tool_calls
             group_id = i  # this assistant + its tools share group_id
 
-    if not content and not entry.get("tool_calls"):
+    if not entry["content"] and not entry.get("tool_calls"):
         return []
 
     emitted_assistant_idxs.add(i)
@@ -336,18 +347,30 @@ def _trim_history_groups(
         grouped.append(current_group)
 
     total_chars = 0
+    total_image_chars = 0
     kept_groups: list[list[dict[str, Any]]] = []  # groups in arrival order
     for group in reversed(grouped):
         group_chars = 0
+        image_chars = 0
         for e, _ in group:
-            group_chars += len(e.get("content", ""))
+            content = e.get("content", "")
+            if isinstance(content, str):
+                group_chars += len(content)
+            elif isinstance(content, list):
+                for part in content:
+                    if part.get("type") == "text":
+                        group_chars += len(part.get("text", ""))
+                    elif part.get("type") == "image_url":
+                        image_chars += len(part.get("image_url", {}).get("url", ""))
             for tc in e.get("tool_calls") or []:
                 group_chars += len(tc.get("function", {}).get("arguments", ""))
-        if total_chars + group_chars > MAX_HISTORY_CHARS:
+        if (total_chars + group_chars > MAX_HISTORY_CHARS
+                or total_image_chars + image_chars > MAX_HISTORY_IMAGE_URL_CHARS):
             # Drop this whole group; older groups are even larger
             continue
         kept_groups.append([e for e, _ in group])
         total_chars += group_chars
+        total_image_chars += image_chars
     # Reverse the outer group order (oldest first), keep each group's order.
     kept_groups.reverse()
     return [e for group in kept_groups for e in group]

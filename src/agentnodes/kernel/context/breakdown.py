@@ -2,7 +2,7 @@
 """上下文用量细拆（R-014 H1 · 单一事实源 · §9 复核细粒度化）。
 
 ZCode 的用量弹层把上下文分段呈现。AgentNodes 后端把发给 LLM 的请求
-**正交细拆**到 10 个细粒度段（每段独立来源、互不重叠、之和 ≈ 总量）；
+**正交细拆**到 11 个细粒度段（每段独立来源、互不重叠、之和 ≈ 总量）；
 前端按 chat-ui-config.json 的 ``contextUsage.groups`` 配置聚合成展示行
 ——未来调整分组/改名只改配置，不改代码。
 
@@ -13,6 +13,7 @@ ZCode 的用量弹层把上下文分段呈现。AgentNodes 后端把发给 LLM �
 | system_prompt | 首条 system 消息 |
 | user_text | 用户手写文本（扣除末条 user 的注入前缀，含当前轮） |
 | assistant_text | 助手文本回复 |
+| images | 图片输入的粗略估算 |
 | tool_calls | 助手发起的工具调用参数（JSON） |
 | tool_results | 工具返回值（tool 角色消息，含固定 100 字符开销） |
 | meta_user_context | 末条 user 中由 ContextBundle 注入的前缀（用户上下文） |
@@ -31,6 +32,11 @@ from __future__ import annotations
 
 import json as _json
 from typing import Any
+
+from agentnodes.foundation.utils.token_utils import (
+    IMAGE_TOKENS_ESTIMATE,
+    content_text_and_image_count,
+)
 
 #: 细粒度段（§9 复核批 · 用户裁决「后端细拆、前端配置聚合」）。
 #:
@@ -54,6 +60,7 @@ BREAKDOWN_KEYS: tuple[str, ...] = (
     "system_prompt",
     "user_text",
     "assistant_text",
+    "images",
     "tool_calls",
     "tool_results",
     "meta_user_context",
@@ -170,7 +177,7 @@ def estimate_context_breakdown(
         if contents:
             injected_len = len("\n\n".join(contents)) + 2
     elif len(messages) > 1 and messages[-1].get("role") == "user":
-        last_content = str(messages[-1].get("content") or "")
+        last_content, _ = content_text_and_image_count(messages[-1].get("content"))
         if len(last_content) > 2000:
             injected_len = 2000
             result["meta_user_context"] = estimate_tokens_cjk(
@@ -182,9 +189,11 @@ def estimate_context_breakdown(
         default=None,
     )
 
-    # messages[1:] 逐条按角色归属（位置无关 → 迭代间口径一致）
-    for i, m in enumerate(messages[1:], start=1):
+    # 逐条按角色归属（首条 system 已单独处理）。
+    for i, m in enumerate(messages):
         role = m.get("role")
+        if i == 0 and role == "system":
+            continue
         if role == "tool":
             result["tool_results"] += estimate_tokens_cjk([m])
             continue
@@ -196,8 +205,9 @@ def estimate_context_breakdown(
                 result["tool_calls"] += estimate_tokens_cjk(
                     [{"role": "assistant", "content": blob}]
                 )
-        content = m.get("content")
-        if not (isinstance(content, str) and content):
+        content, image_count = content_text_and_image_count(m.get("content"))
+        result["images"] += image_count * IMAGE_TOKENS_ESTIMATE
+        if not content:
             continue
         if i == last_user_idx and injected_len:
             # 末条 user：扣除注入前缀，只把用户手写部分计入 user_text

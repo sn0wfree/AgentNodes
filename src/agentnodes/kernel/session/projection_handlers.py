@@ -107,7 +107,7 @@ def _on_message_received(
     # on the event; without this merge it was silently dropped, so the public
     # signature promised something the storage layer discarded.
     metadata: Dict[str, Any] = dict(data.get("metadata") or {})
-    state.messages[message_id] = ProjectedMessage(
+    message = ProjectedMessage(
         id=message_id,
         session_id=event.aggregate_id,
         role="user",
@@ -117,6 +117,23 @@ def _on_message_received(
         seq=msg_seq,
         metadata=metadata,
     )
+    images = data.get("images") or []
+    if images:
+        if message.content:
+            part_id = f"{message_id}:text"
+            message.parts[part_id] = ProjectedPart(
+                id=part_id, type="text",
+                data={"type": "text", "id": part_id, "text": message.content},
+                seq=0, time_created=event.time_created,
+            )
+        for index, image in enumerate(images):
+            part_id = f"{message_id}:image:{index}"
+            message.parts[part_id] = ProjectedPart(
+                id=part_id, type="image",
+                data={"type": "image", "id": part_id, "url": image},
+                seq=len(message.parts), time_created=event.time_created,
+            )
+    state.messages[message_id] = message
 
 def _on_assistant_message(
  event: EventV2, state: ProjectedSession,

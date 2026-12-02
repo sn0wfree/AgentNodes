@@ -87,6 +87,7 @@ class LoopContext:
     # Free-form bag for step-specific payloads (no per-step field
     # explosion; v0.1 keeps it minimal).
     metadata: dict[str, Any] = field(default_factory=dict)
+    images: list[str] | None = None
 
 
 __all__ = ["LoopContext"]

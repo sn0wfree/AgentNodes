@@ -171,3 +171,57 @@ C1/C2 与 D1/D2 可按真实依赖并行，须协调共享文件与测试；不�
 4. 再检查 Git 差异、其他 Agent 的工作和未跟踪文件；是否提交、部署或
    清理由用户单独决定。M3 只有 C2 与 D3 和相应门禁均通过后才可标为
    已验收；关闭功能不是备份恢复，也不清除用户数据。
+
+## 7. 进展与裁决（2026-12-02）
+
+### 7.1 D1/D2 已落地（入口保持拒绝）
+
+- **D1**：准入前移到 attempt / 事件 / 队列副作用之前——`_admit_images`
+  （校验 → 生效模型解析 → fail-closed 能力判定 → `ImageNotSupportedError`）；
+  含图历史的 precheck 改为**模型感知**（支持视觉则放行，不支持/未知仍拒）。
+- **D2**：`SendTurnInput.images` 贯通 payload；`message_received` 三处发射
+  带图（事实源 → 投影 image parts → 刷新回放自愈）。
+- **入口仍无条件 422**：按「D3 受控启用」裁决保留——能力准入与入口翻转
+  在 D3 一次性完成，避免「入口已开但无端到端证据」的中间态。
+- 回归：`tests/test_m3d_send_images.py` 9 例（透传 / 发射 / 准入零副作用 /
+  放行 / precheck 模型感知）。详见
+  [接线方案 §7](./m3d-wiring-plan-20261201.md)。
+
+### 7.2 裁决：提交范围 = 整条链路原子提交
+
+入口侧依赖两个未跟踪模块（`apps/chat/images.py`、
+`foundation/llm/vision.py`）与 15 个未提交的执行侧文件。只提入口侧会造成
+「已受理但图片丢失」——D1 明令禁止的失败模式。故 M3-D 全链路与 M3-C 的
+两处残留一次原子提交（不 push）。
+
+### 7.3 M3-C 残留：HEAD 一度是红的
+
+`foundation/config/settings.py` 未声明 `AGENTNODES_EDIT_BACKUP_TTL_DAYS`
+（未声明名 `get_int` 返回 `None` → `edit_backups._prune` 的 `if ttl < 0`
+抛 `TypeError`），且 `builtin_tools/__init__.py` 未注册 `RestoreFileTool`
+（HEAD 工具数 19 / 工作树 20）。两处为上次路径限定提交的疏漏，本次补齐。
+
+### 7.4 D3 前置：catalog 源优先级冲突
+
+`get_info` 优先级为 用户配置 → **磁盘缓存(cached)** → bundled → fallback，
+磁盘缓存压过 bundled 自策数据。实测 `minimax/MiniMax-M3.1-Flash` 取到
+cached 条目 `supports_vision=False`，而仓库自带 TOML 明确声明
+`input = ["text","image","video"]`；`moonshotai/kimi-k2.5` 与
+`openai/gpt-4o-mini` 的 bundled 条目为 `True`。D3 真机验收因此有三条路：
+刷缓存 / 设 `model_supports_vision` 覆盖 / 切换到 bundled 确认支持视觉的
+模型。「缓存压过 bundled」属系统性隐患，建议单独立项治理。
+
+### 7.5 下一阶段（D3）执行顺序
+
+1. catalog 源冲突裁决（用户选定 provider 或覆盖）；
+2. 入口翻转：删 `chat.py` 无条件 422，准入改由 `_admit_images` 承担
+   （attempt / 事件副作用之前），关闭开关时恢复明确拒绝而非静默丢图；
+3. 假 provider 端到端：HTTP → 队列 → event_log → 投影 → 捕获请求，
+   断言消息内容真含图；覆盖纯图片 / 图文 / 多图 / FOLLOWUP / STEER 拒绝 /
+   不支持模型拒绝 / 含图历史；
+4. 真机：授权账号 + 隔离会话 + 真实 vision provider，发图 → 回复 →
+   刷新 → 后续轮；记录 provider 与模型，不记录密钥与图片数据；
+5. 前端 Composer 数量（4）/ 单张大小（5 MiB）/ 总量（20 MiB）与错误提示
+   对齐服务端；
+6. 隐私与体量评估：base64 在 event_log / SSE / 快照 / history 的放大，
+   给出可测上限与清理策略。

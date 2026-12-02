@@ -58,9 +58,14 @@ class DefaultPreRunStep(StepHandler):
                 "messages": list(ctx.messages), "t0": ctx.t0,
             })
 
-        full_task, result, messages, t0 = loop._prepare_run(
-            ctx.task, ctx.context, ctx.history,
-        )
+        if ctx.images:
+            full_task, result, messages, t0 = loop._prepare_run(
+                ctx.task, ctx.context, ctx.history, images=ctx.images,
+            )
+        else:
+            full_task, result, messages, t0 = loop._prepare_run(
+                ctx.task, ctx.context, ctx.history,
+            )
         # step 自治：prepare 完成 ctx 即就绪——ctx.task 换成带前缀的
         # full_task（下游 git_commit / guardrail 读它）。
         ctx.task = full_task

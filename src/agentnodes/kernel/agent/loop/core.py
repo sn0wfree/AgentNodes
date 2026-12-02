@@ -712,6 +712,7 @@ class AgentLoop(
     def _prepare_run(
         self, task: str, context: str | None,
         history: list[dict[str, Any]] | None = None,
+        *, images: list[str] | None = None,
     ) -> tuple[str, LoopResult, list[dict[str, Any]], float]:
         """Assemble full_task, init result/messages, emit loop_start trace."""
         self._maybe_auto_create_hypothesis(task)
@@ -733,6 +734,11 @@ class AgentLoop(
             )
         result = LoopResult()
         messages = self.context_builder.build_initial_messages(full_task, history=history)
+        if images:
+            from agentnodes.foundation.llm.vision import image_message_content
+
+            text = messages[-1]["content"]
+            messages[-1]["content"] = image_message_content(text, images)
         result.messages = list(messages)
         t0 = time.perf_counter()
         result.started_at = t0
@@ -1041,6 +1047,7 @@ class AgentLoop(
         context: str | None = None,
         history: list[dict[str, Any]] | None = None,
         engine: str | None = None,
+        images: list[str] | None = None,
     ) -> LoopResult:
         """Async version of run() - all I/O points use await.
 
@@ -1080,7 +1087,11 @@ class AgentLoop(
             else:
                 engine = "skeleton"
         if engine == "skeleton":
+            if images:
+                return await self._run_via_skeleton(task, context, history, images)
             return await self._run_via_skeleton(task, context, history)
+        if images:
+            return await self._run_loop_core(task, context, history, async_mode=True, images=images)
         return await self._run_loop_core(task, context, history, async_mode=True)
 
     def _ensure_trace_context(self) -> None:
@@ -1111,6 +1122,7 @@ class AgentLoop(
         task: str,
         context: str | None,
         history: list[dict[str, Any]] | None,
+        images: list[str] | None = None,
     ) -> LoopResult:
         """B3 阶段 1 影子路径：LoopEngine 消费 deciders 的状态机。
 
@@ -1121,7 +1133,11 @@ class AgentLoop(
         :meth:`_build_engine_spec`；本方法只是「drain 到底」的薄包装，
         与公开入口 :meth:`run_stream` 同源（一次运行两种消费方式）。
         """
-        async for _event in self._run_stream_skeleton(task, context, history):
+        stream = (
+            self._run_stream_skeleton(task, context, history, images)
+            if images else self._run_stream_skeleton(task, context, history)
+        )
+        async for _event in stream:
             pass
         return self._skeleton_result()
 
@@ -1153,10 +1169,14 @@ class AgentLoop(
         task: str,
         context: str | None,
         history: list[dict[str, Any]] | None,
+        images: list[str] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         """装配引擎并驱动其 ``run_stream``（内部实现，公开入口的委托目标）。"""
         skeleton = self._build_engine()
-        spec = self._build_engine_spec(task, context, history)
+        spec = (
+            self._build_engine_spec(task, context, history, images)
+            if images else self._build_engine_spec(task, context, history)
+        )
         async for ev in skeleton.run_stream(spec):
             yield ev
 
@@ -1215,6 +1235,7 @@ class AgentLoop(
         task: str,
         context: str | None,
         history: list[dict[str, Any]] | None,
+        images: list[str] | None = None,
     ) -> Any:
         """构造一次运行的 spec（U5.5 从 ``_run_via_skeleton`` 提取）。"""
         from agentnodes.kernel.agent.loop.engine import LoopEngineSpec
@@ -1223,6 +1244,7 @@ class AgentLoop(
             task=task,
             context=context,
             history=history,
+            images=images,
             max_iterations=self._effective_max_iterations(),
             session_id=self.session_id or "",
         )
@@ -1276,6 +1298,7 @@ class AgentLoop(
         history: list[dict[str, Any]] | None,
         *,
         async_mode: bool,
+        images: list[str] | None = None,
     ) -> LoopResult:
         """Shared run-loop core (single source for ``run``/``arun``).
 
@@ -1288,7 +1311,12 @@ class AgentLoop(
         U5.5 统一入口后两条路径都覆盖）——原先只在 legacy 体内，导致统一
         引擎路径的日志/事件缺 request 级标识。
         """
-        full_task, result, messages, t0 = self._prepare_run(task, context, history)
+        if images:
+            full_task, result, messages, t0 = self._prepare_run(
+                task, context, history, images=images,
+            )
+        else:
+            full_task, result, messages, t0 = self._prepare_run(task, context, history)
         response = None  # L7 v0.4: set by LLMCallStep each iteration
         self._subagent_count[0] = 0  # reset per-turn delegation counter
         hook_ctx = self._build_hook_context(0, messages)

@@ -35,6 +35,7 @@ def api_chat_request(
     content: str,
     *,
     history: list[dict] | None = None,
+    images: list[str] | None = None,
     max_iterations: int | None = None,
     queue_mode: QueueMode | None = None,
     attempt_id: str | None = None,
@@ -60,6 +61,12 @@ def api_chat_request(
     ``queue_mode``：兼容入口可显式要求 FOLLOWUP；None 保持 API_CHAT 默认 STEER。
     """
     payload: dict[str, object] = {"text": content}
+    if images:
+        if queue_mode is QueueMode.STEER:
+            raise ValueError("image requests do not support steer mode")
+        if queue_mode is None:
+            queue_mode = QueueMode.FOLLOWUP
+        payload["images"] = list(images)
     if history:
         payload["history"] = history
     if max_iterations is not None:
