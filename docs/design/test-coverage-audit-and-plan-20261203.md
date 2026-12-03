@@ -300,6 +300,117 @@
 
 **不替代**真 spawn 的端到端验证（那部分仍由 `test_isolation_channel.py` 负责，win32 gate）——本文件验证 worker 内部的协议与分支，进程隔离本身由那份用例负责。
 
+### 7.5 批 5 · P2 评测链（已完成，**并纠正了审计的定性**）
+
+**审计写错了**：§5-P2 原写「评分口径 / 拆分确定性未覆盖」。实际核对发现——评分口径与拆分判定**早已测得很扎实**：
+
+- `tests/test_eval_scorecard.py`（21 例）：`must_contain` 的 `|` 备选、forbidden 扣分、budget 越界、`cost=None` ≠ 0、权重冻结（0.4/0.2/0.15/0.15/0.1）、cost 不进 total；
+- `tests/test_golden_sets.py`（39 例）：分流规则、seed 注入、held-out 不在包内、held-out 门禁策略、halt 联动。
+
+**真正没覆盖的是导出/拆分的机械层**——也就是「并集 == 原集 / 同一份拆分可复现 / 产物是源文件的行子集」这套保证评测集不被泄漏/漂移的机制，以及运行器的命令契约与延迟口径。本批按这个实际缺口来定：
+
+| 文件 | 目标 | 覆盖前 |
+|---|---|---|
+| `tests/test_golden_export_mechanics.py`（21 例） | `evals/golden_sets.py` 导出/拆分机械层 | 60.8%（64/183 未覆盖） |
+| `tests/test_eval_runner_entry.py`（19 例） | `evals/run_evals_llm.py` 延迟口径 + 命令契约 | 40.7%（48/88 未覆盖） |
+
+钉住的语义：桶值 = 独立 sha256 计算（写死期望值，不自证循环）· 分流确定性/互补/完备/保持输入顺序 · 规范化行（键排序 + 紧凑分隔符 + 非 ASCII 不转义）· 聚合指纹与顺序无关但对内容敏感 · `read_lines` **保留原始行文本**（键序不被规范化——否则产物 diff 变成全文重写，47 行全改）· `find_source_path` 优先级（显式 > 外部并集母本 > 兼容文件 > None；母本优先是「重跑拆分不把 held-out 永久截掉」的物理保证）· `_elapsed_ms` 的 passthrough 口径（`elapsed_s` 优先 → 毫秒、缺失 → 0 表示「无样本」而非「0 毫秒」）· `main` 的 `--only` / `--max-iterations` / `--json` / 人类可读输出 / 单条任务报错不中断整批。
+
+**边界澄清（本批实测得出）**：「held-out 必须在仓库外」这条在**测试环境不成立**——conftest 把 home 沙箱到 `tests/_user_home_sandbox/`（在仓库内但被 `.gitignore` 排除）。真正的防泄漏边界是**包目录 `src/`**（包内文件随 wheel 分发 = 公开），已按此改写断言并在 docstring 写清区别。
+
+**诚实边界**：本批**不验证 LLM 真能跑出高分**（那是 eval 的业务问题，在线路径需真 LLM）——只保证「记录的形状与口径」不被改坏。
+
+### 7.6 批 6 · P3-1 / P3-7 goal 域与 HITL 原语（已完成）
+
+| 文件 | 目标 | 覆盖前 | 覆盖后 |
+|---|---|---|---|
+| `tests/test_goal_store_utils.py`（27 例） | `apps/goal/validator_registry.py` | 54.1% | **100%** |
+| | `apps/goal/store_utils.py` | 55.4% | **96.4%** |
+| `tests/test_pause_primitive.py`（18 例） | `kernel/agent/signals/pause.py` | 79.8% | **98.0%** |
+
+**goal 域钉住的语义**：`is_valid_result(None) == True`（缺结果不算无效——决定流程是「拦住」还是「放行」）· bootstrap 注册 9 个 agent 名且**共用一个实例**（内部按名分派）· 依赖缺失时**警告并跳过**（不炸启动）· `_safe_run_id` 是**路径穿越防护**（只允许「单段、非绝对、非 `.` / `..`」）· `_label_similarity` 的判重口径（字符三元组 Jaccard）· goal 库路径的**优先级链**（规范名 > 旧别名 > 数据目录默认——「同一事实来源」契约：L1 入口与 `apps/goal` 必须解析到同一个库，否则「界面改 A、agent 写 B」）。
+
+**HITL 原语钉住的语义**：H1 三条不变量——超时走取消分支返回 `CANCELLED` 哨兵（**不静默挂死**）· 单次挂起（恢复过一次后工厂返回 `None`，不死循环）· 恢复值进循环（`ctx.resume_value`）；另加两条工程约束——跨线程 `resume()`（HTTP 线程 → 事件循环线程，故用 `threading.Event`）与「先到保护」（决策先于 `wait()` 到达也不丢）。这是阶段 2 S3「阻塞式审批改 pause 原语」的落点。
+
+**测试写法上的两个坑（已写进注释）**：
+
+1. 用 `monkeypatch` 劫持 `builtins.__import__` 来模拟「依赖缺失」会**破坏 import 系统的递归保护**——`numpy` / `pandas` 在自己的 `__init__` 里会 `__import__("numpy")`，被劫持后报 `ImportError: cannot load module more than once per process`。正确做法：`sys.modules[name] = None`（让导入失败）或塞 stub 模块。
+2. 真实 `AgentValidator` 会拉 `pandas`；bootstrap 用例改塞**轻量 stub 模块**，只测注册逻辑不碰重依赖。
+
+### 7.7 批 7 · P3-6 组合工具（已完成）
+
+**新增**：`tests/test_composite_tool.py`（31 例）→ `kernel/agent/plugins/combo.py` **55.4% → 98.0%**（138 语句只剩 2 行未覆盖）。
+
+组合工具是**工作流节点依赖**的能力：一份声明式配置（`workspace/tools/combo/*.yml`）被实例化成「对 LLM 是一个原子工具、内部按 steps 依次调子工具」的复合体。它的语义里有几条**改错就静默出错**的规则：
+
+- **参数映射**：`input.*` 引输入、`stepN.result.<path>` 引前一步结果（语法取自 `docs/guides/agent-tools-reference.md`；少一段的 `stepN.<path>` **不是**引用语法，按字面量透传）；
+- **中间结果不进上下文**：正常路径只返回最后一步的关键输出（否则 N 步就把上下文撑爆）；
+- **错误定位**：子工具失败要**完整透传**并标注 `combo_step` / `combo_tool`（否则模型只知道「失败了」，不知道是哪一步）；映射缺失要给可操作提示（`fix` 字段）；
+- **配置非法要跳过而不是崩**：一个坏 yml 不该让整个工具集加载失败；
+- **嵌套深度 = 1**：组合工具不能引用另一个组合工具；
+- 输入参数收集与类型推断（从子工具 schema 推，推不到回落 `string`）+ `effects` 并集。
+
+**踩坑（已写进注释）**：本批首版把 step 引用写成 `step1.rows` → 断言红了，查文档才发现正确语法是 `step1.result.<path>`——**是测试写错不是实现错**；已按文档口径改，并补了一条「少一段不是引用语法」的用例把这条边界钉住。
+
+### 7.8 跑批纪律（踩出来的）
+
+**不要在 coverage 跑批期间并发跑其它 pytest**：
+
+1. pytest-cov 的多个运行**共享同一个 `.coverage` 数据文件** → 报告互相覆盖（本次实测：并发跑把门禁报告打成「未解析到任何模块行」，退出码 2）；
+2. CPU 争抢把跑批从 **3 分钟拖到 86 分钟**；
+3. 跑批期间**改动任何 `.py` 文件**会让 `tests/test_legacy_audit.py::test_audit_is_read_only` 变红（它快照全仓 `.py` 的 mtime/size 前后对比）——这条红是「我在跑批期间动了文件」，不是缺陷。
+
+结论：跑批期间**只等，不动手**；要并行干活就先提交再跑。
+
+## 9. 本轮补测的最终成绩（2026-12-03）
+
+**验证**：全量 `pytest tests -q -n 12 --dist loadgroup --cov=agentnodes` → **8768 passed / 0 failed**（185 skipped / 2 xfailed，175s），`cov_gate` 判定**无回归**。
+
+| 档位 | 审计时（§1.3） | 本轮结束 | 变化 |
+|---|---|---|---|
+| A 平台内核 | 92.9% | **93.0%** | ↑ 0.1 |
+| B 研究域 | 86.0% ❌ | **87.2%** | ↑ 1.2 |
+| C 能力层 | 89.1% ❌ | **91.2% ✅** | ↑ 2.1（**首次达标**） |
+| H 兜底 | 84.7% ❌ | **85.1%** | ↑ 0.4 |
+| 合计 | 87.5% | **88.4%** | ↑ 0.9（未覆盖 4755 → 4401 行，**-354**） |
+
+方向性锚已按新实测重算（向下取整）：A 92.9 / B 87.1 / C 91.2 / H 85.1 / total 88.4。
+
+### 9.1 逐模块（补测前 → 后）
+
+| 模块 | 前 | 后 | 批次 |
+|---|---|---|---|
+| `kernel/agent/loop/engine.py` | 76.7% | **89.0%** | P1-1/P1-2 |
+| `kernel/agent/loop/stream.py`（同步路径） | 63.9% | 同步路径**从零覆盖** | P1-3 |
+| `kernel/agent/runtime/tool_exec.py` | 50.8% | **100%** | P1-5 |
+| `foundation/llm/vision.py` | 83.0% | **100%** | P1-6 |
+| `kernel/agent/tools/_isolation_worker.py` | 11.9% | **100%** | P1-4 |
+| `evals/golden_sets.py`（导出/拆分机械层） | 60.8% | 大幅提升 | P2 |
+| `evals/run_evals_llm.py` | 40.7% | 大幅提升 | P2 |
+| `apps/goal/validator_registry.py` | 54.1% | **100%** | P3-1 |
+| `apps/goal/store_utils.py` | 55.4% | **96.4%** | P3-1 |
+| `kernel/agent/signals/pause.py` | 79.8% | **98.0%** | P3-7 |
+| `kernel/agent/plugins/combo.py` | 55.4% | **98.0%** | P3-6 |
+
+### 9.2 顺带修掉的**产品缺陷**（不是测试问题）
+
+**`GoalPanel._render` 覆盖了 Textual 的 `Widget._render() -> Visual`**（框架内部契约）。覆盖后返回 `None` → Textual 量内容高度时 `visual.get_height(...)` 拿到 None → `AttributeError: 'NoneType' object has no attribute 'get_height'`。
+
+- 表现：全量跑批下 `test_goal_workflow_v052.py` **连续两轮间歇红**，串行 20/20 全绿；**真机上同样会崩**（goal 面板显示后触发布局重算即崩），只是平时被 `display: none` + 高度缓存掩盖；
+- 修法：把我们自己的「重画面板内容」方法改名 `_render_panel`（10 处内部调用，无外部调用者）；
+- 回归：`tests/test_goal_panel_render_contract.py`（4 例），并用 `git stash` 前后对照验证过测试**确实**能抓住它（stash 后 4 failed，报的正是同款 AttributeError）。
+
+### 9.3 仍未覆盖 / 未做（诚实边界）
+
+- **B 研究域 87.2% / H 兜底 85.1%** 仍未达 90% 目标线——缺口在 `apps/goal/store.py` / `workflow.py` 的数据库主干、`interfaces/cli/__init__.py`（202 行）、`kernel/session/backfill_event_log.py`、`gateway_wiring` / `rsi_wiring` 装配层（见 §5-P3 剩余项）；本轮**未做**（需要构造旧库样本 / 装配桩，见 §5-P3 依赖列）。
+- `evals/run_evals_llm._run_one` 与 `main` 的**真 LLM 在线路径**未覆盖（本轮只覆盖纯逻辑与命令契约）。
+- 覆盖率仍是**行覆盖**，未开 `--cov-branch`（闸位判定处的分支风险仍被低估）。
+- `kernel/evolution/holdout_replay.py`（唯一零覆盖模块，29 语句）未处理。
+
+
+
+
+
 
 
 
