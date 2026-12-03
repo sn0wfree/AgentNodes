@@ -214,7 +214,53 @@
 5. **P2 评测链单独成链**——它不是「补覆盖率」，是**校验我们所有结论的可信度**（顺序上应在任何以「成功率」为依据的决策之前）；
 6. **P3 按域从低到高**——`goal` 域缺口 325 行集中在 4 个文件，先补 validator_registry/store_utils 再补 store/workflow。
 
-## 7. 本次审计的诚实边界
+## 7. 补测执行记录（实施侧回填）
+
+> 审计只给规划；本节记录**实际执行**的批次与实测结果，与 §5 的规划表对照。
+
+### 7.1 批 0 · P0 修基建（已完成，提交 `62df5035`）
+
+| 项 | 交付 | 实测 |
+|---|---|---|
+| P0-1 | `tests/test_executor_bridge.py` 夹具改**模块级共享池** + 预热 job + `drain_events()`；该用例 job timeout 10→30s | 本文件 26.07s→7.65s（无覆盖）/ 28.97s→8.44s（有覆盖），10 passed |
+| P0-2 | `scripts/cov_gate.py` 新增 `--run`（自跑 pytest 再判定）/ `--strict` / `--update-baseline` / `--baseline` | `--run` 一键跑通 |
+| P0-3 | `tests/baselines/coverage_baseline.json`（四档 + 合计方向性锚，只许涨不许跌） | 回归检测实测有效：临时把 H 锚抬到 95.0 → 判「❌ 回归」退出码 1，随后还原 |
+| 接线 | `scripts/batch_gate.cmd` 新增 `[cov]` 步骤（读最近一次覆盖日志判定，**不重跑全量**；完整跑批用 `cov_gate.py --run`） | batch_gate ALL GREEN |
+
+**踩坑（已写进 `batch_gate.cmd` 文件内注记）**：该文件头明写「纯 ASCII by purpose——GBK 控制台，非 GBK 字符会 abort」，第一版加中文注释导致 GBK 解码 UTF-8 吞换行，整个文件解析被破坏（出现 `'.'` / `'cho'` / `'FAILED'` 等命令片段报错）。已全部改回纯 ASCII。
+
+### 7.2 批 2 · P1-1 / P1-2 引擎闸位门禁（已完成）
+
+**新增**：`tests/test_loop_engine_gates.py`（23 例，引擎级单元测试，**零外部依赖**：不需模型 / 网络 / spawn）。
+
+选择引擎级而非 `AgentLoop` 装配级的理由：缺口集中在**闸位分派分支**（阶段 2 骨架瘦身的改造面），而装配层接线正确性已由 `tests/test_loop_engine_equivalence.py` 与 `tests/test_loop_gap_adjudication.py` 覆盖。
+
+| 组 | 覆盖的未覆盖分支 | 断言要点 |
+|---|---|---|
+| pre_act | STOP 跳过 ACT / CONTINUE + 熔断标记 | 工具**不执行** + breaker 错误以 tool 消息**双线回灌**（`state.messages` 与 `result.messages` 同序列）+ 标记被消费 |
+| after_act | EXIT / STOP / hashes 喂窗 | EXIT → `finished_reason="exit"` + `_ending_emitted`；EXIT **不覆盖**已写好的 `finished_reason`；hashes 同时走 payload 与 `record` 两条路径 |
+| after_observe | EXIT / STOP | 第四闸分派语义（默认零 decider，运行时零变化） |
+| 失败分类 | REASON 失败 / ACT 失败 / 引擎级异常 | error 事件 + `result.error` + `state.stop_reason="error"` + `on_error` 钩子 |
+| budget 映射 | `_apply_budget_finished` 两条分支 | `budget*` → `finished_reason="budget"`；`decider_*` 前缀**不**映射（崩溃 ≠ 超支） |
+| 协议 | 异步 decider / 异步 handler | `handle` 返回 coroutine 时被 await（否则 coroutine 会被当成 output） |
+| HITL | pause → resume → 闸位重跑 | pause 事件被 yield + 恢复值进 `ctx.resume_value` + 闸位重跑 + 单次挂起不变量 |
+
+**顺带记录的观察项（未修，留阶段 2）**：引擎的三条失败分支只写 `state.stop_reason`，**不写** `result.stop_reason`（其余分支都写）→ 调用方从 result 读终止原因拿不到 `"error"`（done 事件里的 `stop_reason` 是对的）。用例断言的是 `state.stop_reason`（当前契约），**未**对 result 侧做断言，以免将来统一时被误判为回归。
+
+**实测覆盖率变化**（全量 `cov_gate --run`，逐文件 diff 确认只此一个文件变动）：
+
+| 对象 | 补测前 | 补测后 |
+|---|---|---|
+| `kernel/agent/loop/engine.py` | 76.7%（68/319 未覆盖） | **89.0%（35/319 未覆盖）** |
+| C 能力层（引擎所在档） | 89.09% | **89.38%** |
+| 合计 | 87.49% | **87.58%** |
+
+未覆盖行逐条 diff（`+33 covered / -0 covered`）确认：**只增不减**，无「测出新分支反而掉覆盖」的副作用。
+
+**取整缺陷（P0-3 自带，本批发现并修）**：锚值写入用 `round(v, 1)`、判定显示用 `:.1f`，两者在 92.85 这种值上不一致（前者 92.9、后者 92.8）→ 显示上出现「92.8% vs 锚 92.9%」这种**看着像掉的假象**（A 档实际两次数完全相同：477 未覆盖）。已把锚值写入改成**向下取整**（保守：实测值必须跨过下一个十分位才算涨），并重算锚值。
+
+
+## 8. 本次审计的诚实边界
 
 - 覆盖率是**行覆盖**（term 报告），**未开分支覆盖**（`--cov-branch`）→ 分支密集处（`engine.py` 的闸位判定、`deciders.py`）真实风险被低估；
 - 分档口径复用了 `cov_gate.py` 的规则（A/B/C/H + 外部重型域排除），与门禁一致，但**该门禁未接 CI**（§4-2）→ 当前数值是**人工快照**，下一次补测后需重测更新基线；
