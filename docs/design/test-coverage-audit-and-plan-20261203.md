@@ -362,7 +362,7 @@
 
 结论：跑批期间**只等，不动手**；要并行干活就先提交再跑。
 
-## 9. 本轮补测的最终成绩（2026-12-03）
+## 8. 本轮补测的最终成绩（2026-12-03）
 
 **验证**：全量 `pytest tests -q -n 12 --dist loadgroup --cov=agentnodes` → **8768 passed / 0 failed**（185 skipped / 2 xfailed，175s），`cov_gate` 判定**无回归**。
 
@@ -414,10 +414,217 @@
 
 
 
-## 8. 本次审计的诚实边界
+## 9. 本次审计的诚实边界
 
 - 覆盖率是**行覆盖**（term 报告），**未开分支覆盖**（`--cov-branch`）→ 分支密集处（`engine.py` 的闸位判定、`deciders.py`）真实风险被低估；
 - 分档口径复用了 `cov_gate.py` 的规则（A/B/C/H + 外部重型域排除），与门禁一致，但**该门禁未接 CI**（§4-2）→ 当前数值是**人工快照**，下一次补测后需重测更新基线；
 - 「未被测试提及的 32 个模块」是**命名启发式**结果（模块名 token 未出现在测试文本/文件名中），不等于零覆盖——`evals/run_evals_llm.py` 实际有 40.7% 覆盖；
 - 分类器把 227 个文件（38%）归入「其他/杂项」，类别归属偏粗；
 - 一次覆盖全量里出现 1 个失败（§4-1），因此**本审计的覆盖率数字取自该次运行的报告**，但用例结果以无覆盖模式的干净全量（8,558 passed）为准。
+
+---
+
+# 第二轮审计（补测后刷新）· 下一轮补测规划（2026-12-04）
+
+> **性质**：§1–§9 是**第一轮**审计与七批补测的执行记录（已完成）；本节是**按当前代码状态刷新**的现状盘点与**下一轮**规划。
+> **数据来源**：`tmp/probe/junit_run.log` + `tmp/probe/junit.xml`（全量 junit 聚合）、`tmp/coverage_run.log`（全量 `--cov=agentnodes`）、`tmp/probe/test_census.py`（目录分类）、`tmp/probe/cov_low_modules.py`（低覆盖清单）、`tmp/probe/blind_spots.py`（命名盲区）。
+
+## 10. 现状盘点（刷新）
+
+### 10.1 规模
+
+| 项 | 第一轮 | 现在 | 变化 |
+|---|---|---|---|
+| 测试文件 | 596 | **607** | +11（本轮新增 11 个测试文件） |
+| 测试行数 | 135,994 | **139,159** | +3,165 |
+| 用例数 | 8,558 | **8,955** | +397 |
+| `tests/attic/` 冻结档 | 32 文件（已排除 lint） | 同 | — |
+
+### 10.2 各类别结果（junit 聚合，全量一次）
+
+| 类别 | 文件 | 用例 | 通过 | 失败 | 跳过 | 通过率 |
+|---|---:|---:|---:|---:|---:|---:|
+| 其他/杂项 | 229 | 3,209 | 3,177 | 1 | 31 | 99.0% |
+| session/事件溯源 | 85 | 979 | 978 | 0 | 1 | 99.9% |
+| LLM/适配器 | 32 | 708 | 691 | 0 | 17 | 97.6% |
+| 评估/进化 | 34 | 706 | 706 | 0 | 0 | 100% |
+| 记忆/上下文 | 41 | 667 | 666 | 0 | 1 | 99.9% |
+| gateway/入口 | 48 | 628 | 613 | 0 | 15 | 97.6% |
+| loop/engine 骨架 | 44 | 551 | 543 | 0 | 8 | 98.5% |
+| 工具/工具集 | 41 | 549 | 549 | 0 | 0 | 100% |
+| 接口/前端契约 | 18 | 396 | 282 | 0 | 114 | 71.2% |
+| 权限/隔离 | 20 | 368 | 368 | 0 | 0 | 100% |
+| 协议/数据完整性 | 10 | 140 | 140 | 0 | 0 | 100% |
+| 脚本/架构门禁 | 5 | 54 | 54 | 0 | 0 | 100% |
+| **合计** | **607** | **8,955** | **8,767** | **1** | **187** | **97.9%** |
+
+**唯一失败**：`tests/test_bg_proc.py::TestWaitBgStallDetection::test_log_progress_defers_stall_indefinitely`——**墙钟敏感**用例（见 §10.5 问题 A），单独跑 15/15 全绿。
+
+**跳过的 187 个全部是「有意跳过」**，原因可归三类：浏览器 E2E（115+8，需 `AN_RUN_BROWSER_TESTS=1`）· 真 LLM / 真浏览器 E2E（17+11+5+1，需 `QNODES_LIVE_LLM=1` / `AN_E2E_REAL_LLM=1`）· 环境不可用（11 网络不可用 + 7 POSIX 权限语义在 Windows 上不适用 + 2 已归档模块）。**没有「意外跳过」**。
+
+### 10.3 覆盖率四档（刷新）
+
+| 档位 | 第一轮 | 现在 | 未覆盖行 | 目标线 90% |
+|---|---|---|---:|---|
+| A 平台内核 | 92.9% | **93.0%** | 468 | ✅ |
+| B 研究域 | 86.0% | **87.2%** | 298 | ❌ |
+| C 能力层 | 89.1% | **91.2%** | 988 | ✅ |
+| H 兜底 | 84.7% | **85.1%** | 2,647 | ❌ |
+| 合计 | 87.5% | **88.4%** | 4,401 | — |
+
+### 10.4 关键未覆盖路径（刷新，按档；只列 ≥30 语句模块）
+
+**H 兜底（2,647 行未覆盖）——缺口最大的一档**
+
+| 覆盖率 | 缺口 | 模块 | 判断 |
+|---|---|---|---|
+| 23.4% | 28/39 | `interfaces/cli/commands/rsi.py` | CLI 薄壳，最低覆盖 |
+| 38.5% | 16/31 | `interfaces/cli/tui/widgets/resume_dialog.py` | TUI 弹窗 |
+| **38.7%** | **202/378** | `interfaces/cli/__init__.py` | **单文件最大缺口**；CLI 入口 = 用户直接接触 |
+| 52.9% | 61/150 | `interfaces/cli/interactive/main.py` | 交互主循环 |
+| 55.7% | 29/67 | `interfaces/cli/commands/slash_session.py` | slash 命令 |
+| 56.6% | 44/112 | `kernel/session/backfill_event_log.py` | 事件回填（升级路径） |
+| 58.1% | 79/216 | `interfaces/cli/tui/widgets/transcript.py` | 终端转录视图 |
+| 59.2% | 56/150 | `interfaces/rsi_wiring.py` | RSI 装配层 |
+| 59.5% | 37/97 | `interfaces/cli/commands/server.py` | server 命令 |
+| 63.6% | 36/109 | `interfaces/gateway_wiring.py` | 网关装配层 |
+| 66.2% | 41/129 | `interfaces/cli/halt.py` | 外部终止信号 |
+| 67.7% | 135/419 | `interfaces/cli/commands/slash_goal.py` | slash 命令族（体量大） |
+| 68.2% | 66/238 | `interfaces/mcp/server.py` | MCP 服务端 |
+
+**C 能力层（988 行未覆盖）**
+
+| 覆盖率 | 缺口 | 模块 | 判断 |
+|---|---|---|---|
+| **28.6%** | 24/36 | `kernel/agent/builtin_tools/options_tools.py` | **C 档最差、从未被补**；Black-Scholes 定价（纯数学） |
+| 67.2% | 15/57 | `kernel/agent/builtin_tools/web_tools.py` | 抓取类工具（多需网络） |
+| 73.3% | 10/44 | `kernel/agent/capability/__init__.py` | 能力解析 |
+| 78.2% | 24/119 | `kernel/agent/telemetry/agent_telemetry.py` | trace/metrics 出口 |
+| 78.9% | 23/125 | `kernel/agent/builtin_tools/workspace_tools.py` | 工作区工具 |
+| 79.0% | 42/228 | `kernel/agent/loop/tools.py` | **工具编排（批量/并行/重试）** |
+| 79.4% | 5/30 | `kernel/agent/runtime/sync_bridge.py` | 同步桥（legacy 依赖） |
+| 80.4% | 33/180 | `kernel/agent/loop/engine_adapters.py` | **阶段 2 装配面**（AgentLoop ↔ LoopEngine 接线） |
+| 81.8% | 36/200 | `kernel/agent/context/injector.py` | 阶段 2 S4「注入器收编 ContextHub」落点 |
+| 82.1% | 88/578 | `kernel/agent/loop/core.py` | legacy 主体（阶段 2 退役对象） |
+| 82.2% | 34/213 | `kernel/agent/builtin_tools/display_tools.py` | 展示类工具 |
+| 82.8% | 8/69 | `kernel/agent/tools/_isolation_win32.py` | Windows 隔离实现 |
+
+**B 研究域（298 行未覆盖）——只剩 goal 域**
+
+| 覆盖率 | 缺口 | 模块 |
+|---|---|---|
+| 75.9% | 116/554 | `apps/goal/store.py`（B 档最大缺口） |
+| 75.9% | 88/422 | `apps/goal/workflow.py` |
+| 77.7% | 22/125 | `apps/goal/workflow_config.py` |
+| 84.8% | 10/77 | `apps/goal/checkpoint_store.py` |
+| 85.5% | 31/249 | `apps/goal/workflow_hook.py` |
+
+**A 平台内核（468 行未覆盖）**
+
+| 覆盖率 | 缺口 | 模块 | 判断 |
+|---|---|---|---|
+| 71.7% | 27/114 | `foundation/storage/sqlite.py` | A 档最差；**存储层是所有测试的地基** |
+| 76.5% | 35/162 | `kernel/runtimes/executor_bridge.py` | 进程池（本轮刚修过它的测试基建） |
+| 77.8% | 11/56 | `kernel/runtimes/nodes/llm.py` | LLM 节点 |
+| 77.9% | 15/76 | `foundation/storage/db_backend.py` | 存储后端 |
+| 79.9% | 18/99 | `foundation/llm/provider/channel_spec.py` | 渠道能力描述 |
+| 82.6% | 18/99 | `kernel/gateway/singleton.py` | 网关单例 |
+| 84.0% | 10/80 | `kernel/gateway/invariants.py` | 网关不变量 |
+| 84.3% | 31/245 | `foundation/llm/model_catalog.py` | 模型目录 |
+
+**零覆盖**：仍只有 `kernel/evolution/holdout_replay.py`（29 语句）1 个。
+
+**命名盲区（启发式，≠ 零覆盖）**：按「模块名 token 未出现在任何测试文本/文件名」筛出 **101 个模块 / 20,716 行**（比第一轮的 32 个更宽，因为这次去掉了下划线且把私有模块也计入）。交叉验证：`foundation/llm/openai_client.py`（723 行）在盲区榜上，实际覆盖 **88.3%** —— 证明这个启发式只能当**线索**，不能当结论。
+
+### 10.5 新发现的两个基建问题（下一轮要先处理）
+
+**问题 A · 墙钟敏感用例在重载下假红（第二次踩同一类坑）**
+`tests/test_bg_proc.py::TestWaitBgStallDetection::test_log_progress_defers_stall_indefinitely`：子进程每 0.2s 写一行日志、持续 6s，断言「日志持续前进 ⇒ 不算卡死」（stall 窗口 0.6s）。机器重载时子进程写日志的节奏被拉长（日志间隔 > 0.6s）⇒ 被判定卡死 ⇒ 断言红。单独跑 15/15 全绿。这与本轮修的 `c_digest` 性能断言**同型**（单点墙钟采样 → 调度噪声）。
+
+**问题 B · 分支覆盖仍未开**
+闸位判定（`engine.py` / `deciders.py` / `policy/modes.py`）的分支风险被系统性低估：行覆盖 91.2% 不代表「每个 if/else 都走到过」。
+
+## 11. 下一轮补测规划（按投入产出比）
+
+> **取舍原则**：优先补**纯逻辑 / 假件可驱动**、**改动破坏半径大**、**当前覆盖低**的路径；每项都给出可自动验证的断言锚点（不写「跑通即可」这种无锚点用例）。
+> **不在本轮范围**：真 LLM / 真浏览器 / 真网络（需要 opt-in 开关与额度，收益不确定）。
+
+### P0 · 先修基建（1 项，半天）
+
+| 目标 | 场景 | 预期验证点 | 依赖 | 产出 |
+|---|---|---|---|---|
+| P0-A | `tests/test_bg_proc.py` 墙钟用例抗噪 | 子进程写日志的间隔远小于 stall 窗口时**不**被杀（放宽 stall 窗口或让子进程写得更密），且「日志停 → 仍被杀」的对侧断言保持不变 | 无 | 1 文件改动 |
+
+> 分支覆盖（P0-B）**建议单独立项**：给 `cov_gate.py` 加 `--cov-branch` 模式 + **独立锚**（不动现有行覆盖口径），先跑一次量出基线再谈门槛。否则四档口径会整体位移，把「只许涨不许跌」的锚全部作废。
+
+### P1 · 高风险低覆盖、纯逻辑（投入产出比最高，5 项）
+
+| 序 | 目标模块 / 场景 | 预期验证点（可自动断言的锚） | 覆盖收益（估） | 依赖 |
+|---|---|---|---|---|
+| **P1-1** | `kernel/agent/loop/engine_adapters.py`（80.4%，33/180）——**阶段 2 骨架瘦身的装配面** | 7 个 adapter 的**接线契约**：REASON handler 产 response / ACT handler 消费 response / prepare 造 (ctx, result) / hooks 转发 5 个钩子 / finalize 落 result。断言「adapter 的输入输出形状与引擎期望一致」 | C +~33 | 无（鸭子类型假 loop） |
+| **P1-2** | `kernel/agent/builtin_tools/options_tools.py`（28.6%，24/36）——**C 档最差** | Black-Scholes 的**解析性质**（不靠硬编码数值）：put-call parity `C−P = S−K·e^{−rT}`、delta ∈ (0,1)、gamma > 0、vega > 0；非法入参（vol≤0 / T≤0 / 非法 option_type）返回结构化错误 | C +~20 | scipy 已在依赖里 |
+| **P1-3** | `interfaces/cli/__init__.py`（38.7%，202/378）——**单文件最大缺口** | ①`_build_parser` 的命令集与别名（`_platform_arg` 的 canonical/alias 归一）②`main()` 对未知命令/缺参数的退出码 ③各 `_dispatch_*` 的委派目标（用 stub 断言「派给了谁」） | H +~90 | 无（argparse 纯逻辑） |
+| **P1-4** | `kernel/agent/loop/tools.py`（79.0%，42/228）——工具编排 | 批量执行的**顺序与失败语义**（一个失败是否中断后续）、并行执行的**结果顺序稳定**、重试次数与「不可重试错误」的区分 | C +~35 | 无（假 registry） |
+| **P1-5** | `kernel/agent/context/injector.py`（81.8%，36/200）——阶段 2 S4 落点 | 注入器的**去重与顺序**（同一段只注一次）、超长上下文的截断策略、开关关闭时不注入 | C +~30 | 无 |
+
+### P2 · 业务域（需 DB 夹具，投入产出比中等，2 项）
+
+| 序 | 目标 | 预期验证点 | 覆盖收益（估） | 依赖 |
+|---|---|---|---|---|
+| P2-1 | `apps/goal/store.py`（116 行）+ `apps/goal/workflow.py`（88 行） | 追加证据 / 状态迁移的**不变量**（工作流状态机每步的合法转移、非法转移被拒）、并发追加不丢 | B +~180 | 需 goal DB 夹具（已有 conftest `fresh_db` 可复用） |
+| P2-2 | `apps/goal/workflow_config.py`（22）+ `checkpoint_store.py`（10）+ `workflow_hook.py`（31） | 配置解析的**默认值与校验**（缺字段/坏类型的报错口径）、checkpoint 读写往返、hook 的触发顺序 | B +~60 | P2-1 的夹具 |
+
+### P3 · 装配层与 CLI 命令族（3 项）
+
+| 序 | 目标 | 预期验证点 | 覆盖收益（估） | 依赖 |
+|---|---|---|---|---|
+| P3-1 | `interfaces/gateway_wiring.py`（36）+ `interfaces/rsi_wiring.py`（56） | 装配的**幂等与降级**：某个子系统不可用时 wiring 不得抛（返回「未接线」而不是炸），且 `wire_gateway` 的返回字典逐项对应 | H +~70 | 无（假 gw） |
+| P3-2 | `interfaces/cli/commands/rsi.py`（28）+ `slash_session.py`（29）+ `server.py`（37）+ `halt.py`（41） | 命令的**退出码契约**（成功 0 / 参数错非 0 / 运行时错非 0）与「不打印栈」 | H +~110 | 无 |
+| P3-3 | `kernel/session/backfill_event_log.py`（44） | 回填的**幂等**（跑两次结果一致）、旧库样本 → 新事件的映射完整、缺字段时的降级 | H +~35 | 需构造旧库样本 |
+
+### P4 · 观察项（记录，暂不排期）
+
+- `foundation/storage/sqlite.py`（27 行缺口）——A 档最差，且**存储层是所有测试的地基**；但它同时是「最不该由覆盖率驱动的改动区」（改它会牵动全仓），排期前先想清楚边界。
+- `kernel/runtimes/executor_bridge.py`（35）——本轮刚修过它的测试基建（P0-1），补它有「顺带确认修复没引入回归」的价值，但进程池的测试本身有 spawn 成本。
+- `foundation/llm/openai_client.py`（34）/ `channel_spec.py`（18）/ `model_catalog.py`（31）——provider 适配器，改动频率低。
+- TUI widgets（`transcript.py` 79 / `resume_dialog.py` 16 / `slash_goal.py` 135）——交互层，需要真机或快照基线。
+- `kernel/evolution/holdout_replay.py`（唯一零覆盖模块，29 语句）——属评测信号链，建议**并入 P2**（与 P2-2 同批做），而不是单列一项。
+
+### 12. 推荐生成顺序（依赖已排）
+
+```
+第 0 批  P0-A 墙钟用例抗噪                      ── 先让跑批可信（1 文件，半天）
+              ↓
+第 1 批  P1-1 engine_adapters                  ── 阶段 2 主战场，先钉住
+              ↓
+第 2 批  P1-2 options_tools                    ── C 档最差、纯数学、最便宜
+              ↓
+第 3 批  P1-3 CLI __init__                     ── 单文件最大缺口（202 行）
+              ↓
+第 4 批  P1-4 loop/tools + P1-5 injector       ── 同属 loop 包，共用夹具
+              ↓
+第 5 批  P2-1 goal store + workflow            ── 需 DB 夹具；B 档剩余全在这一批
+              ↓
+第 6 批  P2-2 goal 配置/检查点/hook + P4 holdout_replay
+              ↓
+第 7 批  P3-1 装配层 → P3-2 CLI 命令族 → P3-3 回填
+```
+
+**排序理由**：
+
+1. **P0-A 先做**——它只影响「跑批可不可信」，不补任何覆盖率；但带着一个假红去补测，会让每次全量验证都要人工分辨「真红还是噪声」，成本落在后面每一批上。
+2. **P1-1 先做**——`engine_adapters.py` 是阶段 2 骨架瘦身的**改造面**（阶段 2 每一个 P0/P1 改动都会碰它），补它的收益不是覆盖率而是「改之前先知道边界在哪」。
+3. **P1-2 紧跟**——C 档覆盖最差的模块，纯数学，可用**解析性质**断言（不硬编码数值、不依赖 scipy 版本），投入产出比最高。
+4. **P1-3 第三**——202 行是单文件最大缺口，且 argparse 纯逻辑；但它比前两项大（要覆盖 ~12 个子命令分发），单独一批更清楚。
+5. **P1-4/P1-5 同批**——都在 loop 包、共用夹具与工具替身。
+6. **P2 单独成链**——需要 DB 夹具，且是 B 档剩余的**全部**缺口（不达标就卡在 87%）；把它排在 P1 之后是因为「业务域夹具」的搭建成本高于纯逻辑批次。
+7. **P3 最后**——装配层与 CLI 命令族的价值主要是「改错一条链就断」，回归保护 > 覆盖率收益；而它们依赖前面批次建立的假件与桩。
+
+### 13. 本轮刷新的诚实边界
+
+- 覆盖仍是**行覆盖**；分支覆盖未开（问题 B），闸位判定处的风险仍被低估；
+- 「各类别结果」是**按文件名关键词**分类（同一文件内多主题会归到首个命中类别），类别归属偏粗；
+- 「命名盲区」是**命名启发式**（≠ 零覆盖，已用 `openai_client.py` 88.3% 交叉验证）；
+- 本轮盘点期间机器被并行任务占用，**一次全量跑批耗时 7:45（平时 2:55）**，并因此暴露出 `test_bg_proc` 的墙钟假红——这类「只在重载下出现」的失败，**单次全量绿不能证明没有**；
+- 规划里的覆盖收益是**估算**（按「该模块未覆盖行数」上界估），实际增量取决于断言能触达多少分支——落地后应按 §8 的方式逐文件 diff 复核。
+
