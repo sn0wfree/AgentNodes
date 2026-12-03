@@ -76,7 +76,37 @@ class NoOpToolExecutionStep(StepHandler):
         return StepResult.ok({"tool_hashes": [], "tool_result_msgs": []})
 
 
+class NoOpCompactionStep(StepHandler):
+    """No compaction — messages pass through unchanged.
+
+    **M3 阶段 1 B1**（bare 形态）：bare 不折叠历史。仍调用
+    ``loop._emit_iter_start``——它写 ``loop._current_iter`` 状态位
+    （``loop/tools.py`` 的 attempt 超时 seam 与工具事件都消费它），
+    跳过会让迭代计数退化；该 emit 在 bare 下天然静默
+    （trace writer / on_event 均为 None）。
+    """
+
+    def __init__(self) -> None:
+        self._loop: Any = None
+
+    def bind_agent_loop(self, agent_loop: Any) -> None:
+        self._loop = agent_loop
+
+    @property
+    def name(self) -> str:
+        return "compaction.noop"
+
+    async def handle(self, input: Any, ctx: LoopContext) -> StepResult:
+        loop = self._loop
+        if loop is not None:
+            loop._emit_iter_start(ctx.iteration, ctx.messages)
+        # output 与 DefaultCompactionStep 同形（调用方读
+        # output["messages"] 回写 ctx.messages；applied 恒空）。
+        return StepResult.ok({"messages": list(ctx.messages), "applied": []})
+
+
 __all__ = [
     "ClaimValidationFinalizationStep",
+    "NoOpCompactionStep",
     "NoOpToolExecutionStep",
 ]

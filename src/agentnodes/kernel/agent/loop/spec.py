@@ -137,7 +137,16 @@ class ScopeSpec:
 
 @dataclass
 class LoopSpec:
-    """AgentLoop 构造参数的聚合体（6 组）。"""
+    """AgentLoop 构造参数的聚合体（6 组）。
+
+    **``minimal``（M3 阶段 1 B1，2026-12-02）**：最小形态旁路位（bare）。
+    True = 短路四类横切机制：**注入**（默认 injector 链 + ContextHub 预运行
+    provider）、**trace**（即使传了 trace_dir 也不建 writer）、**预算记账**
+    （``_record_budget_usage`` 早退，计数器恒 0）、**事件外发**
+    （``on_event``/``event_bus`` 强制置 None——判定类外围由 bare strategy 的
+    no-op 槽位另行承担，见 ``strategy/bare.py``）。默认 False = 生产零变化。
+    与 ``on_event`` 同级的原因相同：它是横切关注点，不属于任何一组。
+    """
 
     budget: BudgetSpec = field(default_factory=BudgetSpec)
     runtime: RuntimeSpec = field(default_factory=RuntimeSpec)
@@ -147,6 +156,8 @@ class LoopSpec:
     scope: ScopeSpec = field(default_factory=ScopeSpec)
     #: 事件出口（不在 6 组内——它是横切关注点，两处都要用）
     on_event: Any | None = None
+    #: 最小形态旁路位（bare；见类 docstring）
+    minimal: bool = False
 
     # ── 折叠：旧 kwargs → spec ────────────────────────────────────
 
@@ -183,6 +194,9 @@ class LoopSpec:
                 if value is not None:
                     spec.on_event = value
                 continue
+            if key == "minimal":
+                spec.minimal = bool(value)
+                continue
             mapping = _LEGACY_MAP.get(key)
             if mapping is None:
                 unknown.append(key)
@@ -216,6 +230,8 @@ class LoopSpec:
                     out[legacy_name] = getattr(group, f.name)
         if self.on_event is not None:
             out["on_event"] = self.on_event
+        if self.minimal:
+            out["minimal"] = True
         return out
 
 

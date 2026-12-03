@@ -213,6 +213,9 @@ def _merge_spec(explicit: Any, folded: Any) -> Any:
         object.__setattr__(merged, group_name, cls(**values))
 
     merged.on_event = folded.on_event if folded.on_event is not None else explicit.on_event
+    # M3 阶段 1 B1：minimal 旁路位与 on_event 同型（横切关注点不在 6 组内；
+    # 旧 kwargs 无此键 → folded 恒 False，显式 spec 的值直接生效）。
+    merged.minimal = bool(explicit.minimal or folded.minimal)
     return merged
 
 
@@ -503,13 +506,20 @@ class AgentLoop(
             or config.compact_config or CompactConfig()
         )
         self._previous_summary: str | None = None
+        # M3 阶段 1 B1：最小形态旁路位（bare）——见 LoopSpec.minimal。
+        self._minimal = _folded.minimal
         # DSH-inspired: pluggable context injectors (sorted by order).
-        _injectors = _folded.capability.injectors
-        if _injectors is not None:
-            self._injectors = sorted(_injectors, key=lambda i: getattr(i, "order", 0))
+        if self._minimal:
+            # bare：无注入器、无 ContextHub provider——hub 仍存在
+            # （_prepare_run:727 无条件 build），空 hub → 空 bundle → 零前缀。
+            self._injectors = []
         else:
-            from agentnodes.kernel.agent.context.injector import build_default_injectors
-            self._injectors = build_default_injectors()
+            _injectors = _folded.capability.injectors
+            if _injectors is not None:
+                self._injectors = sorted(_injectors, key=lambda i: getattr(i, "order", 0))
+            else:
+                from agentnodes.kernel.agent.context.injector import build_default_injectors
+                self._injectors = build_default_injectors()
         # P5-4: pre-run 上下文（goal/memory）经 ContextHub 收集——唯一组装点。
         # per-iteration / post-response injector 仍走 self._injectors 原通路
         # （设计：docs/archive/2026-10/stage-p54-context-hub-w0-design-20261027.md §1）。
@@ -517,7 +527,8 @@ class AgentLoop(
         from agentnodes.kernel.context import ContextHub
 
         self.context_hub = ContextHub()
-        self.context_hub.register(build_prerun_context_provider(self, self._injectors))
+        if not self._minimal:
+            self.context_hub.register(build_prerun_context_provider(self, self._injectors))
         # 注意：provider 在构造时对 order<0 成员做了一次性快照——
         # self._injectors 构造后视为冻结（运行期增删 pre-run injector
         # 不会反映到桥接；当前无消费者这么做）。
@@ -601,8 +612,17 @@ class AgentLoop(
         self._subagent_count: list[int] = [0]  # mutable ref for SubAgentTool
         # Trace writer (optional)
         self._trace_writer: TraceWriter | None = None
-        if _folded.runtime.trace_dir is not None:
+        if self._minimal:
+            # bare：即使调用方传了 trace_dir 也不建 writer——"无 trace"是
+            # bare 的"没发生"断言之一（LoopResult.trace_path is None）。
+            pass
+        elif _folded.runtime.trace_dir is not None:
             self._trace_writer = TraceWriter(_folded.runtime.trace_dir)
+        # bare：事件外发强制短路（on_event/event_bus 置 None——emit/trace
+        # 出口本就是「无订阅者即静默」形状，置 None 即零外发零开销）。
+        if self._minimal:
+            self._on_event = None
+            self._event_bus = None
 
     # ── Hook sync adapter ─────────────────────────
 
@@ -758,6 +778,9 @@ class AgentLoop(
 
     def _record_budget_usage(self, response: Any, t0: float) -> None:
         """Accumulate one LLM response's usage into the run budget."""
+        if getattr(self, "_minimal", False):
+            # bare：预算记账旁路——计数器恒 0（"没发生"断言之一）。
+            return
         from agentnodes.kernel.agent.strategy.budget import usage_from_response
 
         usage = getattr(response, "usage", None) or {}

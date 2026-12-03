@@ -144,3 +144,50 @@ McKeeman 编译器差分测试、SQLancer（数据库）、PyPy 与 CPython 双�
 ## 9. 状态
 
 2026-12-02 方案成文，业界先例与作用论证经用户确认，**开工**。
+
+### 9.1 实施记录（2026-12-03）→ B1 完成，待全量门禁后提交
+
+**落地物**（6 个 src 文件 + 1 个测试文件）：
+- `strategy/bare.py`（新增）：`BareStrategy` + 判定型四槽 no-op
+  （`NoOpStopStep`/`NoOpContinuationStep`/`NoOpProgressStep`/`NoOpResilienceStep`，
+  Protocol 形状）；注册名 `"bare"`；
+- `strategy/custom_steps.py`：补 `NoOpCompactionStep`（跳过压缩但**保留
+  `loop._emit_iter_start` 调用**——它写 `loop._current_iter` 状态位，
+  被 `loop/tools.py` 的 attempt 超时 seam 与工具事件消费，跳过会让迭代
+  计数退化；该 emit 在 bare 下天然静默）；
+- `loop/spec.py`：`LoopSpec.minimal: bool = False`（与 `on_event` 同级的
+  横切字段）+ fold/to_legacy 支持；
+- `loop/core.py`：四处消费——①注入链短路（`_injectors=[]` + ContextHub
+  不注册 provider，hub 仍存在供 `_prepare_run` 无条件 build → 空 bundle
+  零前缀）；②trace writer 强制不建（即使传了 trace_dir）；③事件外发
+  强制置 None（`_on_event`/`_event_bus`——emit/trace 出口本就是"无订阅者
+  即静默"形状）；④`_record_budget_usage` 早退（计数器恒 0）；
+- `loop/core.py::_merge_spec`：补 `minimal` 合平行（与 `on_event` 同型——
+  **初版遗漏**：显式 spec 的 minimal 会被 merge 丢弃，首跑测试即抓到）；
+- `strategy/__init__.py`：注册 `"bare"` + 导出。
+
+**构造入口**：不加旧式构造参数（方案承诺兑现）——bare 用
+`AgentLoop(config, registry, spec=LoopSpec(minimal=True, context=ContextSpec(
+strategy=BareStrategy(LoopConfig(...))), ...))`。实施中发现：显式 strategy 时
+`_effective_max_iterations` 读 strategy.config，故 max_iterations 经
+`BareStrategy(LoopConfig(...))` 传入（spec.budget 会被 strategy config 压过）。
+
+**测试**：`tests/test_bare_loop.py` 10 例全绿——功能面 4（一轮工具→文本 /
+I3 错误回灌 / 上限停机 / I8 两次运行一致）+ "没发生"4（注入器空+hub 空 /
+trace_dir 给了也不落文件 / 预算计数器恒 0 / on_event 给了也零外发）+
+wiring 断言（四槽确为 no-op、执行型三槽沿用默认）+ **默认守卫**
+（不带 minimal 时注入器非空、事件正常外发——锁定"生产零变化"承诺）。
+
+### 9.2 实施中的发现（记录，不扩域）
+
+1. **max_iter 兜底文案读错来源（既有小缺陷）**：上限停机时 answer 文案
+   "Reached max_iterations=**10** without a final answer."——数字读
+   `loop.max_iterations`（构造参数）而非 effective 值（显式 strategy 时
+   可能不同）。本测试场景 effective=1、文案=10。控制流无影响，属文案
+   缺陷；留待阶段 1 后续小批或 B3 侵入点清单时一并处理。
+2. **`_merge_spec` 盲区教训**：给 LoopSpec 加顶层横切字段时，merge 是
+   逐组合并 + `on_event` 单点特判——新增顶层字段必须在 merge 里同步加
+   合平行，否则显式 spec 的值被静默丢弃。首跑测试抓到（这正是 B1 用例
+   作为"接线证据"的价值）。
+3. 构造器是**显式签名**（无 `**kwargs`），旧参数手工逐项转发 fold——
+   "走 spec 入口"不是妥协而是该构造器的现实形态。

@@ -19,12 +19,16 @@ P1-2/3/4 add three built-in strategies on top of ReAct:
   window (2), claim-validation finalization flag.
 - ``MinimalStrategyFactory`` — single LLM call, tool execution is a
   no-op.
+- ``BareStrategyFactory`` — M3 阶段 1 B1：有工具、会循环、零外围
+  （预算/goal 续跑/no-progress/熔断/compaction 全 no-op；须与
+  ``LoopSpec.minimal=True`` 组合使用以短路注入/trace/预算记账/事件外发）。
 
-All three register themselves in the factory at import time (see
+All four register themselves in the factory at import time (see
 the bottom of this module).
 """
 
 from agentnodes.kernel.agent._core_types import StepHandler
+from agentnodes.kernel.agent.strategy.bare import BareStrategy, BareStrategyFactory
 from agentnodes.kernel.agent.strategy.custom_steps import (
     ClaimValidationFinalizationStep,
     NoOpToolExecutionStep,
@@ -63,6 +67,8 @@ from agentnodes.kernel.agent.strategy.validator import ValidatorStrategy, Valida
 __all__ = [
     "ClaimValidationFinalizationStep",
     "ContinuationStep",
+    "BareStrategy",
+    "BareStrategyFactory",
     "CustomStrategy",
     "DefaultCompactionStep",
     "DefaultContinuationStep",
@@ -101,3 +107,4 @@ __all__ = [
 register_strategy("explorer", ExplorerStrategyFactory.create)
 register_strategy("validator", ValidatorStrategyFactory.create)
 register_strategy("minimal", MinimalStrategyFactory.create)
+register_strategy("bare", BareStrategyFactory.create)
