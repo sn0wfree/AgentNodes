@@ -151,6 +151,8 @@
 
 ### P1 · 高风险低覆盖（回归保护收益最高）
 
+> **执行状态（2026-12-03）**：P1-1 ~ P1-6 **全部完成**，实施记录见 §7.2（P1-1/P1-2）、§7.3（P1-3/P1-5/P1-6）、§7.4（P1-4，含定性修正）。
+
 | 序 | 目标模块 / 场景 | 预期验证点 | 覆盖收益（估算） | 依赖 |
 |---|---|---|---|---|
 | **P1-1** | `kernel/agent/loop/engine.py`：**pre_act 闸位**（我们刚改的缺口 A 修复所在）——熔断打开时工具**不执行** + breaker 错误回灌 + 跳 ACT | 闸位语义被门禁钉住，防止回退到「熔断无效」 | C 档 +~40 语句 | 需一个可控熔断器 fake（`strategy.resilience` 槽可覆盖） |
@@ -258,6 +260,47 @@
 未覆盖行逐条 diff（`+33 covered / -0 covered`）确认：**只增不减**，无「测出新分支反而掉覆盖」的副作用。
 
 **取整缺陷（P0-3 自带，本批发现并修）**：锚值写入用 `round(v, 1)`、判定显示用 `:.1f`，两者在 92.85 这种值上不一致（前者 92.9、后者 92.8）→ 显示上出现「92.8% vs 锚 92.9%」这种**看着像掉的假象**（A 档实际两次数完全相同：477 未覆盖）。已把锚值写入改成**向下取整**（保守：实测值必须跨过下一个十分位才算涨），并重算锚值。
+
+### 7.3 批 3 · P1-3 / P1-5 / P1-6 协议与能力层（已完成）
+
+三个新文件，**纯函数 / 假件级**，零外部依赖（不需模型 / 网络 / spawn）：
+
+| 文件 | 目标 | 覆盖前 | 覆盖后 |
+|---|---|---|---|
+| `tests/test_loop_stream_protocol.py`（12 例） | `kernel/agent/loop/stream.py` 同步路径 `_stream_chat` | 63.9%（36/106 未覆盖） | 见下（同步路径**从零覆盖**） |
+| `tests/test_tool_exec_envelope.py`（16 例） | `kernel/agent/runtime/tool_exec.py` | 50.8%（18/47 未覆盖） | **100%** |
+| `tests/test_vision_fail_closed.py`（14 例） | `foundation/llm/vision.py` | 83.0%（4/31 未覆盖） | **100%** |
+
+**P1-3 的关键发现**：未覆盖的 36 行**正好是整个同步路径**（第 40–124 行 `_stream_chat`）——异步路径 `_astream_chat` 有测试覆盖，**同步路径全仓没有任何测试真正执行过它**（`tests/test_streaming_chat_path.py` 只把它 stub 掉）。流式协议是 SSE 首屏体验的命脉，事件顺序错 = 前端渲染错位。本批钉住的协议：
+
+- **事件顺序**：`thinking_start` → `text.started` → `thinking_delta` → `thinking_done` → `text_delta` → `thinking_end` → `text.ended`；thinking 块必须先建（前端按事件序持久化 parts）；
+- **id 纪律**：同轮 `text_id` / `think_id` 各自一致且互不相同（前端按 id 路由 delta 到正确的 part）；
+- **tool_call delta 跨 chunk 拼接**（OpenAI SSE 的 arguments 分片）+ index 跳号补位（无 name 的空位在组装响应时被过滤）；
+- **usage 只在末尾发一次**（per-chunk 发会淹没 `text_delta` 并双计输入 token）；
+- **异常路径**：流中断先补发 `thinking_end` / `text.ended` 再抛（前端不留悬挂块）。
+
+**P1-5 的关键语义**：`build_tool_kwargs` 注入 `workspace` / `session_id` / `ctx` / `extra` 时**不覆盖工具自己声明的同名参数**（改错 = 工具拿到宿主路径而不是它要的路径，跨项目读写风险）；`render_history_output` 在主渲染器异常时降级成「头尾切 + 截断标记」（真机 m5 场景：大结果截断到 30k 内仍能看到结果两端）。
+
+**P1-6 的关键语义**：`split_image_message_content` 对非法 part / 非法 URL / 不支持类型**必须抛 ValueError**（静默丢图 = 模型以为看到了图）；`model_supports_images` 在 `config=None` / 无 provider-model / catalog 只给 fallback 条目时一律 **fail-closed**（不支持就是不支持），显式 override 优先于 catalog。
+
+### 7.4 批 4 · P1-4 隔离 worker 协议门禁（已完成，改写了该补测项的定性）
+
+**新增**：`tests/test_isolation_worker_protocol.py`（23 例，进程内驱动，1.3s）。
+
+**审计里的定性需要改**：`kernel/agent/tools/_isolation_worker.py` 被记成「11.9%，几乎裸奔」——但那是**测量假象**：worker 是**独立子进程**执行的（`python -m ..._isolation_worker --worker`），coverage 只统计父进程，子进程的代码行**永远进不了报告**。事实上 `tests/test_isolation_channel.py` 已经真 spawn 端到端跑过它（真审批往返、真工具执行）。
+
+所以这个补测项的价值**不是**「补覆盖率」，而是：
+
+1. 把 worker **在进程内驱动一遍**（stdin 喂任务行 / stdout 收协议帧）→ 它的行从此在报告里**可见**，后续改动掉行会立刻显形；
+2. 把**协议契约**钉死（安全边界的行为错误不会在父进程里显形，父进程只看到「结果行缺失」）。
+
+实测：`_isolation_worker.py` **11.9% → 100%**（102 语句 / 0 未覆盖 / 0 半分支）。
+
+钉住的协议：任务信封版本不兼容 → 结构化错误行且 worker 不毒化 · 缺 call_id → 拒绝 · `op=permission_response` 行不是任务（跳过）· 白名单外 ctx 键 → 拒绝（回调暗道不跨界）· `ctx_v` 不兼容 → 拒绝 · 解码器抛非预期异常 → 结构化错误行 · 未知工具 → 结构化错误 · 工具本体抛异常 → 结构化错误 · 真实工具（write）在 worker 内执行且写根保护生效 · 审批往返 allow/deny · 审批无响应 → 退出不挂死 · stdout guard 幂等（协议通道不被二次改写）。
+
+**不替代**真 spawn 的端到端验证（那部分仍由 `test_isolation_channel.py` 负责，win32 gate）——本文件验证 worker 内部的协议与分支，进程隔离本身由那份用例负责。
+
+
 
 
 ## 8. 本次审计的诚实边界
