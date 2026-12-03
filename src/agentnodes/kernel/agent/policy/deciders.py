@@ -301,9 +301,12 @@ class InjectorContinuationDecider(Decider):
 class CircuitBreakerDecider(Decider):
     """熔断闸（包装 ``strategy.resilience.is_open``）。
 
-    **检查点 = pre_act**（工具执行**前**，loop.py:936）：开 → 追加错误
-    工具结果、跳过本轮 ACT 进下一轮。这是对评估文档
-    「after_act」命名的修正（批次 10 设计 §3）。
+    **检查点 = pre_act**（工具执行**前**，缺口 A 裁决 2026-12-03 落地：
+    从 precheck 迁回——precheck 只处理 STOP、CONTINUE 被忽略，熔断打开
+    仍执行工具，legacy core.py:1466-1472 的语义在 skeleton 上丢失）。
+    开 → 置位 ``ctx.metadata["circuit_breaker_open"]``（engine pre_act
+    CONTINUE 分支据此注入 breaker 错误结果给模型）→ CONTINUE 跳过本轮
+    ACT 进下一轮。
     """
 
     def __init__(self, resilience_step: Any) -> None:
@@ -315,6 +318,12 @@ class CircuitBreakerDecider(Decider):
 
     def decide(self, input: Any, ctx: LoopContext) -> tuple[Decision, str | None]:
         if self._step.is_open(ctx):
+            # 判定输出写入可变 ctx（LoopContext.metadata，公理 5 允许）——
+            # engine 的 pre_act CONTINUE 分支据此注入 breaker 错误结果。
+            try:
+                ctx.metadata["circuit_breaker_open"] = True
+            except Exception:  # noqa: BLE001 — 冻结 ctx 时降级为纯跳过
+                pass
             return Decision.CONTINUE, "circuit_breaker_open"
         return Decision.PROCEED, None
 

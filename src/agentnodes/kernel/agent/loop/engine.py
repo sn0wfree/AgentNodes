@@ -39,9 +39,134 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from agentnodes.kernel.agent._core_types import StepResult
+from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
 from agentnodes.kernel.agent.policy.deciders import Decision
 
 logger = logging.getLogger(__name__)
+
+
+# ── 缺口 A/B 裁决的模块级 helper（C901：保持 run_stream 薄）──────────
+
+
+def _consume_breaker_flag(state: Any) -> bool:
+    """读并清除 ``ctx.metadata["circuit_breaker_open"]``（缺口 A）。
+
+    由 ``CircuitBreakerDecider``（判定输出，非副作用）置位；engine 的
+    pre_act CONTINUE 分支据此注入 breaker 错误结果。
+    """
+    flag = bool(state.metadata.get("circuit_breaker_open"))
+    if flag:
+        state.metadata.pop("circuit_breaker_open", None)
+    return flag
+
+
+def _breaker_feedback(state: Any, result: Any, response: Any) -> None:
+    """legacy 语义（core.py:1466-1472）：熔断开 → 把「本轮 tool_calls 被
+    熔断跳过」以错误结果回灌给模型（模型必须知道，否则会在同一处反复
+    尝试）。双线累积：state.messages（下一轮 REASON 从它构造 ctx——模型
+    可见）+ result.messages（对外观察面，与 actor 的 append 惯例一致）。
+    """
+    from agentnodes.kernel.agent.runtime.tool_exec import guard_denied_payload
+
+    for tc in getattr(response, "tool_calls", None) or []:
+        _, msg = guard_denied_payload(
+            tc, "circuit breaker open; tool call skipped",
+        )
+        state.messages.append(msg)
+        result.messages.append(msg)
+
+
+def _classify_attempt_timeout(state: Any, result: Any, exc: Any) -> None:
+    """缺口 B：attempt 级超时的分类归位（整轮终止信号，非 "error"）。
+
+    - ``finished_reason`` 已由抛出点写好（_check_attempt_timeout /
+      LoopIterationStart 先经 ``handle_attempt_timeout`` 写 "timeout"，
+      再抛 ATE）——**不得覆盖**；防御性补齐（skeleton 工具 seam 的
+      check 是 finalize=False 不写，引擎兜底从异常本身补）。
+    - ``error`` 文本 = ATE 消息（含 "attempt timed out after …"，既有
+      断言契约——skeleton carrier 可能是孤儿 LoopResult，legacy 由
+      handle_attempt_timeout 写，skeleton 从异常补齐，语义等价）。
+    """
+    state.stop_reason = "timeout"
+    result.stop_reason = "timeout"
+    if getattr(result, "finished_reason", "") != "timeout":
+        result.finished_reason = "timeout"
+    if not getattr(result, "error", None):
+        result.error = str(exc)
+
+
+def _apply_budget_finished(result: Any, reason: str | None) -> None:
+    """预算类 stop 的 finished_reason 口径与 legacy 一致
+    （loop.py:1059 → "budget"）；不做这层映射会落成 "max_iter"（for-else
+    兜底），调用方分不清是跑满还是超支。decider_* 前缀 = 裁判本体崩溃
+    （B2-①b），不是预算超支。"""
+    if "budget" in (reason or "") and not (reason or "").startswith("decider_"):
+        result.finished_reason = "budget"
+
+
+def _handle_after_act_decision(
+    state: Any, result: Any, decision: Any, reason: str | None,
+) -> bool:
+    """DECIDE② after_act 的 EXIT/STOP 收尾（原 run_stream 内联块，C901）。
+
+    返回 True = 应 break 结束循环（EXIT/STOP）；PROCEED/CONTINUE → False。
+    EXIT 不覆盖 finished_reason（批次 12 S1）：approval gate 已写好精确
+    语义（user_rejected / approval_timeout_rejected）；无 gate 时才落
+    通用的 "exit"。审批闸已发过三件套——置 ``_ending_emitted`` 让
+    LoopFinalize 跳过三件套但仍跑 finalization + trace close（U1）。
+    """
+    if decision is Decision.EXIT:
+        if getattr(result, "finished_reason", "stop") == "stop":
+            result.finished_reason = "exit"
+        result.stop_reason = reason
+        try:
+            state._ending_emitted = True
+        except Exception:  # noqa: BLE001 — 冻结对象则让 Finalize 自己发
+            pass
+        # 改 break 而非 return（U1）：旧实现提前 return 绕过
+        # LoopFinalize —— trace 不关、trace_path=None、无 done。
+        return True
+    if decision is Decision.STOP:
+        state.stop_reason = reason or "after_act"
+        result.stop_reason = state.stop_reason
+        return True
+    return False
+
+
+def _finalize_text_stop(
+    state: Any, result: Any, reason: str | None, response: Any,
+) -> None:
+    """after_reason STOP 的文本终答收尾（原 run_stream 内联块，C901）。"""
+    state.stop_reason = reason or "final"
+    result.stop_reason = state.stop_reason
+    _apply_budget_finished(result, reason)
+    # Legacy 在文本终答前也发 after_iteration（_run_loop_core:1097）；
+    # 批次 13 S3-a 实测引擎缺这一次（legacy 3 次 vs skeleton 2 次）。
+    # （after_iteration 由调用方 fire——保持原顺序。）
+    if hasattr(result, "answer"):
+        result.answer = getattr(response, "content", "") or ""
+    result.final_content = getattr(response, "content", "") or ""
+
+
+def _record_hashes_to_deciders(
+    deciders: Any, state: Any, tool_hashes: list,
+) -> None:
+    """NoProgressDecider 的窗口需要本轮 tool hashes 入窗后才能判
+    （批次 11 修）：逐个防护（B2-①b）——喂窗失败只降级 no-progress
+    保护（窗口缺 hash，可观测），不阻断循环。"""
+    for decider in deciders:
+        record_fn = getattr(decider, "record", None)
+        if record_fn is None:
+            continue
+        for h in tool_hashes:
+            try:
+                record_fn(state, h)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "decider %s record failed: %s",
+                    getattr(decider, "name", type(decider).__name__),
+                    exc,
+                )
 
 
 # ── Run spec ─────────────────────────────────────────────────────────
@@ -349,11 +474,8 @@ class LoopEngine:
                 if decision is Decision.STOP:
                     state.stop_reason = reason or "precheck"
                     result.stop_reason = state.stop_reason
-                    # legacy 口径映射：budget → "budget"，超时 → "timeout"
-                    # decider_* 前缀 = 裁判本体崩溃（B2-①b），不是预算超支——
-                    # "decider_budget" 会命中子串，必须排除。
-                    if "budget" in (reason or "") and not (reason or "").startswith("decider_"):
-                        result.finished_reason = "budget"
+                    # legacy 口径映射（C901：抽模块级）
+                    _apply_budget_finished(result, reason)
                     break
                 # precheck 无 EXIT：8 个默认 decider 中只有 NoProgressDecider
                 #（after_act）返回 EXIT（deciders.py AST 实测 2026-11-11）。
@@ -377,38 +499,31 @@ class LoopEngine:
                     "after_reason", state, payload=response
                 )
                 if decision is Decision.STOP:
-                    state.stop_reason = reason or "final"
-                    result.stop_reason = state.stop_reason
-                    # 预算类 stop 的 finished_reason 口径与 legacy 一致
-                    # （loop.py:1059 → "budget"）；不做这层映射会落成
-                    # "max_iter"（for-else 兜底），调用方分不清是跑满还是超支。
-                    # decider_* 前缀 = 裁判本体崩溃（B2-①b），不是预算超支。
-                    if "budget" in (reason or "") and not (reason or "").startswith("decider_"):
-                        result.finished_reason = "budget"
-                        state.stop_reason = reason
-                        result.stop_reason = reason
-                    # Legacy 在文本终答前也发 after_iteration
-                    # （_run_loop_core:1097）；批次 13 S3-a 实测引擎缺这一次
-                    # （legacy 3 次 vs skeleton 2 次）。
+                    _finalize_text_stop(state, result, reason, response)
                     await self._fire("after_iteration", state, iteration)
-                    # LoopResult 用 answer 而非 final_content
-                    if hasattr(result, "answer"):
-                        result.answer = getattr(response, "content", "") or ""
-                    result.final_content = (
-                        getattr(response, "content", "") or ""
-                    )
                     break
                 if decision is Decision.CONTINUE:
                     await self._fire("after_iteration", state, iteration)
                     continue
 
-                # ── pre_act 闸（熔断——在 ACT 前，批次 10 修正后的闸位）──
+                # ── pre_act 闸（熔断——工具执行**前**）────────────────
+                # 缺口 A 裁决（2026-12-03，改实现）：CircuitBreakerDecider
+                # 从 precheck 迁到本闸位（precheck 只处理 STOP，CONTINUE
+                # 被忽略 → 熔断打开仍执行工具；legacy core.py:1466-1472
+                # 的语义在 skeleton 上丢失）。注入逻辑在模块级
+                # ``_breaker_feedback``（C901：保持 run_stream 薄）。
                 decision, reason = await self._run_gate(
                     "pre_act", state, payload=response
                 )
                 if decision is Decision.CONTINUE:
+                    if _consume_breaker_flag(state):
+                        _breaker_feedback(state, result, response)
                     await self._fire("after_iteration", state, iteration)
                     continue
+                if decision is Decision.STOP:
+                    state.stop_reason = reason or "pre_act"
+                    result.stop_reason = state.stop_reason
+                    break
 
                 # ── ACT（工具执行）──
                 r = await self._maybe_handle(self._actor, response, state)
@@ -419,59 +534,18 @@ class LoopEngine:
                     yield {"type": "error", "message": r.error}
                     break
 
-                # ── DECIDE② after_act ──
-                #
-                # **record 先行**（批次 11 修）：NoProgressDecider 的窗口
-                # 需要本轮 tool hashes 入窗后才能判——legacy 由
-                # ``_check_no_progress`` 内部 extend 完成，引擎必须显式调用
-                # decider 的 ``record``（首轮实测：漏了这步导致引擎永远
-                # 判不出 no-progress，一路跑到 max_iterations）。
+                # ── DECIDE② after_act（抽出：C901）─────────────────
                 tool_hashes = (r.output or {}).get("tool_hashes") or []
-                for decider in self._deciders.get("after_act", ()):
-                    record_fn = getattr(decider, "record", None)
-                    if record_fn is None:
-                        continue
-                    for h in tool_hashes:
-                        # 逐个防护（B2-①b）：喂窗失败只降级 no-progress 保护
-                        # （窗口缺 hash，可观测），不阻断循环——旧行为穿透
-                        # 引擎级兜底整轮必断。
-                        try:
-                            record_fn(state, h)
-                        except Exception as exc:  # noqa: BLE001
-                            logger.warning(
-                                "decider %s record failed: %s",
-                                getattr(decider, "name", type(decider).__name__),
-                                exc,
-                            )
-                            self._emit_decider_error("after_act.record", decider, exc)
-
+                _record_hashes_to_deciders(
+                    self._deciders.get("after_act", ()), state, tool_hashes,
+                )
                 decision, reason = await self._run_gate(
                     "after_act", state, payload=r.output
                 )
                 for ev in self._drain_pending(state):
                     yield ev
-                if decision is Decision.EXIT:
-                    # **不覆盖 finished_reason**（批次 12 S1）：approval gate
-                    # 已写好精确语义（user_rejected / approval_timeout_rejected）；
-                    # 无 gate（无精确语义）时才落通用的 "exit"。
-                    if getattr(result, "finished_reason", "stop") == "stop":
-                        result.finished_reason = "exit"
-                    result.stop_reason = reason
-                    # 审批闸（loop_progress.py:227-252）已发过 loop_end /
-                    # assistant_message / iter_end 三件套——置标记让
-                    # LoopFinalize 跳过三件套但仍跑 finalization + trace
-                    # close（统一引擎 U1：一切出口必经 FINALIZE 漏斗；
-                    # 幂等模式沿 _after_run_fired 先例，adapters:272）。
-                    try:
-                        state._ending_emitted = True
-                    except Exception:  # noqa: BLE001 — 冻结对象则让 Finalize 自己发
-                        pass
-                    # 改 break 而非 return（U1）：旧实现提前 return 绕过
-                    # LoopFinalize —— trace 不关、trace_path=None、无 done。
-                    break
-                if decision is Decision.STOP:
-                    state.stop_reason = reason or "after_act"
-                    result.stop_reason = state.stop_reason
+                stop = _handle_after_act_decision(state, result, decision, reason)
+                if stop:
                     break
 
                 # ── OBSERVE（下一轮）──
@@ -495,6 +569,12 @@ class LoopEngine:
                 state.stop_reason = state.stop_reason or "max_iterations"
                 result.stop_reason = result.stop_reason or state.stop_reason
                 result.finished_reason = "max_iter"
+
+        except AttemptTimeoutError as exc:
+            # 缺口 B 裁决（2026-12-03，改实现）：attempt 级超时是**整轮
+            # 终止信号**，不是"error"。分类归位在模块级
+            # ``_classify_attempt_timeout``（C901：保持 run_stream 薄）。
+            _classify_attempt_timeout(state, result, exc)
 
         except Exception as exc:  # noqa: BLE001 — 引擎级兜底
             result.error = str(exc)

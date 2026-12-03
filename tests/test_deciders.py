@@ -219,8 +219,13 @@ class TestRegistry:
         assert get_mode_config("test_mode_x") is cfg
         assert get_mode_config("no_such") is None
 
-    def test_deciders_for_assembles_four_gates(self):
-        """统一引擎 U4 / D2：四闸（after_observe 为空位预留）。"""
+    def test_deciders_for_assembles_five_gates(self):
+        """闸位装配（缺口 A 裁决后五闸：pre_act 从预留变实装）。
+
+        2026-12-03：CircuitBreakerDecider 从 precheck 迁到 pre_act
+        （其自述检查点）——pre_act 从「空位预留」变为实装闸。
+        after_observe 仍是空位预留（D2：判定不搬迁）。
+        """
         from agentnodes.kernel.agent.policy.modes import deciders_for
         from agentnodes.kernel.agent.strategy.factory import create_strategy
 
@@ -229,16 +234,20 @@ class TestRegistry:
             strategy, loop=None, max_iterations=8
         )
         assert set(gates) == {
-            "precheck", "after_reason", "after_act", "after_observe",
+            "precheck", "after_reason", "pre_act", "after_act",
+            "after_observe",
         }
         names = {gate: [d.name for d in ds] for gate, ds in gates.items()}
         assert "max_iterations" in names["precheck"]
         assert "budget" in names["precheck"]
-        assert "circuit_breaker" in names["precheck"]
+        # 缺口 A：熔断迁移后不再占 precheck
+        assert "circuit_breaker" not in names["precheck"]
         # U4：外部终止挂 precheck（AutoGen ExternalTermination 等价物）
         assert "external_termination" in names["precheck"]
         assert "text_final" in names["after_reason"]
         assert "goal_continuation" in names["after_reason"]
+        assert "circuit_breaker" in names["pre_act"]
+        assert names["pre_act"] == ["circuit_breaker"]
         assert "no_progress" in names["after_act"]
         # D2：after_observe 默认**空**——闸位预留，判定不搬迁
         assert names["after_observe"] == []

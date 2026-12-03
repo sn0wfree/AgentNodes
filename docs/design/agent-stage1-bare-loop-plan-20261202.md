@@ -114,6 +114,9 @@ trace、无预算记账）——最后一条是 bare 成立的判据。
 
 ## 5. 测绘确认的两个语义缺口（阶段 1 的第一个动作就是裁决它们）
 
+> **裁决结果（2026-12-03）**：两处均**改实现**（契约与 legacy 同向，
+> skeleton 是丢失方）。实施与验证见 §9.3。
+
 这两个不是推测，是有 file:line 的**默认路径语义丢失/错位**：
 
 **缺口 A：熔断在默认路径上不阻止工具执行**
@@ -171,3 +174,59 @@ trace、无预算记账）——最后一条是 bare 成立的判据。
    若要，bare 可以是「一个 mode」而不是「一个 strategy」——但这是**架构级决策**，
    建议**不在阶段 1 做**（阶段 1 用 strategy + 旁路位即可；注册表的消费归阶段 2
    与「两套判定系统是否合并」一并裁决）。
+
+## 10. 缺口 A / B 裁决与落地（2026-12-03）→ 已修，待门禁
+
+**裁决：改实现**（契约与 legacy 同向；skeleton 是丢失方）。
+
+### 10.1 缺口 A · 熔断在默认路径不阻止工具执行
+
+- **修法**：`CircuitBreakerDecider` 从 `precheck` 迁回其自述检查点
+  **`pre_act`**（`policy/modes.py`）；`deciders_for` 现返回 **5 闸**
+  （`precheck` / `after_reason` / `pre_act` / `after_act` / `after_observe`），
+  `pre_act` 从"空位预留"变为实装闸。
+- **注入语义**（引擎侧，模块级 `_breaker_feedback`）：
+  `CircuitBreakerDecider.decide` 判定打开时写
+  `ctx.metadata["circuit_breaker_open"]`（判定输出，不是副作用）；
+  engine 的 `pre_act` CONTINUE 分支消费该标记，用生产既有
+  `guard_denied_payload` 为**每个**被跳过的 tool_call 生成错误 tool 消息，
+  双线累积（`state.messages` 模型可见 + `result.messages` 对外观察面）。
+- **与 legacy 的一致性**：legacy `core.py:1466-1472` 的
+  `_breaker_open_messages` + `_append_tool_results` 是同一语义。
+
+### 10.2 缺口 B · 工具内 attempt 超时被吞成普通错误
+
+- **A**：`_call_step` 对 `AttemptTimeoutError` **放行**（不再转
+  `StepResult.fail`）——契约："attempt 超时是整轮终止信号"。
+- **B**：engine 兜底新增 `except AttemptTimeoutError` →
+  `_classify_attempt_timeout`（`stop_reason="timeout"`；`finished_reason`
+  已在抛出点写好则**不覆盖**；`error` 为空时从异常补
+  "attempt timed out after …" 文本——既有断言契约）。
+- **C**（legacy 兼容）：`_run_loop_core` 的 tool_execution 调用点本地捕获
+  ATE → 以 `finalize=True` 重入 `_check_attempt_timeout` 写终态 → break
+  （与既有 `:1509` 收尾同路）。**这一条是回归测试逼出来的**：只做 A+B 时
+  legacy 的 5 个 timeout 用例红（ATE 提前穿出，绕过其自身收尾）；加上 C
+  后 49 passed。
+- **C901**：新增分支把 `run_stream` 从 31 推到 37 → 抽 7 个模块级 helper
+  （`_consume_breaker_flag` / `_breaker_feedback` /
+  `_classify_attempt_timeout` / `_apply_budget_finished` /
+  `_finalize_text_stop` / `_handle_after_act_decision` /
+  `_record_hashes_to_deciders`）→ 回落到 **24**（低于修改前的 31），
+  C901 总数仍为 **14**（只保留既有项）。
+
+### 10.3 测试
+
+`tests/test_loop_gap_adjudication.py` 4 例：熔断打开→工具不执行+错误回灌+
+文本终答；熔断关闭→工具照常执行（防误伤守卫）；工具超时→
+`stop_reason`/`finished_reason` 均 `timeout` + `success=False` + 工具确实
+执行过；单元级→`_call_step` 对 ATE 冒泡。
+
+`tests/test_deciders.py::test_deciders_for_assembles_five_gates` 更新为五闸
+断言（`pre_act == ["circuit_breaker"]`、`circuit_breaker` 不再在 `precheck`）。
+
+### 10.4 验证
+
+定向 103 passed（timeout 面 49 + 差分 8 + deciders 24）→ `ruff`
+tests=0 / src C901 **14**（基线不变）→ `batch_gate` ALL GREEN →
+solo 全量 **8546 passed / 0 failed**（185 skipped / 2 xfailed）→
+架构数字同步 **473 文件 / 101,419 行**（L3 235 / 54,316，概数标签 54.3k）。

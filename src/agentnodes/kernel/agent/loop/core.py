@@ -47,6 +47,7 @@ from agentnodes.kernel.agent._core_types import StepResult, maybe_await
 from agentnodes.kernel.agent.compact.core import CompactConfig
 from agentnodes.kernel.agent.context.core import ContextBuilder, estimate_tokens
 from agentnodes.kernel.agent.guards.circuit_breaker import RetryPolicy, ToolLoopCircuitBreaker
+from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
 from agentnodes.kernel.agent.runtime.sync_bridge import _get_hook_loop as _get_hook_loop  # noqa: F401
 from agentnodes.kernel.agent.runtime.sync_bridge import _run_coro_in_sync
 from agentnodes.kernel.agent.telemetry import agent_telemetry as _tel
@@ -291,7 +292,6 @@ def _tool_call_hash(tc: ToolCall) -> str:
 
 
 from agentnodes.kernel.agent.compact.loop_compaction import LoopCompactionMixin
-from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
 from agentnodes.kernel.agent.loop.lifecycle import LoopLifecycleMixin
 from agentnodes.kernel.agent.loop.progress import LoopProgressMixin
 from agentnodes.kernel.agent.loop.stream import LoopStreamMixin
@@ -722,6 +722,14 @@ class AgentLoop(
                     "execute 契约已删除；step 必须实现 handle(input, ctx)）"
                 )
             return await maybe_await(handle(None, ctx))
+        except AttemptTimeoutError:
+            # 缺口 B 裁决（2026-12-03，改实现）：attempt 级超时是**整轮
+            # 终止信号**（legacy core.py:1509 同款放行——`except
+            # AttemptTimeoutError: break`），不得吞成 StepResult.fail——
+            # 否则引擎兜底把 stop_reason 降级为 "error"，丢失 timeout
+            # 语义（超时与真错误不可区分）。engine 兜底已特判
+            # AttemptTimeoutError → finished_reason="timeout"。
+            raise
         except Exception as exc:  # noqa: BLE001 — isolated per-step
             sname = getattr(step, "name", type(step).__name__)
             logger.warning("step %s failed: %s", sname, exc)
@@ -1501,9 +1509,22 @@ class AgentLoop(
             tool_ctx = _make_strategy_ctx(
                 self, messages, response, result, iteration, hook_ctx
             )
-            step_r = await self._call_step(
-                self._strategy.tool_execution, tool_ctx
-            )
+            try:
+                step_r = await self._call_step(
+                    self._strategy.tool_execution, tool_ctx
+                )
+            except AttemptTimeoutError:
+                # 缺口 B 裁决（2026-12-03）：``_call_step`` 现在对 ATE
+                # 放行（skeleton 路径需要——否则 stop_reason 被降级
+                # "error"）。legacy 在此**写终态后 break**：终态原本由
+                # 下方 ``_check_attempt_timeout``（finalize=True）写——
+                # 以 finalize=True 重入同一检查（写 finished/error +
+                # loop_end/iter_end 事件），再 break（与既有 break 同路）。
+                try:
+                    self._check_attempt_timeout(iteration, result, finalize=True)
+                except AttemptTimeoutError:
+                    pass  # 已写；防御性吞（finalize=True 也可能再抛同异常）
+                break
             try:
                 self._check_attempt_timeout(iteration, result)
             except AttemptTimeoutError:

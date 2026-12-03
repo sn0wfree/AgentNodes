@@ -114,7 +114,7 @@ def deciders_for(
     injectors>=100    after_reason              InjectorContinuationDecider
     （外部信号）        after_reason              StopSignalDecider
     （内联 :898）      after_reason              TextFinalDecider
-    resilience        pre_act（并入 precheck）   CircuitBreakerDecider
+    resilience        pre_act（缺口 A 裁决）     CircuitBreakerDecider
     progress          after_act                 NoProgressDecider
     （for-else）       precheck                  MaxIterationsDecider
     ================  ========================  ==========================
@@ -149,7 +149,6 @@ def deciders_for(
         "precheck": [
             MaxIterationsDecider(max_iterations),
             BudgetDecider(strategy.stop),
-            CircuitBreakerDecider(strategy.resilience),
             # 统一引擎 U4：外部终止（全局 halt，AutoGen ExternalTermination）
             # 挂 precheck——命中即 EXIT，不再烧一轮 LLM 调用。
             # **halt_check 用注入**（R-001：kernel 不得 import interfaces/cli；
@@ -159,7 +158,7 @@ def deciders_for(
         # 顺序敏感：续跑判定（goal / injector）必须在文本终答之前——
         # 否则模型第一次给出文本就会结束整个 run。
         # BudgetDecider 同时在 precheck 与 after_reason：legacy 在每次
-        # LLM 返回后立即判预算（loop.py:1056-1068），precheck 那份只是
+        # LLM 返回后立即判预算（loop.py:1050-1064），precheck 那份只是
         # 兜底（保证 t0 维度在下一轮开头也能拦住）。
         "after_reason": [
             BudgetDecider(strategy.stop),
@@ -167,6 +166,16 @@ def deciders_for(
             InjectorContinuationDecider(),
             StopSignalDecider(name="llm_error"),
             TextFinalDecider(),
+        ],
+        # 缺口 A 裁决（2026-12-03，改实现）：CircuitBreakerDecider 从
+        # precheck 迁回其**自述检查点 pre_act**（deciders.py:301-319——
+        # 「工具执行前」）。原注册在 precheck 而引擎 precheck 只处理
+        # STOP（CONTINUE 被忽略）→ 熔断打开仍执行工具，legacy
+        # core.py:1466-1472 的语义在 skeleton 上丢失。修复后：熔断开 →
+        # 注入 breaker 错误结果 → 跳过 ACT 进下一轮（engine pre_act
+        # CONTINUE 分支）。
+        "pre_act": [
+            CircuitBreakerDecider(strategy.resilience),
         ],
         "after_act": [
             NoProgressDecider(strategy.progress, approval_gate=_make_approval_gate(loop, strategy)),
