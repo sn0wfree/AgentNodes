@@ -267,9 +267,22 @@ def test_c_digest_performance():
     （实测全量回归间歇红，串行 13/13 全绿 → R-017 隔离问题，非缺陷）。
     20ms ≈ 实测 p50 的 13 倍、一次 LLM 请求（~300ms）的 6.7%——**原设计
     意图「c_digest 相对 LLM 请求可忽略」依然成立**，同时不再被并行负载误伤。
+
+    **取 3 次里的最小值**（2026-12-03 修）：单次采样量到的是**调度噪声**
+    而不是函数成本——覆盖跑批（``-n 12`` + coverage 插桩）下实测一次
+    21.31ms（比空载 max 2.39ms 高 8.9 倍），但同批串行跑 13/13 全绿。
+    本用例自己的方法论就是 min/p50/p90/max（n=30），单点断言与它自相
+    矛盾；改成 best-of-3 后仍然守住「20ms 预算」这个语义（预算比实测
+    p50 宽 13 倍），但不再被一次抢占打断。
     """
     m = [{"role": "user", "content": "x" * 200} for _ in range(1000)]
-    t0 = time.perf_counter()
-    compute_c_digest(m)
-    dt = time.perf_counter() - t0
-    assert dt < 0.020, f"c_digest 1000 条耗时 {dt*1000:.2f}ms，超 20ms 预算"
+    samples: list[float] = []
+    for _ in range(3):
+        t0 = time.perf_counter()
+        compute_c_digest(m)
+        samples.append(time.perf_counter() - t0)
+    dt = min(samples)
+    assert dt < 0.020, (
+        f"c_digest 1000 条耗时 {dt*1000:.2f}ms（三次最小值，"
+        f"全部 {[round(s*1000, 2) for s in samples]}ms），超 20ms 预算"
+    )
