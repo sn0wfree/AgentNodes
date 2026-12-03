@@ -160,13 +160,16 @@ trace、无预算记账）——最后一条是 bare 成立的判据。
 
 ## 6. 退出条件（阶段 1 完成）
 
-- [ ] bare 可运行，且 B1 用例全绿（含「四类外围机制确实没发生」）；
-- [ ] 参照实现与 bare、生产默认路径在 8 个场景上一致（或差异全部登记且带过期条件）；
-- [ ] 缺口 A / 缺口 B 各有裁决与对应测试；
-- [ ] I1–I8 门禁进入常规全量且稳定；
-- [ ] 侵入点清单成文，阶段 2 排期可据此开工；
-- [ ] **一次真机**：用宿主已配置的 agent 通道跑一遍 bare（记 provider/模型，不记录
-      密钥与用户数据），证明它不只是夹具。
+- [x] bare 可运行，且 B1 用例全绿（含「四类外围机制确实没发生」）；
+- [x] 参照实现与 bare、生产默认路径在 8 个场景上一致（或差异全部登记且带过期条件）；
+- [x] 缺口 A / 缺口 B 各有裁决与对应测试；
+- [x] I1–I8 门禁进入常规全量且稳定；
+- [x] 侵入点清单成文，阶段 2 排期可据此开工；
+- [x] **一次真机**：用宿主已配置的 agent 通道跑一遍 bare（记 provider/模型，不记录
+      密钥与用户数据），证明它不只是夹具 —— **2026-12-03 PASS**，见 §11。
+
+**阶段 1 完成（2026-12-03）**：B1 `41048bd2` · B2 `2295fd7b` ·
+缺口裁决 `a39fc293` · B3 `a776ebb4` · 真机记录（见 §11）。
 
 ## 7. 风险与预案（承路线 §3.4）
 
@@ -244,3 +247,51 @@ trace、无预算记账）——最后一条是 bare 成立的判据。
 tests=0 / src C901 **14**（基线不变）→ `batch_gate` ALL GREEN →
 solo 全量 **8546 passed / 0 failed**（185 skipped / 2 xfailed）→
 架构数字同步 **473 文件 / 101,419 行**（L3 235 / 54,316，概数标签 54.3k）。
+
+## 11. 真机验收（2026-12-03）→ **PASS**
+
+**这是阶段 1 退出条件的最后一项**（§6「一次真机：用宿主已配置的 agent 通道
+跑一遍 bare」）。脚手架 `tmp/probe/bare_live_probe.py`：
+读宿主 `~/.agentnodes/llm.json` + `.env` 手工构造 `LLMConfig`（**不经
+`LLMConfig.load()`**——conftest 沙箱与 import 期常量会把配置固化成默认值），
+不打印 api_key，只输出 provider / model / 耗时 / 结果字段 / 工具名。
+
+**环境**：`provider=minimax` · `model=MiniMax-M3.1-Flash` ·
+`base_url=https://api.minimaxi.com/v1` · `context=1,000,000` · `max_output=128,000`。
+
+### 11.1 场景 1 · 纯文本（max_iterations=1）
+
+| 字段 | 值 |
+|---|---|
+| answer | `bare 真机通过`（9 字符，符合"只回复六个字"） |
+| finished_reason / stop_reason | `stop` / `final_text` |
+| iterations / tool_calls_made | 1 / 0 |
+| **budget_tokens** | **0**（bare 关预算记账，真机确认） |
+| **trace_path** | **None**（bare 关 trace，真机确认） |
+| **injectors** | **0**（bare 关注入，真机确认） |
+| 耗时 | **2.11 s** |
+
+### 11.2 场景 2 · 工具轮（max_iterations=4）
+
+模型自主调用了**两个真实工具**（`list_history` → `list`），拿到空工作区
+结果后给出文本终答：
+
+| 字段 | 值 |
+|---|---|
+| answer | 「目前没有任何历史回测记录——`results.tsv` 不存在，工作区目录也是空的，因此 `list_history` 返回 "no results.tsv found"。」 |
+| finished_reason | `stop` |
+| iterations / tool_calls_made | **3 / 2** |
+| tool_names | `list_history` → `list` |
+| tool_msgs | 2（每个 tool_call 一条结果，I2 配对成立） |
+| **budget_tokens / trace_path / injectors** | **0 / None / 0**（同样成立） |
+| 耗时 | **5.08 s** |
+
+### 11.3 结论
+
+- **bare 在真实 provider 上可运行**，纯文本与工具轮都拿到正确终答；
+- **「四类外围机制确实没发生」在真机上同样成立**（预算 0 / trace None /
+  注入 0）——这不再是假件里的自证；
+- 真机还额外印证了 **I2（tool 消息配对）与 I6（3 次请求 = 2 工具轮 + 1）**
+  在真实模型行为下成立（模型自发调用两个工具，不是脚本安排）；
+- **未验证**：流式（本次 `stream_mode=False`）、真实多轮会话、权限闸。
+  这三项属阶段 2 与 M3-D D3 的范围，本批不宣称。
