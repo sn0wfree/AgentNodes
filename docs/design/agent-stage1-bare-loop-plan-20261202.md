@@ -101,6 +101,20 @@ trace、无预算记账）——最后一条是 bare 成立的判据。
   系统、两套消息副本契约 + 闸位语义不一致 + 构造器 76 参数 + 引擎死代码），
   本批只需**逐条判定归属**（环境 / 拐杖 / 已有归属）并成文。
 
+> **B3 完成（2026-12-03）**：
+> - 门禁：`tests/test_agent_loop_invariants.py` **12 例全绿**
+>   （I1 前缀单调 / I2 tool 紧跟 assistant + 同轮多工具顺序 / I3 未知工具与
+>   异常都回灌错误 tool 消息 / I4 文本终答后零工具执行 + 终止原因唯一 /
+>   I5 iterations==llm_requests / I6 requests==tool_rounds+1 + 纯文本 1 请求 /
+>   I7 history 裁剪按整组丢弃不留孤儿 / I8 两次运行消息序列一致）。
+> - 清单：[agent-loop-intrusion-map-20261203.md](./agent-loop-intrusion-map-20261203.md)。
+>   核心取证：**`engine.py`（骨架）里注入/权限/steer/git/hypothesis 全为 0 调用点**
+>   ——skeleton 已把它们移出骨架；真正残留是事件（2）/预算（3）/审批（1）/hook（11），
+>   外加 `core.py`（1,824 行）作为 legacy 体+构造器+装配的混合体。判定出
+>   **10 项拐杖**（S1 事件分发 / S2 预算记账 / S3 阻塞式审批 / S4 注入器 /
+>   S5 两套判定系统 / S6 两套循环体 / S7 消息副本 / S8 构造器与薄壳 /
+>   S9 死代码 / S10 max_iter 文案）并给出 P0–P4 排期建议。
+
 ## 4. 验证与门禁
 
 1. 定向：`tests/test_bare_loop*.py`、`tests/test_agent_loop_invariants.py`、
