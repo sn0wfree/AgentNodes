@@ -40,10 +40,31 @@ def slow(seconds: float) -> str:
     return "done"
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def bridge():
+    """**模块级**共享池 + 预热。
+
+    2026-12-03 修「覆盖跑批下的间歇性失败」（P0-1，审计见
+    docs/design/test-coverage-audit-and-plan-20261203.md §4-1）：
+    失败形态是 ``collect timeout 10.0s``——**不是 cancel 竞态**。
+    根因是 **spawn 成本**：原夹具是函数级，每例新建 size=2 的池 → 10 例 = 20 次
+    Windows spawn 冷启动（实测无覆盖 26s / 有覆盖 29s）。在 ``-n 12`` 满载 +
+    覆盖插桩下，spawn 挤不进 job 的 10s 预算 → 假超时。
+
+    两处修法：
+    1. **模块级池**：20 次 spawn → 2 次，本文件 CPU 压力降一个量级；
+    2. **预热**：先跑一个平凡 job，强制 spawn 完成 → 后续用例面对的都是
+       **热池**，job 的 timeout 只需覆盖队列延迟。
+
+    模块级安全：本文件的用例都不破坏池（唯一硬杀 worker 的
+    ``test_cancel_hard_timeout_terminates_workers_then_pool_heals`` 是最后一个用
+    池的用例，且桥自愈：``ensure_alive()`` 会重建）。
+    """
     b = ExecutorBridge(size=2)
     b.start()
+    warm = b.run(JobSpec(job_id="warmup", fn=add, args=(0, 0), timeout=120.0))
+    assert warm.ok, f"pool warmup failed: {warm.error}"
+    b.drain_events()  # 清掉预热产生的事件（避免污染事件类断言）
     yield b
     b.shutdown(force=True)
 
@@ -104,17 +125,15 @@ def test_unpicklable_payload_is_rejected_not_silent(bridge):
 
 def test_cancel_with_no_in_flight_keeps_pool_alive(bridge):
     """无在飞任务时 cancel 只设标志，不得杀池（旧实现的真 bug）。
-    bridge.cancel()
-    assert all(p.is_alive() for p in bridge._workers)
-    # 后续任务仍可执行（dispatch 会清标志）。
-    # timeout=10（U1 期间实测）：-n 12 满载下同 worker 前面的 async 测试
-    # 刚压完 CPU，spawn worker 冷启动 + 队列调度可 >3s——3s 假超时把
-    # 本缺陷测试变成间歇性失败（collect timeout 模式，非 cancel 竞态）。
+
+    2026-12-03（P0-1）：timeout 10→30s。夹具已改为**模块级共享池 + 预热**
+    （spawn 成本从 20 次降到 2 次），这里再留一道余量——万一走到
+    ``ensure_alive()`` 重建路径（硬杀后），重建仍要 spawn。
     """
     bridge.cancel()
     assert all(p.is_alive() for p in bridge._workers)
     # 后续任务仍可执行（dispatch 会清标志）
-    result = bridge.run(JobSpec(job_id="c1", fn=add, args=(1, 1), timeout=10.0))
+    result = bridge.run(JobSpec(job_id="c1", fn=add, args=(1, 1), timeout=30.0))
     assert result.ok and result.value == 2
 
 

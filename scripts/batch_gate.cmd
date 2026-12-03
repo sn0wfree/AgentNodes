@@ -133,6 +133,18 @@ if "%WANT_GRAPH%"=="1" (
     echo   [SKIP] pass --graph to enable
 )
 
+REM --- coverage anchor: directional regression check (no rerun) -------
+REM Design (2026-12-03, audit: docs/design/test-coverage-audit-and-plan-20261203.md):
+REM   missing the 90% target = known gap, does NOT fail the gate;
+REM   dropping below the directional anchor = regression, hard fail.
+REM   Full run: scripts\cov_gate.py --run (about 3-5 min); this step only judges.
+REM NOTE: this file is pure ASCII on purpose -- see the header. Do not add
+REM   non-GBK characters here (they break cmd parsing on cp936).
+echo.
+echo [cov] coverage anchor ^(directional, no rerun^)
+call :step_coverage
+if errorlevel 1 set "FAILED=1"
+
 REM --- verdict --------------------------------------------------------------
 echo.
 echo ============================================================
@@ -145,6 +157,21 @@ if "%FAILED%"=="1" (
 echo  batch_gate: ALL GREEN
 popd >nul
 endlocal
+exit /b 0
+
+:step_coverage
+REM Read the most recent coverage log and judge it against the anchor.
+set "COVLOG=%ROOT%\tmp\coverage_run.log"
+if not exist "%COVLOG%" set "COVLOG=%ROOT%\tmp\probe\cov_full.log"
+if not exist "%COVLOG%" (
+    echo   [SKIP] no coverage log ^(run: python scripts\cov_gate.py --run^)
+    exit /b 0
+)
+"%PROBE_PI%" scripts\cov_gate.py "%COVLOG%"
+if errorlevel 1 (
+    echo   [X] coverage anchor regressed ^(below baseline^)
+    exit /b 1
+)
 exit /b 0
 
 

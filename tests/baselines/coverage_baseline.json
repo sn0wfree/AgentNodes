@@ -1,0 +1,11 @@
+{
+  "captured_at": "2026-12-03",
+  "note": "覆盖率方向性锚：每档只许涨不许跌（类比 collect_anchor.json）。数值来自全量 pytest --cov=agentnodes 实测；补测试后用 scripts/cov_gate.py --run --update-baseline 重算。",
+  "bands": {
+    "A 平台内核": 92.9,
+    "B 研究域": 86.0,
+    "C 能力层": 89.1,
+    "H 兜底（其余全部）": 84.7,
+    "total": 87.5
+  }
+}
