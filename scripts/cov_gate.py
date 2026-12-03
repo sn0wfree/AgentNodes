@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import re
 import subprocess
 import sys
@@ -112,16 +113,31 @@ def _load_baseline(path: str | Path) -> dict[str, float]:
 
 
 def _write_baseline(path: str | Path, pcts: dict[str, float]) -> None:
+    """写方向性锚。
+
+    **向下取整**（不是 round）：锚是「只许涨不许跌」的门槛，取整必须
+    **保守**——实测 92.85 写成 92.9（round）会让锚比真实值高 0.05，
+    判定端用 ``:.1f`` 显示却是 92.8 → 出现「92.8% vs 锚 92.9%」这种
+    **看着像掉覆盖的假象**（2026-12-03 实测踩到：A 档两次数完全相同
+    ——477 未覆盖，JSON 复核过）。改成 floor 后：锚 ≤ 实测，显示一致，
+    且只有实测值跨过下一个十分位才算「涨」。
+
+    **必须带上 total**：pcts 只含四档，不含合计 → 漏写会让锚文件里的
+    total 键在每次 ``--update-baseline`` 后消失（合计锚静默失效）。
+    """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "captured_at": "2026-12-03",
         "note": (
             "覆盖率方向性锚：每档只许涨不许跌（类比 collect_anchor.json）。"
-            "数值来自全量 pytest --cov=agentnodes 实测；补测试后用 "
+            "数值来自全量 pytest --cov=agentnodes 实测，**向下取整**到一位小数"
+            "（保守：实测跨过下一个十分位才算涨）；补测试后用 "
             "scripts/cov_gate.py --run --update-baseline 重算。"
         ),
-        "bands": {k: round(v, 1) for k, v in pcts.items() if v},
+        "bands": {
+            k: math.floor(v * 10) / 10 for k, v in pcts.items() if v
+        },
     }
     p.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                  encoding="utf-8")
@@ -231,7 +247,10 @@ def main() -> int:
             regressions.append(f"合计 {total_pct:.1f}% < 锚 {anchor:.1f}%")
 
     if args.update_baseline:
-        _write_baseline(args.baseline, pcts)
+        out = dict(pcts)
+        if total_st:
+            out["total"] = 100.0 * (total_st - total_miss) / total_st
+        _write_baseline(args.baseline, out)
         print(f"\n方向性锚已更新 → {args.baseline}")
         return 0
 
