@@ -323,6 +323,8 @@ D2(2) ──→ O1(3) 的剩余部分
 ### 8.3 本轮批次表（文件互斥 ⇒ 可并行子代理）
 
 > **子代理纪律**：每批只碰自己那几条路径；**不提交**（共享 index 不能并发提交）—— 由我逐批验证、逐批提交（R-013 一批准一个 commit）。
+>
+> **执行实况**：原表列 5 批，实际执行 **9 个 commit** —— O1 拆成 8 批（a/b/c/d + e/f/g/h 四个追加批，覆盖勘察点名的全部 12 处）；追加依据是 §8.9 的实测表：剩余几处 C901（`gateway.recover` / `loop.engine.run_stream` / `loop.tools._execute_tool_call_core` / `session_controller._execute`）经勘察确认风险可控且文件互斥，故按批次纪律各起一个 worker。S1 按「先红后绿」拆 2 个 commit。
 
 | 批 | 目标 | 独占路径 | 验收 |
 |---|---|---|---|
@@ -381,8 +383,22 @@ D2(2) ──→ O1(3) 的剩余部分
 
 | 批 | 预计 | 实测 | 结论 |
 |---|---|---|---|
-| O1-a | 两函数 ≤15 | — | — |
-| O1-b | 两函数 ≤15 | — | — |
-| O1-c | 两函数 ≤15 | — | — |
-| O1-d | 两函数 ≤15 + wire 不变 | — | — |
-| S1 | ②③④ + 大写全拒、① 不回归 | — | — |
+| O1-a legacy_audit | 两函数 ≤15 | _code_lines_in_templates 20→6、_scan_file 25→4；冻结语料审计输出逐字节相同 | 已做 55aefb82 |
+| O1-b config_hub+breakdown | 两函数 ≤15 | _coerce 17→5、estimate_context_breakdown 24→2；4,587 例差分等价 0 mismatch；11 段协议逐字不变 | 已做 330dabdc |
+| O1-c fanout+graph_engine | 两函数 ≤15 | build_fanout_preset 20→2、_run_fanout_t2 21→9；成本聚合口径逐字未变 | 已做 01816d84 |
+| O1-d send_turn | 两函数 ≤15 + wire 不变 | _event_bridge 35→3、send_turn 18→11；W3 源码结构保持；SSE 事件名/顺序/收尾时机逐字未变 | 已做 85c74127 |
+| O1-e gateway.recover | 两函数 ≤15 | recover 19→6（本轮新增批，非 §8.3 原表） | 已做 4231b551 |
+| O1-f loop/engine.run_stream | 两函数 ≤15 | run_stream 24→10（新增批；for 循环体拆两段 async 生成器 + _Directive 哨兵；except 留在迭代层、max_iter 兜底未变） | 已做 757fd7a7 |
+| O1-g loop/tools | 两函数 ≤15 | _execute_tool_call_core 17→7（新增批；for...else 整块搬运，81 行归一化比对 0 差异） | 已做 590077ab |
+| O1-h session_controller._execute | 两函数 ≤15 | _execute 21→5（新增批；self._turn_* 隐式契约写入时机未变；16 场景逐事件对拍逐字节相同） | 已做 45a771f7 |
+| S1 shell 提权绕过 | ②③④+大写全拒、① 不回归 | 18 种必拒形态全拒（含 env/bash -c/-lc/$(printf sudo)/SUDO//usr/bin/sudo/sudoedit/&& 后置/env FOO=1/command/nohup/timeout 5/nice -n 5）+ 10 条反例全放行 + bg 路径同拒；我方独立探针 31/31 全绿 | 已做 26ffc9c1 + b9cf6fa8 |
+
+**全局实测**：
+
+- **src/ 的 C901 复杂度债 14 → 0**（本轮清零）⇒ `tests/test_lint_hygiene_guard.py` 的基线断言同步改为 0（`e9546059`），从「不超 12 就放过」变成**真正的硬门禁**；`check_complexity_baseline.py` 的锚仍是并行会话的未跟踪文件（14），请其提交时下调到 0。
+- 层体量（干净提交树实测）：L1 121/22,610 · L2 51/11,949 · L3 233/55,212 · L4 66/12,355 · 合计 471/102,126 行（拆分新增 helper ⇒ 行数上升，文件数不变）⇒ `edd7e490` 同步三份数字文件。
+- 门禁：干净 worktree 全量 pytest **9064 passed / 188 skipped / 2 xfailed**（+61 用例来自 S1 新增断言与 D1 审计用例）；`scripts\batch_gate.cmd` **ALL GREEN**；`check_framework_numbers` 全 [OK]；`check_kernel_nouns` clean；`ruff`（含 C901）全绿。
+- **剩余失败全部先前已存在**：SSE e2e 4 项（子进程拿不到确定 admin 凭据 → 登录 401，已存建议卡）+ `test_m3c_restore` 2 项（并行会话自己的提交）⇒ **本轮零回归**。
+- **S1 的两处行为变更已记账**：① 提权词位扫描独立于 hard_deny 规则表 ⇒ 任何配置都关不掉（去掉了「受控环境可关」的逃生口）；② 包装器统一跳选项 ⇒ `command -v sudo` 也会被拒（fail-closed 代价）。
+- **S1 已知残留（需另立批次）**：`eval 'sudo x'`、`find . -exec sudo {} ;`、`ssh host sudo x`、`watch -n 1 sudo x` 仍放行 ⇒ 需加「载荷型包装器」清单。
+- **提而不删**：`legacy_audit.py::_is_comment_or_docstring_line`(L315) 全仓零调用＝死代码，按纪律只报告不擅自删。
