@@ -135,6 +135,33 @@ def _version_id() -> str:
     return uuid.uuid4().hex
 
 
+def _legacy_candidates(workspace: Path) -> list[tuple[float, str, str, list[Path]]]:
+    """M3-A 平铺备份 → 清理候选 ``(created, key, version_id, paths)``。
+
+    这些文件不在 index.json 里，但**确实占用备份目录配额**。必须与索引
+    版本一起参与 TTL / 容量清理，否则会既清不掉、又占满 MAX_TOTAL_BYTES，
+    导致后续 write/edit/restore 永久失败（M3-C 保留期缺陷，2026-12-04）。
+    key / version_id 加 ``legacy:`` 前缀，避免与结构化版本的 sha1 key 撞名。
+    """
+    root = backup_root(workspace)
+    if not root.exists():
+        return []
+    out: list[tuple[float, str, str, list[Path]]] = []
+    for path in root.iterdir():
+        if not path.is_file() or "__" not in path.name:
+            continue
+        _, _, quoted = path.name.partition("__")
+        if not quoted:
+            continue
+        out.append((
+            path.stat().st_mtime,
+            f"legacy:{quoted}",
+            f"legacy:{path.name}",
+            [path],
+        ))
+    return out
+
+
 def record_backup(
     workspace: Path,
     relpath: str,
@@ -376,6 +403,13 @@ def prune(
             if (relpath is None or key == relpath) and (expired or position >= MAX_VERSIONS_PER_FILE):
                 if vid != protected_version:
                     selected.add((key, vid))
+    # 旧布局版本同样受 TTL 约束——此前 prune 只遍历 index，legacy 永不过期。
+    legacy_key = f"legacy:{relpath.replace('/', '%2F')}" if relpath is not None else None
+    for created, key, vid, paths in _legacy_candidates(workspace):
+        candidates.append((created, key, vid, paths))
+        expired = ttl_days > 0 and (now - created) > ttl_days * 86400
+        if (legacy_key is None or key == legacy_key) and expired and vid != protected_version:
+            selected.add((key, vid))
     total = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
     _select_for_size(candidates, selected, total, protected_version)
     for key in index:

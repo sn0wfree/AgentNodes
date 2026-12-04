@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -581,3 +582,91 @@ class TestFailureConsistency:
         assert out["status"] == "error"
         assert "version recording failed" in out["error"]
         assert (env["ws"] / "a.txt").read_text(encoding="utf-8") == "v1\n"  # 回退已生效
+
+
+# ── 备份保留期缺陷复现（2026-12-04，先红，尚未修实现）──────────────────
+#
+# 根因：edit_backups.prune() 只遍历 index.json 的键；M3-A 的平铺备份不在
+# index 内，因此永远不会被清理。但 stage_backup/prune 的容量统计用
+# backup_root.rglob("*")，把这些 legacy 文件计入 MAX_TOTAL_BYTES。
+# 后果：legacy 备份既清不掉、又占满配额 → 后续 write/edit/restore 永久失败。
+# 方案依据：docs/design/m3c-restore-plan-20261201.md §保留期、§旧布局兼容。
+#
+# 这四条断言均针对「备份作为版本」的对外契约，不依赖内部函数签名。
+
+
+class TestLegacyBackupRetentionDefects:
+    @staticmethod
+    def _legacy(root: Path, name: str, content: str, *, age_days: int = 40) -> Path:
+        """造一份 M3-A 平铺备份，并把它标记为已过期。"""
+        path = root / name
+        path.write_text(content, encoding="utf-8")
+        old = time.time() - age_days * 86400
+        os.utime(path, (old, old))
+        return path
+
+    def test_expired_legacy_backup_is_pruned(self, env):
+        """过期 legacy 备份是版本，应当被 TTL 清理，而不是永远留在盘上。"""
+        root = env["ws"] / edit_backups.BACKUP_ROOT
+        root.mkdir(parents=True, exist_ok=True)
+        legacy = self._legacy(root, "20200101T000000__a.txt", "old\n")
+
+        removed = edit_backups.prune(env["ws"], ttl_days=30)
+
+        assert removed >= 1, "过期 legacy 备份未计入清理"
+        assert not legacy.exists()
+
+    def test_legacy_backup_cannot_permanently_block_writes(self, env, monkeypatch):
+        """用户可见症状：legacy 占满配额且 prune 清不掉 → 写入永久拒绝。"""
+        monkeypatch.setattr(edit_backups, "MAX_TOTAL_BYTES", 1024)
+        root = env["ws"] / edit_backups.BACKUP_ROOT
+        root.mkdir(parents=True, exist_ok=True)
+        self._legacy(root, "20200101T000000__a.txt", "L" * 2000)
+        f = env["ws"] / "a.txt"
+        f.write_text("v1\n", encoding="utf-8")
+
+        out = json.loads(_write(env, "a.txt", "v2\n"))
+
+        assert out["status"] == "ok", (
+            f"legacy 备份占满配额且无法清理，写入永久拒绝: {out}"
+        )
+        assert f.read_text(encoding="utf-8") == "v2\n"
+
+    def test_confirm_failure_does_not_leave_orphan_snapshot(self, env, monkeypatch):
+        """confirm 失败时 index 回滚，但 .bak/.meta 已落盘 → 永不被清理的孤儿。"""
+        (env["ws"] / "a.txt").write_text("v1\n", encoding="utf-8")
+        meta = edit_backups.stage_backup(env["ws"], "a.txt", "v1\n")
+
+        def _boom(*args, **kwargs):
+            raise OSError("prune failed")
+
+        monkeypatch.setattr(edit_backups, "_prune", _boom)
+        with pytest.raises(OSError, match="prune failed"):
+            edit_backups.confirm_version(env["ws"], "a.txt", meta["version_id"])
+
+        index = json.loads(
+            (env["ws"] / edit_backups.BACKUP_ROOT / "index.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        indexed = meta["version_id"] in index.get("a.txt", [])
+        assert indexed or not Path(meta["content_path"]).exists(), (
+            "confirm 失败后版本已从 index 移除，但 .bak/.meta 留在盘上成为孤儿"
+        )
+
+    def test_legacy_encoded_names_do_not_collide(self, env):
+        """字面量 a%2Fb.txt 与子目录 a/b.txt 不得映射到同一个 legacy 备份。"""
+        root = env["ws"] / edit_backups.BACKUP_ROOT
+        root.mkdir(parents=True, exist_ok=True)
+        self._legacy(root, "20200101T000000__a%2Fb.txt", "literal-name\n")
+        self._legacy(root, "20200102T000000__a%2Fb.txt", "nested-path\n")
+
+        literal = edit_backups.list_versions(env["ws"], "a%2Fb.txt")
+        nested = edit_backups.list_versions(env["ws"], "a/b.txt")
+
+        assert [
+            edit_backups.read_version_content(env["ws"], v) for v in literal
+        ] == ["literal-name\n"]
+        assert [
+            edit_backups.read_version_content(env["ws"], v) for v in nested
+        ] == ["nested-path\n"]
