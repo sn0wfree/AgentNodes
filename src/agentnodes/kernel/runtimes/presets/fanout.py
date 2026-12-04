@@ -64,6 +64,35 @@ def build_fanout_preset(
     emit = sink or (lambda kind, data: None)
     branch_events: "queue.Queue[tuple[str, dict]]" = queue.Queue()
 
+    engine = GraphEngine(sink=emit)
+    engine.add_node("split", _make_split_node(split, branch_events))
+    engine.add_node(
+        "join",
+        _make_join_node(branch_events, emit, failure_policy, join_fn),
+    )
+    engine.add_fanout(
+        "split",
+        _make_branch_worker(client, registry, system, max_iterations, branch_events),
+        "join",
+        max_parallel=max_parallel,
+    )
+    engine.add_edge("join", END)
+    return engine
+
+
+def _make_branch_worker(
+    client: Any,
+    registry: Any,
+    system: str | None,
+    max_iterations: int,
+    branch_events: "queue.Queue[tuple[str, dict]]",
+) -> Callable[[Any, dict], dict]:
+    """构造分支 worker：每支一个独立子代理（自己的预算切片 + 消息隔离）。
+
+    branch_events 是共享事件队列——分支线程把事件塞进来，join 节点在
+    父线程统一转发（保证 sink 只在父线程被调用）。
+    """
+
     def branch_worker(payload: Any, branch_state: dict) -> dict:
         branch = branch_state["branch"]
         budget = branch.get("budget")
@@ -148,6 +177,15 @@ def build_fanout_preset(
             "usage": usage,
         }
 
+    return branch_worker
+
+
+def _make_split_node(
+    split: Callable[[dict], list],
+    branch_events: "queue.Queue[tuple[str, dict]]",
+) -> Callable[[dict], dict]:
+    """构造拆分节点：父 state → 分支载荷列表（每载荷一条独立子任务）。"""
+
     def split_node(state: dict) -> dict:
         branches = split(dict(state))
         if not isinstance(branches, list):
@@ -155,6 +193,17 @@ def build_fanout_preset(
         # 把分支线程的事件挂到 state，join 后统一转发
         state = {**state, "branches": branches, "_branch_events": branch_events}
         return state
+
+    return split_node
+
+
+def _make_join_node(
+    branch_events: "queue.Queue[tuple[str, dict]]",
+    emit: EventSink,
+    failure_policy: str,
+    join_fn: Callable[[dict], dict] | None,
+) -> Callable[[dict], dict]:
+    """构造汇合节点：回流分支事件 → 注入 steer → 合并分支结果。"""
 
     def join_node(state: dict) -> dict:
         results = list(state.get("fanout_results") or [])
@@ -209,12 +258,7 @@ def build_fanout_preset(
             merged = join_fn(merged)
         return merged
 
-    engine = GraphEngine(sink=emit)
-    engine.add_node("split", split_node)
-    engine.add_node("join", join_node)
-    engine.add_fanout("split", branch_worker, "join", max_parallel=max_parallel)
-    engine.add_edge("join", END)
-    return engine
+    return join_node
 
 
 __all__ = ["build_fanout_preset", "FAILURE_POLICIES"]
