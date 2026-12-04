@@ -138,12 +138,22 @@ def test_cancel_with_no_in_flight_keeps_pool_alive(bridge):
 
 
 def test_cancel_hard_timeout_terminates_workers_then_pool_heals(bridge):
-    bridge.dispatch(JobSpec(job_id="s1", fn=slow, args=(5.0,), timeout=10.0))
+    """硬杀 worker 后池自愈：ensure_alive() 重建并 spawn 新 worker，后续任务仍可跑。
+
+    2026-12-04：timeout 10→30s（P0-1 同源漏网的一条）。本用例走的正是**重建路径**：
+    ``cancel(hard_timeout=0.3)`` 硬杀 worker 后，``run()`` 必须先 ``ensure_alive()``
+    换队列并**再 spawn** 一批 worker——spawn 冷启动成本（Windows spawn，-n 12 满载
+    下更慢）要从收任务预算里扣。实测机器有负载时（-n 12 全量墙钟 ~150s，平常约
+    119s）10s 不够，收任务阶段报 ``collect timeout 10.0s``——**不是逻辑错，是预算
+    不够**。这里与兄弟用例 ``test_cancel_with_no_in_flight_keeps_pool_alive``
+    （2026-12-03 P0-1 已放宽到 30s）取同一余量。
+    """
+    bridge.dispatch(JobSpec(job_id="s1", fn=slow, args=(5.0,), timeout=30.0))
     time.sleep(0.2)
     bridge.cancel(hard_timeout=0.3)  # 超时后硬杀
     time.sleep(0.3)
     # 硬杀后池自愈：ensure_alive 在 run 时重建 worker
-    healed = bridge.run(JobSpec(job_id="after-cancel", fn=add, args=(2, 2), timeout=10.0))
+    healed = bridge.run(JobSpec(job_id="after-cancel", fn=add, args=(2, 2), timeout=30.0))
     assert healed.ok and healed.value == 4
 
 
