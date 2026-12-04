@@ -140,11 +140,24 @@ def test_import_does_not_load_heavy_framework_modules() -> None:
     assert "OK=True" in r.stdout, "功能失效——looks_like_question 行为变了"
 
 
-# **旧路径 ``kernel.workflow.orchestrate_guard`` 的 import 依赖已在本文件移除**：
-# 它是纯 re-export 兼容壳（实现早已下沉到 ``kernel/agent/guards/text_guard.py``），
-# 随 R-015 四项核验后删除该文件（删除是独立 commit）。
-# 本文件现在只从 ``kernel.agent.guards.text_guard`` import —— 不依赖旧路径是否存在。
-#
-# 要守的不变式是**行为契约**（``looks_like_question`` / ``max_continues`` /
-# ``continue_instruction``），由本文件其余用例钉住；以及「import 不拉起重依赖」，
-# 由 :func:`test_import_does_not_load_heavy_framework_modules` 钉住。
+def test_legacy_path_is_gone() -> None:
+    """旧路径（``kernel.workflow.orchestrate_guard``）**已删除**。
+
+    它曾是纯 re-export 兼容壳（实现早已下沉到 ``kernel/agent/guards/text_guard.py``），
+    2026-12-04 随 R-015 四项核验后删除。**本测试钉住「旧路径不存在」**，
+    而不是「旧路径也能 import」——否则兼容壳会被无意识地重新长回来
+    （而 ``workflow`` 包会拉起 langgraph/langchain 重依赖链）。
+
+    要守的不变式是**行为契约**（``looks_like_question`` / ``max_continues`` /
+    ``continue_instruction``），由本文件其余用例钉住；以及「import 不拉起重依赖」，
+    由 :func:`test_import_does_not_load_heavy_framework_modules` 钉住。
+    """
+    import importlib.util
+
+    assert importlib.util.find_spec(
+        "agentnodes.kernel.workflow.orchestrate_guard"
+    ) is None, (
+        "旧兼容壳 kernel/workflow/orchestrate_guard.py 已删除 —— "
+        "它只是 text_guard 的 re-export，留着会让人继续从 workflow 包 import "
+        "（那个包会拉起 langgraph/langchain 重依赖链）"
+    )
