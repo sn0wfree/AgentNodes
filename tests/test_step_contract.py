@@ -158,19 +158,25 @@ def test_all_seven_step_classes_expose_handle():
     assert not missing, f"缺 handle 的 step 类: {missing}"
 
 
-def test_crash_backfill_count_is_four():
-    """§7 断言 7：4 个读 stop 通道的调用点显式回填崩溃信号。
+def test_crash_backfill_count_is_two():
+    """§7 断言 7：读 stop 通道的调用点显式回填崩溃信号。
 
     形状：``stop_reason = <ctx>.stop_reason or "step_<name>"``——
     业务写优先（"error"/"llm_none"），崩溃才落 step_<name>。
+
+    **阶段 2 批 3 起是 2 处（原 4 处）**：legacy 循环体退役时，它自己那 2 处
+    回填随循环体一起消失——**不是漏填**，而是那条路径已不存在。
+    统一引擎侧（``engine_adapters.py``）的 2 处仍在。
     """
     pattern = re.compile(r'stop_reason\s*=\s*\w+\.stop_reason\s+or\s+"step_')
+    per_file = {}
     total = 0
     for p in (SRC / "loop" / "core.py", SRC / "loop" / "engine_adapters.py"):
         hits = pattern.findall(p.read_text(encoding="utf-8"))
-        assert len(hits) == 2, f"{p.name} 回填处应恰 2 处，实际 {len(hits)}"
+        per_file[p.name] = len(hits)
         total += len(hits)
-    assert total == 4, f"回填总数应 4，实际 {total}"
+    assert per_file["engine_adapters.py"] == 2, per_file
+    assert total == 2, f"回填总数应 2，实际 {total}"
 
 
 def test_finished_reason_has_eight_literals():

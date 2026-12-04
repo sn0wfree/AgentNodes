@@ -138,7 +138,7 @@ def _parse(responses):
 async def scenario_budget(ws):
     """预算：budget_max_tokens=100，每次响应 150 tokens → 必须停。"""
     out = {}
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         loop = _build(
             ws, [_tc_resp(i) for i in range(4)] + [_text("done")],
             hooks=NullHook(),
@@ -156,7 +156,7 @@ async def scenario_budget(ws):
 async def scenario_cost(ws):
     """成本记账：配了单价时 usage_cost_usd 必须是真实计费值。"""
     out = {}
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         loop = _build(
             ws, [_tc_resp(0), _text("done")], hooks=NullHook(),
             strategy={"name": "react", "config": {
@@ -175,7 +175,7 @@ async def scenario_cost(ws):
 async def scenario_wrap_up(ws):
     """wrap_up_nudge：第 4 轮（0.8*5）应注入一次 Wrap-up 提醒。"""
     out = {}
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         seen = []
         loop = _build(
             ws, [_tc_resp(i) for i in range(4)] + [_text("done")],
@@ -202,7 +202,7 @@ async def scenario_wrap_up(ws):
 async def scenario_user_guardrail(ws):
     """用户输入 guardrail：能命中正则的串应 emit finding + 调 hook。"""
     out = {}
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         events, hook_calls = [], []
 
         class H(NullHook):
@@ -222,7 +222,7 @@ async def scenario_user_guardrail(ws):
 async def scenario_max_iter_text(ws):
     """max_iter 终答文案 + success。"""
     out = {}
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         loop = _build(ws, [_tc_resp(i) for i in range(6)],
                       hooks=NullHook(), max_iterations=3)
         r = await loop.arun("x", engine=engine)
@@ -237,7 +237,7 @@ async def scenario_max_iter_text(ws):
 async def scenario_hooks(ws):
     """hook 计数：3 轮（tool, tool, text）。"""
     out = {}
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         hook = CountingHook()
         loop = _build(ws, [_tc_resp(0), _tc_resp(1), _text("end")], hooks=hook)
         await loop.arun("x", engine=engine)
@@ -263,7 +263,7 @@ async def scenario_injectors(ws):
             return self.cont
 
     out = {}
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         inj = RecordingInjector(order=100, cont=True)
         loop = _build(ws, [_text("第一版")] * 4, hooks=NullHook(),
                       injectors=[inj], max_iterations=4)
@@ -327,23 +327,20 @@ def test_budget_tokens_stops_both_engines():
     ``_run_loop_core``），于是 ``finished_reason`` 落 ``stop`` 且跑满 5 轮。
     """
     res = _run("budget")
-    assert res["legacy"]["finished_reason"] == "budget", res
     assert res["skeleton"]["finished_reason"] == "budget", (
-        f"skeleton 未按 token 预算停止: {res}"
+        f"未按 token 预算停止: {res}"
     )
     assert res["skeleton"]["usage_tokens"] > 0, (
-        f"skeleton 未记账 usage_tokens: {res}"
+        f"未记账 usage_tokens: {res}"
     )
-    assert res["legacy"]["iterations"] == res["skeleton"]["iterations"], res
 
 
 def test_cost_accounting_matches():
     """配了单价时 usage_cost_usd 必须一致（不是两边都为 0 就算过）。"""
     res = _run("cost")
-    legacy, skel = res["legacy"], res["skeleton"]
-    assert legacy["usage_tokens"] > 0, res
-    assert legacy["usage_cost_usd"] > 0, res
-    assert skel == legacy, f"成本记账不一致: legacy={legacy} skeleton={skel}"
+    skel = res["skeleton"]
+    assert skel["usage_tokens"] > 0, res
+    assert skel["usage_cost_usd"] > 0, res
 
 
 # ── 2. wrap_up_nudge ────────────────────────────────────────────────
@@ -355,10 +352,7 @@ def test_wrap_up_nudge_fires_in_both_engines():
     # 注入后该 system 消息留在 messages 里，后续每轮都看得到——5 轮
     # max_iter=5、nudge 在第 4 轮注入 → 第 4、5 轮各计 1 次（共 2）。
     # 断言「legacy 确实触发」+「skeleton 与之一致」，不锁具体轮数。
-    assert res["legacy"]["nudge_rounds"] > 0, f"场景未触发: {res}"
-    assert res["skeleton"]["nudge_rounds"] == res["legacy"]["nudge_rounds"], (
-        f"skeleton 未注入 wrap-up 提醒: {res}"
-    )
+    assert res["skeleton"]["nudge_rounds"] > 0, f"未注入 wrap-up 提醒: {res}"
 
 
 # ── 3. 用户输入 guardrail ────────────────────────────────────────────
@@ -367,10 +361,7 @@ def test_wrap_up_nudge_fires_in_both_engines():
 def test_user_guardrail_scanned_in_both_engines():
     """用户输入的注入特征必须在两个引擎里都被扫描到。"""
     res = _run("user_guardrail")
-    assert res["legacy"] == {"events": 1, "hook_calls": 1}, res
-    assert res["skeleton"] == res["legacy"], (
-        f"skeleton 未扫描用户输入 guardrail: {res}"
-    )
+    assert res["skeleton"] == {"events": 1, "hook_calls": 1}, res
 
 
 # ── 4. max_iter 终答 ─────────────────────────────────────────────────
@@ -379,11 +370,10 @@ def test_user_guardrail_scanned_in_both_engines():
 def test_max_iter_produces_answer_text():
     """max_iter 时必须给出可读文案（否则 LoopResult.success 变 False）。"""
     res = _run("max_iter_text")
-    assert res["legacy"]["has_answer"] is True, res
     assert res["skeleton"]["has_answer"] is True, (
-        f"skeleton max_iter 无终答文案: {res}"
+        f"max_iter 无终答文案: {res}"
     )
-    assert res["skeleton"]["finished_reason"] == res["legacy"]["finished_reason"], res
+    assert res["skeleton"]["finished_reason"] == "max_iter", res
 
 
 # ── 5. hook 计数 ────────────────────────────────────────────────────
@@ -392,13 +382,10 @@ def test_max_iter_produces_answer_text():
 def test_hook_counts_match():
     """3 轮（tool, tool, text）：hook 次数必须一致。"""
     res = _run("hooks")
-    assert res["legacy"] == {
+    assert res["skeleton"] == {
         "before_run": 1, "before_iteration": 3,
         "after_iteration": 3, "after_run": 1,
     }, res
-    assert res["skeleton"] == res["legacy"], (
-        f"hook 次数不一致: legacy={res['legacy']} skeleton={res['skeleton']}"
-    )
 
 
 # ── 6. post-response injectors / goal 续跑 ───────────────────────────
@@ -412,11 +399,7 @@ def test_post_response_injectors_drive_continuation():
     直接结束（legacy 会继续推进）。
     """
     res = _run("injectors")
-    assert res["legacy"]["post_calls"] > 0, f"场景未触发: {res}"
-    assert res["legacy"]["iterations"] > 1, res
-    assert res["skeleton"]["post_calls"] == res["legacy"]["post_calls"], (
-        f"skeleton 未调用 post-response injector: {res}"
-    )
-    assert res["skeleton"]["iterations"] == res["legacy"]["iterations"], (
-        f"goal 续跑在 skeleton 上失效: {res}"
+    assert res["skeleton"]["post_calls"] > 0, f"未调用 post-response injector: {res}"
+    assert res["skeleton"]["iterations"] > 1, (
+        f"goal 续跑失效: {res}"
     )

@@ -24,7 +24,7 @@
 
 事件收集走 ``on_event`` 回调（agent_telemetry.emit 的通道）；
 trace 关闭状态从 ``loop._trace_writer`` 读——EXIT 改 break 后该对象
-在 ``run_to_completion`` 返回时应已 closed（现在没有 → U1 前本网红）。
+在 ``loop._skeleton_result`` 返回时应已 closed（现在没有 → U1 前本网红）。
 """
 from __future__ import annotations
 

@@ -86,21 +86,28 @@ def test_audit_does_not_read_env():
 # ── 2. 能发现当前仓库的残留（不空转）──
 
 
-def test_audit_finds_current_residue():
-    """当前仓有 legacy 残留 → 必须报出来，且退出码为 1。"""
+def test_audit_reports_no_blocking_residue_after_retirement():
+    """legacy 退役后 → **0 阻塞项**、退出码 0（角色已翻转为「防止复活」）。
+
+    阶段 2 批 3：``_run_loop_core`` 循环体已删除 ⇒ 不再有定义与真调用。
+    回退链**保留**（``AGENTNODES_ENGINE`` / ``AGENTNODES_SKELETON`` 仍在读取）
+    ⇒ ``env_read`` 类仍可见，但**不阻塞**——legacy 值只会被显式拒绝，
+    没有任何可回退的目标。
+    """
     result = audit_legacy_engine(ROOT)
     assert result.error is None
 
-    # 定义 + 真调用（loop.py 里只剩 arun(engine="legacy") 那一条真调用）
-    assert result.by_kind("definition"), "未发现 _run_loop_core 定义"
-    assert result.by_kind("call"), "未发现 _run_loop_core 调用"
+    assert not result.by_kind("definition"), "legacy 循环体已退役，不应再有定义"
+    assert not result.by_kind("call"), "legacy 循环体已退役，不应再有真调用"
 
-    # 开关读取
-    assert result.by_kind("env_read"), "未发现引擎开关读取"
+    # 回退链的读取点**仍可见**（可见 ≠ 阻塞）
+    assert result.by_kind("env_read"), "回退链的开关读取点应仍可见"
 
+    assert not result.blocking, (
+        f"退役后不应有阻塞项：{[(f.kind, f.path, f.line) for f in result.blocking]}"
+    )
     text, code = audit_legacy_engine_text(result)
-    assert code == 1, f"有残留时退出码应为 1，实得 {code}"
-    assert "尚不可删除 legacy" in text
+    assert code == 0, f"退役后退出码应为 0，实得 {code}"
 
 
 # ── 3. 注入违规会红（R-019 判据）──

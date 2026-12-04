@@ -98,8 +98,7 @@ class TestAttemptTimeoutCheckPoint:
         loop._check_attempt_timeout(1)  # 不抛
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_attempt_deadline_interrupts_last_iteration(engine):
+async def test_attempt_deadline_interrupts_last_iteration():
     from agentnodes.foundation.llm import LLMResponse
 
     loop = _make_loop(timeout_s=0.2, max_iterations=1, stream_mode=False)
@@ -118,7 +117,7 @@ async def test_attempt_deadline_interrupts_last_iteration(engine):
         return LLMResponse(content="late", tool_calls=[], finish_reason="stop")
 
     loop.client.achat = slow_chat
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
 
     if not started.is_set():
         pytest.fail("the probe must execute the real LLM call")
@@ -165,8 +164,7 @@ async def test_provider_timeout_is_not_reported_as_attempt_deadline():
         await loop._with_iteration_timeout(provider_timeout(), 1, LoopResult())
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_attempt_deadline_interrupts_stream(engine):
+async def test_attempt_deadline_interrupts_stream():
     from agentnodes.foundation.llm.parser import StreamChunk
 
     loop = _make_loop(timeout_s=0.2, max_iterations=1, stream_mode=True)
@@ -183,7 +181,7 @@ async def test_attempt_deadline_interrupts_stream(engine):
         yield StreamChunk(delta_content="late", finish_reason="stop")
 
     loop.client.astream = slow_stream
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     if not started.is_set():
         pytest.fail("the probe must execute the real streaming call")
     assert cancelled.is_set()
@@ -234,8 +232,7 @@ async def test_attempt_deadline_stops_inflight_tool_side_effect():
     assert result.error and "timed out" in result.error
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_finished_slow_tool_does_not_report_success(engine):
+async def test_finished_slow_tool_does_not_report_success():
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.tools.core import BaseTool
 
@@ -265,7 +262,7 @@ async def test_finished_slow_tool_does_not_report_success(engine):
         )
 
     loop.client.achat = tool_request
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     assert calls == ["started", "finished"]
     assert result.finished_reason == "timeout"
     assert result.error and "attempt timed out" in result.error
@@ -274,8 +271,7 @@ async def test_finished_slow_tool_does_not_report_success(engine):
     assert sum(kind == "iter_end" for kind, _ in events) == 1
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_expired_deadline_does_not_start_next_write_tool(engine):
+async def test_expired_deadline_does_not_start_next_write_tool():
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.tools.core import BaseTool
 
@@ -320,7 +316,7 @@ async def test_expired_deadline_does_not_start_next_write_tool(engine):
         )
 
     loop.client.achat = tool_request
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     assert calls == ["slow_started", "slow_finished"]
     assert result.finished_reason == "timeout"
     assert result.error and "attempt timed out" in result.error
@@ -328,8 +324,7 @@ async def test_expired_deadline_does_not_start_next_write_tool(engine):
     assert len(endings) == 1 and endings[0]["iteration"] == 1
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_readonly_batch_timeout_stops_before_next_llm_call(engine):
+async def test_readonly_batch_timeout_stops_before_next_llm_call():
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.tools.core import BaseTool
 
@@ -365,15 +360,14 @@ async def test_readonly_batch_timeout_stops_before_next_llm_call(engine):
         )
 
     loop.client.achat = tool_request
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     assert calls.count("started") == 2 and calls.count("finished") == 2
     assert requests == ["request"]
     assert result.finished_reason == "timeout"
     assert result.error and "attempt timed out" in result.error
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_expired_deadline_stops_tool_retry(engine, monkeypatch):
+async def test_expired_deadline_stops_tool_retry(monkeypatch):
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.loop import tools as loop_tools
     from agentnodes.kernel.agent.tools.core import BaseTool
@@ -402,14 +396,13 @@ async def test_expired_deadline_stops_tool_retry(engine, monkeypatch):
         )
 
     loop.client.achat = tool_request
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     assert calls == ["started"]
     assert result.finished_reason == "timeout"
     assert result.error and "attempt timed out" in result.error
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_expired_deadline_stops_not_yet_started_readonly_tool(engine):
+async def test_expired_deadline_stops_not_yet_started_readonly_tool():
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.tools.core import BaseTool
 
@@ -450,14 +443,13 @@ async def test_expired_deadline_stops_not_yet_started_readonly_tool(engine):
         )
 
     loop.client.achat = tool_request
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     assert calls == ["slow_started", "slow_finished"]
     assert result.finished_reason == "timeout"
     assert result.error and "attempt timed out" in result.error
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_expired_deadline_stops_next_composite_step(engine):
+async def test_expired_deadline_stops_next_composite_step():
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.plugins.combo import CompositeTool
     from agentnodes.kernel.agent.tools.core import BaseTool
@@ -507,14 +499,13 @@ async def test_expired_deadline_stops_next_composite_step(engine):
         )
 
     loop.client.achat = tool_request
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     assert calls == ["slow_started", "slow_finished"]
     assert result.finished_reason == "timeout"
     assert result.error and "attempt timed out" in result.error
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-async def test_parallel_tools_finish_before_timeout_ending(engine):
+async def test_parallel_tools_finish_before_timeout_ending():
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.tools.core import BaseTool
 
@@ -562,7 +553,7 @@ async def test_parallel_tools_finish_before_timeout_ending(engine):
         )
 
     loop.client.achat = tool_request
-    result = await loop.arun("deadline probe", engine=engine)
+    result = await loop.arun("deadline probe")
     assert "started" in order and "finished" in order
     assert order.index("finished") < order.index("loop_end")
     assert order.count("loop_end") == 1
@@ -602,13 +593,12 @@ async def test_attempt_deadline_stops_sync_only_client_worker():
     assert result.finished_reason == "timeout"
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
 @pytest.mark.parametrize(
     ("timeout_s", "approval_delay", "should_execute"),
     [(0.2, 0.5, False), (1.0, 0.0, True), (None, 0.5, True)],
 )
 async def test_attempt_deadline_after_permission(
-    tmp_path, engine, timeout_s, approval_delay, should_execute,
+    tmp_path, timeout_s, approval_delay, should_execute,
 ):
     from agentnodes.foundation.llm import LLMResponse, ToolCall
     from agentnodes.kernel.agent.tools.core import BaseTool
@@ -654,7 +644,7 @@ async def test_attempt_deadline_after_permission(
         )
 
     loop.client.achat = tool_request
-    running = asyncio.create_task(loop.arun("deadline probe", engine=engine))
+    running = asyncio.create_task(loop.arun("deadline probe"))
     await asyncio.wait_for(requested.wait(), 5)
     await asyncio.sleep(approval_delay)
     gateway.respond("probe", PermissionResponse(action=PermissionAction.ALLOW))

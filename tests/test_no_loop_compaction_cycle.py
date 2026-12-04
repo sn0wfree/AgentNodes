@@ -48,7 +48,8 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
         ("compact.loop_compaction", "loop.core"),
         ("loop.core", "compact.loop_compaction"),
         ("compact.core", "compact.loop_compaction"),
-        ("compact.loop_compaction", "loop.lifecycle"),
+        # 阶段 2 批 2 删掉了 ``loop.lifecycle``（薄转发壳，方法已搬进
+        # ``core.py`` 的 AgentLoop 本体）→ 该组合不再存在，参数随之删除。
     ],
 )
 def test_import_order_does_not_matter(first: str, second: str) -> None:

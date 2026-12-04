@@ -115,14 +115,3 @@ def test_skeleton_no_progress_reject_event_sequence(tmp_path: Path):
 
 
 # ── legacy 对照值（遗产网形态：D8；U6 时随 legacy 删）──
-
-
-def test_legacy_no_progress_reject_event_sequence(tmp_path: Path):
-    events, r = _collect(tmp_path, engine="legacy")
-    assert r.finished_reason == "approval_timeout_rejected", (
-        f"前提失败：finished={r.finished_reason}"
-    )
-    for kind in ("loop_end", "assistant_message", "iter_end"):
-        assert events.count(kind) == 1, (
-            f"legacy {kind} = {events.count(kind)}：{events}"
-        )

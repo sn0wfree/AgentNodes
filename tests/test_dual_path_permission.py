@@ -18,8 +18,13 @@
 走 ``loop.registry.execute()``（内部 ``enforce_permission_sync``），
 和生产路径 ``_execute_tool_call_core`` 不是同一条。本文件补上这个缺口。
 
-设计：真跑 ``_run_loop_core``（两种 async_mode），用 mock LLM 发一次
+设计：真跑**统一引擎**（``arun`` 异步入口 / ``run`` 同步入口——两条**公开入口**
+不是两条引擎；legacy 循环体已于阶段 2 批 3 退役），用 mock LLM 发一次
 工具调用，然后断言工具**没有真正执行**。
+
+（文件名里的 "dual_path" 是历史名：当年对照的是 legacy 与统一引擎两条路径；
+legacy 退役后，本文件对照的是**同步入口与异步入口**——原始缺陷「sync 路径
+绕过权限闸」仍需被守住。）
 """
 from __future__ import annotations
 
@@ -102,13 +107,13 @@ def _build(ws, responses, *, mode=None, rules=None):
 
 
 def _run_engine(loop, *, async_mode):
+    """跑一次真实运行：``async_mode=True`` 走异步入口，否则走同步入口。
+
+    （两者都是**统一引擎**——legacy 循环体已于阶段 2 批 3 退役。）
+    """
     if async_mode:
-        return asyncio.run(
-            loop._run_loop_core("t", None, None, async_mode=True)
-        )
-    return _run_coro_in_sync(
-        loop._run_loop_core("t", None, None, async_mode=False)
-    )
+        return asyncio.run(loop.arun("t"))
+    return loop.run("t")
 
 
 def _tool_output(result):

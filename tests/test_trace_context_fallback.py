@@ -121,10 +121,3 @@ def test_run_sync_path_also_sets_trace_id(tmp_path: Path):
     loop._on_event = _spy
     loop.run("测试")
     assert seen.get("trace_id") is not None, "sync 路径未设置 trace_id"
-
-
-def test_legacy_path_still_gets_trace_id(tmp_path: Path):
-    """legacy 路径（arun(engine='legacy')）也覆盖——兜底在入口，两条路径共用。"""
-    loop = _make_loop(tmp_path)
-    seen = _run_and_capture(loop, engine="legacy")
-    assert seen.get("trace_id") is not None, "legacy 路径未设置 trace_id"

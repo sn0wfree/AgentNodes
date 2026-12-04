@@ -86,15 +86,12 @@ async def main():
             finish_reason=r.get("finish_reason", "stop"),
         ))
 
-    async def _run_both():
-        legacy = _build(ws, list(parsed), extra)
-        lr = await legacy.arun("测试任务", engine="legacy")
+    async def _run_one():
         skel = _build(ws, list(parsed), extra)
-        sr = await skel.arun("测试任务", engine="skeleton")
-        return lr, sr
+        return await skel.arun("测试任务")
 
-    lr, sr = await asyncio.wait_for(_run_both(), timeout=30)
-    for r in (lr, sr):
+    sr = await asyncio.wait_for(_run_one(), timeout=30)
+    for r in (sr,):
         print(json.dumps({
             "answer": r.answer,
             "stop_reason": r.stop_reason,
@@ -108,8 +105,8 @@ asyncio.run(main())
 '''.replace("{root}", str(ROOT))
 
 
-def _run_scenario(responses: list, name: str, extra: dict | None = None) -> tuple[dict, dict]:
-    """Run both engines in a subprocess, parse two JSON lines."""
+def _run_scenario(responses: list, name: str, extra: dict | None = None) -> dict:
+    """跑统一引擎（子进程），解析一行 JSON。"""
     payload = json.dumps(responses)
     extra_payload = json.dumps(extra or {})
     r = subprocess.run(
@@ -128,11 +125,9 @@ def _run_scenario(responses: list, name: str, extra: dict | None = None) -> tupl
         line for line in r.stdout.strip().splitlines()
         if line.startswith("{")
     ]
-    if len(lines) != 2:
-        pytest.fail(f"{name}: expected 2 JSON lines, got {len(lines)}:\n{r.stdout}")
-    legacy = json.loads(lines[0])
-    skeleton = json.loads(lines[1])
-    return legacy, skeleton
+    if len(lines) != 1:
+        pytest.fail(f"{name}: expected 1 JSON line, got {len(lines)}:\n{r.stdout}")
+    return json.loads(lines[0])
 
 
 class TestEquivalence:
@@ -157,15 +152,29 @@ class TestEquivalence:
             {"content": "第二轮答案", "tool_calls": [], "finish_reason": "stop"},
         ], None),
     ])
-    def test_engines_agree(self, scenario, responses, extra):
-        legacy, skeleton = _run_scenario(responses, scenario, extra)
-        # stop_reason 措辞允许不同（skeleton 用 decider 语义标签如
-        # "final_text"，legacy 用 None/_handle_stop 的 reason）——
-        # 核心断言：answer / finished_reason / iterations / tool_calls 一致
-        for key in ("answer", "finished_reason", "iterations", "tool_calls_made", "success"):
-            assert legacy[key] == skeleton[key], (
-                f"{scenario}.{key}: legacy={legacy[key]!r} skeleton={skeleton[key]!r}"
-            )
+    def test_scenario_contract(self, scenario, responses, extra):
+        """统一引擎（唯一实现）在各场景下的**绝对行为契约**。
+
+        原对偶形式（``legacy == skeleton``）在 U6 删 legacy 后会变成
+        「自己跟自己比」——本文件自己的注释早已写明处置方式：**行为断言转为
+        对统一引擎的绝对值**（R-009 反对偶）。
+        """
+        skel = _run_scenario(responses, scenario, extra)
+
+        assert skel["answer"], f"{scenario}: 无终答 —— {skel}"
+        assert skel["success"] is True, f"{scenario}: 未成功收尾 —— {skel}"
+        assert skel["finished_reason"] == "stop", f"{scenario}: 终态不是 stop —— {skel}"
+        if scenario in ("tool_then_text", "tool_error"):
+            assert skel["tool_calls_made"] == 1, f"{scenario}: 工具轮数不对 —— {skel}"
+            assert skel["iterations"] >= 2, f"{scenario}: 轮数不对 —— {skel}"
+        else:
+            assert skel["tool_calls_made"] == 0, f"{scenario}: 不该有工具轮 —— {skel}"
+        if scenario == "budget_exhausted":
+            # 观测（不是期望）：``budget_max_seconds=0.0`` **不预判首轮**——
+            # 首轮模型给出文本答案即收尾（finished_reason="stop"）。
+            # 原对偶测试只断言「两引擎一致」，两者当时都是 stop。
+            # 预算闸作用于**下一轮**，故此处不期望 "budget" 终态。
+            assert skel["iterations"] == 1, f"{scenario}: 轮数不对 —— {skel}"
 
     def test_repetitive_tool_calls_converge(self):
         """重复 tool_call：**单引擎绝对值**断言（U1 转正，R-009 反对偶）。
@@ -185,22 +194,16 @@ class TestEquivalence:
             {"content": "", "tool_calls": [{"id": f"c{i}", "name": "list_history", "arguments": {}}], "finish_reason": "tool_calls"}
             for i in range(5)
         ]
-        legacy, skeleton = _run_scenario(responses, "repetitive")
-        # skeleton（统一后的唯一引擎）：收敛 + 精确语义
-        assert skeleton["iterations"] < 5, f"skeleton ran to max: {skeleton}"
+        skeleton = _run_scenario(responses, "repetitive")
+        # 统一引擎：收敛 + 精确语义
+        assert skeleton["iterations"] < 5, f"ran to max: {skeleton}"
         assert skeleton["finished_reason"] == "approval_timeout_rejected", (
-            f"skeleton 语义漂移: {skeleton}"
-        )
-        # legacy 对照值（遗产网形态：engine 显式钉住；两引擎经同一审批闸，
-        # 该字段应一致——若分叉，说明闸的行为改了，必须查）
-        assert legacy["finished_reason"] == skeleton["finished_reason"], (
-            f"approval gate 语义分叉: legacy={legacy['finished_reason']} "
-            f"skeleton={skeleton['finished_reason']}"
+            f"语义漂移: {skeleton}"
         )
 
     def test_skeleton_final_text(self):
         """骨架单独冒烟：纯文本 → answer 非空 + success（绝对值，不依赖 legacy）。"""
-        legacy, skeleton = _run_scenario(
+        skeleton = _run_scenario(
             [{"content": "答案", "tool_calls": [], "finish_reason": "stop"}],
             "smoke",
         )

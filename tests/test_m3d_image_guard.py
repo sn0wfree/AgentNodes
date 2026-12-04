@@ -1,5 +1,6 @@
 """Images must not be silently accepted while the vision path is incomplete."""
 
+import asyncio
 import base64
 from pathlib import Path
 from types import SimpleNamespace
@@ -317,8 +318,8 @@ def test_loop_preparation_builds_current_multimodal_message():
     }
 
 
-@pytest.mark.parametrize("engine", ["skeleton", "legacy"])
-def test_agent_loop_forwards_images_to_each_engine(monkeypatch, engine):
+def test_agent_loop_forwards_images_to_engine(monkeypatch):
+    """图片必须透传到引擎（统一引擎是唯一实现——legacy 已于阶段 2 批 3 退役）。"""
     image = "data:image/png;base64,iVBORw0KGgo="
     loop = AgentLoop(
         config=LLMConfig(api_key=""), registry=ToolRegistry(),
@@ -330,17 +331,26 @@ def test_agent_loop_forwards_images_to_each_engine(monkeypatch, engine):
         seen.append((task, images))
         return "done"
 
-    async def legacy(task, context, history, *, async_mode, images):
-        seen.append((task, images))
-        return "done"
-
     monkeypatch.setattr(loop, "_run_via_skeleton", skeleton)
-    monkeypatch.setattr(loop, "_run_loop_core", legacy)
-    coroutine = loop.arun("look", images=[image], engine=engine)
+    coroutine = loop.arun("look", images=[image])
     with pytest.raises(StopIteration) as done:
         coroutine.send(None)
     assert done.value.value == "done"
     assert seen == [("look", [image])]
+
+
+def test_agent_loop_rejects_retired_legacy_engine():
+    """``engine="legacy"`` 已退役 → **显式报错**（不是静默映射到统一引擎）。
+
+    回退链的两个环境变量仍在读取，但 legacy 值同样显式拒绝——理由与
+    ``core._LEGACY_RETIRED_MSG`` 一致：旧循环体已删除，没有任何可回退的目标。
+    """
+    loop = AgentLoop(
+        config=LLMConfig(api_key=""), registry=ToolRegistry(),
+        enable_goal_injection=False, enable_memory_injection=False, injectors=[],
+    )
+    with pytest.raises(ValueError, match="legacy"):
+        asyncio.run(loop.arun("t", engine="legacy"))
 
 
 def test_image_token_estimate_excludes_base64_length():

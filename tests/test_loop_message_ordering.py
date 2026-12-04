@@ -36,12 +36,24 @@ from agentnodes.kernel.agent.loop.core import AgentLoop
 
 
 def _validate_provider_sequence(messages):
-    """MiniMax 严格校验的最小形态：tool result 必须紧跟携带其
-    tool_call_id 的 assistant 轮——否则 provider 400。"""
+    """MiniMax 严格校验的最小形态：tool result 必须归属到携带其
+    tool_call_id 的 assistant 轮——否则 provider 400。
+
+    **归属轮 = 最近的一条非 tool 前驱**（跳过连续的 tool 消息）：
+    并行工具调用是「一条 assistant 带 N 个 tool_calls → N 条 tool 结果」，
+    第 2 条 tool 的前驱是 tool 消息而非 assistant——**这是合法序列**
+    （OpenAI 允许），旧写法（要求前一条必须是 assistant）会误判。
+
+    2026-12-04 阶段 2 批 4（方案 A）修正：生产侧守卫
+    ``core._message_sequence_error`` 与本 mock 用同一套规则。
+    """
     for i, m in enumerate(messages):
         if m.get("role") != "tool":
             continue
-        prev = messages[i - 1] if i else None
+        j = i - 1
+        while j >= 0 and messages[j].get("role") == "tool":
+            j -= 1
+        prev = messages[j] if j >= 0 else None
         assert prev is not None and prev.get("role") == "assistant", (
             "provider 400: tool result without preceding assistant turn; "
             f"roles={[x.get('role') for x in messages]}"
@@ -115,7 +127,7 @@ async def main():
             "provider_saw_sequences": mock.seen_sequences,
         }
 
-    for engine in ("legacy", "skeleton"):
+    for engine in ("skeleton",):
         out = await asyncio.wait_for(_run_one(engine), timeout=30)
         print(json.dumps({"engine": engine, **out}))
 
@@ -141,10 +153,8 @@ def _run_engine_scenario(responses: list, name: str) -> dict:
         line for line in r.stdout.strip().splitlines()
         if line.startswith("{")
     ]
-    assert len(lines) == 2, f"{name}: expected 2 JSON lines, got:\n{r.stdout}"
-    legacy = json.loads(lines[0])
-    skeleton = json.loads(lines[1])
-    return legacy, skeleton
+    assert len(lines) == 1, f"{name}: expected 1 JSON line, got:\n{r.stdout}"
+    return json.loads(lines[0])
 
 
 class TestProviderMessageOrdering:
@@ -160,13 +170,11 @@ class TestProviderMessageOrdering:
             ], "finish_reason": "tool_calls"},
             {"content": "工具跑完了", "tool_calls": [], "finish_reason": "stop"},
         ]
-        legacy, skeleton = _run_engine_scenario(responses, "tool_then_text")
+        skeleton = _run_engine_scenario(responses, "tool_then_text")
 
-        assert legacy["success"] is True and legacy["tool_calls_made"] == 1
         assert skeleton["success"] is True and skeleton["tool_calls_made"] == 1
         # provider 真的收到了 >=2 轮请求（第一轮收到 user，第二轮收到
         # user+assistant(tool_calls)+tool_result）——序列校验在 mock 内生效
-        assert legacy["provider_saw_sequences"] >= 2
         assert skeleton["provider_saw_sequences"] >= 2
 
     def test_pure_text_trivially_valid(self):
@@ -174,8 +182,8 @@ class TestProviderMessageOrdering:
         responses = [
             {"content": "最终答案", "tool_calls": [], "finish_reason": "stop"},
         ]
-        legacy, skeleton = _run_engine_scenario(responses, "pure_text")
-        assert legacy["success"] is True and skeleton["success"] is True
+        skeleton = _run_engine_scenario(responses, "pure_text")
+        assert skeleton["success"] is True
         assert skeleton["answer"] == "最终答案"
 
 

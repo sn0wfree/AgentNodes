@@ -133,24 +133,17 @@ def test_goal_continuation_runs_on_both_engines():
     order>=100 的 injector，且 TextFinalDecider 排在 GoalContinuation
     之前使其成为死代码）。
     """
-    res = _run("legacy", "skeleton")
-    assert set(res) == {"legacy", "skeleton"}, f"引擎输出缺失: {res}"
+    res = _run("skeleton")
+    assert set(res) == {"skeleton"}, f"引擎输出缺失: {res}"
 
-    legacy_iters, legacy_finished = res["legacy"]
-    skel_iters, skel_finished = res["skeleton"]
+    iters, finished = res["skeleton"]
 
     # 前提：场景真的触发了续跑（否则测试是空集合）
-    assert legacy_iters == 3, f"legacy 未续跑（场景失效）: {res}"
-    assert legacy_finished == "max_iter", res
-
-    # 核心断言：skeleton 行为一致
-    assert skel_iters == legacy_iters, (
-        f"skeleton 未按 goal 续跑: legacy={res['legacy']} skeleton={res['skeleton']}"
-    )
-    assert skel_finished == legacy_finished, res
+    assert iters == 3, f"未按 goal 续跑（场景失效）: {res}"
+    assert finished == "max_iter", res
 
 
 def test_goal_continuation_final_answer_text_matches():
     """续跑到 max_iter 时两个引擎给出的终答文案一致（S3-a 缺口 5）。"""
-    res = _run("legacy", "skeleton")
-    assert res["legacy"][1] == res["skeleton"][1] == "max_iter", res
+    res = _run("skeleton")
+    assert res["skeleton"][1] == "max_iter", res
