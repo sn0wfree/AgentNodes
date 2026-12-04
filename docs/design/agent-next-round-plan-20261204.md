@@ -187,8 +187,8 @@
 >
 > **本轮落地状态**：① 阶段 3 批 1′ = ✅ 已做（`6e8f622d`，映射表后迁至 `src/agentnodes/evals/toolset_aliases.py`，见 `99ef49ef`）· ② D2 = ✅ 已做（`65229a0d` / `077975bb`）· ③ D1 = ⏸ **暂缓**（等并行会话的测试迁移落地）· ④ G2+G3 = ✅ 已做（`3376de7c`，35 份归档 + 22 行映射表总览，断链增量 0）· 分片基线补条 = ✅ 已做。
 >
-> **⚠️ 留给并行会话的必做项（体量数字会被覆盖）**：本轮派生的层体量数字是 **L3 233 文件/54,240 行 · 合计 471 文件/101,355 行**（提交树口径，干净 worktree 实测 `check_framework_numbers` 全 [OK]）。
-> 并行会话**工作树**里那三份数字文件（`docs/design/framework-and-principles-v1.2.md`、`docs/框架与理念 · v1.2.html`、`docs/architecture-diagram.html`）仍是 **471 / 101,391**，且其 `src/` 在途改动会让实际值继续漂移 ⇒
+> **⚠️ 留给并行会话的必做项（体量数字会被覆盖）**：本轮派生的层体量数字是 **L3 233 文件/54,277 行 · 合计 471 文件/101,392 行**（当前 HEAD 口径，干净 worktree 实测 `check_framework_numbers` 全 [OK]）。
+> 并行会话**工作树**里那三份数字文件（`docs/design/framework-and-principles-v1.2.md`、`docs/框架与理念 · v1.2.html`、`docs/architecture-diagram.html`）仍是 **L3 233/54,270 · 合计 471/101,391**，且其 `src/` 在途改动会让实际值继续漂移 ⇒
 > **并行会话提交前必须重跑 `python scripts/arch/sync_architecture_diagram.py --write` 并同步 `framework-and-principles-v1.2.md` 与 `框架与理念 · v1.2.html` 的层体量表**，否则提交树会红在 `check_framework_numbers` 与 `test_framework_numbers_real_repo_consistent`。
 
 | 项 | 内容 |
