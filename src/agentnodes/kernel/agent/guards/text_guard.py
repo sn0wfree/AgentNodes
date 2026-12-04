@@ -1,6 +1,7 @@
 """续跑守卫（chat 通用）：判"回答是否像在提问" + 续跑上限。
 
-**归属（2026-11-13 下沉）**：本模块原在 ``kernel/workflow/orchestrate_guard.py``
+**归属（2026-11-13 下沉；2026-12-04 旧路径删除）**：本模块原在
+``kernel/workflow/orchestrate_guard.py``（该兼容壳已于 2026-12-04 删除）
 ——从 ``workflow`` 包 import 会触发 ``workflow/__init__`` → ``types`` → ``swarm``
 → ``runtimes`` → ``graph_engine.py`` 硬 import ``langgraph``（可选 extra），
 于是「只用一个正则函数」变成了「必须装 langgraph」。实测后果：按文档装

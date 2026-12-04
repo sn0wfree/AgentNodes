@@ -18,8 +18,9 @@
 
 **修法**：``types`` 的三个名字改为 **PEP 562 懒加载**（模块级 ``__getattr__``）
 ——包导入不再有副作用；只有真正取用 ``AgentCall`` / ``AgentStatus`` /
-``SwarmHook`` 时才触发那条链。纯文本工具等无重依赖的模块（如
-``orchestrate_guard``）从此可以安全地从包内 import。
+``SwarmHook`` 时才触发那条链。纯文本工具等无重依赖的模块（如原
+``orchestrate_guard`` 兼容壳——**已于 2026-12-04 删除**，实现见
+``kernel/agent/guards/text_guard.py``）从此可以安全地从包内 import。
 
 详见 ``docs/design/langgraph-implicit-dep-fix-20261113.md``。
 """

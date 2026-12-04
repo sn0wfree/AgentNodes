@@ -140,30 +140,11 @@ def test_import_does_not_load_heavy_framework_modules() -> None:
     assert "OK=True" in r.stdout, "功能失效——looks_like_question 行为变了"
 
 
-def test_legacy_path_import_is_also_light() -> None:
-    """旧路径（``kernel.workflow.orchestrate_guard``）同样零重依赖。
-
-    靠 ``workflow/__init__.py`` 的 PEP 562 懒加载实现——包导入不再有副作用。
-    """
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[1]
-    code = (
-        "import sys\n"
-        "import agentnodes.kernel.workflow.orchestrate_guard as g\n"
-        "heavy = [m for m in ('langgraph', 'langchain_core',\n"
-        "                     'agentnodes.kernel.swarm',\n"
-        "                     'agentnodes.kernel.runtimes') if m in sys.modules]\n"
-        "print('HEAVY=' + (','.join(heavy) if heavy else ''))\n"
-        "print('OK=' + str(g.looks_like_question('需要我继续吗')))\n"
-    )
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace",
-                       cwd=str(root), timeout=180)
-    assert r.returncode == 0, r.stderr[-800:]
-    assert "HEAVY=\n" in r.stdout, (
-        f"旧路径仍拉起重依赖: {r.stdout!r}（workflow/__init__ 的 types 懒加载失效）"
-    )
-    assert "OK=True" in r.stdout
+# **旧路径 ``kernel.workflow.orchestrate_guard`` 的 import 依赖已在本文件移除**：
+# 它是纯 re-export 兼容壳（实现早已下沉到 ``kernel/agent/guards/text_guard.py``），
+# 随 R-015 四项核验后删除该文件（删除是独立 commit）。
+# 本文件现在只从 ``kernel.agent.guards.text_guard`` import —— 不依赖旧路径是否存在。
+#
+# 要守的不变式是**行为契约**（``looks_like_question`` / ``max_continues`` /
+# ``continue_instruction``），由本文件其余用例钉住；以及「import 不拉起重依赖」，
+# 由 :func:`test_import_does_not_load_heavy_framework_modules` 钉住。

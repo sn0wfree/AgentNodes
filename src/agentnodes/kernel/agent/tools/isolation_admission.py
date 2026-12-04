@@ -7,7 +7,7 @@
 消费者，保持 import 面稳定（第二轮复审候选 1+2 的深化；见 GLOSSARY.md
 的 IsolationAdmission 词条）。
 
-设计：docs/design/admission-module-extraction-r014-20261120.md
+设计：docs/archive/2026-11/r014/admission-module-extraction-r014-20261120.md
 """
 from __future__ import annotations
 

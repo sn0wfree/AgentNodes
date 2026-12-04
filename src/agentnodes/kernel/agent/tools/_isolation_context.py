@@ -10,7 +10,7 @@
   构造 impossibility 保证（方案 §2.3）；
 - 只投影 ToolContext 的纯数据字段，不碰源结构（``core.py`` 不动）。
 
-设计：docs/design/b23-context-crossing-r014-20261120.md（R-014 已批准 3a）。
+设计：docs/archive/2026-11/r014/b23-context-crossing-r014-20261120.md（R-014 已批准 3a）。
 本批零接线——只提供 codec + 契约测试，不改 isolation.py / worker 脚本 /
 普通工具调用路径。3b 才把发送/接收两侧接上。
 """

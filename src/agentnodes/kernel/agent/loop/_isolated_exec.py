@@ -13,7 +13,7 @@
 - POSIX 永不启用（``supported()==False`` 的 adapter）——即使开关打开
   也不决策隔离。
 
-设计：docs/design/b24-production-wiring-r014-20261120.md（R-014 已批准 4a）。
+设计：docs/archive/2026-11/r014/b24-production-wiring-r014-20261120.md（R-014 已批准 4a）。
 """
 from __future__ import annotations
 
