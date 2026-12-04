@@ -345,6 +345,44 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 | 2 | conftest 的 **11 个 autouse fixture** 是每 case 的固定底噪 | 量一次「空测试」的 fixture 成本，再决定是否合并/降级 | 本仓已知的顺序敏感性来源（`known-test-defects-20261104.md`），动它风险高于收益 |
 | 3 | 「按开销档位」这条轴目前只在**文档**里 | 考虑把 heavy/monster 做成机器可读清单（类似 `slow` 但更细） | 新造一套机制会和既有 lane 重复；先看 §7 刷新后的车道够不够用 |
 | 4 | CI 的 PR lane 用**同一份 shard 列表**跑全量与过滤版（成本模型不知道 `-m` 过滤） | PR lane 应在装箱前就排除车道文件（`pytest_shard.py` 已有 `--exclude`，但 CI 没用） | **优先级已下降**：新基线把 PR lane 的均衡度做到 max/mean **1.03**（旧模型 1.17），收益不大；而改 CI 矩阵属于工作流变更，需要单独批次 + 验证 |
+| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见下方「已知偶发项」 | 属**既有缺陷**，不属本批改动；修法要动 `tests/conftest.py` 与 user DB 路径，需要单独批次 |
+
+### 8.1 已知偶发项（2026-12-04 复核时实测到，非本批引入）
+
+**现象**：本地 `pytest tests -n 12 --dist loadgroup` 偶发红，全在
+`tests/test_security_hardening.py::TestSessionIDOR`，根异常
+`sqlite3.OperationalError: database is locked`。
+
+**机制**：
+
+- `tests/_home_sandbox.py:50` 的 `SANDBOX_HOME` 是**仓内一份**目录（不是每 worker 一份）；
+- `get_user_db()` 落到 `Path.home() / ".agentnodes"` ⇒ 12 个 worker 共写同一个 sqlite 文件；
+- `UserDB._lock` 是**进程内** `threading.Lock`（跨 worker 无效），且连接按进程缓存；
+- `tests/test_security_hardening.py:170` 另开裸 `sqlite3.connect(db._db_path)`，
+  **绕过** `UserDB._lock`，且未设 `busy_timeout`、无重试。
+
+**归属已排除**（干净 worktree 复跑，`PYTHONPATH` 指向该 worktree 的 src）：
+
+| 场景 | 结果 |
+|---|---|
+| 提交树 `a5de916e`，D 盘 worktree 连跑 2 次 | **1 红 1 绿**（红即上述 7 项 sqlite lock）|
+| 同上，但 worktree 放在 `%TEMP%`（真实主目录内） | 红 9 项——其中 `test_sandbox_home_is_outside_real_home` 是**沙箱位置**导致的无效红，另 8 项与上同源 |
+| 父提交 `87581d08` | **绿**（8992 passed）|
+| 父提交 + **仅**本批新增的测试文件 | **绿**（8995 passed）|
+| 本批新增测试是否触碰该库 | **否**（实测 `build_default_registry()` 在全新 home 下不创建任何文件；`get_user_db()` 只由 API 层调用）|
+
+⇒ **不是本批改动引入**，但它会让「本地并行全量偶发红」这一事实持续存在。
+
+**两条修法都要做**（只做①会漏②）：
+
+1. **每 worker 独立 user DB 路径**——照 `tests/conftest.py:29-34` 给 halt 文件做的那套
+   （按 `PYTEST_XDIST_WORKER` 区分每 worker 一份；串行运行该变量为空 ⇒ 行为不变）；
+2. **给裸连接补并发保护**——`test_security_hardening.py:170` 的裸连接需要
+   `busy_timeout` + 重试，或改走 `UserDB` 自己的连接与锁。
+
+**CI 不受影响**：CI 的 `unit` job **每 job 串行**跑 pytest（workflow 无 `-n`），
+且每个 job 是独立 checkout ⇒ 各 job 的沙箱互不共享 ⇒ 不会触发这个跨 worker 争用。
+
 
 ---
 
