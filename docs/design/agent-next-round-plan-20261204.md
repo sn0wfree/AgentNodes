@@ -173,6 +173,84 @@
 第 6 步  §3.3 shell 绕过测试集 → 补齐 R-019 式的「注入即红」
 ```
 
+### 5.1 每一步的可执行细节
+
+> 每步统一形态：**改什么 → 跑什么 → 什么算做完 → 提交边界**。
+> 「提交边界」是 R-020 的要求：涉及删除的步骤必须**主体与删除分两个 commit**。
+
+#### 第 0 步 · 裁决（无代码改动）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 不改代码。产出两件东西：① §3.5 四项的**书面裁决**（回填 `agent-stage3-tool-surface-plan` §9.4 的表格）；② 减法批次 4/5/6 的**提交级落地证据**（`git log --diff-filter=D -- 'src/agentnodes/apps/<域>'` 等），回填 `subtraction-roadmap-v2` §0 的过期基线（16,284 行/75 文件 → 11,860/51）|
+| 跑什么 | `git log --oneline --diff-filter=D -- 'src/agentnodes/apps/<域>'`；`scripts/dev/codebase_stats.py --json` |
+| 什么算做完 | §3.5 的 4 行各有明确选项与理由；减法路线的 4 个批次各有可点开的提交号 |
+| 提交边界 | 纯文档，1 个 commit（只动 `docs/design/` 下的规划文档）|
+
+#### 第 1 步 · D1 删除 `chat.py` 三处 DEPRECATED（≈301 行）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 删 `interfaces/api/routers/chat.py` 的 `_install_answer_persister` + `_persist_answer`（:478-526）与 `_install_chat_event_bridge` 及其 4 个闭包（:625-876）。**⚠️ 不动 `_send_via_gateway`（:527）**——它仍被 `send_async`/`send_sync` 调用 |
+| 跑什么 | 全量 `pytest tests -n 12 --dist loadgroup` → `scripts\batch_gate.cmd` → `python scripts/arch/sync_architecture_diagram.py --write` + `check_framework_numbers.py` |
+| 什么算做完 | 收集数不变（9,179 用例）；C901 少 2 处；`chat.py` 1219 → 约 918 行；门禁 ALL GREEN |
+| 提交边界 | **2 个 commit**：先迁剩余引用（若还有）+ 全量绿，再单独一个 commit 删主体。删除后**立即**重跑全量 + 门禁 |
+
+#### 第 2 步 · D2 删除 `orchestrate_guard.py` 兼容壳（30 行）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 删 `kernel/workflow/orchestrate_guard.py`（纯 re-export，实现已在 `kernel/agent/guards/text_guard.py`）。**先过 R-015 四项**：① 规范已定（`text_guard.py` 是唯一定义源）② 接线已完成（`service.py::_run_with_guard` 走新路径）③ 有绝对值断言的完整测试 ④ 审计/诊断能独立发现「还有人在依赖它」（本文件自带 docstring 即是诊断面） |
+| 跑什么 | 同第 1 步；另加 `grep -rn "orchestrate_guard" src tests scripts` 确认零入边（**含字符串引用**——`kernel/workflow/__init__.py` 与 `service.py:1419` 的注释里提到它）|
+| 什么算做完 | 零入边（含注释级引用已清理或已标注）；全量绿；门禁 ALL GREEN |
+| 提交边界 | 单独 1 个 commit（纯删除，30 行，风险低）|
+
+#### 第 3 步 · O1 拆剩余圈复杂度
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 第 1 步后 C901 应剩 2 处（`send_turn.py::_event_bridge` 35 · `loop/engine.py::run_stream` 24）。按「事件类型分派表」与「先拆 `_run_stream_iteration`」拆，**每个函数一个 commit** |
+| 跑什么 | 每改一处：定向用例 → 全量 → 门禁。`ruff check src --statistics` 确认 C901 计数下降；`complexity_anchor.json` **下调**（门禁只拦增长，见 `check_complexity_baseline.py`）|
+| 什么算做完 | C901 = 0；锚下调到 0；全量绿 |
+| 提交边界 | 逐函数分 commit（无删除，风险中等）|
+
+#### 第 4 步 · 阶段 4 现状盘点（**只出规划，不改代码**）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 新增 `docs/design/agent-stage4-plan-20261204.md`：① 按阶段 4 的三条退出条件（上下文三要素可测 / 记忆写入端 scope·时效·否定 / 召回有过滤与基线）逐条量当前达成度 ② 缺口 → 批次表 ③ 每批的退出条件 |
+| 跑什么 | `scripts/dev/codebase_stats.py`；`pytest --cov=agentnodes` 看上下文/记忆相关模块的未覆盖行；`grep` 现状盘点 |
+| 什么算做完 | 阶段 4 的**基线数字**与**批次表**都落纸；每条退出条件可判定 |
+| 提交边界 | 纯文档，1 个 commit |
+
+#### 第 5 步 · 参数共现分析（**只出数据，不改代码**）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 对 §3.2 的 12 个 ≥10 参数函数，跑**参数共现矩阵**（哪些参数总是一起传、哪些总是一起缺）→ 产出分组建议（不是直接改签名）|
+| 跑什么 | AST 扫 129 个构造点（src 6 + tests 123）统计参数共现；结果写成矩阵表 |
+| 什么算做完 | 12 个函数各有共现数据与「建议分组」；能据此判断哪些函数值得参数对象化、哪些不值得 |
+| 提交边界 | 纯文档，1 个 commit（**不改任何签名**——签名迁移是另一批，需单独批次）|
+
+#### 第 6 步 · shell 绕过测试集
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 先在 `tests/test_permission_real_shapes.py`（已有 13 条真实形态）补 §3.3 的 5 类绕过用例，**先让它们红**；再改 `kernel/permission/schema.py` / `shell_tools.py`（归一化命令结构 + 补规则）|
+| 跑什么 | 定向 `pytest tests/test_permission_real_shapes.py -q`；全量；门禁 |
+| 什么算做完 | 5 类绕过形态**先红后绿**（R-019 的注入法验证）；无 OS 沙箱的边界在文档里说清 |
+| 提交边界 | 2 个 commit：① 只加测试（红）② 改实现（绿）。**顺序不可颠倒** |
+
+### 5.2 一页纸：谁在等谁
+
+```
+裁决(0) ──┬─→ D1(1) ──→ O1(3)
+          ├─→ 阶段4盘点(4) ──→ 阶段4批次表（新的施工计划）
+          ├─→ 参数共现(5) ──→ 参数对象化批次（新计划）
+          └─→ shell绕过集(6)
+D2(2) ──→ O1(3) 的剩余部分
+```
+
 **并行窗口**：本轮**零 `src/` 改动**。并行会话正在改 `kernel/agent/loop/core.py`、
 `kernel/session/service.py`、`kernel/session/state/event_store.py`、
 `apps/goal/completion_strategy.py`、`evals/run_evals*.py` + 6 个测试 + 2 份框架文档

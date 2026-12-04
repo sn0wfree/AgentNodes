@@ -492,9 +492,97 @@ footer code{font-family:'JetBrains Mono',monospace;font-size:11.8px}
   </div>
 </section>
 
+<section>
+  <div class="h2-head">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14"/><path d="M2 19h20M9 9h7M9 13h7"/></svg>
+    <h2>文档治理：合并什么、归档什么、什么不能动</h2>
+  </div>
+  <p class="lede">
+    文档也按「删法」治理：<strong>合并</strong>同轮族、<strong>归档</strong>批次记录、
+    <strong>不动</strong>仍生效的契约与被引用的文件。归档 ≠ 删除——<code style="font-family:'JetBrains Mono',monospace;font-size:12.5px">docs/archive/</code> 已是既定做法（266 份）。
+  </p>
+
+  <div class="stats" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat"><div class="n">228<small>份</small></div><div class="k">design/ 全部被索引 · 孤儿 <strong>0</strong></div></div>
+    <div class="stat"><div class="n">22<small>份</small></div><div class="k">r014 同轮族 → 合并 1 + 归档 21</div></div>
+    <div class="stat"><div class="n">13<small>份</small></div><div class="k">批次编号族 → 归档</div></div>
+    <div class="stat"><div class="n">0<small>份</small></div><div class="k">因「自称过期」被归档 —— 全部误判</div></div>
+  </div>
+
+  <div class="lanes" style="margin-top:16px">
+    <div class="lane">
+      <h3>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M8 12h8"/></svg>
+        可合并 / 可归档
+      </h3>
+      <div class="sub">都要逐份核验后才能动</div>
+      <div class="item">
+        <div>
+          <div class="t">r014 同轮收敛族 <span class="mono">-r014-</span></div>
+          <div class="d">同一轮（11-20/21/24）的架构收敛，22 份各解一个子问题。合并 = 1 份<strong>总览（含子问题→落点→状态映射表）</strong> + 21 份迁 archive/</div>
+        </div>
+        <div class="sz">22 份</div>
+      </div>
+      <div class="item">
+        <div>
+          <div class="t">批次编号族 <span class="mono">batch3…batch13</span></div>
+          <div class="d">已完成的施工批次记录（减法路线的批次 4/5/6 证据就在其中）</div>
+        </div>
+        <div class="sz">13 份</div>
+      </div>
+      <div class="item">
+        <div>
+          <div class="t">根级无引用文档</div>
+          <div class="d"><span class="mono">structure.md</span>（已核零入边）· <span class="mono">loop-stepification-design-20261202.html</span> ⇒ 补索引或归档（需确认）</div>
+        </div>
+        <div class="sz">2 份</div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="lane">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>
+          不能动（已逐份反证）
+        </h3>
+        <div class="sub">看似可归档，实为误判</div>
+        <div class="item">
+          <div>
+            <div class="t">「6 份自称已被取代」</div>
+            <div class="d">命中的是正文局部表述（指<strong>文档内部某节</strong>或<strong>另一篇文档</strong>，或外部产品的选项名）</div>
+          </div>
+          <div class="ok">0 份可归档</div>
+        </div>
+        <div class="item">
+          <div>
+            <div class="t">「39 份自称已完成」</div>
+            <div class="d">含本仓自己的规划文档；其中阶段 3 计划、kernel 拆分设计含<strong>前瞻内容</strong> ⇒ 仍生效</div>
+          </div>
+          <div class="ok">关键词≠判定</div>
+        </div>
+        <div class="item">
+          <div>
+            <div class="t">被引用的根级 HTML</div>
+            <div class="d"><span class="mono">architecture-diagram.html</span>（README+INDEX+check_diagram.py）· <span class="mono">框架与理念 v1.2.html</span>（check_framework_numbers.py）</div>
+          </div>
+          <div class="no">11 份</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note" style="margin-top:14px">
+    <div class="t">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      治理分 5 批，每批一个 commit，删除永远是末位工序
+    </div>
+    <p><strong>G1</strong> INDEX 份数自述刷新（design 217→<strong>228</strong>（223 顶层 md + adr/ 3 + html 2，以 G1 当刻实测为准）· prompt-genome 8→20）→ <strong>G2</strong> r014 合并（先出映射表）→ <strong>G3</strong> 批次族归档 + 减法路线基线刷新 → <strong>G4</strong> 根级 2 份处置 → <strong>G5</strong> 归档后死链清理（建议加一条「INDEX 链接全可达」门禁）。<strong>本轮零文件移动</strong>，全部需维护者确认。</p>
+  </div>
+</section>
+
 <footer>
   全部数字为本机实测（Windows / Python 3.13 / 12 核 / <code>refactor/session-lifecycle-kernel</code>），口径与门禁一致。<br>
-  规划正文：<code>docs/design/agent-next-round-plan-20261204.md</code>　·　本文只规划，不施工。
+  规划正文：<code>docs/design/agent-next-round-plan-20261204.md</code>　·　文档治理：<code>docs/design/docs-governance-plan-20261204.md</code>　·　本文只规划，不施工。
 </footer>
 
 </div>

@@ -326,7 +326,8 @@
 | [`agent-loop-intrusion-map-20261203.md`](design/agent-loop-intrusion-map-20261203.md) | **侵入点清单**：loop 体内「环境 / 拐杖 / 已有归属」逐条判定（S1–S10）+ 阶段 2 的 P0–P4 排期 |
 | [`agent-stage2-execution-plan-20261204.md`](design/agent-stage2-execution-plan-20261204.md) | **阶段 2 执行计划（第一批「减法与收口」）**：对侵入点清单的源码级复核（5 处修正）+ 批 0–4 的改动清单 / 断言锚 / 验证清单 / 与并行会话的互斥窗口 |
 | [`agent-stage3-tool-surface-plan-20261204.md`](design/agent-stage3-tool-surface-plan-20261204.md) | **阶段 3 执行计划（工具面：检索 + 按需装载）**：基线实测（21 工具 / 每请求 2,449 tokens）+ 三种形态的 token 对照（阶段装载 40–60% / 工具卡+检索 28%）+ 用现成 eval 通道量「成功率不下降」 |
-| [`agent-next-round-plan-20261204.md`](design/agent-next-round-plan-20261204.md) | **全项目梳理与下一轮规划**：旧计划族 × 现状逐条对照（收官/在途/未启动/被取代）+ 需进一步分析清单（阶段 4-6 无计划、参数共现分析、shell 绕过集、减法批次证据）+ **优化/复用/删除三线**（删除候选逐个经核验：7 个零入边模块只有 1 个是真候选） |
+| [`agent-next-round-plan-20261204.md`](design/agent-next-round-plan-20261204.md) | **全项目梳理与下一轮规划**：旧计划族 × 现状逐条对照（收官/在途/未启动/被取代）+ 需进一步分析清单（阶段 4-6 无计划、参数共现分析、shell 绕过集、减法批次证据）+ **优化/复用/删除三线**（删除候选逐个经核验：7 个零入边模块只有 1 个是真候选）+ 每步可执行细节 |
+| [`docs-governance-plan-20261204.md`](design/docs-governance-plan-20261204.md) | **文档治理方案**（只规划）：各目录实测份数与 INDEX 自述的差异 + 可合并（r014 同轮族 22 份）/ 可归档（批次编号族 13 份）/ 已逐份反证**不能动**的三类 + G1–G5 执行批次 |
 | [`tool-surface-baseline-20261204.md`](design/tool-surface-baseline-20261204.md) | 工具面基线快照（数字）：21 工具 / 2,449 tokens 每请求 · 最贵工具榜 · 三形态对照 · tier-1 裁剪面现状（未配 harness 时不裁剪） |
 | [`project-structure-map-20261202.md`](design/project-structure-map-20261202.md) | 项目结构测绘（两套口径先说清：官方层归属按 `layer_matrix`） |
 | [`current-data-flow-20261202.md`](design/current-data-flow-20261202.md) | 现状数据流图（主干 + loop 内部 + 事实源与投影） |
