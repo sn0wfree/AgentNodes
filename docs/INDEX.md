@@ -332,6 +332,7 @@
 | [`preexisting-issues-fix-20261202.md`](design/preexisting-issues-fix-20261202.md) | 既有问题修复 E1–E11（前端 fixture 对齐、settings 声明缺口等） |
 | [`test-coverage-audit-and-plan-20261203.md`](design/test-coverage-audit-and-plan-20261203.md) | 覆盖率审计与补测规划（八档现状 + 低覆盖清单 + 命名盲区） |
 | [`test-round2-execution-plan-20261204.md`](design/test-round2-execution-plan-20261204.md) | 补测第二轮执行计划（P0-A 墙钟抗噪 → P1 五项）——与阶段 2 计划**共享文件范围**，两边须对齐 |
+| [`test-suite-analysis-20261204.md`](design/test-suite-analysis-20261204.md) | **全量测试套件分析与优化**（阶段 3 批 2）：套件画像 + 三轴归类 + 四类慢根因 + 4 处热点修复（−35s 串行）+ **分片成本模型重建**（599/599 全覆盖，CI 均衡度 max/mean 1.35 → 1.00） |
 
 #### I. 能力补齐 / 会话分叉 / UI 批次（2026-11-23 → 11-30）
 
