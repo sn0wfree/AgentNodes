@@ -181,6 +181,17 @@ numpy/pymupdf/playwright 的峰值远超单 worker 内存。
 **不许**的做法：把规则里的 `-n` 永久改小当"修复"。worker 数是环境参数，
 写死小值等于用慢档位掩盖环境问题（同 R-017 的反例）。
 
+#### 内循环加速：pytest-testmon（2026-12-04 落地）
+
+```bat
+:: 内循环（改完一处就跑）：只执行受影响用例；-p 双禁参数同样不可省
+C:\Users\1\AppData\Local\Programs\Python\Python313\python.exe -m pytest tests\test_xxx.py -q -p no:hypothesispytest -p no:hypothesis --testmon
+```
+
+- **testmon 与 xdist 不叠加**：内循环串行 `--testmon`；提交前仍按上面全量 `-n 12 --dist loadgroup`，两者不混用。
+- **baseline 先建**：首次/大重构后串行全量 `--testmon` 跑一次（≈11 分钟）；`.testmondata*` 已 gitignore。
+- **testmon 绿 ≠ 提交许可**：提交前三件套（R-007）不变，testmon 只做内循环反馈提速。
+
 ### 2.2 batch_gate（提交前）
 
 ```bat
