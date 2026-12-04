@@ -6,6 +6,7 @@ frontmatter 索引），用 tmp_path 即可完整覆盖。
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -182,3 +183,100 @@ def test_format_context_for_prompt(mem):
 
 def test_format_context_for_prompt_empty(mem):
     assert mem.format_context_for_prompt("动量") == ""
+
+
+# ── 三标签：scope / expires_at / negation ────────────────────
+
+# 固定时刻（不依赖"当前时间"）：2030-01-01T00:00:00Z 与 2001-09-09T01:46:40Z
+_FUTURE_EPOCH = 1893456000.0
+_PAST_EPOCH = 1000000000.0
+
+
+def _write_entry_file(mem, filename, frontmatter, body="条目正文。"):
+    """写入一个 frontmatter 完全确定的记忆文件。"""
+    path = mem._dir / filename
+    path.write_text(f"---\n{frontmatter}---\n{body}\n", encoding="utf-8")
+    return path
+
+
+def test_add_writes_three_labels_and_reads_back(mem):
+    mem.add("labeled_note", "带标签的条目。", scope="project-x", expires_at=_FUTURE_EPOCH, negation=True)
+    entry = mem.list_entries()[0]
+    assert entry.scope == "project-x"
+    assert entry.expires_at == _FUTURE_EPOCH
+    assert entry.negation is True
+
+
+def test_add_writes_label_lines_into_file(mem):
+    path = mem.add("labeled_note", "带标签的条目。", scope="project-x", expires_at=_FUTURE_EPOCH, negation=True)
+    text = path.read_text(encoding="utf-8")
+    assert "scope: project-x" in text
+    assert "expires_at: 1893456000.0" in text
+    assert "negation: true" in text
+
+
+def test_default_labels_are_empty(mem):
+    mem.add("plain_note", "普通条目。")
+    entry = mem.list_entries()[0]
+    assert entry.scope == ""
+    assert entry.expires_at is None
+    assert entry.negation is False
+
+
+def test_legacy_entry_reads_with_default_labels(mem):
+    """旧条目（没有三字段）→ 缺省值，且旧字段一字不变。"""
+    _write_entry_file(mem, "legacy.md", "name: legacy\ntype: user\n")
+    entry = mem.list_entries()[0]
+    assert entry.scope == ""
+    assert entry.expires_at is None
+    assert entry.negation is False
+    assert entry.title == "legacy"
+    assert entry.memory_type == "user"
+
+
+def test_known_frontmatter_reads_back_verbatim(mem):
+    """构造已知 frontmatter → 三个字段逐字相等。"""
+    _write_entry_file(
+        mem,
+        "known.md",
+        "name: known\nscope: project-x\nexpires_at: 1893456000\nnegation: true\n",
+    )
+    entry = mem.list_entries()[0]
+    assert entry.scope == "project-x"
+    assert entry.expires_at == 1893456000.0
+    assert entry.negation is True
+
+
+def test_epoch_expires_at_parsed(mem):
+    _write_entry_file(mem, "expiring.md", "name: expiring\nexpires_at: 1893456000\n")
+    assert mem.list_entries()[0].expires_at == 1893456000.0
+
+
+def test_iso8601_expires_at_parsed(mem):
+    _write_entry_file(
+        mem,
+        "expiring.md",
+        "name: expiring\nexpires_at: 2030-01-01T00:00:00+00:00\n",
+    )
+    assert mem.list_entries()[0].expires_at == 1893456000.0
+
+
+def test_past_expiry_kept_verbatim(mem):
+    """已过期的条目照原样读出（过期过滤属召回侧，不在本批）。"""
+    _write_entry_file(mem, "stale.md", "name: stale\nexpires_at: 1000000000\n")
+    assert mem.list_entries()[0].expires_at == _PAST_EPOCH
+
+
+def test_invalid_expires_at_reads_as_no_expiry_and_warns(mem, caplog):
+    """坏值不静默吞掉：读成"永不过期"，并留下告警。"""
+    _write_entry_file(mem, "broken.md", "name: broken\nexpires_at: 不是时间\n")
+    with caplog.at_level(logging.WARNING):
+        entry = mem.list_entries()[0]
+    assert entry.expires_at is None
+    assert any("expires_at" in r.getMessage() for r in caplog.records)
+
+
+def test_add_rejects_invalid_expires_at(mem):
+    """写入端对坏值直接报错，不写坏标签。"""
+    with pytest.raises(ValueError):
+        mem.add("bad_note", "坏条目。", expires_at="不是时间")

@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -57,6 +59,9 @@ class MemoryEntry:
         memory_type: Category (user/feedback/project/reference).
         body: Body text content.
         modified_at: File modification timestamp.
+        scope: Free-form applicability label; empty means global.
+        expires_at: Expiry instant in epoch seconds; None never expires.
+        negation: True when the entry states a negative constraint.
     """
 
     path: Path
@@ -65,6 +70,9 @@ class MemoryEntry:
     memory_type: str
     body: str
     modified_at: float
+    scope: str = ""
+    expires_at: Optional[float] = None
+    negation: bool = False
 
 
 def _tokenize(text: str) -> set[str]:
@@ -140,6 +148,155 @@ def _coerce_str(value: object, default: str = "") -> str:
     return str(value)
 
 
+def _strip_quotes(value: str) -> str:
+    """Remove one layer of matching surrounding quotes.
+
+    The frontmatter parser keeps quotes verbatim (``scope: "abc"`` yields
+    ``'"abc"'``); both spellings are unwrapped here so they mean the same.
+
+    Args:
+        value: Raw string value.
+
+    Returns:
+        The value without its surrounding quotes.
+    """
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
+
+
+def _parse_bool(value: object) -> Optional[bool]:
+    """Interpret a value as a boolean.
+
+    Recognizes real booleans, the strings ``"true"``/``"false"`` (case
+    insensitive, optionally quoted) and the numbers ``1``/``0``.
+
+    Args:
+        value: Value to interpret.
+
+    Returns:
+        The boolean value, or None when the value carries no recognizable
+        boolean.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        if value == 1:
+            return True
+        if value == 0:
+            return False
+        return None
+    if isinstance(value, str):
+        text = _strip_quotes(value.strip()).lower()
+        if text == "true":
+            return True
+        if text == "false":
+            return False
+    return None
+
+
+def _parse_expires_at(value: object) -> Optional[float]:
+    """Interpret a value as an expiry instant, expressed in epoch seconds.
+
+    Accepted spellings:
+
+    - epoch seconds, as a number (``1893456000``) or a numeric string;
+    - ISO-8601 timestamp (``2030-01-01T00:00:00``, ``2030-01-01T00:00:00Z``,
+      ``2030-01-01T00:00:00+08:00``) — a timestamp without a timezone is
+      read as UTC.
+
+    Args:
+        value: Value to interpret.
+
+    Returns:
+        Epoch seconds, or None when the value is empty (never expires).
+
+    Raises:
+        ValueError: If the value is present but cannot be read as an instant.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"booleans are not timestamps: {value!r}")
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        raise ValueError(f"unsupported timestamp type: {type(value).__name__}")
+
+    text = _strip_quotes(value.strip())
+    if not text:
+        return None
+
+    try:
+        seconds = float(text)
+    except ValueError:
+        pass
+    else:
+        if not math.isfinite(seconds):
+            raise ValueError(f"not a finite timestamp: {value!r}")
+        return seconds
+
+    iso_text = f"{text[:-1]}+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        moment = datetime.fromisoformat(iso_text)
+    except ValueError as exc:
+        raise ValueError(f"not an epoch-second or ISO-8601 timestamp: {value!r}") from exc
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.timestamp()
+
+
+def _read_scope(value: object) -> str:
+    """Read the ``scope`` label of an entry (free-form string).
+
+    Args:
+        value: Raw frontmatter value.
+
+    Returns:
+        The scope label; an empty string means the entry is global.
+    """
+    return _strip_quotes(_coerce_str(value).strip())
+
+
+def _read_expires_at(value: object, source: str) -> Optional[float]:
+    """Read the expiry instant of an entry, tolerating a broken file.
+
+    A file whose ``expires_at`` cannot be interpreted is reported and read
+    as "never expires": one malformed entry must not break reading the
+    whole memory directory.
+
+    Args:
+        value: Raw frontmatter value.
+        source: Where the value came from (file name), for the warning.
+
+    Returns:
+        Epoch seconds, or None when the entry never expires.
+    """
+    try:
+        return _parse_expires_at(value)
+    except ValueError as exc:
+        logger.warning("Ignoring invalid expires_at in %s: %s", source, exc)
+        return None
+
+
+def _read_negation(value: object, source: str) -> bool:
+    """Read the negation flag of an entry, tolerating a broken file.
+
+    Args:
+        value: Raw frontmatter value.
+        source: Where the value came from (file name), for the warning.
+
+    Returns:
+        True when the entry states a negative constraint.
+    """
+    parsed = _parse_bool(value)
+    if parsed is None:
+        if value not in (None, ""):
+            logger.warning("Ignoring unrecognized negation in %s: %r", source, value)
+        return False
+    return parsed
+
+
 class PersistentMemory:
     """File-based persistent memory that survives across sessions.
 
@@ -201,6 +358,9 @@ class PersistentMemory:
                 memory_type=_coerce_str(meta.get("type"), default="project"),
                 body=body[:MAX_ENTRY_CHARS],
                 modified_at=path.stat().st_mtime,
+                scope=_read_scope(meta.get("scope")),
+                expires_at=_read_expires_at(meta.get("expires_at"), path.name),
+                negation=_read_negation(meta.get("negation"), path.name),
             ))
         return entries
 
@@ -358,7 +518,8 @@ class PersistentMemory:
         return "\n".join(lines)
 
     def add(self, name: str, content: str, memory_type: str = "project",
-            description: str = "") -> Path:
+            description: str = "", scope: str = "",
+            expires_at: Optional[float] = None, negation: bool = False) -> Path:
         """Save a new memory entry and update the index.
 
         Args:
@@ -369,12 +530,21 @@ class PersistentMemory:
                 ``MAX_ENTRY_CHARS`` with a visible marker.
             memory_type: One of user/feedback/project/reference.
             description: One-line description for retrieval scoring.
+            scope: Free-form applicability label; an empty scope means the
+                entry is global (visible to every query).
+            expires_at: Expiry instant in epoch seconds (UTC). None means
+                the entry never expires. ISO-8601 strings are accepted and
+                normalized to epoch seconds.
+            negation: True when the entry states a negative constraint
+                ("do not do this"). This batch only carries the flag — the
+                recall side does not prioritize negative entries yet.
 
         Returns:
             Path to the created memory file.
 
         Raises:
-            ValueError: If `name` is empty or whitespace-only.
+            ValueError: If `name` is empty or whitespace-only, or if
+                `expires_at` / `negation` cannot be interpreted.
         """
         # Reject empty / whitespace-only names so they cannot all collapse
         # to the same `{type}_.md` filename and silently overwrite each
@@ -411,16 +581,39 @@ class PersistentMemory:
 
         safe_name = stripped_name.replace("\n", " ").replace("\r", " ")
         safe_desc = (description or stripped_name).replace("\n", " ").replace("\r", " ")
+        safe_scope = _strip_quotes(str(scope).strip()).replace("\n", " ").replace("\r", " ")
+
+        # Labels are validated before they reach the file: an unusable value
+        # is a caller bug and must not be written as a broken label.
+        try:
+            expires_seconds = _parse_expires_at(expires_at)
+        except ValueError as exc:
+            raise ValueError(f"invalid expires_at: {exc}") from None
+        if negation is None:
+            negation_flag = False
+        else:
+            negation_flag = _parse_bool(negation)
+            if negation_flag is None:
+                raise ValueError(f"invalid negation value: {negation!r} (expected true/false)")
 
         # Strip control bytes (#108) before truncation (#109) so the marker
         # is computed against the user-visible content length.
         clean_content = _truncate_body(_sanitize_body(content))
 
+        expires_text = "" if expires_seconds is None else repr(expires_seconds)
+        scope_line = f"scope: {safe_scope}".rstrip()
+        expires_line = f"expires_at: {expires_text}".rstrip()
+        negation_line = f"negation: {'true' if negation_flag else 'false'}"
         frontmatter = (
-            f"---\nname: {safe_name}\n"
+            "---\n"
+            f"name: {safe_name}\n"
             f"description: {safe_desc}\n"
             f"type: {memory_type}\n"
-            f"hash: {content_hash}\n---\n\n"
+            f"hash: {content_hash}\n"
+            f"{scope_line}\n"
+            f"{expires_line}\n"
+            f"{negation_line}\n"
+            "---\n\n"
             f"[hash:{content_hash}]\n"
             f"{clean_content}"
         )

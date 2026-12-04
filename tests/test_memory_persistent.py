@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -338,3 +339,219 @@ class TestCustomDir:
         mem = PersistentMemory()
         # Should use default MEMORY_BASE
         assert mem is not None
+
+
+# ============================================================
+# Memory entry labels — scope / expires_at / negation
+# ============================================================
+
+# Fixed instants, never relative to "now": 2030-01-01T00:00:00Z and
+# 2001-09-09T01:46:40Z. A label test must not depend on the date.
+FUTURE_EPOCH = 1893456000.0
+PAST_EPOCH = 1000000000.0
+
+
+def _write_entry(mem_dir, filename, frontmatter, body="body text"):
+    """Write a memory file with a literal frontmatter block."""
+    path = mem_dir / filename
+    path.write_text(f"---\n{frontmatter}---\n{body}\n", encoding="utf-8")
+    return path
+
+
+class TestScopeLabel:
+    def test_scope_written_to_file(self, mem):
+        path = mem.add("labeled", "labeled content", scope="project-x")
+        assert "scope: project-x" in path.read_text(encoding="utf-8")
+
+    def test_scope_read_back(self, mem):
+        mem.add("labeled", "labeled content", scope="project-x")
+        entries = mem.list_entries()
+        assert len(entries) == 1
+        assert entries[0].scope == "project-x"
+
+    def test_scope_default_is_empty(self, mem):
+        mem.add("plain", "plain content")
+        assert mem.list_entries()[0].scope == ""
+
+    def test_scope_parsed_from_file(self, mem, mem_dir):
+        _write_entry(mem_dir, "project_x.md", "name: project_x\nscope: project-x\n")
+        assert mem.list_entries()[0].scope == "project-x"
+
+    def test_quoted_scope_is_unwrapped(self, mem, mem_dir):
+        _write_entry(mem_dir, "project_x.md", 'name: project_x\nscope: "project-x"\n')
+        assert mem.list_entries()[0].scope == "project-x"
+
+    def test_missing_scope_field_reads_as_empty(self, mem, mem_dir):
+        _write_entry(mem_dir, "legacy.md", "name: legacy\ntype: user\n")
+        assert mem.list_entries()[0].scope == ""
+
+
+class TestExpiresAtLabel:
+    def test_epoch_seconds_written_and_read_back(self, mem):
+        mem.add("labeled", "labeled content", expires_at=FUTURE_EPOCH)
+        assert mem.list_entries()[0].expires_at == FUTURE_EPOCH
+
+    def test_epoch_seconds_written_to_file(self, mem):
+        path = mem.add("labeled", "labeled content", expires_at=FUTURE_EPOCH)
+        assert "expires_at: 1893456000.0" in path.read_text(encoding="utf-8")
+
+    def test_epoch_seconds_parsed_from_file(self, mem, mem_dir):
+        _write_entry(mem_dir, "expiring.md", "name: expiring\nexpires_at: 1893456000\n")
+        assert mem.list_entries()[0].expires_at == 1893456000.0
+
+    def test_float_epoch_seconds_parsed_from_file(self, mem, mem_dir):
+        _write_entry(mem_dir, "expiring.md", "name: expiring\nexpires_at: 1893456000.5\n")
+        assert mem.list_entries()[0].expires_at == 1893456000.5
+
+    def test_iso8601_with_offset_parsed_from_file(self, mem, mem_dir):
+        _write_entry(
+            mem_dir,
+            "expiring.md",
+            "name: expiring\nexpires_at: 2030-01-01T00:00:00+00:00\n",
+        )
+        assert mem.list_entries()[0].expires_at == 1893456000.0
+
+    def test_iso8601_with_z_suffix_parsed_from_file(self, mem, mem_dir):
+        _write_entry(
+            mem_dir,
+            "expiring.md",
+            "name: expiring\nexpires_at: 2030-01-01T00:00:00Z\n",
+        )
+        assert mem.list_entries()[0].expires_at == 1893456000.0
+
+    def test_iso8601_without_timezone_read_as_utc(self, mem, mem_dir):
+        _write_entry(
+            mem_dir,
+            "expiring.md",
+            "name: expiring\nexpires_at: 2030-01-01T00:00:00\n",
+        )
+        assert mem.list_entries()[0].expires_at == 1893456000.0
+
+    def test_past_expiry_is_kept_verbatim(self, mem, mem_dir):
+        _write_entry(mem_dir, "stale.md", "name: stale\nexpires_at: 1000000000\n")
+        assert mem.list_entries()[0].expires_at == PAST_EPOCH
+
+    def test_missing_expires_at_reads_as_none(self, mem):
+        mem.add("plain", "plain content")
+        assert mem.list_entries()[0].expires_at is None
+
+    def test_invalid_expires_at_reads_as_no_expiry_and_warns(self, mem, mem_dir, caplog):
+        _write_entry(mem_dir, "broken.md", "name: broken\nexpires_at: not-a-timestamp\n")
+        with caplog.at_level(logging.WARNING):
+            entry = mem.list_entries()[0]
+        assert entry.expires_at is None
+        assert any("expires_at" in record.getMessage() for record in caplog.records)
+
+    def test_add_rejects_invalid_expires_at(self, mem):
+        with pytest.raises(ValueError):
+            mem.add("bad", "bad content", expires_at="not-a-timestamp")
+
+    def test_add_accepts_iso8601_expires_at_and_normalizes_it(self, mem):
+        path = mem.add("labeled", "labeled content", expires_at="2030-01-01T00:00:00+00:00")
+        assert "expires_at: 1893456000.0" in path.read_text(encoding="utf-8")
+        assert mem.list_entries()[0].expires_at == FUTURE_EPOCH
+
+    def test_add_accepts_string_negation(self, mem):
+        mem.add("negative", "negative content", negation="true")
+        assert mem.list_entries()[0].negation is True
+
+
+class TestNegationLabel:
+    def test_negation_true_written_and_read_back(self, mem):
+        mem.add("negative", "negative content", negation=True)
+        assert mem.list_entries()[0].negation is True
+
+    def test_negation_true_written_to_file(self, mem):
+        path = mem.add("negative", "negative content", negation=True)
+        assert "negation: true" in path.read_text(encoding="utf-8")
+
+    def test_negation_false_written_to_file(self, mem):
+        path = mem.add("plain", "plain content")
+        assert "negation: false" in path.read_text(encoding="utf-8")
+
+    def test_negation_default_is_false(self, mem):
+        mem.add("plain", "plain content")
+        assert mem.list_entries()[0].negation is False
+
+    def test_negation_parsed_from_file(self, mem, mem_dir):
+        _write_entry(mem_dir, "negative.md", "name: negative\nnegation: true\n")
+        assert mem.list_entries()[0].negation is True
+
+    def test_unrecognized_negation_reads_as_false_and_warns(self, mem, mem_dir, caplog):
+        _write_entry(mem_dir, "broken.md", "name: broken\nnegation: maybe\n")
+        with caplog.at_level(logging.WARNING):
+            entry = mem.list_entries()[0]
+        assert entry.negation is False
+        assert any("negation" in record.getMessage() for record in caplog.records)
+
+    def test_add_rejects_invalid_negation(self, mem):
+        with pytest.raises(ValueError):
+            mem.add("bad", "bad content", negation="perhaps")
+
+
+class TestLabelRoundTrip:
+    def test_known_frontmatter_reads_back_verbatim(self, mem, mem_dir):
+        _write_entry(
+            mem_dir,
+            "known.md",
+            "name: known\nscope: project-x\nexpires_at: 1893456000\nnegation: true\n",
+        )
+        entry = mem.list_entries()[0]
+        assert entry.scope == "project-x"
+        assert entry.expires_at == 1893456000.0
+        assert entry.negation is True
+
+    def test_all_three_labels_round_trip_through_add(self, mem):
+        mem.add(
+            "fully_labeled",
+            "labeled content",
+            scope="project-x",
+            expires_at=FUTURE_EPOCH,
+            negation=True,
+        )
+        entry = mem.list_entries()[0]
+        assert entry.scope == "project-x"
+        assert entry.expires_at == FUTURE_EPOCH
+        assert entry.negation is True
+
+
+class TestLegacyEntryCompatibility:
+    def test_legacy_entry_has_default_labels(self, mem, mem_dir):
+        _write_entry(
+            mem_dir,
+            "legacy.md",
+            "name: legacy\ndescription: old entry\ntype: user\n",
+            body="legacy body",
+        )
+        entries = mem.list_entries()
+        assert len(entries) == 1
+        entry = entries[0]
+        assert entry.scope == ""
+        assert entry.expires_at is None
+        assert entry.negation is False
+
+    def test_legacy_entry_content_is_unchanged(self, mem, mem_dir):
+        _write_entry(
+            mem_dir,
+            "legacy.md",
+            "name: legacy\ndescription: old entry\ntype: user\n",
+            body="legacy body",
+        )
+        entry = mem.list_entries()[0]
+        assert entry.title == "legacy"
+        assert entry.description == "old entry"
+        assert entry.memory_type == "user"
+        assert entry.body == "legacy body"
+
+    def test_entry_constructor_defaults(self):
+        e = MemoryEntry(
+            path=Path("/tmp/x.md"),
+            title="t",
+            description="d",
+            memory_type="user",
+            body="b",
+            modified_at=0.0,
+        )
+        assert e.scope == ""
+        assert e.expires_at is None
+        assert e.negation is False
