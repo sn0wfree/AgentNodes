@@ -31,7 +31,7 @@
 
 | 项 | 实测 |
 |---|---|
-| 测试 | 599 文件 / 9,179 用例（8,992 passed + 185 skipped + 2 xfailed）|
+| 测试 | 600 文件 / 9,185 用例（`--collect-only` 实测，`455afd63` 口径；8,995 passed + 188 skipped + 2 xfailed）|
 | 全量墙钟 | 串行 460.4s（重建后的基线）；本地 `-n 12` 约 120s |
 | 工具面 | **21 个工具 / 2,449 tokens**（本机口径；干净环境 20 个 —— 见 §3.4）|
 
@@ -193,7 +193,7 @@
 |---|---|
 | 改什么 | 删 `interfaces/api/routers/chat.py` 的 `_install_answer_persister` + `_persist_answer`（:478-526）与 `_install_chat_event_bridge` 及其 4 个闭包（:625-876）。**⚠️ 不动 `_send_via_gateway`（:527）**——它仍被 `send_async`/`send_sync` 调用 |
 | 跑什么 | 全量 `pytest tests -n 12 --dist loadgroup` → `scripts\batch_gate.cmd` → `python scripts/arch/sync_architecture_diagram.py --write` + `check_framework_numbers.py` |
-| 什么算做完 | 收集数不变（9,179 用例）；C901 少 2 处；`chat.py` 1219 → 约 918 行；门禁 ALL GREEN |
+| 什么算做完 | **collected nodeid 集合零增零减**（与 D1 前**同一 commit** 的基线做 nodeid 差分，不用绝对数——当日增删测试文件会让总数漂移，实测 9,179→9,185 全部来自新增文件/用例，零删除）；C901 少 2 处；`chat.py` 1219 → 约 918 行；门禁 ALL GREEN |
 | 提交边界 | **2 个 commit**：先迁剩余引用（若还有）+ 全量绿，再单独一个 commit 删主体。删除后**立即**重跑全量 + 门禁 |
 
 #### 第 2 步 · D2 删除 `orchestrate_guard.py` 兼容壳（30 行）

@@ -252,7 +252,7 @@ python scripts/run_test_matrix.py --lane pr --cov --shards 1   # 覆盖率需单
 |---|---|---|
 | 1 | marker 注册 | `pytest --markers` 列出 llm/e2e/slow ✅ |
 | 2 | 打标 collect | llm=**41** · e2e=**118** · slow=**287**（test 数） ✅ |
-| 3 | PR 过滤数量 | **8,737 / 9,179**（442 被反选） ✅ |
+| 3 | PR 过滤数量 | **8,743 / 9,185**（442 被反选） ✅ |
 | 4 | slow 数据来源 | `.shard-timings.json` 重建版：**599/599 文件全覆盖**，21 个 ≥5s 文件合计 263.1s = 总额 57.1% ✅ |
 | 5 | 两个文件因优化退出 slow | `test_dead_code_no_imports.py` 75.2s→**0.62s** · `test_legacy_audit.py` 12.7s→**1.54s** ⇒ 回到 PR 门 ✅ |
 

@@ -12,7 +12,7 @@
 
 | # | 结论 | 证据 |
 |---|---|---|
-| 1 | 套件是**长尾型**：文件数多、单文件很轻、少数文件极重 | 599 文件 / 9,179 case；时长中位 0.1s vs 均值 0.77s；**21 个文件占 57.1% 的时间**（最长单文件 30.6s；旧基线里曾是 418s） |
+| 1 | 套件是**长尾型**：文件数多、单文件很轻、少数文件极重 | **600 文件 / 9,185 case**（`--collect-only` 实测，见 §2.1）；时长中位 0.1s vs 均值 0.77s；**21 个文件占 57.1% 的时间**（最长单文件 30.6s；旧基线里曾是 418s） |
 | 2 | 慢的根因高度集中：**全仓扫描**（4 类文件）+ **参数化放大** + **重复调用** | 见 §4：7 个测试文件做全仓 `rglob`+AST 扫描；`test_dead_code_no_imports.py` 一个文件做了约 5.3 万次文件读取 |
 | 3 | 已修 4 处热点，合计省下约 **35s 串行**（40.1s → 4.9s，−88%） | `test_dead_code_no_imports.py` 21.30s → 0.62s（34×）；`test_legacy_audit.py` 12.72s → 1.54s（8.3×，且**生产侧**审计器同步 2.90s → 0.39s） |
 | 4 | CI 的分片成本模型**已严重失真**：202 条幽灵条目占旧基线 **69.1%** 的时间预算，另有 288 个文件**从未计时** | §6.1（用 CI 自己的 `.shard-timings.json` 体检得出） |
@@ -29,15 +29,33 @@
 
 | 项 | 实测 | 口径 |
 |---|---|---|
-| 测试文件 | **599** | `tests/` 顶层 `test_*.py`（`tests/attic/` 由 `collect_ignore_glob` 排除，另有 17 份历史件） |
-| 收集到的 case | **9,179** | `pytest --collect-only` 实测（8,992 passed + 185 skipped + 2 xfailed = 9,179）|
-| 每文件 case 数 | 中位 **12** / 均值 **16.0** / 最大 **112**（`test_webui_catalog.py`） | 同上 |
-| case 数分档 | 1–5：92 文件 · 6–20：354 · 21–60：143 · >60：10 | 同上 |
-| 车道用例数 | llm **41** · e2e **118** · slow **287** · PR 门 **8,737**（442 被反选） | `pytest --collect-only -m "<lane>"` 实测 |
+| 测试文件 | **600** | `tests/` 顶层 `test_*.py`（`tests/attic/` 由 `collect_ignore_glob` 排除，另有 **29** 份历史件） |
+| 收集到的 case | **9,185** | `pytest --collect-only -q` 实测（**2026-12-04 19:47 的 `455afd63` 口径**；同树两次收集逐条相同，差 0）|
+| 每文件 case 数 | 中位 **12** / 均值 **15.3** / 最大 **83**（`test_cli_command_surface.py`） | 按 600 文件的收集 nodeid 计 |
+| case 数分档 | 1–5：98 文件 · 6–20：359 · 21–60：136 · >60：7 | 同上 |
+| 车道用例数 | llm **41** · e2e **118** · slow **287** · PR 门 **8,743**（442 被反选） | `pytest --collect-only -m "<lane>"` 实测（同一次隔离收集）|
 
-> **口径提醒**：`.pytest_cache/v/cache/nodeids` 里是 **9,804** 条——它是**累积**的
-> （含历史上被删/被改名用例的 nodeid），比实际收集数多 625 条。
-> **以 `--collect-only` 的 9,179 为准**，不要用缓存里的数字对外引用。
+**两个口径必须分开看，不要互换**：
+
+| 口径 | 数字 | 含义 |
+|---|---|---|
+| **pytest 收集**（本表） | **600 文件 / 9,185 case** | 「现在跑 pytest 会跑多少」——用例数、车道数、每文件分布都按它算 |
+| **分片成本基线**（§6） | **599 文件** | `.shard-timings.json` 的**文件级耗时条目**——采集于 13:07，`a5de916e` 新增的 `tests/test_eval_golden_alignment.py`（3 用例）**不在其中**，LPT 按默认 1.0s 兜底 |
+
+> **「9,179 → 9,185」的归因（已用 nodeid 差分钉死，不是估算）**：
+> 文档基线 commit `0f989a64`（13:07）收集 **9,182**，`455afd63`（19:47）收集 **9,185**，
+> 差分结果：**新增 3 条、删除 0 条，全部来自 `tests/test_eval_golden_alignment.py`**（`a5de916e` 新增文件）。
+> 再往前 9,179 → 9,182 的 +3 来自 `ef378527` 在 `tests/test_legacy_audit.py` 新增的 3 条预筛契约测试。
+> ⇒ **两次漂移都是「当日新增测试文件/用例」，零删除**，不是收集不确定性。
+>
+> **passed/skipped 拆分随环境变**（同一 commit、同一收集集）：
+> 隔离 worktree **8,995 passed + 188 skipped + 2 xfailed**；主工作区（19:54 脏树实测）**8,998 + 185 + 2**。
+> 两边总数同为 **9,185**；相差的 3 条 skip 已逐条核对为 **webui 静态资源相关用例**——
+> `webui/static/` 被 `.gitignore` 忽略（不随 worktree 检出），隔离树里没有该目录 ⇒ 相关用例转 skip。
+> **写「主工作区带构建产物」是本机事实，不是仓内保证**（CI 与干净检出都不含该目录）。
+>
+> **口径提醒**：`.pytest_cache/v/cache/nodeids` 里是累积值（含历史上被删/被改名用例的 nodeid），
+> 会高于实际收集数。**以 `--collect-only` 的 9,185 为准**，不要用缓存里的数字对外引用。
 
 ### 2.2 时长分布（串行口径）
 
@@ -199,6 +217,11 @@
 
 ## 6. 分片基线：体检与重建
 
+> **口径指针**：本节的 **599** 是 **13:07 分片基线采集时点**的**文件级耗时条目数**（`.shard-timings.json`），
+> 与 §2.1 当前的 **600 文件 / 9,185 case**（pytest 收集口径）**不同源、不可互换**：
+> 差的那 1 个文件是 `a5de916e` 新增的 `tests/test_eval_golden_alignment.py`（3 用例），
+> 它不在分片基线里 ⇒ LPT 按默认 1.0s 计（`pytest_shard.py::_cost`）。
+
 ### 6.1 旧基线的三宗罪（用 CI 自己的 `.shard-timings.json` 体检）
 
 | 症状 | 实测 | 后果 |
@@ -345,9 +368,9 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 | 2 | conftest 的 **11 个 autouse fixture** 是每 case 的固定底噪 | 量一次「空测试」的 fixture 成本，再决定是否合并/降级 | 本仓已知的顺序敏感性来源（`known-test-defects-20261104.md`），动它风险高于收益 |
 | 3 | 「按开销档位」这条轴目前只在**文档**里 | 考虑把 heavy/monster 做成机器可读清单（类似 `slow` 但更细） | 新造一套机制会和既有 lane 重复；先看 §7 刷新后的车道够不够用 |
 | 4 | CI 的 PR lane 用**同一份 shard 列表**跑全量与过滤版（成本模型不知道 `-m` 过滤） | PR lane 应在装箱前就排除车道文件（`pytest_shard.py` 已有 `--exclude`，但 CI 没用） | **优先级已下降**：新基线把 PR lane 的均衡度做到 max/mean **1.03**（旧模型 1.17），收益不大；而改 CI 矩阵属于工作流变更，需要单独批次 + 验证 |
-| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见 §8.1：②（裸连接补并发保护）**已做**；①（每 worker 独立 user DB）**未做**（需动 `src/` + 框架数字回填，与并行会话在制改动冲突 ⇒ **待裁决**）| 属**既有缺陷**，不属本批改动；① 的落法要你拍板 |
+| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见 §8.1：②（裸连接补并发保护）**已做并隔离验证**；①（每 worker 独立 user DB）**已由并行会话在途实现**（`conftest.py` monkeypatch + `_home_sandbox.worker_user_db_dir()`，**零 `src/` 改动**；脏树全量绿，但与其它在途 `src/` 改动混跑、**未隔离** ⇒ 待其提交后复核）| 属**既有缺陷**，不属本批改动；**① 不必再授权**，本批不重复施工 |
 
-### 8.1 已知偶发项（2026-12-04 复核时实测到，非本批引入）· **②已做 / ①未做**
+### 8.1 已知偶发项（2026-12-04 复核时实测到，非本批引入）· **②已做并隔离验证 / ①在途实现**
 
 **现象**：本地 `pytest tests -n 12 --dist loadgroup` 偶发红，全在
 `tests/test_security_hardening.py::TestSessionIDOR`，根异常
@@ -373,12 +396,40 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 
 ⇒ **不是本批改动引入**，但它会让「本地并行全量偶发红」这一事实持续存在。
 
-**两条修法的现状（②已做 / ①未做）**：
+**两条修法的现状（②已做并隔离验证 / ①在途实现）**：
 
 | # | 修法 | 状态 | 说明 |
 |---|---|---|---|
-| ② | **给裸连接补并发保护** | ✅ **已做** | `tests/test_security_hardening.py`：裸 `sqlite3.connect` 加 `timeout=30.0`（等锁而非立刻失败）+ 只对消息含 `locked` 的 `OperationalError` 有限重试（其它错误立即抛，不白等）。**零 `src/` 改动** |
-| ① | **每 worker 独立 user DB 路径** | ⏸ **未做（待裁决）** | 见下方「①为何没做」 |
+| ② | **给裸连接补并发保护** | ✅ **已做 + 已隔离验证** | `tests/test_security_hardening.py`：裸 `sqlite3.connect` 加 `timeout=30.0`（等锁而非立刻失败）+ 只对消息含 `locked` 的 `OperationalError` 有限重试（其它错误立即抛，不白等）。**零 `src/` 改动**。验证见下方「② 的隔离验证」 |
+| ① | **每 worker 独立 user DB 路径** | 🔄 **在途实现（并行会话，未提交）** | `tests/conftest.py` 在 xdist 下 monkeypatch `get_user_db()`，默认位置改落 worker 专属目录（`_home_sandbox.worker_user_db_dir()`）+ `tests/test_security_hardening.py` 新增 `TestUserDbWorkerIsolation` 用例。**零 `src/` 改动** ⇒ 不必登记 env 变量、不必回填框架数字。**脏树全量绿，但未隔离验证** ⇒ 见下方「①的现状」 |
+
+**② 的隔离验证（2026-12-04 19:47 的 `455afd63`）**：
+
+在 `D:\Github\_wt455`（**真实 home 之外**）建 `455afd63` 的 detached worktree，
+连跑两轮全量：**8,995 passed + 188 skipped + 2 xfailed**，**零 `database is locked`、零 `NameError`**。
+另（在**主工作区脏树**，非隔离）：定向 `tests/test_security_hardening.py` 连跑 3 轮 = 14 passed ×3。
+
+> **隔离成立的前提（两条，缺一条就白跑）**：
+> 1. **editable 安装把 `agentnodes` 指向主工作区 `src/`**（`pip show agentnodes` → `Location: D:\Github\AgentNodes\src`）⇒
+>    只 `cd` 到 worktree **不算隔离**：实测第一轮 worktree 全量 **239 failed / 44 errors**，
+>    报错是 `NameError: name '_BUSY_TIMEOUT_S' is not defined`（来自**主工作区**在途的 `user_db.py`）+ 403 认证级联。
+>    ⇒ 必须设 `PYTHONPATH=<worktree>\src` 覆盖（实测 `agentnodes.__file__` 随即指向 worktree）。
+> 2. **worktree 必须落在真实 home 之外**：放 `%TEMP%`（`C:\Users\1\...`）会多红
+>    `test_sandbox_home_is_outside_real_home`（沙箱 home 落在真实 home 内）——**位置假红，不是回归**。
+>
+> **隔离树用的是 HEAD 的「共享沙箱」变体**（`tests/_home_sandbox.py` 无按 worker 隔离）⇒ 这正是 ② 要修的那个前提。
+>
+> **⚠️ ① 已由并行会话在途实现（未提交）**——截至 2026-12-04 20:0x，主工作区有在途改动：
+> `tests/conftest.py`（xdist 下 monkeypatch `get_user_db`，默认位置改落 worker 专属目录）+ 
+> `tests/_home_sandbox.py`（新增 `worker_user_db_dir()`）+ 
+> `tests/test_security_hardening.py`（新增 `TestUserDbWorkerIsolation::test_user_db_path_is_worker_scoped`）。
+> **零 `src/` 改动**（不需要 `get_user_db()` 加 env 覆盖，也就不必登记新变量、不必回填框架数字）。
+> **最终脏树全量 8,999 passed / 185 skipped / 2 xfailed 为绿**，但它与其它在途 `src/` 改动混跑、**未隔离** ⇒
+> 「① 修好了」目前只是**脏树绿**，不是**隔离证据**；落法与归属仍待并行会话提交后复核。
+> ⇒ **本批不重复授权 ①**，也**不碰、不提交**这些在途文件。
+>
+> 本批自己那版「整个沙箱 home 按 worker 分目录」（**只改 `tests/_home_sandbox.py`**）实测 **6 failed + 3 errors**（见「①为何没做」），已回退；
+> 在途那一版**只隔离 user DB、home 仍共享**，正是本条经验指向的收窄方向。
 
 **① 为何没做（附实测）**：
 先试了**改面更大但不动 `src/`** 的方案——把整个沙箱 home 改成每 worker 一份
@@ -388,11 +439,16 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 `test_sse_e2e`）；**只回退这一处**、同批 47 个用例即 **全绿** ⇒ 失败确由该改动引起
 （它让各 worker 的 home 互不可见，而有用例依赖跨 worker 共享 home）。该方案已回退。
 
-**收窄后的 ①**（只隔离 user DB 目录，不动整个 home）需要动 `src/`：
-`get_user_db()` 目前**没有 env 覆盖**（`Path.home()/".agentnodes"` 写死）⇒ 要加覆盖变量
-⇒ 还得在 `foundation/config/settings.py` **登记新变量**（`check_env_access` 门禁会扫）⇒
-`src/` 变更又要回填框架文档的 4 处体量数字。**与并行会话在制的 `src/` 改动冲突**
-（其 `session/service.py` / `event_store.py` / `loop/core.py` 未提交）⇒ 落法待裁决。
+**① 的现状（2026-12-04 20:0x 实测，与本节早先版本不同）**：
+
+早先版本断言「收窄后的 ① 必须动 `src/`（给 `get_user_db()` 加 env 覆盖 + 在 `settings.py` 登记变量 + 回填框架数字）」——
+**该断言已被实测推翻**：`get_user_db()` 虽无 env 覆盖，但**不需要**改它——
+在 `tests/conftest.py` 里 monkeypatch `get_user_db` 即可（xdist 下把默认位置改指 worker 专属目录），
+**零 `src/` 改动** ⇒ 不必登记变量、不必回填框架数字、也不与并行会话的 `src/` 在途改动冲突。
+并行会话已在工作区实现了这一版（`tests/conftest.py` + `tests/_home_sandbox.py` + `TestUserDbWorkerIsolation` 用例），
+**最终脏树全量 8,999 passed / 185 skipped / 2 xfailed 为绿**；但它与其它在途 `src/` 改动**混跑、未隔离**
+⇒ 「① 修好了」目前只是**脏树绿**，不是隔离证据 ⇒ **等其提交后按本文「② 的隔离验证」同款口径复核**。
+**本批不重复授权、不重复施工，也不碰、不提交这些在途文件。**
 
 **CI 不受影响**：CI 的 `unit` job **每 job 串行**跑 pytest（workflow 无 `-n`），
 且每个 job 是独立 checkout ⇒ 各 job 的沙箱互不共享 ⇒ 不会触发这个跨 worker 争用。
@@ -404,8 +460,8 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 
 - 本文所有时长都是**本机单次实测**（Windows / Python 3.13 / 12 核）。
   CI 跑在 Linux 上，绝对值会不同；**相对关系**（谁是重文件）才是本文的结论。
-- 用例数取自 `.pytest_cache/v/cache/nodeids`，它是**累积**的（含被 deselect 的用例），
-  会略高于实际全量跑的 9,179（8,992 passed + 185 skipped + 2 xfailed）。
+- 用例数取自 `pytest --collect-only -q` 实测（**9,185**，见 §2.1），**不是** `.pytest_cache/v/cache/nodeids`
+  （后者是累积值，含历史上被删/被改名用例的 nodeid，会偏高）。
 - 「串行」指**单进程单 worker**。并行跑的墙钟受 CPU 争用影响，
   本文用串行数据做成本模型，是因为 **CI 每个 shard job 就是串行的**。
 - 本批**没有**改任何被测语义：审计器的改动经过了「改动前后全仓发现逐条全等」的
