@@ -89,4 +89,4 @@ skill, task, todowrite, tool_help, webfetch, websearch, write
   （`--workspace` / 自定义 registry）。
 - token 是**近似值**（字符数 ÷ 常数），不是 provider 的真实 tokenizer 计数。
   前后对照自洽，绝对值**不要当计费依据**。
-- 「成功率不下降」需要真 LLM 跑 `evals/run_evals_llm.py`（本快照**不含**该数字）。
+- 「成功率不下降」需要真 LLM 跑 `src/agentnodes/evals/run_evals_llm.py`（本快照**不含**该数字）。

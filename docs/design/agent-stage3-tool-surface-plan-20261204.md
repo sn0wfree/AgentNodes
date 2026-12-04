@@ -22,7 +22,7 @@
 |---|---|---|
 | 1 | **工具面可按阶段装载** | 代码路径存在「按阶段/按需给不同工具集」的能力，且有断言钉住 |
 | 2 | **同场景 token 降幅有实测数字** | 同一场景、同一模型、同一任务，前后两版的**每请求工具 tokens** 有对比数字 |
-| 3 | **成功率不下降** | 用**现有 eval 通道**（`evals/run_evals_llm.py` → scorecard 的 `pass_rate@0.7` / `mean`）量，同一批 golden tasks 前后对照 |
+| 3 | **成功率不下降** | 用**现有 eval 通道**（`src/agentnodes/evals/run_evals_llm.py` → scorecard 的 `pass_rate@0.7` / `mean`）量，同一批 golden tasks 前后对照 |
 
 > 条件 2 与 3 **必须同时成立**。只降 token 不看成功率 = 把问题换个地方；
 > 只保成功率不降 token = 没做事。
@@ -187,7 +187,7 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
 | # | 判据 | 怎么量 |
 |---|---|---|
 | 1 | 每请求工具 tokens 降幅 | `scripts/dev/tool_surface_budget.py` 的基线对照 |
-| 2 | 成功率不下降 | `evals/run_evals_llm.py` 的 `pass_rate@0.7`（同 golden tasks、同模型） |
+| 2 | 成功率不下降 | `src/agentnodes/evals/run_evals_llm.py` 的 `pass_rate@0.7`（同 golden tasks、同模型） |
 | 3 | 权限闸不受影响 | 裁剪只做减法；工具子集 ⊆ 注册面（有断言） |
 | 4 | 默认路径零变化 | 不配阶段/卡片配置时，工具集与今天**逐项相等**（有断言） |
 
@@ -249,7 +249,7 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
 1. 阶段分组的**论证**：当前分组是本仓假设（reason=读 / act=写），
    批 1 之前需用 2.3 的既有先例（`show_chart`/`show_report` 产物外置）复核；
 2. **失败模式必须可测**：批 1 的风险是「模型在 REASON 阶段看不到执行工具 → 主动调用率下降」，
-   这只能靠 eval 通道量 ⇒ **需要 provider 凭据授权**（`evals/run_evals_llm.py` 真跑）；
+   这只能靠 eval 通道量 ⇒ **需要 provider 凭据授权**（`src/agentnodes/evals/run_evals_llm.py` 真跑）；
 3. 裁剪**只做减法**（沿用 tier-1 既有约定：不凭空启用未注册的工具，否则等于绕过权限闸）。
 
 ### 8.3 批 1 · 「角色名」入口（2026-12-04 执行）
@@ -410,7 +410,7 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
 **生产侧（`interfaces/` 与 `apps/`）没有任何调用方给 `toolset` 赋值**——
 `interfaces/` 下 `grep toolset` **零命中**；`apps/` 下 3 处命中全是
 `apps/evolution/cycle_driver.py` 里谈「role/toolset 签名」的**注释**，没有一处赋值。
-唯一的读取方是 eval harness（`evals/run_evals_llm.py:62` 读 golden task 的 `toolset` 字段）。
+唯一的读取方是 eval harness（`src/agentnodes/evals/run_evals_llm.py:62` 读 golden task 的 `toolset` 字段）。
 ⇒ 机制齐备 ✅，**生产接线 ❌**。
 
 #### ② 角色工厂已经在按 role→toolset 收窄，但**6 个角色里 4 个静默降到 minimal**
@@ -450,6 +450,20 @@ held-in 集；held-out 23 条在仓外）。
 | 1 | 工具面可按阶段装载 | ✅ **可测**（批 1 已落地，有断言） | — |
 | 2 | 同场景 token 降幅有实测数字 | ⚠️ **半可测**：静态 token 已测（2,449 → 289/702/1,253），但「同场景」缺真实请求对照 | 一个真实调用方（见 §9.3 批 2′） |
 | 3 | 成功率不下降 | ❌ **当前不可测**（§9.1 ③ 的三个原因） | eval 通道修复（批 1′） |
+
+### 9.2.1 批 1′-0 · **最小步（已落地）**：让失配**可见**，不让它**长大**
+
+用户裁决（2026-12-04）：先走**最小步**——不碰命名空间裁决（§9.4 第 1/2 项），
+先把「静默」变成「可见」。
+
+| 项 | 落地内容 |
+|---|---|
+| 修路径 | CI 的 eval-sim job 与 nightly-eval workflow 的 eval 路径（`evals/` 已于 `ea0a41c7` 搬进 `src/agentnodes/evals/`）——并行会话已提交（`82fa6abc` / `2bcba806`）|
+| 落点 ① | **契约门**（新增 `tests/test_eval_golden_alignment.py`）：断言「未解析的 toolset 名」与「注册面外期望工具」**不新增、计数不增长**；方向性基线，锚在 `tests/baselines/eval_golden_anchor.json`（9 个未解析名 / 29 条受影响任务 / 5 个缺失工具 / 11 次出现）——与仓库既有的 `complexity_anchor.json` / `collect_anchor.json` 同形。**今天绿**；新增失配即红 |
+| 落点 ② | nightly workflow 在跑真 LLM **之前**先跑这道门 ⇒「这一轮数字有没有意义」在花钱之前就知道 |
+| 落点 ③ | nightly 的 `--workspace` 显式给仓库根的 `evals/_ws`：默认会落进**包目录**（`src/agentnodes/evals/_ws`），而 `.gitignore` 的 `evals/_ws/` 锚在仓库根 ⇒ 包目录里那份既不被忽略，还会污染 `src/` |
+| **边界** | **harness 本身仍然是 fail-safe 且静默的**（`resolve_toolset` 对未知名返回 minimal，既有约定不动）。这道门只保证「不长大」；**真正的修法是 §9.4 第 1/2 项的裁决**，未做 |
+
 
 ### 9.3 重排后的批次（取代 §4）
 

@@ -1,0 +1,28 @@
+{
+  "_comment": [
+    "golden tasks 与工具面的契约基线（阶段 3 批 1′·报错门）。",
+    "记录的是**当前已知**的失配集合：门禁只在它**长大**时红，",
+    "修法见 docs/design/agent-stage3-tool-surface-plan-20261204.md §9.3 批 1′。",
+    "内层两个 dict 是纯「名字 → 次数」映射（不含注释键，便于集合比对）。"
+  ],
+  "unresolved_toolsets": {
+    "anti_overfit_analyst": 3,
+    "attribution_analyst": 1,
+    "backtest_diagnostics": 1,
+    "data_quality": 2,
+    "evaluator": 4,
+    "factor_analyst": 9,
+    "risk_controller": 4,
+    "strategist": 4,
+    "study_collector": 1
+  },
+  "unresolved_toolset_tasks_total": 29,
+  "missing_expected_tools": {
+    "compute_factor": 4,
+    "factor_analysis": 3,
+    "get_market_data": 2,
+    "list_files": 1,
+    "run_backtest": 1
+  },
+  "missing_expected_tool_occurrences_total": 11
+}

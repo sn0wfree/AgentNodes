@@ -89,6 +89,13 @@ jobs:
       - name: Golden eval (simulated always)
         run: python src/agentnodes/evals/run_evals.py
 
+      - name: Golden eval contract gate
+        # 契约门：golden tasks 的 toolset / 期望工具必须与工具面对得上。
+        # 失配是**静默**的（未知名 fail-safe 到 minimal）⇒ 必须有人盯着。
+        # 与 unit job 跑的是同一个文件，这里再跑一次是为了让 nightly
+        # 在跑真 LLM 之前就知道「这一轮的数字有没有意义」。
+        run: python -m pytest tests/test_eval_golden_alignment.py -q
+
       - name: Golden eval (real LLM)
         if: env.LLM != 'none'
         env:
@@ -96,10 +103,13 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           ONLY='${{ github.event.inputs.only }}'
+          # --workspace 显式给仓库根的 evals/_ws：默认会落进**包目录**
+          # （src/agentnodes/evals/_ws），而 .gitignore 的 evals/_ws/ 是
+          # 锚在仓库根的 —— 包目录里那份不会被忽略，还会污染 src/。
           if [ -n "$ONLY" ]; then
-            python src/agentnodes/evals/run_evals_llm.py --only "$ONLY" --max-iterations 5 --json > scorecard.json
+            python src/agentnodes/evals/run_evals_llm.py --only "$ONLY" --max-iterations 5 --workspace evals/_ws --json > scorecard.json
           else
-            python src/agentnodes/evals/run_evals_llm.py --max-iterations 5 --json > scorecard.json
+            python src/agentnodes/evals/run_evals_llm.py --max-iterations 5 --workspace evals/_ws --json > scorecard.json
           fi
           echo "scorecard written: $(wc -c < scorecard.json) bytes"
 
