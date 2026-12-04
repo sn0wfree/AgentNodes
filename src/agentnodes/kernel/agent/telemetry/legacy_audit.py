@@ -33,6 +33,7 @@ import ast
 import io
 import os
 import re
+import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -172,8 +173,6 @@ def _code_line_numbers(source: str) -> set[int]:
     tokenize 失败（语法错误）时退化为「全部行都算代码」——宁可多算
     mention（不阻塞），不可漏算。
     """
-    import tokenize
-
     out: set[int] = set()
     try:
         for tok in tokenize.generate_tokens(io.StringIO(source).readline):
@@ -188,28 +187,13 @@ def _code_line_numbers(source: str) -> set[int]:
     return out
 
 
-def _code_lines_in_templates(source: str) -> set[int]:
-    """**赋值给变量的多行字符串**（subprocess 模板）内部的代码行号。
+def _template_assign_lines(toks: list[tokenize.TokenInfo]) -> set[int]:
+    """找出「赋值语句右侧的多行字符串」的行号（`NAME = <多行字符串>`）。
 
-    tokenize 把整个模板字符串当一个 STRING token——内部的 Python 代码
-    全被排除，于是模板里的 ``engine="legacy"`` 抓不到。这里把每个
-    **赋值右侧**的多行字符串 token 的内容**再 tokenize 一遍**，得到模板内
-    真实的代码行号（映射回原文件的行号）。
-
-    **只处理赋值右侧的字符串**：模块/类/函数的 docstring 是**裸表达式**
-    位置的字符串，不是模板——否则 docstring 里提到 ``engine="legacy"``
-    会被误判成依赖（实测 test_legacy_engine_net.py 的模块 docstring
-    就有一处）。
+    三态扫描：0=还没看到 `=` / 1=刚看到 `=` / 2=刚看到 `=` + 目标名。
+    只有状态 2 的多行字符串才算「模板」——docstring 是**裸表达式**，
+    不是赋值右侧。
     """
-    import tokenize
-
-    out: set[int] = set()
-    try:
-        toks = list(tokenize.generate_tokens(io.StringIO(source).readline))
-    except (tokenize.TokenError, IndentationError, SyntaxError):
-        return out
-
-    # 找出「赋值语句右侧的多行字符串」：`NAME = <多行字符串>`
     assign_lines: set[int] = set()
     state = 0   # 0=无 1=刚见 "=" 2=刚见 "=" + 目标名
     for tok in toks:
@@ -230,6 +214,68 @@ def _code_lines_in_templates(source: str) -> set[int]:
         if tok.type == tokenize.STRING and "\n" in tok.string:
             assign_lines.add(tok.start[0])
         state = 0
+    return assign_lines
+
+
+def _strip_string_delimiters(body: str) -> str:
+    """去掉字符串字面量的前缀（r/b/u）与三引号定界，只留内容。
+
+    **先去前缀，再去三引号定界**（顺序反了会漏：`r'''...'''` 先按三引号
+    匹配会失败，因为开头是 `r'''`）。
+    """
+    if body[:1] in ("r", "R", "b", "B", "u", "U"):
+        body = body[1:]
+    for q in ('"""', "'''"):
+        if body.startswith(q):
+            body = body[len(q):]
+            if body.endswith(q):
+                body = body[:-len(q)]
+            break
+    return body
+
+
+def _template_code_lines(body: str) -> set[int]:
+    """模板字符串**内部**的真实代码行号（相对模板首行，1 起）。
+
+    tokenize 失败（模板内容不是合法 Python）时退化为「零行」——模板里
+    本来就没有可审计的代码。
+    """
+    try:
+        inner = list(tokenize.generate_tokens(io.StringIO(body).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return set()
+    out: set[int] = set()
+    for it in inner:
+        if it.type in (tokenize.COMMENT, tokenize.STRING):
+            continue
+        if it.type in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
+                       tokenize.DEDENT, tokenize.ENDMARKER):
+            continue
+        out.add(it.start[0])
+    return out
+
+
+def _code_lines_in_templates(source: str) -> set[int]:
+    """**赋值给变量的多行字符串**（subprocess 模板）内部的代码行号。
+
+    tokenize 把整个模板字符串当一个 STRING token——内部的 Python 代码
+    全被排除，于是模板里的 `engine="legacy"` 抓不到。这里把每个
+    **赋值右侧**的多行字符串 token 的内容**再 tokenize 一遍**，得到模板内
+    真实的代码行号（映射回原文件的行号）。
+
+    **只处理赋值右侧的字符串**：模块/类/函数的 docstring 是**裸表达式**
+    位置的字符串，不是模板——否则 docstring 里提到 `engine="legacy"`
+    会被误判成依赖（实测 test_legacy_engine_net.py 的模块 docstring
+    就有一处）。
+    """
+    out: set[int] = set()
+    try:
+        toks = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return out
+
+    # 找出「赋值语句右侧的多行字符串」：`NAME = <多行字符串>`
+    assign_lines = _template_assign_lines(toks)
 
     for tok in toks:
         if tok.type != tokenize.STRING or "\n" not in tok.string:
@@ -237,32 +283,13 @@ def _code_lines_in_templates(source: str) -> set[int]:
         if tok.start[0] not in assign_lines:
             continue  # docstring / 裸字符串 —— 不当模板
         start_line = tok.start[0]
-        body = tok.string
-        # **先去 r/b 前缀，再去三引号定界**（顺序反了会漏：
-        # ``r'''...'''`` 先按三引号匹配会失败，因为开头是 ``r'''``）
-        if body[:1] in ("r", "R", "b", "B", "u", "U"):
-            body = body[1:]
-        for q in ('"""', "'''"):
-            if body.startswith(q):
-                body = body[len(q):]
-                if body.endswith(q):
-                    body = body[:-len(q)]
-                break
-        # **行号偏移**：模板字符串的首行（``_INNER = r'''`` 那一行）与
+        body = _strip_string_delimiters(tok.string)
+        # **行号偏移**：模板字符串的首行（`_INNER = r'''` 那一行）与
         # 模板内容的第 1 行**同一行**——所以模板内第 N 行对应原文件
-        # ``start_line + N - 1``。
+        # `start_line + N - 1`。
         offset = start_line - 1
-        try:
-            inner = list(tokenize.generate_tokens(io.StringIO(body).readline))
-        except (tokenize.TokenError, IndentationError, SyntaxError):
-            continue
-        for it in inner:
-            if it.type in (tokenize.COMMENT, tokenize.STRING):
-                continue
-            if it.type in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
-                           tokenize.DEDENT, tokenize.ENDMARKER):
-                continue
-            out.add(offset + it.start[0])
+        for inner_line in _template_code_lines(body):
+            out.add(offset + inner_line)
     return out
 
 
@@ -303,6 +330,202 @@ def _is_comment_or_docstring_line(text: str) -> bool:
     return False
 
 
+def _parse_source_tree(source: str) -> ast.AST | None:
+    """解析源码为 AST；语法错误时返回 None（该文件只走文本层）。"""
+    try:
+        return ast.parse(source)
+    except SyntaxError:
+        return None
+
+
+def _scan_call_node(
+    node: ast.Call,
+    rel: str,
+    lines: list[str],
+    in_test: bool,
+    result: LegacyAuditResult,
+) -> None:
+    """一个 Call 节点：legacy 真调用 + `engine=` 关键字参数。"""
+    fn = node.func
+    name = getattr(fn, "attr", None)
+    if name == LEGACY_ENGINE_SYMBOL:
+        result.findings.append(_Finding(
+            kind="call", path=rel, line=node.lineno,
+            text=_snippet(lines, node.lineno),
+        ))
+    # engine="legacy" —— 关键字参数（AST 判定，避开注释/docstring）
+    for kw in node.keywords:
+        if kw.arg != "engine":
+            continue
+        # **只关心 loop 引擎入口**（arun / run）——
+        # 别的领域也有 `engine=` 参数（fence 的 SupersedingEngine
+        # 等），它们与 loop 引擎无关（实测 test_r1_fence_wiring
+        # 的假阳性）。
+        if not _is_loop_entry_call(node):
+            continue
+        _scan_engine_kwarg(kw.value, rel, lines, in_test, result)
+
+
+def _scan_engine_kwarg(
+    value: ast.expr,
+    rel: str,
+    lines: list[str],
+    in_test: bool,
+    result: LegacyAuditResult,
+) -> None:
+    """`engine=` 的取值判定：字面量 `"legacy"` 或**静态不可判定**。"""
+    if isinstance(value, ast.Constant) and value.value == "legacy":
+        result.findings.append(_Finding(
+            kind="test_legacy" if in_test else "call",
+            path=rel, line=value.lineno,
+            text=_snippet(lines, value.lineno),
+            # 测试里的 engine="legacy" 现在只用于**断言它被拒绝**
+            # （阶段 2 批 3 起 legacy 值显式报错）⇒ 不阻塞；
+            # 非测试代码里的同名字面量仍算「活的 legacy 路径」→ 阻塞。
+            blocking=not in_test,
+        ))
+    elif isinstance(value, (ast.Name, ast.Call)):
+        # engine=<变量> —— **静态不可判定**（值来自
+        # 参数/字典/命令行）。这类必须人工确认，
+        # 列为需确认项（不阻塞，但必须看见）。
+        result.findings.append(_Finding(
+            kind="engine_var", path=rel, line=value.lineno,
+            text=_snippet(lines, value.lineno),
+            blocking=False,
+        ))
+
+
+def _scan_ast_findings(
+    tree: ast.AST,
+    rel: str,
+    lines: list[str],
+    in_test: bool,
+    result: LegacyAuditResult,
+) -> None:
+    """AST 层：真调用 / 定义 / 开关读取。"""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            _scan_call_node(node, rel, lines, in_test, result)
+        elif (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == LEGACY_ENGINE_SYMBOL
+        ):
+            result.findings.append(_Finding(
+                kind="definition", path=rel, line=node.lineno,
+                text=_snippet(lines, node.lineno),
+            ))
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr in ENGINE_SWITCH_ENV
+        ):
+            result.findings.append(_Finding(
+                kind="env_read", path=rel, line=node.lineno,
+                text=_snippet(lines, node.lineno),
+                # **不阻塞**（阶段 2 批 3 起）：回退链的开关读取点**保留**
+                # ——但 legacy 值只会被显式拒绝（`core._LEGACY_RETIRED_MSG`），
+                # 没有任何可回退的目标 ⇒ 不是「活的 legacy 路径」。
+                # 阻塞判据交给 definition/call 两类（legacy 复活检测）。
+                blocking=False,
+            ))
+
+
+def _has_finding(
+    result: LegacyAuditResult,
+    kinds: tuple[str, ...],
+    rel: str,
+    line: int,
+) -> bool:
+    """该行是否已经有指定类别的发现（AST 层已抓到的不重复记）。"""
+    return any(
+        f.kind in kinds and f.path == rel and f.line == line
+        for f in result.findings
+    )
+
+
+def _record_engine_kwarg_text(
+    kind: str,
+    rel: str,
+    line_no: int,
+    lines: list[str],
+    seen: set[tuple[str, int]],
+    result: LegacyAuditResult,
+) -> None:
+    """文本层的 `engine=` 发现（同一行只记一次）。"""
+    if (rel, line_no) in seen:
+        return
+    seen.add((rel, line_no))
+    result.findings.append(_Finding(
+        kind=kind, path=rel, line=line_no, text=_snippet(lines, line_no),
+        # 测试里的 engine="legacy" 只用于断言它被拒绝 → 不阻塞。
+        blocking=False,
+    ))
+
+
+def _record_text_mentions(
+    rel: str,
+    line_no: int,
+    line: str,
+    lines: list[str],
+    in_code: bool,
+    result: LegacyAuditResult,
+) -> None:
+    """文本层：开关名的字符串出现 + legacy 符号的注释/文档提及。"""
+    # 开关名的字符串出现（settings 声明表 / 文档）
+    for env in ENGINE_SWITCH_ENV:
+        if env in line:
+            # AST 已抓到的读取点不重复记
+            if _has_finding(result, ("env_read",), rel, line_no):
+                continue
+            is_comment = not in_code
+            result.findings.append(_Finding(
+                kind="mention" if is_comment else "env_read",
+                path=rel, line=line_no, text=_snippet(lines, line_no),
+                # 回退链保留 ⇒ env_read 不再阻塞（见上）。
+                blocking=False,
+            ))
+            break
+    # legacy 引擎符号的注释/文档提及
+    if LEGACY_ENGINE_SYMBOL in line and not in_code:
+        if not _has_finding(result, ("call", "definition"), rel, line_no):
+            result.findings.append(_Finding(
+                kind="mention", path=rel, line=line_no,
+                text=_snippet(lines, line_no), blocking=False,
+            ))
+
+
+def _scan_text_findings(
+    lines: list[str],
+    rel: str,
+    in_test: bool,
+    code_lines: set[int],
+    result: LegacyAuditResult,
+) -> None:
+    """文本层：引擎字面量 + 开关字符串 + 注释提及。"""
+    seen_test_legacy: set[tuple[str, int]] = {
+        (f.path, f.line) for f in result.findings if f.kind == "test_legacy"
+    }
+    seen_engine_var: set[tuple[str, int]] = {
+        (f.path, f.line) for f in result.findings if f.kind == "engine_var"
+    }
+    for i, line in enumerate(lines, 1):
+        in_code = i in code_lines
+        # engine="legacy" / engine='legacy'（真实代码行）
+        if in_test and in_code and re.search(
+            r"""engine\s*=\s*['"]legacy['"]""", line
+        ):
+            _record_engine_kwarg_text(
+                "test_legacy", rel, i, lines, seen_test_legacy, result)
+            continue
+        # engine=<变量>（真实代码行，静态不可判定）
+        if in_test and in_code and re.search(
+            r"""\bengine\s*=\s*engine\b""", line
+        ):
+            _record_engine_kwarg_text(
+                "engine_var", rel, i, lines, seen_engine_var, result)
+            continue
+        _record_text_mentions(rel, i, line, lines, in_code, result)
+
+
 def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
     rel = path.relative_to(root).as_posix()
     try:
@@ -321,74 +544,15 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
     in_test = rel.startswith("tests/")
 
     # ── AST 层：真调用 / 定义 ──
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        tree = None
-
+    tree = _parse_source_tree(source)
     if tree is not None:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                fn = node.func
-                name = getattr(fn, "attr", None)
-                if name == LEGACY_ENGINE_SYMBOL:
-                    result.findings.append(_Finding(
-                        kind="call", path=rel, line=node.lineno,
-                        text=_snippet(lines, node.lineno),
-                    ))
-                # engine="legacy" —— 关键字参数（AST 判定，避开注释/docstring）
-                for kw in node.keywords:
-                    if kw.arg != "engine":
-                        continue
-                    # **只关心 loop 引擎入口**（arun / run）——
-                    # 别的领域也有 `engine=` 参数（fence 的 SupersedingEngine
-                    # 等），它们与 loop 引擎无关（实测 test_r1_fence_wiring
-                    # 的假阳性）。
-                    if not _is_loop_entry_call(node):
-                        continue
-                    if isinstance(kw.value, ast.Constant) and \
-                            kw.value.value == "legacy":
-                        result.findings.append(_Finding(
-                            kind="test_legacy" if in_test else "call",
-                            path=rel, line=kw.value.lineno,
-                            text=_snippet(lines, kw.value.lineno),
-                            # 测试里的 engine="legacy" 现在只用于**断言它被拒绝**
-                            # （阶段 2 批 3 起 legacy 值显式报错）⇒ 不阻塞；
-                            # 非测试代码里的同名字面量仍算「活的 legacy 路径」→ 阻塞。
-                            blocking=not in_test,
-                        ))
-                    elif isinstance(kw.value, (ast.Name, ast.Call)):
-                        # engine=<变量> —— **静态不可判定**（值来自
-                        # 参数/字典/命令行）。这类必须人工确认，
-                        # 列为需确认项（不阻塞，但必须看见）。
-                        result.findings.append(_Finding(
-                            kind="engine_var", path=rel, line=kw.value.lineno,
-                            text=_snippet(lines, kw.value.lineno),
-                            blocking=False,
-                        ))
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and \
-                    node.name == LEGACY_ENGINE_SYMBOL:
-                result.findings.append(_Finding(
-                    kind="definition", path=rel, line=node.lineno,
-                    text=_snippet(lines, node.lineno),
-                ))
-            elif isinstance(node, ast.Attribute) and \
-                    node.attr in ENGINE_SWITCH_ENV:
-                result.findings.append(_Finding(
-                    kind="env_read", path=rel, line=node.lineno,
-                    text=_snippet(lines, node.lineno),
-                    # **不阻塞**（阶段 2 批 3 起）：回退链的开关读取点**保留**
-                    # ——但 legacy 值只会被显式拒绝（``core._LEGACY_RETIRED_MSG``），
-                    # 没有任何可回退的目标 ⇒ 不是「活的 legacy 路径」。
-                    # 阻塞判据交给 definition/call 两类（legacy 复活检测）。
-                    blocking=False,
-                ))
+        _scan_ast_findings(tree, rel, lines, in_test, result)
 
     # ── 文本层：引擎字面量 + 开关字符串 + 注释提及 ──
     #
-    # **为什么还需要文本层**：subprocess 模板（``_INNER = r'''...'''``）
+    # **为什么还需要文本层**：subprocess 模板（`_INNER = r'''...'''`）
     # 里的代码是**字符串**，AST 看不到——但那里也可能有真实的
-    # ``engine="legacy"`` 调用（实测 test_loop_engine_equivalence.py:91
+    # `engine="legacy"` 调用（实测 test_loop_engine_equivalence.py:91
     # 就在模板里）。
     #
     # **模板内代码怎么算「代码行」**：模板字符串整体是一个 STRING token，
@@ -396,68 +560,7 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
     # 扫描——把它内部的文本再 tokenize 一遍，得到**模板内真实的代码行**。
     code_lines = _code_line_numbers(source)
     code_lines |= _code_lines_in_templates(source)
-
-    seen_test_legacy: set[tuple[str, int]] = {
-        (f.path, f.line) for f in result.findings if f.kind == "test_legacy"
-    }
-    seen_engine_var: set[tuple[str, int]] = {
-        (f.path, f.line) for f in result.findings if f.kind == "engine_var"
-    }
-    for i, line in enumerate(lines, 1):
-        in_code = i in code_lines
-        # engine="legacy" / engine='legacy'（真实代码行）
-        if in_test and in_code and re.search(
-            r"""engine\s*=\s*['"]legacy['"]""", line
-        ):
-            if (rel, i) not in seen_test_legacy:
-                seen_test_legacy.add((rel, i))
-                result.findings.append(_Finding(
-                    kind="test_legacy", path=rel, line=i,
-                    text=_snippet(lines, i),
-                    # 同上：测试里的 engine="legacy" 只用于断言它被拒绝 → 不阻塞。
-                    blocking=False,
-                ))
-            continue
-        # engine=<变量>（真实代码行，静态不可判定）
-        if in_test and in_code and re.search(
-            r"""\bengine\s*=\s*engine\b""", line
-        ):
-            if (rel, i) not in seen_engine_var:
-                seen_engine_var.add((rel, i))
-                result.findings.append(_Finding(
-                    kind="engine_var", path=rel, line=i,
-                    text=_snippet(lines, i), blocking=False,
-                ))
-            continue
-        # 开关名的字符串出现（settings 声明表 / 文档）
-        for env in ENGINE_SWITCH_ENV:
-            if env in line:
-                # AST 已抓到的读取点不重复记
-                already = any(
-                    f.kind == "env_read" and f.path == rel and f.line == i
-                    for f in result.findings
-                )
-                if already:
-                    continue
-                is_comment = not in_code
-                result.findings.append(_Finding(
-                    kind="mention" if is_comment else "env_read",
-                    path=rel, line=i, text=_snippet(lines, i),
-                    # 回退链保留 ⇒ env_read 不再阻塞（见上）。
-                    blocking=False,
-                ))
-                break
-        # legacy 引擎符号的注释/文档提及
-        if LEGACY_ENGINE_SYMBOL in line and not in_code:
-            already = any(
-                f.kind in ("call", "definition") and f.path == rel and f.line == i
-                for f in result.findings
-            )
-            if not already:
-                result.findings.append(_Finding(
-                    kind="mention", path=rel, line=i,
-                    text=_snippet(lines, i), blocking=False,
-                ))
+    _scan_text_findings(lines, rel, in_test, code_lines, result)
 
 
 def _snippet(lines: list[str], lineno: int, width: int = 90) -> str:
