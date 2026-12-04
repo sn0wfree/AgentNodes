@@ -289,3 +289,100 @@ D2(2) ──→ O1(3) 的剩余部分
   本文的删除候选**逐个经人工核验**（其余 6 个零入边模块已证活）。
 - 本文**不含任何未经核验的删除建议**；D1 的 ≈301 行删除仍需维护者确认（锚已迁完）。
 - 阶段 4/5/6 的差距**尚未量化**——本文只指出「这一步缺失」，不预设结论。
+
+---
+
+## 8. 第二轮（2026-12-05）：架构升级执行计划
+
+> 本节是 §1-§7（2026-12-04 轮）之后的下一轮。§1-§7 保留原貌不回改；本节是**实施设计**（R-012 Doc First）：先落文档，再施工，每批完成后回填实测（§8.8）。
+>
+> **证据来源**：本轮派了 4 个**只读勘察子代理**（不写文件、不提交），结论逐条复核后写进本节；标「我复核」的段落是我本人一手核实的代码/实测。
+
+### 8.1 现状实测（本轮起点）
+
+| 项 | 实测值 | 出处 |
+|---|---|---|
+| C901 复杂度债 | **12 处**（D1 删死代码前 14） | `ruff check --select C901 --output-format concise src`（干净 worktree 实测） |
+| 12 处的分布 | `send_turn._event_bridge` 35 · `send_turn` 18 · `loop/engine.run_stream` 24 · `loop/tools._execute_tool_call_core` 17 · `legacy_audit._code_lines_in_templates` 20 · `legacy_audit._scan_file` 25 · `breakdown.estimate_context_breakdown` 24 · `gateway.recover` 19 · `session_controller._execute` 21 · `config_hub._coerce` 17 · `graph_engine._run_fanout_t2` 21 · `fanout.build_fanout_preset` 20 | 同上（12 个文件/函数全在**并行会话在途范围之外**） |
+| ≥10 参数的函数 | **src/ 24 个**（含 tests/testcase 共 34 个）——§3.2 的「12 个」是**被截断的清单** | 子代理 AST 扫 HEAD 全部 1,120 个 .py |
+| `AgentLoop` 参数对象 | **已存在**：`kernel/agent/loop/spec.py` 的 `LoopSpec`（6 组 + `spec=` 入口），但 136 个调用点里只有 **2 个**用 `spec=` | 同上（`tests/test_bare_loop.py:89,144`） |
+| shell 提权绕过 | 审计列的 5 类里：**① 实际已被拦**（`fnmatchcase('sudo  echo pwned','sudo *')=True`，`*` 跨连续空白）；**②③④ 真能绕过**（L2/L3 的 shell 预设是 ALLOW，hard_deny 是唯一拦截点） | 子代理实测 + **我复核** `schema.py:110-117` 的 `DEFAULT_HARD_DENY` 只有前缀式 `sudo`/`sudo *`/`su`/`su *`/`doas*`/`pkexec*`；`evaluator.py:366-378` 的 `_glob_match` 用 `fnmatchcase`（**大小写敏感** ⇒ `SUDO` 逃逸） |
+| 阶段 4/5/6 退出条件 | 4-① 部分达成 · 4-②/4-③ **纯空白** · 5-①/5-② 空白 · 6-① 部分达成（多 agent 路径丢用量）· 6-② 未量过 | 子代理逐条 file:line 判定（权威路线图 = `docs/design/agent-spine-roadmap-20261202.md:46-55`） |
+
+### 8.2 为什么本轮只做这两件（被否掉的替代方案）
+
+| 候选 | 决 | 理由（带证据） |
+|---|---|---|
+| **S1 shell 提权绕过（②③④ + 大写）** | ✅ **做** | 唯一一处「**能真执行提权**」的缺口：生产默认预设 L2/L3 的 shell 规则是 ALLOW（`schema.py:245-296` 的 MODE_PRESETS），hard_deny 是唯一拦截点，而它只做**首词前缀**匹配 → `env sudo` / `bash -c 'sudo'` / `$(printf sudo)` 落到 ALLOW 直接执行 |
+| **O1 复杂度债 12 → 0** | ✅ **做** | 纯结构重构、行为不变、可逐函数验收；门禁已有方向性锚（`complexity_anchor.json`，只拦增长） |
+| 阶段 4 批 B（记忆写入端 scope/时效/否定） | ❌ 不做（推到下一轮） | 批 B 是**加功能 + 定语义**（scope 怎么定义、否定条目怎么消解），属产品裁决不是纯工程；且批 A（阶段 4 覆盖面基线）尚未落地，顺序上应先基线后施工 |
+| 参数对象化 | ❌ 不做（推到下一轮） | 实测发现 `LoopSpec` **早已存在并分好组** ⇒ 这是**迁移任务**（136 调用点 / 121 个重型点 / 16 处 `**kwargs` 使真实参数集不可见），按 R-011 逐文件复核纪律必须分批，**不适合并行子代理同批做** |
+| O2 大文件拆解 | ❌ 不做 | `kernel/session/service.py`(1,981) 与 `kernel/agent/loop/core.py`(1,746) **正在并行会话改**；`apps/goal/store.py`(1,810) 的拆解是接口面变更，风险远高于复杂度拆分 |
+| 形态 ⑤ `python -c "shutil.rmtree"` 的 payload 黑名单 | ❌ 不做（**登记为独立缺口**） | 它不是「提权」而是「任意代码执行」：黑名单必然不完整（可穷举性为零）⇒ 按 R-014 判为不可施工。真问题是 **shell 执行面无沙箱**，需单独裁决（命令白名单 / 沙箱 / 拒绝解释器 `-c` 载荷三选一） |
+
+### 8.3 本轮批次表（文件互斥 ⇒ 可并行子代理）
+
+> **子代理纪律**：每批只碰自己那几条路径；**不提交**（共享 index 不能并发提交）—— 由我逐批验证、逐批提交（R-013 一批准一个 commit）。
+
+| 批 | 目标 | 独占路径 | 验收 |
+|---|---|---|---|
+| **O1-a** | `legacy_audit` 两个函数（20 / 25） | `src/agentnodes/kernel/agent/telemetry/legacy_audit.py` | 两函数 C901 ≤15；覆盖测试零改动即绿 |
+| **O1-b** | `config_hub._coerce`(17) + `breakdown.estimate_context_breakdown`(24) | `src/agentnodes/kernel/orchestration/config_hub.py`、`src/agentnodes/kernel/context/breakdown.py` | 同上 |
+| **O1-c** | `fanout.build_fanout_preset`(20) + `graph_engine._run_fanout_t2`(21)（**耦合对，同一 worker**） | `src/agentnodes/kernel/runtimes/presets/fanout.py`、`src/agentnodes/kernel/runtimes/graph_engine.py` | 同上；fanout 的 usage/成本聚合口径逐字不变 |
+| **O1-d** | `send_turn._event_bridge`(35) + `send_turn`(18) | `src/agentnodes/apps/chat/send_turn.py` | 同上 + **SSE wire 绝对值不变**（事件名、顺序、收尾语义） |
+| **S1** | shell 提权绕过（②③④ + 大写） | `src/agentnodes/kernel/permission/schema.py`、`evaluator.py`、`tests/test_permission_*.py` | ②③④ + `SUDO` 全部 hard deny；① 不回归；**先红后绿**两个 commit（R-019 注入违规验证） |
+
+### 8.4 S1 的判定规格（**加严**，方向 = fail-closed）
+
+**改哪一层**：`evaluator.py` 的 hard_deny 判定（`_match_hard_deny` 之前），**不动** `MODE_PRESETS`（生产默认预设不变）。
+
+**新增一条规则形态**：提权词出现在**命令词位置**即拒 —— 判定前先把 target 做**命令词切分**：
+
+1. 按 shell 分隔符切分：空白、`;`、`&&`、`||`、`|`、`&`、`$()`、反引号、`(`、`)`；
+2. 每个候选 token 去掉引号后，**逐段**再看（`bash -c 'sudo rm'` ⇒ 内层 `sudo rm` 也要看）；
+3. token 与提权词集合 {`sudo`,`su`,`doas`,`pkexec`} **精确相等**（**大小写不敏感**）⇒ hard deny；
+4. **不做**裸子串匹配 ⇒ `echo "sudo"`、`ls /usr/sudoers` 这类不误伤（子串方案会误伤，属抽象空转）。
+
+**为什么不加 payload 黑名单**：见 §8.2 末行 —— 形态 ⑤ 的真问题是沙箱边界，黑名单不可穷举。
+
+**必测形态（先红后绿）**：`sudo  echo`（① 回归：仍拒）· `env sudo x` · `bash -c 'sudo x'` · `$(printf sudo) x` · `SUDO x`（大写）· `sudo`（裸词，已被拦）· **反例**：`echo sudo` / `ls /usr/sudoers` / `echo "sudo is not installed"` **不得**被拦（防过度拦截）。
+
+### 8.5 O1 的验收口径
+
+- 每个目标函数 `ruff check --select C901 --output-format concise src` 报 **≤15**（当前阈值 `--max-complexity 15`）；
+- **行为零变化**：覆盖该函数的测试**零修改**即通过；若必须改测试，只允许把 `A == B` 改成对 A 的**绝对值断言**（R-009 / §3.3），**禁止**降低断言强度；
+- 新 helper：绝对导入（禁相对导入门禁）、kernel 内**不得出现业务名词**（`check_kernel_nouns.py`）、不引入新依赖、不改公开签名；
+- 每批一个 commit；提交前全量 pytest（`-n 12 --dist loadgroup`）+ `scripts\batch_gate.cmd` ALL GREEN + 架构图数字同步。
+
+### 8.6 下一轮候选（本轮只登记，不施工）
+
+1. **阶段 4 批 A**：把 breakdown 11 段 × ContextHub item kind 对齐成「每段 × 用途/来源/预算」表，逐格标有/无/豁免/未量（验收：每段都能回答三问，豁免段写明理由与归属裁决）。
+2. **阶段 4 批 B**：`MemoryEntry` + `add()` 的 frontmatter 加 `scope`/`expires_at`/`negation` 并定义读取语义（4-② 纯空白）。
+3. **阶段 4 批 C**：`find_relevant` 上加过滤链（作用域 → 时效 → 否定优先 → 冲突消解）+ 关键词召回 precision@k 基线（4-③ 纯空白）。
+4. **参数对象迁移**：`LoopSpec` 已有 ⇒ 只做**迁移**（136 → 0 个散点调用），分批逐文件复核；完整清单是 24 个（不是 12 个）。
+5. **shell 执行面沙箱边界**：形态 ⑤ 的真问题，需要裁决三选一（命令白名单 / 进程沙箱 / 拒绝解释器 `-c` 载荷）。
+6. **多 agent 路径成本记账**：`kernel/agent/plugins/executor.py` 的 metrics 只记 3 项、无 token/成本（已存独立建议卡）。
+
+### 8.7 明确不做（防范围蔓延）
+
+- 不做 O2 大文件拆解；不动 `kernel/session/service.py`、`kernel/agent/loop/core.py`、`kernel/session/state/event_store.py`、`apps/goal/completion_strategy.py`、`evals/run_evals*.py`（**并行会话在途**）与 `tests/test_event_store.py`、`tests/test_workspace_git_tools.py`；
+- 不改生产默认预设（MODE_PRESETS），不扩到非 shell 工具；
+- 不做 payload 黑名单、不做 shell 沙箱（§8.2/§8.4 已说明理由，另立批次）；
+- 不动 `docs/INDEX.md`（并行会话已暂存其归并改动）⇒ 本节随本文件走，**不新增 INDEX 登记行**，登记随其 docs 归并批次一起做；
+- 不做「整体重构」，不动公开 API 签名。
+
+### 8.8 回滚方式
+
+- 每批一个 commit ⇒ 单批回滚 = `git revert <commit>`（不改历史、不 force push）；
+- S1 是**加严**规则：若发现误伤，回滚 S1 的**规则 commit**即可（测试 commit 可保留或一并 revert）；
+- O1 是纯结构重构：回滚后代码回到原形状，行为不变，无需数据迁移。
+
+### 8.9 实测回填（施工完成后填，未填前不得声称达成）
+
+| 批 | 预计 | 实测 | 结论 |
+|---|---|---|---|
+| O1-a | 两函数 ≤15 | — | — |
+| O1-b | 两函数 ≤15 | — | — |
+| O1-c | 两函数 ≤15 | — | — |
+| O1-d | 两函数 ≤15 + wire 不变 | — | — |
+| S1 | ②③④ + 大写全拒、① 不回归 | — | — |
