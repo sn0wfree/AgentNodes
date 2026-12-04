@@ -70,6 +70,8 @@ docs/config-audit-*.md
 webui/frontend/node_modules/
 webui/frontend/dist/
 webui/static/
+# vite 依赖预打包缓存（仓库根下 .vite/，2026-12-04：误入工作区）
+.vite/
 *.db
 # SQLite WAL sidecars —— 运行时产物，永不入库（2026-11-05：曾误提交）
 *.db-shm
