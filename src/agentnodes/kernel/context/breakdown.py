@@ -139,57 +139,56 @@ def _tool_is_mcp(tool: Any) -> bool:
     return False
 
 
-def estimate_context_breakdown(
+def _system_prompt_tokens(messages: list[dict[str, Any]]) -> int:
+    """system_prompt 段：首条 system 消息（非 system 则 0）。"""
+    if messages[0].get("role") != "system":
+        return 0
+    return estimate_tokens_cjk(
+        [{"role": "system", "content": str(messages[0].get("content") or "")}]
+    )
+
+
+def _injected_prefix(
     messages: list[dict[str, Any]],
-    tools: list[dict[str, Any]] | None,
-    context_items: list[Any] | None = None,
-) -> dict[str, int]:
-    """按细粒度段估算上下文 token 构成（前端配置聚合，见 BREAKDOWN_KEYS）。
+    context_items: list[Any] | None,
+) -> tuple[int, int]:
+    """注入前缀长度 + 无 items 时的兜底 meta 估算 token。
 
-    :param messages: 发给 LLM 的 messages（含注入后的末条 user）
-    :param tools: 工具定义列表（OpenAI function schema 形状）
-    :param context_items: 注入的 ContextBundle.items（每条有 kind/content）
-    :returns: ``{段key: token数}``，含全部细粒度 key（无数据为 0）
-
-    归属是**角色驱动**而非位置切片（旧版 ``messages[1:-1]`` 的两个缺陷）：
-    - 末条 user（当前轮）的手写文本计入 user_text（扣除注入前缀——
-      前缀已按 items 记入 meta_user_context / skills，不重复）；
-    - tool_calls / tool_result 按角色归工具段，与迭代序号无关，
-      修复「迭代 ≥2 时末条是 tool_result 导致口径漂移」。
+    末条 user 的 content 前缀是系统注入的 ContextBundle（session_controller:
+    content = prefix + "\n\n" + 用户输入），prefix 已按 items 记入
+    meta_user_context / skills，从 user_text 中扣除避免重复计数。
+    无 items 时的兜底：末条 user 超长则视前 2000 字符为注入（保守估计）。
     """
-    result = {key: 0 for key in BREAKDOWN_KEYS}
-    if not messages:
-        return result
-
-    # system_prompt：首条 system
-    if messages[0].get("role") == "system":
-        result["system_prompt"] = estimate_tokens_cjk(
-            [{"role": "system", "content": str(messages[0].get("content") or "")}]
-        )
-
-    # 注入前缀长度：末条 user 的 content 前缀是系统注入的 ContextBundle
-    # （session_controller: content = prefix + "\n\n" + 用户输入），prefix 已按
-    # items 记入 meta_user_context / skills，从 user_text 中扣除避免重复计数。
-    # 无 items 时的兜底：末条 user 超长则视前 2000 字符为注入（保守估计）。
-    injected_len = 0
     if context_items:
         contents = [str(getattr(item, "content", "") or "") for item in context_items]
         if contents:
-            injected_len = len("\n\n".join(contents)) + 2
-    elif len(messages) > 1 and messages[-1].get("role") == "user":
+            return len("\n\n".join(contents)) + 2, 0
+        return 0, 0
+    if len(messages) > 1 and messages[-1].get("role") == "user":
         last_content, _ = content_text_and_image_count(messages[-1].get("content"))
         if len(last_content) > 2000:
-            injected_len = 2000
-            result["meta_user_context"] = estimate_tokens_cjk(
+            fallback = estimate_tokens_cjk(
                 [{"role": "user", "content": last_content[:2000]}]
             )
+            return 2000, fallback
+    return 0, 0
 
-    last_user_idx = max(
+
+def _last_user_index(messages: list[dict[str, Any]]) -> int | None:
+    """末条 user 消息的下标（没有则 None）。"""
+    return max(
         (i for i, m in enumerate(messages) if m.get("role") == "user"),
         default=None,
     )
 
-    # 逐条按角色归属（首条 system 已单独处理）。
+
+def _accumulate_messages(
+    result: dict[str, int],
+    messages: list[dict[str, Any]],
+    injected_len: int,
+    last_user_idx: int | None,
+) -> None:
+    """逐条按角色归属（首条 system 已单独处理）。"""
     for i, m in enumerate(messages):
         role = m.get("role")
         if i == 0 and role == "system":
@@ -217,7 +216,12 @@ def estimate_context_breakdown(
         bucket = "user_text" if role == "user" else "assistant_text"
         result[bucket] += estimate_tokens_cjk([{"role": role, "content": content}])
 
-    # meta_user_context + skills：从 ContextBundle.items 归属
+
+def _accumulate_context_items(
+    result: dict[str, int],
+    context_items: list[Any] | None,
+) -> None:
+    """meta_user_context + skills：从 ContextBundle.items 归属。"""
     for item in context_items or []:
         kind = str(getattr(item, "kind", "") or "")
         content = str(getattr(item, "content", "") or "")
@@ -231,7 +235,12 @@ def estimate_context_breakdown(
                 [{"role": "user", "content": content}]
             )
 
-    # tools：拆分 description / schema，并按 MCP 归属
+
+def _accumulate_tools(
+    result: dict[str, int],
+    tools: list[dict[str, Any]] | None,
+) -> None:
+    """tools：拆分 description / schema，并按 MCP 归属。"""
     for tool in tools or []:
         if not isinstance(tool, dict):
             continue
@@ -260,6 +269,48 @@ def estimate_context_breakdown(
                 result["system_tool_schemas"] += estimate_tokens_cjk(
                     [{"role": "user", "content": blob}]
                 )
+
+
+def estimate_context_breakdown(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    context_items: list[Any] | None = None,
+) -> dict[str, int]:
+    """按细粒度段估算上下文 token 构成（前端配置聚合，见 BREAKDOWN_KEYS）。
+
+    :param messages: 发给 LLM 的 messages（含注入后的末条 user）
+    :param tools: 工具定义列表（OpenAI function schema 形状）
+    :param context_items: 注入的 ContextBundle.items（每条有 kind/content）
+    :returns: ``{段key: token数}``，含全部细粒度 key（无数据为 0）
+
+    归属是**角色驱动**而非位置切片（旧版 ``messages[1:-1]`` 的两个缺陷）：
+    - 末条 user（当前轮）的手写文本计入 user_text（扣除注入前缀——
+      前缀已按 items 记入 meta_user_context / skills，不重复）；
+    - tool_calls / tool_result 按角色归工具段，与迭代序号无关，
+      修复「迭代 ≥2 时末条是 tool_result 导致口径漂移」。
+    """
+    result = {key: 0 for key in BREAKDOWN_KEYS}
+    if not messages:
+        return result
+
+    # system_prompt：首条 system
+    result["system_prompt"] = _system_prompt_tokens(messages)
+
+    # 注入前缀长度：末条 user 的 content 前缀是系统注入的 ContextBundle
+    # （session_controller: content = prefix + "\n\n" + 用户输入），prefix 已按
+    # items 记入 meta_user_context / skills，从 user_text 中扣除避免重复计数。
+    # 无 items 时的兜底：末条 user 超长则视前 2000 字符为注入（保守估计）。
+    injected_len, fallback_meta = _injected_prefix(messages, context_items)
+    result["meta_user_context"] = fallback_meta
+
+    # 逐条按角色归属（首条 system 已单独处理）。
+    _accumulate_messages(result, messages, injected_len, _last_user_index(messages))
+
+    # meta_user_context + skills：从 ContextBundle.items 归属
+    _accumulate_context_items(result, context_items)
+
+    # tools：拆分 description / schema，并按 MCP 归属
+    _accumulate_tools(result, tools)
 
     return result
 

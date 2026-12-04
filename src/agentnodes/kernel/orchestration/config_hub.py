@@ -70,42 +70,60 @@ class ConfigError(Exception):
 
 def _coerce(value: Any, target_type: type, where: str) -> Any:
     """类型收敛。env 层的值恒为 str，按目标类型转换；转换失败 fail-fast。"""
-    if isinstance(value, str):
-        text = value.strip()
-        if target_type is bool:
-            lowered = text.lower()
-            if lowered in ("true", "1", "yes", "on"):
-                return True
-            if lowered in ("false", "0", "no", "off"):
-                return False
-            raise ConfigError(f"{where}: 无法把 {value!r} 读成 bool")
-        if target_type is int:
-            try:
-                return int(text)
-            except ValueError as exc:
-                raise ConfigError(f"{where}: 无法把 {value!r} 读成 int") from exc
-        if target_type is float:
-            try:
-                return float(text)
-            except ValueError as exc:
-                raise ConfigError(f"{where}: 无法把 {value!r} 读成 float") from exc
     if target_type is bool:
-        if isinstance(value, bool):
-            return value
-        raise ConfigError(f"{where}: 需要 bool，得到 {value!r}")
+        return _coerce_bool(value, where)
     if target_type is int:
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ConfigError(f"{where}: 需要 int，得到 {value!r}")
-        return value
+        return _coerce_int(value, where)
     if target_type is float:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ConfigError(f"{where}: 需要 float，得到 {value!r}")
-        return float(value)
+        return _coerce_float(value, where)
     if target_type is str:
-        if not isinstance(value, str):
-            raise ConfigError(f"{where}: 需要 str，得到 {value!r}")
-        return value
+        return _coerce_str(value, where)
     raise ConfigError(f"{where}: 不支持的类型 {target_type}")
+
+
+def _coerce_bool(value: Any, where: str) -> bool:
+    """bool 收敛：env 文本按 true/1/yes/on ↔ false/0/no/off 解析，或原生 bool。"""
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "on"):
+            return True
+        if lowered in ("false", "0", "no", "off"):
+            return False
+        raise ConfigError(f"{where}: 无法把 {value!r} 读成 bool")
+    if isinstance(value, bool):
+        return value
+    raise ConfigError(f"{where}: 需要 bool，得到 {value!r}")
+
+
+def _coerce_int(value: Any, where: str) -> int:
+    """int 收敛：env 文本按十进制解析；bool 不算 int（fail-fast）。"""
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError as exc:
+            raise ConfigError(f"{where}: 无法把 {value!r} 读成 int") from exc
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{where}: 需要 int，得到 {value!r}")
+    return value
+
+
+def _coerce_float(value: Any, where: str) -> float:
+    """float 收敛：env 文本按浮点解析；bool 不算 float（fail-fast）。"""
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError as exc:
+            raise ConfigError(f"{where}: 无法把 {value!r} 读成 float") from exc
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(f"{where}: 需要 float，得到 {value!r}")
+    return float(value)
+
+
+def _coerce_str(value: Any, where: str) -> str:
+    """str 收敛：只接受 str（**不 strip**，原样返回）。"""
+    if not isinstance(value, str):
+        raise ConfigError(f"{where}: 需要 str，得到 {value!r}")
+    return value
 
 
 def load_platform_config(
