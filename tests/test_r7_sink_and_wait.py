@@ -135,12 +135,12 @@ def test_wait_turn_times_out_when_no_turn():
 
 
 def test_bridge_unsubscribes_after_terminal_event():
-    from agentnodes.interfaces.api.routers import chat as chat_mod
+    from bridge_anchor import install_bridge
 
     gw = Gateway(client=FakeClient())
     holder: dict[str, str] = {}
-    close = chat_mod._install_chat_event_bridge(
-        gw, "sess-b", holder, service=None, persist=True,
+    close = install_bridge(
+        gw, "sess-b", holder, persist=True,
     )
     assert len(gw._sinks) == 1
 
@@ -153,11 +153,11 @@ def test_bridge_unsubscribes_after_terminal_event():
 
 
 def test_bridge_stays_registered_until_terminal():
-    from agentnodes.interfaces.api.routers import chat as chat_mod
+    from bridge_anchor import install_bridge
 
     gw = Gateway(client=FakeClient())
-    close = chat_mod._install_chat_event_bridge(
-        gw, "sess-c", {}, service=None, persist=True,
+    close = install_bridge(
+        gw, "sess-c", {}, persist=True,
     )
     gw._combined_sink("text_delta", {"text": "你"})
     assert len(gw._sinks) == 1  # 中间事件不注销
@@ -166,21 +166,21 @@ def test_bridge_stays_registered_until_terminal():
 
 def test_two_requests_same_session_do_not_duplicate_events():
     """连续两个请求：第一个的 bridge 已注销，不会重复推送。"""
-    from agentnodes.interfaces.api.routers import chat as chat_mod
+    from bridge_anchor import install_bridge
 
     gw = Gateway(client=FakeClient())
     delivered: list[str] = []
 
     unsub1 = gw.add_sink(lambda k, d: delivered.append(f"1:{k}"))
-    close1 = chat_mod._install_chat_event_bridge(
-        gw, "sess-d", {}, service=None, persist=True,
+    close1 = install_bridge(
+        gw, "sess-d", {}, persist=True,
     )
     gw._combined_sink("run.answer", {"run_id": "a", "content": "x"})
     # 第一个 bridge 自注销；unsub1 仍在（调用方负责）
     assert len(gw._sinks) == 1
 
-    close2 = chat_mod._install_chat_event_bridge(
-        gw, "sess-d", {}, service=None, persist=True,
+    close2 = install_bridge(
+        gw, "sess-d", {}, persist=True,
     )
     delivered.clear()
     gw._combined_sink("text_delta", {"text": "y"})

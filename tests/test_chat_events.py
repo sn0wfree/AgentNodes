@@ -56,11 +56,11 @@ class TestChatEventVocabulary:
 def test_bridge_uses_vocabulary_wire_unchanged(monkeypatch):
     """真桥接入验证：tool_call / text_delta 经词表翻译后 SSE 名与
     现网绝对值一致（3a.2 只挪规则、不改 wire 输出）。"""
-    from agentnodes.interfaces.api.routers import chat as chat_router
+    from bridge_anchor import install_bridge
 
     pushed = []
-    monkeypatch.setattr(chat_router, "_push_sse",
-                        lambda kind, data, sid: pushed.append((kind, data, sid)))
+    def publish(kind, data, sid):
+        pushed.append((kind, data, sid))
     sink_holder = {}
 
     class FakeGW:
@@ -68,8 +68,8 @@ def test_bridge_uses_vocabulary_wire_unchanged(monkeypatch):
             sink_holder["sink"] = sink
             return lambda: None
 
-    chat_router._install_chat_event_bridge(
-        FakeGW(), "s1", {}, service=None, persist=False,
+    install_bridge(
+        FakeGW(), "s1", {}, persist=False, publish_sse=publish,
     )
     bridge = sink_holder["sink"]
     bridge("tool_call", {"name": "echo"})

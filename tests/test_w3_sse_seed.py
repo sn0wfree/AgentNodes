@@ -29,9 +29,7 @@ from agentnodes.kernel.gateway.session_controller import SessionController
 
 @pytest.fixture()
 def bridge_env(monkeypatch):
-    """装一个假 gateway + 收集 _push_event 的桥。"""
-    import agentnodes.interfaces.api.routers.chat as chat_mod
-
+    """装一个假 gateway + 收集 SSE 推送的桥。"""
     pushed: list[tuple[str, str, dict]] = []
 
     def fake_push_event(session_id: str, event_type: str, data) -> None:
@@ -45,7 +43,16 @@ def bridge_env(monkeypatch):
                 payload = {"raw": payload}
         pushed.append((session_id, event_type, payload))
 
-    monkeypatch.setattr(chat_mod, "_push_event", fake_push_event)
+    from types import SimpleNamespace
+
+    from bridge_anchor import install_bridge
+
+    def bridged(**kwargs):
+        kwargs.setdefault(
+            "publish_sse",
+            lambda kind, data, sid: fake_push_event(sid, kind, data),
+        )
+        return install_bridge(gw, "sess-1", holder, **kwargs)
 
     sinks: list = []
 
@@ -56,14 +63,13 @@ def bridge_env(monkeypatch):
 
     gw = _FakeGW()
     holder: dict[str, str] = {}
-    return chat_mod, gw, sinks, holder, pushed
+    return SimpleNamespace(install_bridge=bridged), gw, sinks, holder, pushed
 
 
 def test_run_started_seeds_assistant_placeholder(bridge_env):
     chat_mod, gw, sinks, holder, pushed = bridge_env
 
-    chat_mod._install_chat_event_bridge(
-        gw, "sess-1", holder,
+    chat_mod.install_bridge(
         persist=True,
         seed_user={
             "message_id": "u1", "user_message_id": "u1",
@@ -88,8 +94,8 @@ def test_run_started_seeds_assistant_placeholder(bridge_env):
 
 def test_seed_pushed_only_once(bridge_env):
     chat_mod, gw, sinks, holder, pushed = bridge_env
-    chat_mod._install_chat_event_bridge(
-        gw, "sess-1", holder, persist=True,
+    chat_mod.install_bridge(
+        persist=True,
         seed_user={"message_id": "u1", "user_message_id": "u1", "role": "user"},
     )
     bridge = sinks[0]
@@ -102,7 +108,7 @@ def test_no_seed_user_keeps_old_behaviour(bridge_env):
     """不带 seed_user（sync/wait 路径）：holder 照置，但不推 seed——
     保持「失败不落任何行」的既有不变量。"""
     chat_mod, gw, sinks, holder, pushed = bridge_env
-    chat_mod._install_chat_event_bridge(gw, "sess-1", holder, persist=False)
+    chat_mod.install_bridge(persist=False)
     bridge = sinks[0]
     bridge("run.started", {"run_id": "r0"})
     assert holder["id"] == "r0"
@@ -111,8 +117,8 @@ def test_no_seed_user_keeps_old_behaviour(bridge_env):
 
 def test_seed_missing_run_id_is_noop(bridge_env):
     chat_mod, gw, sinks, holder, pushed = bridge_env
-    chat_mod._install_chat_event_bridge(
-        gw, "sess-1", holder, persist=True,
+    chat_mod.install_bridge(
+        persist=True,
         seed_user={"message_id": "u1"},
     )
     sinks[0]("run.started", {})

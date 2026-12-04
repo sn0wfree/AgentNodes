@@ -149,7 +149,7 @@ def test_bridge_persist_mode_does_not_emit_assistant_message():
     注入；assistant_message 落库收归进程单例观察器
     （``_install_answer_persister``，run.answer 触发、run_id 去重）——
     STEER 被吸收时跟随桥与所有者桥不会重复落库。"""
-    from agentnodes.interfaces.api.routers.chat import _install_chat_event_bridge
+    from bridge_anchor import install_bridge
 
     class FakeEventBus:
         def __init__(self) -> None:
@@ -172,8 +172,8 @@ def test_bridge_persist_mode_does_not_emit_assistant_message():
     service = FakeService()
     gw = FakeGW()
     holder: dict[str, str] = {}
-    _install_chat_event_bridge(
-        gw, "sess-9", holder, service=service, persist=True,
+    install_bridge(
+        gw, "sess-9", holder, persist=True, emit=service.event_bus.emit,
     )
     bridge = gw.sinks[-1]
     bridge("text_delta", {"text": "你"})
@@ -187,7 +187,7 @@ def test_bridge_persist_mode_does_not_emit_assistant_message():
 
 
 def test_bridge_persist_mode_reports_failure():
-    from agentnodes.interfaces.api.routers import chat as chat_mod
+    from bridge_anchor import install_bridge
 
     class FakeGW:
         def install_sink(self, sink):
@@ -196,15 +196,12 @@ def test_bridge_persist_mode_reports_failure():
     pushed: list[tuple[str, dict]] = []
     gw = FakeGW()
     holder: dict[str, str] = {}
-    import unittest.mock as mock
-
-    # 拦截 _push_sse 观察（不走真实 SSE 缓冲）
-    with mock.patch.object(chat_mod, "_push_sse",
-                           lambda kind, data, sid: pushed.append((kind, data))):
-        chat_mod._install_chat_event_bridge(
-            gw, "sess-x", holder, service=None, persist=True,
-        )
-        gw.sink("run.failed", {"run_id": "t2:r0", "error": "boom"})
+    # 直接注入 publish_sse 观察（不走真实 SSE 缓冲）
+    install_bridge(
+        gw, "sess-x", holder, persist=True,
+        publish_sse=lambda kind, data, sid: pushed.append((kind, data)),
+    )
+    gw.sink("run.failed", {"run_id": "t2:r0", "error": "boom"})
 
     kinds = [k for k, _ in pushed]
     assert "error" in kinds and "agent_done" in kinds

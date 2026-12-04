@@ -977,7 +977,7 @@ def test_gateway_event_bridge_updates_attempt_without_persisting(monkeypatch):
     """批1-S2（A1+B2）：桥只做 Attempt 生命周期 + SSE 收尾；
     assistant_message 落库已收归进程单例观察器（_install_answer_persister），
     桥不再 emit——STEER 被吸收时跟随桥与所有者桥不会重复落库。"""
-    import agentnodes.interfaces.api.routers.chat as chat_router
+    from bridge_anchor import install_bridge
 
     session_id = "session-1"
     attempt = Attempt(
@@ -1003,18 +1003,33 @@ def test_gateway_event_bridge_updates_attempt_without_persisting(monkeypatch):
         ensure_sink=lambda key, factory: False,
     )
     sse = []
-    monkeypatch.setattr(
-        chat_router,
-        "_push_sse",
-        lambda kind, data, _session_id: sse.append((kind, data)),
-    )
+    def publish_sse(kind, data, _session_id):
+        sse.append((kind, data))
+
+    def update_attempt_status(sid, attempt_id, status, *, summary=None, error=""):
+        attempt = store.get_attempt(sid, attempt_id)
+        if attempt is None:
+            return None
+        if status == "running":
+            attempt.mark_running()
+        elif status == "completed":
+            attempt.mark_completed(summary)
+        elif status == "cancelled":
+            attempt.mark_cancelled()
+        elif status == "failed":
+            attempt.mark_failed(error or "Gateway run failed")
+        store.update_attempt(attempt)
+        return attempt
+
     message_id_holder = {}
-    chat_router._install_chat_event_bridge(
+    install_bridge(
         gateway,
         session_id,
         message_id_holder,
-        service=service,
         persist=True,
+        emit=service.event_bus.emit,
+        publish_sse=publish_sse,
+        update_attempt_status=update_attempt_status,
     )
 
     sink_holder["sink"]("run.started", {
@@ -1049,23 +1064,23 @@ def test_gateway_event_bridge_updates_attempt_without_persisting(monkeypatch):
 async def test_answer_persister_persists_once_per_run_and_skips_unscoped(monkeypatch):
     """批1-S2（A1+B2）：单例观察器按 run_id 去重、按 session_id 归属；
     外部启动 run（无 HTTP 桥）与原桥超时场景照常恰一次落库。"""
-    import agentnodes.interfaces.api.routers.chat as chat_router
+    from bridge_anchor import install_answer_persister
 
     emitted = []
-    service = SimpleNamespace(
-        event_bus=SimpleNamespace(
-            emit=lambda sid, kind, data: emitted.append((sid, kind, data)),
-        ),
-    )
-    monkeypatch.setattr(chat_router, "_get_session_service", lambda: service)
 
-    sinks = []
-    gateway = SimpleNamespace(
-        add_sink=lambda sink: sinks.append(sink) or (lambda: None),
-        ensure_sink=lambda key, factory: False,
-    )
-    chat_router._install_answer_persister(gateway)
-    chat_router._install_answer_persister(gateway)  # 旗标幂等：只装一次
+    installed: dict[str, object] = {}
+    sinks: list = []
+
+    def ensure_sink(key, factory):
+        if key in installed:
+            return False
+        installed[key] = factory()
+        sinks.append(installed[key])
+        return True
+
+    gateway = SimpleNamespace(ensure_sink=ensure_sink)
+    install_answer_persister(gateway, lambda sid, kind, data: emitted.append((sid, kind, data)))
+    install_answer_persister(gateway, lambda sid, kind, data: emitted.append((sid, kind, data)))
     assert len(sinks) == 1
 
     persist = sinks[0]
