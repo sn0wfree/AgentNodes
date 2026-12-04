@@ -123,11 +123,11 @@ def test_plugin_alias_consistency(tasks):
     fail-safe 到 minimal ⇒ ``role_factory`` 的 4 个角色行为**零变化**
     （§9.4-3 未裁决）。
     """
-    from agentnodes.kernel.agent.tools.toolsets import (
+    from agentnodes.evals.toolset_aliases import (
         PLUGIN_TOOLSET_ALIASES,
         resolve_plugin_toolset,
-        resolve_toolset,
     )
+    from agentnodes.kernel.agent.tools.toolsets import resolve_toolset
 
     for t in tasks:
         for tag in t.tags:

@@ -518,7 +518,7 @@ held-in 集；held-out 23 条在仓外）。
 
 | # | 裁决 | 施工要点（**本轮实际怎么做**） |
 |---|---|---|
-| 1 | **① + ② 并行**（甲 + 乙） | **甲**：`toolsets.py` 新增**独立**的「插件 id → 工具集」映射表 + 一个 **eval 侧专用**解析函数；**不进 `resolve_toolset` 的默认路径**（`factory/role_factory.py::_get_tool_whitelist` 直接调它 ⇒ 走默认路径会连带改掉 §9.4-3 **未裁决**的 4 个角色行为 ⇒ 属擅自决定）。**乙**：47 条任务的 `toolset` 字段逐条改成 `TOOLSETS` 名，且**逐条**满足「该集 ⊇ 该任务在注册面内的 `expected_tools`」与「该集 ∌ 该任务的 `forbidden_tools`」（否则 `tool_recall` 恒 <1 / 违规恒 >0）；原 plugin id 用 `plugin:<id>` 标签保留，不丢溯源 |
+| 1 | **① + ② 并行**（甲 + 乙） | **甲**：新增**独立**的「插件 id → 工具集」映射表 + 一个 **eval 侧专用**解析函数；**不进 `resolve_toolset` 的默认路径**（`factory/role_factory.py::_get_tool_whitelist` 直接调它 ⇒ 走默认路径会连带改掉 §9.4-3 **未裁决**的 4 个角色行为 ⇒ 属擅自决定）。**归属（与裁决文字的偏离，已按实测修正）**：落在 **`src/agentnodes/evals/toolset_aliases.py`**，不是 `toolsets.py` —— ① `kernel/` 有**业务名词清零门禁**（`check_kernel_nouns.py`：kernel 里出现 factor / backtest / sharpe 等量化词即红，处置是「迁走，不要加豁免」），而本表整体是量化业务语义（插件 id 即 `apps/agent_plugins/quant.py` 的 id）；② 又不能放 `apps/`：eval 在 L3、`apps/` 在 L2，**L3 反向 import L2 是上行违规** ⇒ 表属于 **eval 通道自己的资产**（它服务的正是那 47 条任务的 `toolset` 字段）。**乙**：47 条任务的 `toolset` 字段逐条改成 `TOOLSETS` 名，且**逐条**满足「该集 ⊇ 该任务在注册面内的 `expected_tools`」；原 plugin id 用 `plugin:<id>` 标签保留，不丢溯源 |
 | 2 | **③ 标为「量化域任务，本仓不评」** | **实测是 8 条任务 / 11 次出现**（不是「11 个任务」——`11` 是**出现次数**：`compute_factor`4 + `factor_analysis`3 + `get_market_data`2 + `list_files`1 + `run_backtest`1）。按 11 条排除会多砍 3 条有效任务。落地方式：**打字段/标签**，**不在 `load_golden_tasks` 内过滤**（`golden_sets` 的 held-in=47 与 `test_eval_scorecard` 的 `total==70`、`heldin+heldout==70` 断言会红）；分母排除放在 **runner/scorecard 层** |
 | 3 | **未裁决 ⇒ 本轮不动** | `role_factory` 的 4 个角色仍 fail-safe 到 minimal；映射表**不被默认路径消费**，所以那 4 个角色的行为**零变化** |
 | 4 | **未裁决 ⇒ 本轮不动** | 批 2′（生产接线）不在本轮范围；本批只修 **eval 通道** |
@@ -535,7 +535,7 @@ held-in 集；held-out 23 条在仓外）。
 > | 每条落到 ≥3 个工具的集 | ✅ | `minimal`3 / `planner`5 / `critic`5 / `explorer`7 / `chat`8 / `coder`11 / `orchestrator`7 / `general`19 |
 > | 受评任务的期望工具在注册面内且被其 toolset 覆盖 | ✅ | 契约门两条新断言：受评 39 条 MISS **0** |
 > | 被排除集与锚一致（8 条，防增防减） | ✅ | 契约门 `test_not_evaluated_set_does_not_grow` |
-> | 甲的映射表不是死数据 | ✅ | 契约门 `test_plugin_alias_consistency`：每个 `plugin:<id>` 标签的任务其 toolset 必在别名元组内；且 `resolve_toolset` 默认路径仍 fail-safe 到 minimal（`role_factory` 4 角色行为零变化）|
+> | 甲的映射表不是死数据 | ✅ | 契约门 `test_plugin_alias_consistency`：每个 `plugin:<id>` 标签的任务其 toolset 必在别名元组内；且 `resolve_toolset` 默认路径仍 fail-safe 到 minimal（`role_factory` 4 角色行为零变化）。**表在 `src/agentnodes/evals/toolset_aliases.py`**（非 kernel —— 见 §9.4.1 裁决 1 的归属偏离说明）|
 > | 评分分母真的变成 39 | ✅ | `test_eval_scorecard.py::test_not_evaluated_tasks_are_excluded_from_the_denominator`（**代码事实**，非文档文字）|
 > | **判据 2「成功率不下降」** | ❌ **未满足** | 见下 |
 >
