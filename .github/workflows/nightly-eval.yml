@@ -11,7 +11,7 @@ on:
         required: false
         default: ""
       update_baseline:
-        description: "refresh evals/nightly-baseline.json from this run (explicit)"
+        description: "refresh src/agentnodes/evals/nightly-baseline.json from this run (explicit)"
         required: false
         type: boolean
         default: false
@@ -87,7 +87,7 @@ jobs:
           fi
 
       - name: Golden eval (simulated always)
-        run: python evals/run_evals.py
+        run: python src/agentnodes/evals/run_evals.py
 
       - name: Golden eval (real LLM)
         if: env.LLM != 'none'
@@ -97,9 +97,9 @@ jobs:
         run: |
           ONLY='${{ github.event.inputs.only }}'
           if [ -n "$ONLY" ]; then
-            python evals/run_evals_llm.py --only "$ONLY" --max-iterations 5 --json > scorecard.json
+            python src/agentnodes/evals/run_evals_llm.py --only "$ONLY" --max-iterations 5 --json > scorecard.json
           else
-            python evals/run_evals_llm.py --max-iterations 5 --json > scorecard.json
+            python src/agentnodes/evals/run_evals_llm.py --max-iterations 5 --json > scorecard.json
           fi
           echo "scorecard written: $(wc -c < scorecard.json) bytes"
 
@@ -118,8 +118,8 @@ jobs:
         with:
           name: golden-eval-report
           path: |
-            evals/golden_tasks.jsonl
+            src/agentnodes/evals/golden_tasks.jsonl
             scorecard.json
-            evals/nightly-baseline.json
+            src/agentnodes/evals/nightly-baseline.json
           retention-days: 30
           if-no-files-found: ignore
