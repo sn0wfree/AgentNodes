@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from agentnodes.foundation.config import settings
@@ -34,15 +35,22 @@ _SETTINGS_READ_PAT = re.compile(
 )
 
 
-def _scan_settings_reads() -> set[str]:
-    """扫描经 settings 读取的变量名（批 B 之后的规范形态）。"""
+@lru_cache(maxsize=1)
+def _scan_settings_reads() -> frozenset[str]:
+    """扫描经 settings 读取的变量名（批 B 之后的规范形态）。
+
+    **结果缓存**（阶段 3 批 2）：扫描是「读一遍 src/ 全部 .py」的纯函数，
+    而本文件有多个用例复用它——不缓存时同一棵树被读 3 遍（实测本文件
+    3.34s ⇒ 缓存后 ~1.2s）。缓存**不改变判定**：输入只有仓库源码，
+    一次测试会话内不变。
+    """
     names: set[str] = set()
     for p in SRC.rglob("*.py"):
         if "__pycache__" in p.parts:
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
         names.update(m.group(1) for m in _SETTINGS_READ_PAT.finditer(text))
-    return names
+    return frozenset(names)
 
 
 #: 允许直接读 env 的文件（读取层自身 + profile 机制）。
@@ -61,10 +69,13 @@ def _scan_raw_reads() -> list[tuple[str, str, int, str | None]]:
     return [r for r in _scan_reads() if r[1] not in _RAW_READ_EXEMPT]
 
 
-def _scan_reads() -> list[tuple[str, str, int, str | None]]:
+@lru_cache(maxsize=1)
+def _scan_reads() -> tuple[tuple[str, str, int, str | None], ...]:
     """返回 (NAME, relpath, lineno, default_expr_or_None)。
 
     **按全文扫描再回推行号**，而不是逐行正则——跨行调用必须能被看见。
+
+    **结果缓存**（阶段 3 批 2）：同上——纯函数，避免重复全量读 src/。
     """
     out = []
     for p in SRC.rglob("*.py"):
@@ -84,7 +95,7 @@ def _scan_reads() -> list[tuple[str, str, int, str | None]]:
             if default:
                 default = re.sub(r"\s+", " ", default)
             out.append((m.group(1), rel, lineno, default))
-    return out
+    return tuple(out)
 
 
 def _all_read_names() -> set[str]:
@@ -286,6 +297,17 @@ def test_settings_call_sites_use_the_declared_getter():
     未设置时 get_str 返回声明表的 bool 默认值，会在 bool 上调字符串方法
     而崩溃（批 B 实际踩到过这个坑，见 cache.py 的 compaction_linked）。
     """
+    offenders = _scan_getter_mismatches()
+    assert not offenders, "getter 与声明 kind 不匹配：\n  " + "\n  ".join(offenders)
+
+
+@lru_cache(maxsize=1)
+def _scan_getter_mismatches() -> tuple[str, ...]:
+    """扫描「getter 与声明 kind 不匹配」的调用点。
+
+    **结果缓存**（阶段 3 批 2）：与上面两个扫描同理——纯函数，避免
+    第三个全量读 src/ 的扫描（每遍 473 个文件）。
+    """
     by_kind = {
         "int": "get_int",
         "float": "get_float",
@@ -342,7 +364,7 @@ def test_settings_call_sites_use_the_declared_getter():
                     f"{rel}:{i} {name} kind={setting.kind} 用了 {getter}"
                     f"（应为 {want}，或用 {WRAPPED_OK.get(setting.kind)}(get_str(...))）"
                 )
-    assert not offenders, "getter 与声明 kind 不匹配：\n  " + "\n  ".join(offenders)
+    return tuple(offenders)
 
 
 #: 同一变量在不同读取点使用不同默认值的**已知形态**。

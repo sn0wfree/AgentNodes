@@ -238,6 +238,59 @@ def test_audit_flags_unresolvable_engine_variable(tmp_path: Path):
     assert all(not f.blocking for f in vars_)
 
 
+# ── 3.5 预筛契约（阶段 3 批 2 的性能修复）────────────────────────────
+#
+# 审计器现在会**先按字面量预筛**：文件里不含触发词
+# （`_run_loop_core` / `AGENTNODES_*` / `engine=`）就整文件跳过 AST + 词法分析。
+#
+# 这个优化之所以安全，靠的是「预筛是原逻辑的**超集**」——
+# 下面三条把这条契约钉死，防止后人把触发词收紧（比如加 `\b` 词边界）时
+# 悄悄漏掉原本能发现的写法。
+
+
+def test_audit_detects_engine_literal_without_word_boundary(tmp_path: Path):
+    """``xengine="legacy"``（无词边界）仍要被发现——预筛不得比原逻辑更严。
+
+    文本层的正则是 ``engine\\s*=\\s*['"]legacy['"]``（**不带** ``\\b``），
+    所以 ``xengine=...`` 在原实现里就会被记成 test_legacy。
+    预筛必须保持同样的宽松度，否则这一条会被优化「优化掉」。
+    """
+    tests = tmp_path / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_odd.py").write_text(
+        'def test_it():\n    x = xengine="legacy"\n', encoding="utf-8")
+    result = audit_legacy_engine(tmp_path)
+    assert result.by_kind("test_legacy"), (
+        "无词边界的 engine 字面量被漏掉了——预筛比原逻辑更严了"
+    )
+
+
+def test_audit_detects_engine_literal_with_spaces(tmp_path: Path):
+    """``engine = "legacy"``（等号两侧有空格）仍要被发现。"""
+    tests = tmp_path / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_spaced.py").write_text(
+        'def test_it():\n    x = engine = "legacy"\n', encoding="utf-8")
+    result = audit_legacy_engine(tmp_path)
+    assert result.by_kind("test_legacy"), "带空格的 engine 字面量被漏掉了"
+
+
+def test_audit_skips_irrelevant_files_without_losing_coverage_count(tmp_path: Path):
+    """无触发词的文件 → **零发现**，但**仍计入** scanned_files/scanned_lines。
+
+    预筛只跳过「分析」，不跳过「计数」——审计覆盖面必须如实报告，
+    否则 JSON 输出里的 ``scanned_files`` 就不再是「审计了多少文件」。
+    """
+    src = tmp_path / "src"
+    src.mkdir(parents=True)
+    (src / "plain.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    result = audit_legacy_engine(tmp_path)
+    assert result.error is None
+    assert not result.findings, f"无关文件不该产生发现：{result.findings}"
+    assert result.scanned_files == 1
+    assert result.scanned_lines == 2
+
+
 # ── 4. CLI 接线 ──
 
 

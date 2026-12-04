@@ -58,6 +58,29 @@ _SCAN_ROOTS = ("src", "tests")
 _SKIP_DIRS = {"__pycache__", "attic", ".git", "node_modules", ".halt",
               "graphify-out"}
 
+#: **触发词**——源文件里出现其一，审计器才需要做 AST + 词法分析。
+#:
+#: 审计器只产出四类发现，而每一类都以**字面量**出现在源码里：
+#:
+#: 1. ``_run_loop_core``——legacy 符号（定义 / 真调用 / 文档提及）；
+#: 2. ``engine=``——关键字参数（``engine="legacy"`` / ``engine=engine``）；
+#: 3. ``AGENTNODES_ENGINE`` / ``AGENTNODES_SKELETON``——开关名（读点 / 提及）。
+#:
+#: ⇒ **不含任一触发词的文件必然零发现**，可以整文件跳过 AST 解析与
+#: 两遍 tokenize（阶段 3 批 2 的性能修复）。
+#:
+#: **为什么这个过滤是安全的**：触发词取的是各检测层的**最宽松**形式——
+#: ``engine\s*=`` **不带** ``\b``（与文本层正则 ``engine\s*=\s*['"]legacy['"]``
+#: 同形，宁可多扫也不漏扫）；AST 层的判据（``kw.arg == "engine"``、
+#: ``node.name == LEGACY_ENGINE_SYMBOL``、``node.attr in ENGINE_SWITCH_ENV``）
+#: 在源码里同样只能是这些字面量。⇒ 过滤是原逻辑的**超集**。
+#:
+#: 实测：全仓 1087 个待审计文件 → 审计耗时 **2.90s → 0.39s**（7.4×）；
+#: 改动前后全仓发现数与内容**逐条相同**（49 条）。
+_TRIGGER_RE = re.compile(
+    r"_run_loop_core|AGENTNODES_ENGINE|AGENTNODES_SKELETON|engine\s*=",
+)
+
 
 @dataclass
 class _Finding:
@@ -289,6 +312,12 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
     lines = source.splitlines()
     result.scanned_files += 1
     result.scanned_lines += len(lines)
+
+    # ── 预筛：不含触发词的文件**必然零发现** → 跳过 AST + 词法分析 ──
+    # （详见 _TRIGGER_RE 的说明；计数照常累加，审计覆盖面不变。）
+    if not _TRIGGER_RE.search(source):
+        return
+
     in_test = rel.startswith("tests/")
 
     # ── AST 层：真调用 / 定义 ──

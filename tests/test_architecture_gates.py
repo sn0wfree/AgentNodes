@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import ast
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -48,13 +49,17 @@ def _iter_py(root: Path):
         yield path
 
 
-def _imports(path: Path) -> list[tuple[str, int]]:
+@lru_cache(maxsize=None)
+def _imports(path: Path) -> tuple[tuple[str, int], ...]:
     """Return [(absolute dotted module, lineno)] for every import.
 
     相对导入按文件所在包解析为绝对名（AST 的 ImportFrom.node.module 不含
     前导点——``from ..agent import x`` 的 module 是 ``agent``，不解析就会
     静默绕过所有前缀门禁）。``from pkg import name`` 的 name 可能是子模块，
     一并发射 ``pkg.name`` 候选。
+
+    **结果缓存**（阶段 3 批 2）：同一文件会被多条门禁反复解析（平台层、
+    context hub、图形引擎…），缓存后每个文件**只 AST 解析一次**。
     """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     rel = path.relative_to(SRC).parts
@@ -79,7 +84,7 @@ def _imports(path: Path) -> list[tuple[str, int]]:
                 else:
                     mods = [a.name for a in node.names]
             found.extend((m, node.lineno) for m in mods if m)
-    return found
+    return tuple(found)
 
 
 def _matches(module: str, prefix: str) -> bool:
