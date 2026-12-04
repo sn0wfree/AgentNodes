@@ -324,7 +324,8 @@
 | [`agent-stage1-b1-bare-plan-20261202.md`](design/agent-stage1-b1-bare-plan-20261202.md) | B1 bare 形态方案终版（注册表第 5 个 strategy + `LoopSpec.minimal` 旁路位，非新引擎非产品入口） |
 | [`bare-live-completeness-matrix-20261203.md`](design/bare-live-completeness-matrix-20261203.md) | bare 真机完整性矩阵（22 场景全 PASS）——阶段 1 退出条件的最后一环 |
 | [`agent-loop-intrusion-map-20261203.md`](design/agent-loop-intrusion-map-20261203.md) | **侵入点清单**：loop 体内「环境 / 拐杖 / 已有归属」逐条判定（S1–S10）+ 阶段 2 的 P0–P4 排期 |
-| [`agent-stage2-execution-plan-20261204.md`](design/agent-stage2-execution-plan-20261204.md) | **阶段 2 执行计划（第一批「减法与收口」）**：对侵入点清单的源码级复核（4 处修正）+ 批 0–4 的改动清单 / 断言锚 / 验证清单 / 与并行会话的互斥窗口 |
+| [`agent-stage2-execution-plan-20261204.md`](design/agent-stage2-execution-plan-20261204.md) | **阶段 2 执行计划（第一批「减法与收口」）**：对侵入点清单的源码级复核（5 处修正）+ 批 0–4 的改动清单 / 断言锚 / 验证清单 / 与并行会话的互斥窗口 |
+| [`agent-stage3-tool-surface-plan-20261204.md`](design/agent-stage3-tool-surface-plan-20261204.md) | **阶段 3 执行计划（工具面：检索 + 按需装载）**：基线实测（21 工具 / 每请求 2,449 tokens）+ 三种形态的 token 对照（阶段装载 40–60% / 工具卡+检索 28%）+ 用现成 eval 通道量「成功率不下降」 |
 | [`project-structure-map-20261202.md`](design/project-structure-map-20261202.md) | 项目结构测绘（两套口径先说清：官方层归属按 `layer_matrix`） |
 | [`current-data-flow-20261202.md`](design/current-data-flow-20261202.md) | 现状数据流图（主干 + loop 内部 + 事实源与投影） |
 | [`preexisting-issues-fix-20261202.md`](design/preexisting-issues-fix-20261202.md) | 既有问题修复 E1–E11（前端 fixture 对齐、settings 声明缺口等） |
