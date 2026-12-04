@@ -251,6 +251,47 @@ _LEGACY_RETIRED_MSG = (
 )
 
 
+def _resolve_tool_registry(
+    registry: ToolRegistry,
+    *,
+    allowed_tools: list[str] | None,
+    toolset: str | None,
+    readonly: bool,
+) -> ToolRegistry:
+    """按优先级收窄工具面：**白名单 > 命名工具集 > 只读 > 全量**。
+
+    - ``allowed_tools``（显式白名单）优先于 ``toolset``（角色名）——
+      与子 agent 侧既有约定一致（「与 tools 二选一，tools 优先」）。
+    - ``toolset`` 展开走 ``toolsets.resolve_toolset``：**未知名字 fail-safe
+      到 minimal**（``toolsets.py:15`` 的既有约定）。
+    - 收窄**只做减法** ⇒ 不会绕过权限闸（不会凭空启用未注册的工具）。
+
+    **阶段 3 批 1**：``toolset`` 一档是新增的（此前主 agent 只认白名单）。
+    不传 ⇒ 与改动前完全一致（零行为变化）。
+    """
+    if allowed_tools is not None:
+        names = list(allowed_tools)
+    elif toolset:
+        from agentnodes.kernel.agent.tools.toolsets import resolve_toolset
+
+        names = list(resolve_toolset(toolset) or [])
+        logger.info("toolset %r resolved to %d tools", toolset, len(names))
+    elif readonly:
+        names = [
+            name for name, tool in registry._tools.items()
+            if getattr(tool, "is_readonly", True)
+        ]
+    else:
+        return registry
+
+    filtered = ToolRegistry()
+    for name in names:
+        tool = registry.get(name)
+        if tool is not None:
+            filtered.register(tool)
+    return filtered
+
+
 def _merge_spec(explicit: Any, folded: Any) -> Any:
     """合并显式传入的 LoopSpec 与旧 kwargs 折叠结果（批次 12 S2）。
 
@@ -393,6 +434,9 @@ class AgentLoop(
         auto_git_commit: bool = False,
         system_prompt: str | None = None,
         allowed_tools: list[str] | None = None,
+        #: **阶段 3 批 1**：命名工具集（``coder`` / ``explorer`` / …）。
+        #: 与 ``allowed_tools`` 互斥且**白名单优先**；``None`` = 不收窄。
+        toolset: str | None = None,
         readonly: bool = False,
         session_id: SessionId | None = None,
         strategy_name: str | None = None,
@@ -475,6 +519,7 @@ class AgentLoop(
             "auto_git_commit": auto_git_commit,
             "system_prompt": system_prompt,
             "allowed_tools": allowed_tools,
+            "toolset": toolset,
             "readonly": readonly,
             "session_id": session_id,
             "strategy_name": strategy_name,
@@ -614,25 +659,14 @@ class AgentLoop(
         # attempt_timeout 终态事件中透出。
         self._timeout_tool_outcomes: list[dict[str, str]] = []
 
-        # Tool filtering: allowed_tools > readonly > all
-        # （批次 12 S2：读 spec 而非旧局部变量）
-        _allowed_tools = _folded.context.allowed_tools
-        _readonly = _folded.runtime.readonly
-        if _allowed_tools is not None:
-            filtered = ToolRegistry()
-            for name in _allowed_tools:
-                tool = registry.get(name)
-                if tool is not None:
-                    filtered.register(tool)
-            self.registry = filtered
-        elif _readonly:
-            filtered = ToolRegistry()
-            for name, tool in registry._tools.items():
-                if getattr(tool, "is_readonly", True):
-                    filtered.register(tool)
-            self.registry = filtered
-        else:
-            self.registry = registry
+        # Tool filtering: allowed_tools > toolset > readonly > all
+        # （批次 12 S2：读 spec 而非旧局部变量；阶段 3 批 1 增 toolset 一档）
+        self.registry = _resolve_tool_registry(
+            registry,
+            allowed_tools=_folded.context.allowed_tools,
+            toolset=_folded.context.toolset,
+            readonly=_folded.runtime.readonly,
+        )
 
         self.context_builder = ContextBuilder(
             config=config, registry=self.registry,

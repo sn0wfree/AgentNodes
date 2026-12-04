@@ -197,6 +197,8 @@ class SessionController:
         self._turn_system_prompt: str | None = None
         self._turn_role: str | None = None
         self._turn_allowed_tools: list[str] | None = None
+        # 阶段 3 批 1：请求级命名工具集（None = 不按角色收窄）
+        self._turn_toolset: str | None = None
         self._turn_config: Any | None = None
         self._turn_counters: dict[str, int] = {}  # session_id -> 已发 turn 数
 
@@ -402,6 +404,9 @@ class SessionController:
             self._turn_allowed_tools = _restrict_plan_tools(
                 request, self._turn_allowed_tools
             )
+            # 阶段 3 批 1：请求级**命名工具集**（coder/explorer/…）。
+            # 与 allowed_tools 互斥且白名单优先（loop 侧同一优先级）。
+            self._turn_toolset = _payload_toolset(request)
             correlation_token = _event_correlation.set(run_meta.get("event_correlation_id"))
             try:
                 engine = self._build_engine()
@@ -693,6 +698,8 @@ class SessionController:
                 session_id=self._current_session_id or None,
                 system_prompt=system,
                 allowed_tools=self._turn_allowed_tools,
+                # 阶段 3 批 1：请求级命名工具集（白名单优先于它）。
+                toolset=self._turn_toolset,
                 stream_mode=self._stream and _can_stream,
                 # **W4**：per-turn 覆盖优先（plan 模式 = 1），否则构造值
                 # （singleton 按 LLMConfig.max_iterations 装配，默认 50）。
@@ -889,6 +896,18 @@ class SessionController:
 def _payload_string(request: WorkRequest, key: str) -> str | None:
     value = request.payload.get(key)
     return value if isinstance(value, str) else None
+
+
+def _payload_toolset(request: WorkRequest) -> str | None:
+    """请求级**命名工具集**（阶段 3 批 1）。
+
+    与 ``allowed_tools`` 互斥且**白名单优先**（loop 侧同一优先级）。
+    空串 / 非字符串 ⇒ None（不按角色收窄）。
+    """
+    value = request.payload.get("toolset")
+    if isinstance(value, str) and value.strip():
+        return value.strip().lower()
+    return None
 
 
 def _payload_text(request: WorkRequest) -> str:

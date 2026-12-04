@@ -97,6 +97,13 @@ class ContextSpec:
 
     system_prompt: str | None = None
     allowed_tools: list[str] | None = None
+    #: **阶段 3 批 1**：命名工具集（``coder`` / ``explorer`` / …）。
+    #: 与 ``allowed_tools`` **互斥且白名单优先**（沿用子 agent 侧既有约定
+    #: 「与 tools 二选一，tools 优先」）。展开走
+    #: ``toolsets.resolve_toolset``——**未知名字 fail-safe 到 minimal**
+    #: （``toolsets.py:15`` 的既有约定）。
+    #: ``None`` = 不按角色收窄（默认路径零变化）。
+    toolset: str | None = None
     strategy: Any | None = None
     strategy_name: str | None = None
     enable_goal_injection: bool = True
@@ -268,6 +275,7 @@ def _build_legacy_map() -> dict[str, tuple[str, str]]:
         # Context
         "system_prompt": ("context", "system_prompt"),
         "allowed_tools": ("context", "allowed_tools"),
+        "toolset": ("context", "toolset"),
         "strategy": ("context", "strategy"),
         "strategy_name": ("context", "strategy_name"),
         "enable_goal_injection": ("context", "enable_goal_injection"),
