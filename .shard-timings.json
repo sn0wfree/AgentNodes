@@ -195,6 +195,7 @@
   "tests/test_entry_unification.py": 0.11,
   "tests/test_error_messages.py": 0.38,
   "tests/test_errors.py": 0.0,
+  "tests/test_eval_golden_alignment.py": 0.53,
   "tests/test_eval_regression_detector.py": 0.38,
   "tests/test_eval_runner_entry.py": 0.03,
   "tests/test_eval_scorecard.py": 0.0,

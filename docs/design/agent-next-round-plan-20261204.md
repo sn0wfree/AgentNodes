@@ -134,8 +134,8 @@
 
 | # | 候选 | 规模 | 证据 | 状态 / 阻塞 |
 |---|---|---|---|---|
-| **D1** | `interfaces/api/routers/chat.py` 三处 DEPRECATED 区块 | **≈301 行**（`_install_answer_persister`+`_persist_answer` 49 行 + `_install_chat_event_bridge` 252 行）| `chat.py:493/552/648` 注释自述「生产零调用；**下一版本删除**」；测试锚已由并行会话迁到 `apps/chat/send_turn.py`（16 处）| ⏸ **只差确认**。⚠️ 第三处 `_send_via_gateway`（`:527`，16 参数）**仍被 `send_async`/`send_sync` 调用** ⇒ **不可删** |
-| **D2** | `kernel/workflow/orchestrate_guard.py` | **30 行** | 纯兼容壳（实现已下沉 `kernel/agent/guards/text_guard.py`），注释自述「**本文件择期删除**（随 U6 之后的清理批，需满足 R-015 四项）」| ✅ **7 个零入边模块里唯一经核验的真候选**。其余 6 个都**活着**：`run_evals.py`=CI eval-sim 入口 · `_isolation_worker.py`=spawn worker（`isolation.py:98`）· `admin_users.py`=函数内 import（`app.py:305`）· `quant_prompts.py`=动态 import（`agent_plugins/__init__.py:43`）· `swebench_to_golden.py`=独立脚本 · `rsi.py`=字符串注册（`cli/commands/registry.py:194`）|
+| **D1** | `interfaces/api/routers/chat.py` 三处 DEPRECATED 区块 | **≈301 行**（`_install_answer_persister`+`_persist_answer` 49 行 + `_install_chat_event_bridge` 252 行）| `chat.py:493/552/648` 注释自述「生产零调用；**下一版本删除**」；测试锚已由并行会话迁到 `apps/chat/send_turn.py`（16 处）| ⏸ **本轮暂缓**（维护者已裁决「做」，但**提交树里 HEAD 版的 5 个测试文件仍调 `chat_router._install_*`**；迁移版在并行会话的**未跟踪** `tests/bridge_anchor.py` + 在途工作树里 ⇒ 只提交 src 删除会让**提交树**红）。待并行会话落地测试迁移后，按 R-020 两提交（主体→删除）执行。⚠️ 第三处 `_send_via_gateway`（`:527`，16 参数）**仍被 `send_async`/`send_sync` 调用** ⇒ **不可删** |
+| **D2** | `kernel/workflow/orchestrate_guard.py` | **30 行** | 纯兼容壳（实现已下沉 `kernel/agent/guards/text_guard.py`），注释自述「**本文件择期删除**（随 U6 之后的清理批，需满足 R-015 四项）」| ✅ **7 个零入边模块里唯一经核验的真候选**（**已做**：`65229a0d` 主体 + `077975bb` 删除，R-015 四项已核：规范已定 / 接线已完成（`service.py::_run_with_guard` 走新路径）/ 绝对值断言齐 / 审计可独立发现）。其余 6 个都**活着**：`run_evals.py`=CI eval-sim 入口 · `_isolation_worker.py`=spawn worker（`isolation.py:98`）· `admin_users.py`=函数内 import（`app.py:305`）· `quant_prompts.py`=动态 import（`agent_plugins/__init__.py:43`）· `swebench_to_golden.py`=独立脚本 · `rsi.py`=字符串注册（`cli/commands/registry.py:194`）|
 | **D3** | 仓根 `templates/` | 37 文件（`.skills` 26 + `templates` 5 + `workflows` 4）| 减法路线图 v2 **批次 7 未做**（该族其余批次均已落地）| ⏸ 未启动；需先定「技能/模板的归属」|
 | **D4** | 量化工具实现（3,091 行 / 21 工具）| 3,091 行 | `apps/agent_plugins/quant.py::PENDING_TOOLS` 显式清单 + 恢复锚 `9e2432de^`；当前它们**不在注册面内**（本地实测 21 个工具里没有）| ⏸ 与 §3.5 第 2 项裁决绑定（恢复 vs 重锚 vs 不评）|
 
@@ -166,7 +166,9 @@
         ② D1 的 ≈301 行删除确认 → 解锁 O1/O2 的头号目标
         ③ 减法批次 4/5/6 的证据补齐 + 路线图 v2 §0 基线刷新（纯文档）
 第 1 步  D1 删除（≈301 行，锚已迁完）→ 单独 commit → 全量 + 门禁 + 架构图同步
-第 2 步  D2 删除（30 行兼容壳）→ 单独 commit
+           ⚠️ **本轮暂缓**：提交树里 HEAD 版 5 个测试仍调 chat_router._install_*，
+              迁移版在并行会话未跟踪的 tests/bridge_anchor.py ⇒ 等其落地再执行（主体→删除两提交）
+第 2 步  D2 删除（30 行兼容壳）→ 单独 commit　　✅ **已做**（65229a0d / 077975bb）
 第 3 步  O1 拆 top3 剩余复杂度（chat.py 删完后只剩 2 处）→ 逐个 commit
 第 4 步  §3.1 阶段 4 的现状盘点 → 产出「阶段 4 批次表」（这是新的规划，不是施工）
 第 5 步  §3.2 参数共现分析 → 再决定参数对象化的批次切分
@@ -179,6 +181,11 @@
 > 「提交边界」是 R-020 的要求：涉及删除的步骤必须**主体与删除分两个 commit**。
 
 #### 第 0 步 · 裁决（无代码改动）
+
+> **✅ 已裁决（2026-12-04，维护者）**：① 阶段 3 命名空间对齐 = **甲 + 乙 并行**（映射表**不进** `resolve_toolset` 默认路径；47 条任务逐条改 `TOOLSETS` 名）；② 11 条量化工具任务 = **丙「本仓不评」**（**实测 8 条任务 / 11 次出现**）；③ 删除线 = **甲（D1 + D2 都做）**；④ 额外授权 = **G2 + G3 可做**（git first / doc first）。
+> 书面裁决已回填 `agent-stage3-tool-surface-plan` §9.4.1（口径与施工要点逐条对应），落地结果见 **§9.4.2**（**判据 2「成功率不下降」仍未满足** —— 同集基线需 provider 凭据才能重建）。
+>
+> **本轮落地状态**：① 阶段 3 批 1′ = ✅ 已做（`6e8f622d`）· ② D2 = ✅ 已做（`65229a0d` / `077975bb`）· ③ D1 = ⏸ **暂缓**（等并行会话的测试迁移落地）· ④ G2+G3 = ✅ 已做（`3376de7c`，35 份归档 + 22 行映射表总览，断链增量 0）· 分片基线补条 = ✅ 已做。
 
 | 项 | 内容 |
 |---|---|

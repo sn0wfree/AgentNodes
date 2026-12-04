@@ -526,6 +526,25 @@ held-in 集；held-out 23 条在仓外）。
 > **本批（批 1′）的判据随之明确**：47 条任务的 `toolset` **全部解析成功**且落到 ≥3 个工具的集；
 > **8 条**量化域任务被显式标注并从评分分母中排除（分母 = **39**）；
 > 期望工具在注册面内的任务占比 **≥ 90%**（39/39 = 100%）。
+>
+> ### 9.4.2 落地结果与**判据 2 未满足**（2026-12-04）
+>
+> | 判据 | 状态 | 证据 |
+> |---|---|---|
+> | 47 条任务 `toolset` 全部解析成功 | ✅ | 契约门 `test_unresolved_toolsets_do_not_grow`：未解析名 **0**（锚已下调到 0）|
+> | 每条落到 ≥3 个工具的集 | ✅ | `minimal`3 / `planner`5 / `critic`5 / `explorer`7 / `chat`8 / `coder`11 / `orchestrator`7 / `general`19 |
+> | 受评任务的期望工具在注册面内且被其 toolset 覆盖 | ✅ | 契约门两条新断言：受评 39 条 MISS **0** |
+> | 被排除集与锚一致（8 条，防增防减） | ✅ | 契约门 `test_not_evaluated_set_does_not_grow` |
+> | 甲的映射表不是死数据 | ✅ | 契约门 `test_plugin_alias_consistency`：每个 `plugin:<id>` 标签的任务其 toolset 必在别名元组内；且 `resolve_toolset` 默认路径仍 fail-safe 到 minimal（`role_factory` 4 角色行为零变化）|
+> | 评分分母真的变成 39 | ✅ | `test_eval_scorecard.py::test_not_evaluated_tasks_are_excluded_from_the_denominator`（**代码事实**，非文档文字）|
+> | **判据 2「成功率不下降」** | ❌ **未满足** | 见下 |
+>
+> **判据 2 为什么仍未满足**：`src/agentnodes/evals/nightly-baseline.json` 是**量化工具包还在时**留下的历史对照（`n=70`，其中 **11/20** 个工具已随减法批次删除），与**新分母 39** **不是同一集** ⇒ `scripts/check_eval_regression.py` 的跨集比较**不可信**。重建同集基线需要 **provider 凭据**（真 LLM 跑一轮）或 CI 侧 `--update-baseline` ⇒ **本轮无凭据，未做**。
+> ⇒ **不得声称「成功率不下降」已通过**；本批达成的是「**通道可测**」（数字一旦跑出来就是可信的），不是「数字达标」。
+>
+> **2 条登记在案的 forbidden 暴露**（`write-strategy-file` / `write-then-diff`）：两者都要 `write`，而 `TOOLSETS` 里**每个含 write 的集都同时含 `run_bg_command`** ⇒ 「要 write 且禁 run_bg_command」在当前工具集表上**无解**。已登记在锚的 `forbidden_exposure` 里，并由契约门 `test_forbidden_exposure_does_not_grow` 钉住不增长。
+>
+> **口径更正**：此前文档写「**11 个**引用不存在量化工具的任务」——**11 是出现次数，任务条数是 8**（`compute_factor`4 + `factor_analysis`3 + `get_market_data`2 + `list_files`1 + `run_backtest`1 = 11 次，涉及 **8 条**任务）。按 11 条排除会多砍 3 条有效任务。
 
 ### 9.5 诚实边界
 

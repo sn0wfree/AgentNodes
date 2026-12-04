@@ -1,26 +1,30 @@
 """eval 通道的**契约门**：golden tasks 的 toolset / 期望工具必须与工具面对得上。
 
-阶段 3 批 1′ 的「报错门」。**为什么需要这道门**（2026-12-04 实测）：
+阶段 3 批 1′ 的「报错门」。**为什么需要这道门**（2026-12-04 实测，**批 1′ 落地前**的现状）：
 
 - golden tasks 的 ``toolset`` 字段用的是**插件 id 命名空间**
   （``factor_analyst`` / ``strategist`` / …），不是 ``TOOLSETS`` 的键
   ⇒ 12 个名字里 **9 个解析失败**；
 - ``resolve_toolset`` 对未知名按既有约定 **fail-safe 到 minimal**（3 个工具）
   ⇒ **29 / 47** 条任务静默降级，评分与「工具面」无关；
-- 另有 11 条任务期望的工具（``compute_factor`` / ``factor_analysis`` / …）
-  **不在 21 工具注册面内** ⇒ ``tool_recall`` 恒为 0。
+- 另有 **8 条任务**（**11 次出现**）期望的工具（``compute_factor`` /
+  ``factor_analysis`` / …）**不在 21 工具注册面内** ⇒ ``tool_recall`` 恒为 0。
+  （「11」是**出现次数**不是任务条数：``compute_factor``4 + ``factor_analysis``3
+  + ``get_market_data``2 + ``list_files``1 + ``run_backtest``1。）
 
 上面三条合起来 ⇒ 阶段 3 的判据 2「成功率不下降」**测不出任何东西**，
 而且是**静默**的：跑一遍 eval 看着正常，数字却是废的。
 
-**这道门不修问题**（修法见
-``docs/design/agent-stage3-tool-surface-plan-20261204.md`` §9.3 批 1′，
-其中两项需要用户裁决）。它只保证**问题不会继续长大**——方向性基线，
-与仓库既有的 ``complexity_anchor.json`` / ``collect_anchor.json`` 同形：
+**批 1′ 落地后（2026-12-04）**：47 条任务的 ``toolset`` 已逐条改成 ``TOOLSETS`` 名
+（原 plugin id 以 ``plugin:<id>`` 标签留痕），**未解析名归零**；那 **8 条**量化域
+任务已显式标注 ``evaluated=false`` 并从**评分分母**排除（分母 47 → **39**）。
+本门现在守的是「**别再退化回去**」：
 
 - 出现**锚里没有**的未解析 toolset 名 ⇒ 红（新增失配）；
-- 任一计数**超过**锚 ⇒ 红（失配变大）；
-- 计数**低于**锚 ⇒ 绿，并提示「可以把锚下调」。
+- 受评任务的期望工具不在注册面内 / 不被其 toolset 覆盖 ⇒ 红（``tool_recall`` 恒 <1）；
+- 被排除集与锚不一致 ⇒ 红（防增防减）；
+- 登记在案的 forbidden 暴露增长 ⇒ 红（评分噪声）；
+- ``resolve_toolset`` 默认路径的 fail-safe 语义变化 ⇒ 红（§9.4-3 未裁决，行为不得变）。
 
 **锚**：`tests/baselines/eval_golden_anchor.json`（纯「名字 → 次数」映射）。
 """
@@ -203,6 +207,44 @@ def test_evaluated_tasks_toolset_covers_expected_tools(tasks):
             offenders[t.id] = missing
     assert not offenders, (
         f"受评任务的 toolset 没覆盖它的期望工具：{offenders}"
+    )
+
+
+def test_forbidden_exposure_does_not_grow(tasks, anchor):
+    """**登记在案的 forbidden 暴露**不得增长。
+
+    背景：``forbidden_tools`` 罚的是**实际调用**（``violations = used ∩ forbidden``），
+    不是「工具集里有没有它」。但若被禁的工具就在工具集里，模型就**可能**误用
+    ⇒ 评分噪声上升。所以「哪些任务暴露了被禁工具」要**显式登记**，
+    增长即红（新任务不该无意识地新增暴露）。
+
+    已知的 2 条无解暴露（``write-strategy-file`` / ``write-then-diff``）：
+    两者都**要** ``write``，而 ``TOOLSETS`` 里**每个含 write 的集都同时含
+    ``run_bg_command``**（``chat`` / ``coder`` / ``general``）⇒
+    「要 write 且禁 run_bg_command」在当前工具集表上**无解**。
+    这两条是任务集自身的取舍，不是映射错误。
+    """
+    registry_tools = {t.name for t in build_default_registry().all_tools()}
+    current: dict[str, list[str]] = {}
+    for t in tasks:
+        if not t.evaluated or not t.toolset or t.toolset not in TOOLSETS:
+            continue
+        allowed = set(TOOLSETS[t.toolset])
+        exposed = sorted(
+            {f for f in t.forbidden_tools if f in registry_tools} & allowed
+        )
+        if exposed:
+            current[t.id] = exposed
+
+    known = anchor.get("forbidden_exposure", {})
+    grew = {
+        tid: {"current": current[tid], "known": known.get(tid)}
+        for tid in current
+        if sorted(known.get(tid, [])) != sorted(current[tid])
+    }
+    assert not grew, (
+        f"被禁工具的暴露面变了（当前 vs 锚）：{grew}\n"
+        "  新暴露会让评分出现本可避免的违规噪声；确需变更请先更新锚并说明理由。"
     )
 
 
