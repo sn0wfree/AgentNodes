@@ -125,7 +125,9 @@ def _is_auto_allowed(tool_name: str) -> bool:
 # 扫描范围（主策硬规格）：
 # ① **命令词位**：按分隔符切段，每段取首词；
 # ② **包装器解包**：env / command / nohup / ... 之后继续取下一个词；
-# ③ **嵌套命令串**：shell 的 -c 载荷递归判定；命令替换内容**全 token 扫**。
+# ③ **嵌套命令串**：shell 的 -c 载荷递归判定；命令替换内容**全 token 扫**；
+# ④ **载荷型包装器**（plan §8.10）：eval / find -exec / ssh / watch 的载荷里
+#    的提权词**不在命令词位置** ⇒ 显式取载荷再递归判定。
 #
 # **普通引号参数不扫** ⇒ "echo \"sudo is not installed\"" 仍放行。
 # 已知代价：命令替换内容里的提权词也拦（"$(echo sudo)" 被拒）——fail-closed。
@@ -168,6 +170,50 @@ _COMMAND_SHELLS = frozenset(
         "zsh",
     }
 )
+
+#: 载荷型包装器（plan §8.10）：命令词位命中后，载荷里的提权词**不在命令词
+#: 位置** ⇒ 必须显式取载荷再递归判定。四类只在「载荷起点」不同：
+#:   eval <载荷>            —— 下一 token 即载荷（引号在 _read_token 已去）；
+#:   find ... -exec <cmd>   —— -exec/-execdir 之后的整段（到分号之前）；
+#:   ssh <host> <cmd>       —— 主机名之后的远端命令（主机名不是命令词）；
+#:   watch [opts] <cmd>     —— 跳过选项**及其值**后的被监控命令。
+_PAYLOAD_WRAPPERS = frozenset(
+    {
+        "eval",
+        "find",
+        "ssh",
+        "watch",
+    }
+)
+
+#: ssh 的「带值选项」：选项与它的值要成对跳过（否则 -p 22 里的 22 会被当成主机名）。
+_SSH_VALUE_OPTIONS = frozenset(
+    {
+        "-b",
+        "-c",
+        "-D",
+        "-e",
+        "-E",
+        "-F",
+        "-I",
+        "-i",
+        "-J",
+        "-L",
+        "-l",
+        "-m",
+        "-O",
+        "-o",
+        "-p",
+        "-Q",
+        "-R",
+        "-S",
+        "-w",
+        "-W",
+    }
+)
+
+#: watch 的「带值选项」：目前只有间隔秒数（-n / --interval）。
+_WATCH_VALUE_OPTIONS = frozenset({"-n", "--interval"})
 
 #: token 分隔符（空白）——shell 里空白分隔的是**参数**，不是命令。
 _TOKEN_BREAK_CHARS = " \t\r\n\f\v"
@@ -372,6 +418,80 @@ def _shell_c_payload(tokens: list[_CmdToken], start: int) -> str | None:
     return None
 
 
+def _eval_payload(tokens: list[_CmdToken], start: int) -> str | None:
+    """eval <载荷>：下一个 token 即载荷（引号在 _read_token 已去）。"""
+    if start >= len(tokens):
+        return None
+    return tokens[start].text
+
+
+def _find_exec_payload(tokens: list[_CmdToken], start: int) -> str | None:
+    """find ... -exec <cmd> ... ：-exec/-execdir 之后的整段。
+
+    find 的 -exec 命令以 ';'（或 '+'）结尾，而 ';' 是**命令段分隔符**
+    （_SEGMENT_BREAK_CHARS）⇒ 同一段天然就是「-exec 到分号之前」⇒ 不切碎。
+    '{}' 占位符不是提权词（_privilege_word_of 返回 None）⇒ 忽略即可。
+    """
+    for pos in range(start, len(tokens)):
+        if tokens[pos].text in ("-exec", "-execdir"):
+            payload = tokens[pos + 1 :]
+            if not payload:
+                return None
+            return " ".join(t.text for t in payload)
+    return None
+
+
+def _ssh_remote_command(tokens: list[_CmdToken], start: int) -> str | None:
+    """ssh [选项] <host> <远端命令>：主机名之后的全部 token。
+
+    选项带值时要成对跳过（-p 22）⇒ 否则 22 会被当成主机名。
+    主机名本身不是命令词 ⇒ 不参与判定。
+    """
+    idx = start
+    total = len(tokens)
+    while idx < total and tokens[idx].text.startswith("-") and tokens[idx].text != "-":
+        idx += 1
+        if tokens[idx - 1].text in _SSH_VALUE_OPTIONS and idx < total:
+            idx += 1
+    if idx >= total:
+        return None
+    idx += 1  # 跳过主机名：主机名不是命令词
+    if idx >= total:
+        return None
+    return " ".join(t.text for t in tokens[idx:])
+
+
+def _watch_monitored_command(tokens: list[_CmdToken], start: int) -> str | None:
+    """watch [选项] <被监控命令>：跳过选项**及其值**（-n 1）后的命令。"""
+    idx = start
+    total = len(tokens)
+    while idx < total and tokens[idx].text.startswith("-") and tokens[idx].text != "-":
+        idx += 1
+        if tokens[idx - 1].text in _WATCH_VALUE_OPTIONS and idx < total:
+            idx += 1
+    if idx >= total:
+        return None
+    return " ".join(t.text for t in tokens[idx:])
+
+
+def _payload_after_wrapper(tokens: list[_CmdToken], idx: int) -> str | None:
+    """载荷型包装器的载荷子串；没有载荷返回 None。
+
+    idx 是**命令词位**上包装器 token 的下标 ⇒ 只有命令词位上的 eval /
+    find / ssh / watch 才算包装器（`echo eval` 里的 eval 是参数 ⇒ 不算）。
+    """
+    base = _command_base(tokens[idx].text).lower()
+    if base == "eval":
+        return _eval_payload(tokens, idx + 1)
+    if base == "find":
+        return _find_exec_payload(tokens, idx + 1)
+    if base == "ssh":
+        return _ssh_remote_command(tokens, idx + 1)
+    if base == "watch":
+        return _watch_monitored_command(tokens, idx + 1)
+    return None
+
+
 def _scan_all_tokens(text: str) -> str | None:
     """扫**全部** token（命令替换内容用：替换结果是文本，会落到命令词位）。"""
     for segment in _split_command_segments(text):
@@ -404,6 +524,12 @@ def _scan_segment(tokens: list[_CmdToken], depth: int) -> str | None:
             continue
         if base in _COMMAND_SHELLS:
             payload = _shell_c_payload(tokens, idx + 1)
+            if payload is not None and depth < _MAX_SCAN_DEPTH:
+                hit = _scan_privilege_word(payload, depth + 1)
+                if hit:
+                    return hit
+        if base in _PAYLOAD_WRAPPERS:
+            payload = _payload_after_wrapper(tokens, idx)
             if payload is not None and depth < _MAX_SCAN_DEPTH:
                 hit = _scan_privilege_word(payload, depth + 1)
                 if hit:

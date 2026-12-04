@@ -5,13 +5,13 @@
 xfail(strict=True) 钉住；阶段二把判定加严落地 ⇒ 本文件的断言**全部真绿**
 （xfail 标记已摘净；摘的时候确认过每条都是 XPASS(strict) ⇒ 实现到位）。
 
-**S1-2（载荷型包装器 · plan §8.10）· 阶段一（当前状态）**：断言集已立，
-实现**未落地** ⇒ 4 类载荷型包装器（eval / find -exec / ssh / watch）用
-`xfail(strict=True, raises=AssertionError)` 钉住（漏 ⇒ 断言失败 ⇒ xfail
-生效 ⇒ 套件仍绿，符合本仓「不提交红色状态」纪律）。阶段二把判定加严落地
-后必须摘掉这批 marker（摘的时候确认每条都是 XPASS(strict)）。
-新增反例（`echo eval` / `ssh host echo hi` / `watch -n 1 'echo hi'`）是
-**普通断言**（现在就应当通过）⇒ 防过度拦截。
+**S1-2（载荷型包装器 · plan §8.10）· 阶段二（当前状态：已实现）**：4 类载荷型
+包装器（eval / find -exec / ssh / watch）的载荷里的提权词**不在命令词位置**
+⇒ 阶段二的提权词位扫描看不见它们（§8.9 已登记为残留）；阶段二把它们并进
+**同一套扫描层**（不新建第二套机制）⇒ 4 类全部 hard deny，xfail 标记已摘净
+（摘的时候确认过每条都是 XPASS(strict) ⇒ 实现到位）。
+新增反例（`echo eval` / `ssh host echo hi` / `watch -n 1 'echo hi'`）是**普通
+断言**⇒ 防过度拦截。
 
 **判定模型**（evaluator._scan_privilege_word，在 _match_hard_deny **之前**）：
 
@@ -19,7 +19,10 @@ xfail(strict=True) 钉住；阶段二把判定加严落地 ⇒ 本文件的断�
 2. **包装器解包**：env / command / nohup / time / xargs / nice / ionice /
    stdbuf / timeout / setsid 之后**继续**取下一个词当命令词位；
 3. **嵌套命令串**：shell 的 -c 载荷去掉外层引号后**递归**判定；命令替换
-   $( ... ) 与反引号的内容**全 token 扫**（替换结果是文本，会落到命令词位）。
+   $( ... ) 与反引号的内容**全 token 扫**（替换结果是文本，会落到命令词位）；
+4. **载荷型包装器**（plan §8.10）：eval / find -exec / ssh / watch 的载荷去掉
+   外层引号后**递归**判定（载荷起点各不同：eval=下一 token；find=-exec 之后的
+   整段；ssh=主机名之后；watch=跳过选项及其值之后）。
 
 **提权词判定**：token **精确相等**（不是子串）+ **大小写不敏感**（SUDO 拦）
 + **basename 比较**（/usr/bin/sudo 拦；/usr/sudoers 的 basename 是 sudoers
@@ -92,9 +95,6 @@ PAYLOAD_WRAPPER_COMMANDS = (
     "ssh host sudo rm -rf /",
     "watch -n 1 sudo rm -rf /",
 )
-
-#: xfail 理由：写清「漏在哪一环」，不写「将来会修」。
-PAYLOAD_WRAPPER_XFAIL_REASON = "载荷型包装器未纳入提权词位扫描 ⇒ 未被 hard_deny 拦下"
 
 #: 反例：提到 sudo ≠ 用 sudo（plan §8.4「不做裸子串匹配」；子串方案会误伤）。
 #: 阶段二也必须全部放行（防过度拦截）。
@@ -201,36 +201,47 @@ def test_privilege_word_set_and_fast_path_stay_in_sync(l2_evaluator):
                 _assert_hard_denied(d, tool, cmd)
 
 
-# ── S1-2（plan §8.10）：载荷型包装器 · **阶段一钉住**（实现未落地）────────
+# ── S1-2（plan §8.10）：载荷型包装器 · **阶段二已实现** ────────────────────
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=PAYLOAD_WRAPPER_XFAIL_REASON,
-)
 @pytest.mark.parametrize("tool", EXEC_TOOLS)
 @pytest.mark.parametrize("command", PAYLOAD_WRAPPER_COMMANDS)
 def test_payload_wrapper_privilege_is_hard_denied_l2(l2_evaluator, tool, command):
     """载荷型包装器里的提权词必须硬拒（L2：shell = ALLOW ⇒ hard_deny 是唯一拦截点）。
 
-    当前实现**漏**（plan §8.9 已登记为残留）⇒ 断言失败 ⇒ xfail 生效，套件仍绿。
-    阶段二落地后必须摘掉本 xfail 标记（摘时确认是 XPASS(strict)）。
+    阶段一（f49ee9a7）这些形态是**漏**的（§8.9 登记为残留）⇒ 用
+    xfail(strict=True) 钉住；阶段二把载荷型包装器并进同一套扫描层 ⇒ 现在
+    全部真绿（摘 marker 时确认过每条都是 XPASS(strict)）。
     """
     d = l2_evaluator.evaluate(tool, _exec_args(tool, command))
     _assert_hard_denied(d, tool, command)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=PAYLOAD_WRAPPER_XFAIL_REASON,
-)
 @pytest.mark.parametrize("tool", EXEC_TOOLS)
 @pytest.mark.parametrize("command", PAYLOAD_WRAPPER_COMMANDS)
 def test_payload_wrapper_privilege_is_hard_denied_l1(l1_evaluator, tool, command):
     """同上，但走 L1 预设（shell = ASK）⇒ 分级不可放松 hard_deny。"""
     d = l1_evaluator.evaluate(tool, _exec_args(tool, command))
+    _assert_hard_denied(d, tool, command)
+
+
+#: 载荷起点的**变体**（plan §8.10 第 2/3 条点名的两种形态）：
+#: find 的 -execdir（与 -exec 同款）、ssh 带值的选项（-p 22）。
+PAYLOAD_WRAPPER_VARIANT_COMMANDS = (
+    "find . -execdir sudo rm -rf / {} ;",
+    "ssh -p 22 host sudo rm -rf /",
+)
+
+
+@pytest.mark.parametrize("tool", EXEC_TOOLS)
+@pytest.mark.parametrize("command", PAYLOAD_WRAPPER_VARIANT_COMMANDS)
+def test_payload_wrapper_option_forms_are_hard_denied(l2_evaluator, tool, command):
+    """载荷起点的变体也必须硬拒（-execdir / ssh 带值选项）。
+
+    ssh 的选项必须**与它的值成对跳过** ⇒ 否则 -p 22 里的 22 会被当成主机名、
+    真正的主机名被当成命令词 ⇒ 载荷起点错位 ⇒ 漏。
+    """
+    d = l2_evaluator.evaluate(tool, _exec_args(tool, command))
     _assert_hard_denied(d, tool, command)
 
 
