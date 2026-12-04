@@ -520,49 +520,81 @@ class Gateway:
         for sid in self._store.iter_session_ids():
             if not sid:
                 continue
-            events = self._store.replay(sid, kinds=[
-                "turn.admitted", "run.started",
-                "run.settled", "run.failed", "run.interrupted",
-            ])
-            if not events:
-                continue
-            stats["sessions"] += 1
-            max_turn = 0
-            session_key: str | None = None
-            started: dict[str, bool] = {}
-            terminal: set[str] = set()
-            for ev in events:
-                if ev.kind == "turn.admitted":
-                    # turn_id = "{uuid}#{n}"
-                    _, _, suffix = str(ev.data.get("turn_id", "")).rpartition("#")
-                    if suffix.isdigit():
-                        max_turn = max(max_turn, int(suffix))
-                    sk = ev.data.get("session_key")
-                    if isinstance(sk, str) and sk:
-                        session_key = sk
-                elif ev.kind == "run.started":
-                    rid = str(ev.data.get("run_id") or "")
-                    if rid:
-                        started[rid] = True
-                elif ev.kind in self._TERMINAL_RUN_EVENTS:
-                    rid = str(ev.data.get("run_id") or "")
-                    if rid:
-                        terminal.add(rid)
-            if max_turn:
-                self.controller._turn_counters[sid] = max_turn
-                stats["turns"] += 1
-            if session_key:
-                self.entry.restore_session(session_key, sid)
-            for rid in started:
-                if rid not in terminal:
-                    self._store.emit(sid, "run.interrupted", {
-                        "run_id": rid, "reason": "restart",
-                    })
-                    stats["interrupted"] += 1
+            sessions, turns, interrupted = self._recover_session(sid)
+            stats["sessions"] += sessions
+            stats["turns"] += turns
+            stats["interrupted"] += interrupted
 
         if self._ticket_sink is not None:
             stats["assignments"] = self._recover_pending_assignments()
         return stats
+
+    def _recover_session(self, sid: str) -> tuple[int, int, int]:
+        """fold 单个 session 的事件流，返回 `(sessions, turns, interrupted)`。
+
+        与 :meth:`recover` 同源的**恢复状态**逻辑（不恢复执行）：turn
+        计数续号、session_key → uuid 映射、in-flight run 标
+        `run.interrupted`。三个计数以**增量**形式返回，由调用方累加
+        进 stats——本函数不碰 stats，故调用方看到的键集合与逐字契约
+        不受影响。
+        """
+        events = self._store.replay(sid, kinds=[
+            "turn.admitted", "run.started",
+            "run.settled", "run.failed", "run.interrupted",
+        ])
+        if not events:
+            return 0, 0, 0
+        max_turn, session_key, started, terminal = self._fold_session_events(
+            events,
+        )
+        turns = 0
+        if max_turn:
+            self.controller._turn_counters[sid] = max_turn
+            turns = 1
+        if session_key:
+            self.entry.restore_session(session_key, sid)
+        interrupted = 0
+        for rid in started:
+            if rid not in terminal:
+                self._store.emit(sid, "run.interrupted", {
+                    "run_id": rid, "reason": "restart",
+                })
+                interrupted += 1
+        return 1, turns, interrupted
+
+    def _fold_session_events(
+        self, events: list[Any],
+    ) -> tuple[int, str | None, dict[str, bool], set[str]]:
+        """扫描单个 session 的事件流，抽出 fold 所需的四元组。
+
+        返回 `(max_turn, session_key, started, terminal)`：
+        - `max_turn`：`turn.admitted` 的 turn_id 后缀最大值（续号用）；
+        - `session_key`：最后一个非空 `session_key` 的值；
+        - `started`：出现过 `run.started` 的 run_id（保插入序 ⇒ emit 序不变）；
+        - `terminal`：出现过终态事件（settled/failed/interrupted）的 run_id。
+        """
+        max_turn = 0
+        session_key: str | None = None
+        started: dict[str, bool] = {}
+        terminal: set[str] = set()
+        for ev in events:
+            if ev.kind == "turn.admitted":
+                # turn_id = "{uuid}#{n}"
+                _, _, suffix = str(ev.data.get("turn_id", "")).rpartition("#")
+                if suffix.isdigit():
+                    max_turn = max(max_turn, int(suffix))
+                sk = ev.data.get("session_key")
+                if isinstance(sk, str) and sk:
+                    session_key = sk
+            elif ev.kind == "run.started":
+                rid = str(ev.data.get("run_id") or "")
+                if rid:
+                    started[rid] = True
+            elif ev.kind in self._TERMINAL_RUN_EVENTS:
+                rid = str(ev.data.get("run_id") or "")
+                if rid:
+                    terminal.add(rid)
+        return max_turn, session_key, started, terminal
 
     def _recover_pending_assignments(self) -> int:
         """把非终态 Assignment 重新纳入记账（崩溃恢复）。
