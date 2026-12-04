@@ -86,7 +86,13 @@ class TestHardDeny:
         assert d.action == PermissionAction.DENY
 
     def test_custom_hard_deny_replaces_default(self):
-        """显式传 hard_deny 覆盖默认（测试/受控环境用）。"""
+        """显式传 hard_deny 覆盖默认**规则表**（测试/受控环境用）。
+
+        阶段二加严后（plan §8.4）：提权**词位扫描**是独立于规则表的一层
+        （evaluator._scan_privilege_word，在 _match_hard_deny 之前）⇒
+        任何 hard_deny 配置都**关不掉**它（fail-closed）。
+        但**非提权**的默认规则确实被替换掉了。
+        """
         ev = PermissionEvaluator(
             ruleset=[],
             hard_deny=[HardDenyRule("shell", "forbidden*", "test")],
@@ -94,10 +100,13 @@ class TestHardDeny:
         assert ev.evaluate("shell", {"command": "forbidden x"}).action == (
             PermissionAction.DENY
         )
-        # 默认的 sudo 不再拦（已替换）
-        assert ev.evaluate("shell", {"command": "sudo x"}).action == (
-            PermissionAction.ASK
-        )
+        # 默认规则表的凭据路径规则被替换 ⇒ 不再拦（read 走 R0 只读快路径）
+        assert ev.evaluate("read", {"path": ".ssh/id_rsa"}).action == PermissionAction.ALLOW
+        # 提权词位扫描独立于规则表 ⇒ 关不掉
+        d = ev.evaluate("shell", {"command": "sudo x"})
+        assert d.action == PermissionAction.DENY
+        assert d.hard is True
+        assert d.reason == "privilege escalation"
 
 
 # ── P2 · 双匹配 ───────────────────────────────────────────────────────

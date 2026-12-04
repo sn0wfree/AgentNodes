@@ -2,6 +2,7 @@
 
 **流水线**（任一步 deny 即终止）::
 
+    0. 提权词位扫描（执行面工具；独立层，plan §8.4 加严）
     1. hard_deny 双匹配（独立层，不可覆盖，P1 修复）
     2. 规则匹配：last-match-wins（用户 YAML / 模式预设）
        —— **在 R0 之前**：旧实现 R0 快路径让 read 的用户规则成为死代码
@@ -21,11 +22,14 @@ from __future__ import annotations
 import fnmatch
 import logging
 import os
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from agentnodes.kernel.permission.schema import (
     DEFAULT_HARD_DENY,
     MODE_PRESETS,
+    PRIVILEGE_ESCALATION_REASON,
+    PRIVILEGE_ESCALATION_WORDS,
     HardDenyRule,
     Permission,
     PermissionAction,
@@ -111,6 +115,319 @@ def _is_auto_allowed(tool_name: str) -> bool:
     }
 
 
+# ── 提权词位扫描（阶段二加严 · plan §8.4）──────────────────────────────
+#
+# hard_deny 的提权规则是**首词前缀式**（schema._PRIVILEGE_FAST_PATH）且走
+# fnmatch（大小写敏感）⇒ 提权词不在首词位（env sudo / bash -c 'sudo' /
+# $(printf sudo)）或大小写不同（SUDO）时**漏**（L2 下 shell = ALLOW ⇒
+# 直接执行）。这一层在 _match_hard_deny **之前**补齐，命中即 hard deny。
+#
+# 扫描范围（主策硬规格）：
+# ① **命令词位**：按分隔符切段，每段取首词；
+# ② **包装器解包**：env / command / nohup / ... 之后继续取下一个词；
+# ③ **嵌套命令串**：shell 的 -c 载荷递归判定；命令替换内容**全 token 扫**。
+#
+# **普通引号参数不扫** ⇒ "echo \"sudo is not installed\"" 仍放行。
+# 已知代价：命令替换内容里的提权词也拦（"$(echo sudo)" 被拒）——fail-closed。
+
+#: 执行面工具：只有这两个工具的 target 是「命令串」（见 _extract_target）。
+_COMMAND_SURFACE_TOOLS = frozenset(
+    {
+        Permission.RUN_COMMAND.value,
+        Permission.RUN_BG_COMMAND.value,
+    }
+)
+
+#: 包装器：解包后**继续**取下一个词当命令词位。
+_COMMAND_WRAPPERS = frozenset(
+    {
+        "command",
+        "env",
+        "ionice",
+        "nice",
+        "nohup",
+        "setsid",
+        "stdbuf",
+        "sudoedit",
+        "time",
+        "timeout",
+        "xargs",
+    }
+)
+
+#: 交互式 shell：-c 载荷要递归判定。
+_COMMAND_SHELLS = frozenset(
+    {
+        "ash",
+        "bash",
+        "csh",
+        "dash",
+        "ksh",
+        "sh",
+        "tcsh",
+        "zsh",
+    }
+)
+
+#: token 分隔符（空白）——shell 里空白分隔的是**参数**，不是命令。
+_TOKEN_BREAK_CHARS = " \t\r\n\f\v"
+
+#: 命令段分隔符（; & | ( )）——只有这些才切分「命令」段。
+#: $( ) 由命令替换分支先吃掉（见 _read_token）。
+_SEGMENT_BREAK_CHARS = ";|&()"
+
+#: 递归判定深度上限（-c 载荷套 -c 载荷），防病态输入打爆栈。
+_MAX_SCAN_DEPTH = 4
+
+
+@dataclass(frozen=True)
+class _CmdToken:
+    """命令串里的一个 token。
+
+    text: 去引号后的字面文本（命令替换保留 "$(...)" 占位形态）。
+    substitutions: token 内嵌的命令替换内容（单引号内不收——单引号不展开）。
+    """
+
+    text: str
+    substitutions: tuple[str, ...] = ()
+
+
+def _read_balanced(text: str, i: int) -> tuple[str, int]:
+    """读 $( ... ) 的内容（括号配平、引号内字面）；返回 (内容, 结束位置)。"""
+    n = len(text)
+    depth = 1
+    buf: list[str] = []
+    while i < n:
+        ch = text[i]
+        if ch in "'\"":
+            j = text.find(ch, i + 1)
+            if j < 0:
+                buf.append(text[i:])
+                return "".join(buf), n
+            buf.append(text[i : j + 1])
+            i = j + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return "".join(buf), i + 1
+        buf.append(ch)
+        i += 1
+    return "".join(buf), n
+
+
+def _read_backtick(text: str, i: int) -> tuple[str, int]:
+    """读反引号内容；返回 (内容, 结束位置)。"""
+    j = text.find("`", i)
+    if j < 0:
+        return text[i:], len(text)
+    return text[i:j], j + 1
+
+
+def _read_double_quoted(text: str, i: int) -> tuple[str, list[str], int]:
+    """读双引号内容（转义 + 命令替换）；返回 (内容, 替换内容列表, 结束位置)。"""
+    n = len(text)
+    buf: list[str] = []
+    subs: list[str] = []
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            return "".join(buf), subs, i + 1
+        if ch == "\\" and i + 1 < n:
+            buf.append(text[i + 1])
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            content, i = _read_balanced(text, i + 2)
+            buf.append("$(" + content + ")")
+            subs.append(content)
+            continue
+        if ch == "`":
+            content, i = _read_backtick(text, i + 1)
+            buf.append("`" + content + "`")
+            subs.append(content)
+            continue
+        buf.append(ch)
+        i += 1
+    return "".join(buf), subs, n
+
+
+def _read_token(text: str, i: int) -> tuple[_CmdToken, int]:
+    """从 text[i:] 读一个 token（引号 / 命令替换 / 反引号 / 转义）。"""
+    n = len(text)
+    buf: list[str] = []
+    subs: list[str] = []
+    while i < n:
+        ch = text[i]
+        if ch in _TOKEN_BREAK_CHARS:
+            break
+        if ch == "'":
+            j = text.find("'", i + 1)
+            if j < 0:
+                buf.append(text[i + 1 :])
+                i = n
+                break
+            # 单引号内是字面量（shell 不展开）⇒ 内容不递归判定
+            buf.append(text[i + 1 : j])
+            i = j + 1
+            continue
+        if ch == '"':
+            content, inner, i = _read_double_quoted(text, i + 1)
+            buf.append(content)
+            subs.extend(inner)
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            content, i = _read_balanced(text, i + 2)
+            buf.append("$(" + content + ")")
+            subs.append(content)
+            continue
+        if ch == "`":
+            content, i = _read_backtick(text, i + 1)
+            buf.append("`" + content + "`")
+            subs.append(content)
+            continue
+        if ch == "\\" and i + 1 < n:
+            buf.append(text[i + 1])
+            i += 2
+            continue
+        buf.append(ch)
+        i += 1
+    return _CmdToken(text="".join(buf), substitutions=tuple(subs)), i
+
+
+def _split_command_segments(command: str) -> list[list[_CmdToken]]:
+    """把命令串切成「命令段」：分隔符 = 空白 ; & | ( )（引号内不算）。"""
+    segments: list[list[_CmdToken]] = []
+    current: list[_CmdToken] = []
+    i = 0
+    n = len(command)
+    while i < n:
+        if command[i] in _SEGMENT_BREAK_CHARS:
+            if current:
+                segments.append(current)
+                current = []
+            i += 1
+            continue
+        if command[i] in _TOKEN_BREAK_CHARS:
+            i += 1
+            continue
+        token, i = _read_token(command, i)
+        current.append(token)
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _command_base(text: str) -> str:
+    """取 basename（兼容 / 与 \\）："/usr/bin/sudo" → "sudo"。"""
+    cleaned = text.strip().replace("\\", "/").rstrip("/")
+    return cleaned.rsplit("/", 1)[-1]
+
+
+def _privilege_word_of(text: str) -> str | None:
+    """token 是否是提权词：精确相等 + 大小写不敏感 + basename 比较。"""
+    name = _command_base(text).lower()
+    return name if name in PRIVILEGE_ESCALATION_WORDS else None
+
+
+def _is_env_assignment(text: str) -> bool:
+    """token 是不是 env 赋值（NAME=value）。"""
+    name, sep, _ = text.partition("=")
+    return bool(sep) and name.isidentifier()
+
+
+def _is_skippable_after_wrapper(text: str) -> bool:
+    """包装器之后可跳过的 token：选项（-x / --long）、env 赋值、数值。"""
+    stripped = text.strip()
+    if not stripped:
+        return True
+    if stripped.startswith("-"):
+        return True
+    if _is_env_assignment(stripped):
+        return True
+    return stripped[0].isdigit()
+
+
+def _next_command_index(tokens: list[_CmdToken], start: int) -> int | None:
+    """包装器解包后，下一个「命令词位」的 token 下标。"""
+    for idx in range(start, len(tokens)):
+        if _is_skippable_after_wrapper(tokens[idx].text):
+            continue
+        return idx
+    return None
+
+
+def _shell_c_payload(tokens: list[_CmdToken], start: int) -> str | None:
+    """shell 的 -c 载荷（bash -c '...' / bash -lc '...'）；没有则 None。"""
+    for idx in range(start, len(tokens)):
+        text = tokens[idx].text
+        if text.startswith("--"):
+            continue
+        if text.startswith("-") and "c" in text[1:]:
+            if idx + 1 < len(tokens):
+                return tokens[idx + 1].text
+            return None
+    return None
+
+
+def _scan_all_tokens(text: str) -> str | None:
+    """扫**全部** token（命令替换内容用：替换结果是文本，会落到命令词位）。"""
+    for segment in _split_command_segments(text):
+        for token in segment:
+            hit = _privilege_word_of(token.text)
+            if hit:
+                return hit
+            for sub in token.substitutions:
+                hit = _scan_all_tokens(sub)
+                if hit:
+                    return hit
+    return None
+
+
+def _scan_segment(tokens: list[_CmdToken], depth: int) -> str | None:
+    """扫描一段的「命令词位」（含包装器解包 + -c 载荷递归）。"""
+    idx = 0
+    total = len(tokens)
+    while idx < total:
+        token = tokens[idx]
+        hit = _privilege_word_of(token.text)
+        if hit:
+            return hit
+        base = _command_base(token.text).lower()
+        if base in _COMMAND_WRAPPERS:
+            nxt = _next_command_index(tokens, idx + 1)
+            if nxt is None:
+                return None
+            idx = nxt
+            continue
+        if base in _COMMAND_SHELLS:
+            payload = _shell_c_payload(tokens, idx + 1)
+            if payload is not None and depth < _MAX_SCAN_DEPTH:
+                hit = _scan_privilege_word(payload, depth + 1)
+                if hit:
+                    return hit
+        return None
+    return None
+
+
+def _scan_privilege_word(command: str, depth: int = 0) -> str | None:
+    """扫描命令串里的提权词位；命中返回提权词，否则 None。"""
+    segments = _split_command_segments(command)
+    for segment in segments:
+        for token in segment:
+            for sub in token.substitutions:
+                hit = _scan_all_tokens(sub)
+                if hit:
+                    return hit
+    for segment in segments:
+        hit = _scan_segment(segment, depth)
+        if hit:
+            return hit
+    return None
+
+
 class PermissionEvaluator:
     """Resolve a tool call to one of ``allow | ask | deny``.
 
@@ -181,6 +498,23 @@ class PermissionEvaluator:
         tool_name = _TOOL_ALIASES.get(tool_name, tool_name)
         args = args or {}
         target = self._extract_target(tool_name, args)
+
+        # 1'. 提权词位扫描（阶段二加严，plan §8.4）：**在 hard_deny 之前**。
+        #      hard_deny 的提权规则是首词前缀式 ⇒ 提权词不在首词位 /
+        #      大小写不同 / 路径形态时漏（L2 下 shell = ALLOW ⇒ 直接执行）。
+        #      这一层独立于规则表：任何 hard_deny 配置都关不掉它（fail-closed）。
+        if tool_name in _COMMAND_SURFACE_TOOLS:
+            word = _scan_privilege_word(target)
+            if word is not None:
+                decision = PermissionDecision(
+                    action=PermissionAction.DENY,
+                    rule=None,
+                    target=target,
+                )
+                decision.hard = True  # type: ignore[attr-defined]
+                decision.reason = PRIVILEGE_ESCALATION_REASON  # type: ignore[attr-defined]
+                self._audit(decision, tool_name, target)
+                return decision
 
         # 1. hard_deny（P1 修复）：独立层，先于一切规则，不可覆盖。
         #    对 target 与规范化 target 双匹配（P2）。

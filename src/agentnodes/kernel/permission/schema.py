@@ -92,9 +92,38 @@ class HardDenyRule:
     reason: str
 
 
+#: 提权拒绝的 reason 文本（**首词快速路径**与**提权词位扫描**共用）。
+PRIVILEGE_ESCALATION_REASON = "privilege escalation"
+
+#: 提权词集合：**首词快速路径**与 evaluator 的**提权词位扫描**共用这一份
+#: （两处共用 = 不会各写一份清单而漂移）。
+#:
+#: 判定口径（plan §8.4）：token **精确相等**（不是子串）+ **大小写不敏感**
+#: （"SUDO" 拦）+ **basename 比较**（"/usr/bin/sudo" 拦；
+#: "/usr/sudoers" 的 basename 是 "sudoers" != "sudo" ⇒ 不拦）。
+PRIVILEGE_ESCALATION_WORDS: frozenset[str] = frozenset({"sudo", "su", "doas", "pkexec", "sudoedit"})
+
+#: **首词快速路径**的 glob 形态（硬拒规则表用）。
+#:
+#: glob 表达不了「词位」与「大小写不敏感」——那两种形态由 evaluator 的
+#: 「提权词位扫描」兜（evaluator._scan_privilege_word）。
+#: doas / pkexec 保留前缀 glob（原样，不收窄既有拒覆盖面）；
+#: 其余用「精确」+「带参数」两形态。词表以
+#: PRIVILEGE_ESCALATION_WORDS 为准。
+_PRIVILEGE_FAST_PATH: tuple[str, ...] = (
+    "sudo",
+    "sudo *",
+    "su",
+    "su *",
+    "doas*",
+    "pkexec*",
+    "sudoedit",
+    "sudoedit *",
+)
+
 #: 三条任何级别都不放开的硬约束（phase1 doc §3.2）。
 #:
-#: **诚实边界**：H1/H3 对 **shell 重定向**（``echo x > .agentnodes/...``）
+#: **诚实边界**：H1/H3 对 **shell 重定向**（"echo x > .agentnodes/..."）
 #: 拦不住——那是解析器差分（与 P3 同源）。文本 hard_deny 是纵深防御的
 #: 一层；真正的强制靠 OS 沙箱（P4，本阶段不做）。
 DEFAULT_HARD_DENY: tuple[HardDenyRule, ...] = (
@@ -107,14 +136,8 @@ DEFAULT_HARD_DENY: tuple[HardDenyRule, ...] = (
     # ── H2 · 禁止提权 ────────────────────────────────────────────────
     # （run_bg_command 与 shell 同属执行面，提权规则必须镜像——缺陷 3：
     #   旧实现 H2 只对 "shell" 生效，run_bg_command 起后台 sudo 畅通。）
-    HardDenyRule("shell", "sudo", "privilege escalation"),
-    HardDenyRule("shell", "sudo *", "privilege escalation"),
-    HardDenyRule("shell", "su", "privilege escalation"),
-    HardDenyRule("shell", "su *", "privilege escalation"),
-    HardDenyRule("shell", "doas*", "privilege escalation"),
-    HardDenyRule("shell", "pkexec*", "privilege escalation"),
-    *(HardDenyRule(Permission.RUN_BG_COMMAND.value, p, "privilege escalation")
-      for p in ("sudo", "sudo *", "su", "su *", "doas*", "pkexec*")),
+    *(HardDenyRule("shell", p, PRIVILEGE_ESCALATION_REASON) for p in _PRIVILEGE_FAST_PATH),
+    *(HardDenyRule(Permission.RUN_BG_COMMAND.value, p, PRIVILEGE_ESCALATION_REASON) for p in _PRIVILEGE_FAST_PATH),
     # ── H3 · 凭据与云 metadata ───────────────────────────────────────
     HardDenyRule("*", "**/.ssh/**", "credential paths"),
     HardDenyRule("*", ".ssh/**", "credential paths"),
