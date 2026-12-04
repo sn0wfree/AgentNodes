@@ -110,7 +110,7 @@ jobs:
           pip install -e ".[dev]"
       - name: Golden task sanity (no LLM)
         run: |
-          python evals/run_evals.py
+          python src/agentnodes/evals/run_evals.py
           python -m pytest tests/test_eval_scorecard.py -q --tb=short
 
   architecture-gates:
