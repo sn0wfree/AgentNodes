@@ -43,6 +43,7 @@ dev = [
     "pytest>=7.0",
     "pytest-asyncio>=0.23",        # asyncio_mode=auto 需要此插件，否则 async 测试从不执行
     "pytest-timeout>=2.1",         # [tool.pytest.ini_options].timeout 需要此插件
+    "pytest-xdist>=3.0",           # 默认全量命令 -n N --dist loadgroup 依赖此插件（.rules/rules.md §2.1）
     "pytest-cov>=4.0",
     "pytest-rerunfailures>=12.0",  # CI: retry flaky tests so偶发不阻塞门禁
     "pytest-split>=0.9",           # CI: 时间感知分片（读取 .shard-timings.json）

@@ -194,11 +194,22 @@ python scripts/run_test_matrix.py --lane pr --cov --shards 1   # 覆盖率需单
 | browser（AN_RUN_BROWSER_TESTS=1） | 12s | 10 passed |
 | **合计** | **约 7.5 分钟** | 三层全覆盖 |
 
-### 为什么不用 pytest-xdist
+### 为什么 lane 矩阵不用 pytest-xdist
 
 试过。`-n 4` 能把 PR 门压到 120s，但同进程并发破坏了依赖隐式导入顺序的
 用例，失败集不稳定。文件级分片的**进程隔离**才是正确解法——CI 早在
-2026-10-08 就选了这条路。xdist 已卸载，不进依赖。
+2026-10-08 就选了这条路。
+
+> **更正（2026-12-04）**：本节原结论「 xdist 已卸载，不进依赖」**已过期**。
+> 那句话针对的是 §9 的**本地验证矩阵**（lane 矩阵走文件级分片），不是本仓的
+> 默认全量流程。实际情况：本仓默认全量命令**就是并行**——`.rules/rules.md`
+> §2.1 / §2.4 规定 `pytest tests -q -p no:hypothesispytest -p no:hypothesis -n 12 --dist loadgroup`，
+> `pyproject.toml` 里给 `xdist_group` marker 配的 `--dist loadgroup` 就是为它服务（同组测试钉在同一 worker，
+> 见 rules §3.7）。所以 **pytest-xdist 是 dev 依赖**（`pyproject.toml` 的 `dev` extra），2026-12-04 起显式声明。
+>
+> 结论收窄后仍然成立的部分：**跨 lane 混跑**仍必须走文件级分片的进程隔离
+> (§9 开头那 5 个假回归不会因为换成 xdist 而消失）——这与「全量并行要不要用
+> xdist」是两件事，后者恰恰依赖它。
 
 它暴露的那个 bug 独立成立：`test_cli_server_cmd.py` 的 6 个用例 patch
 `agentnodes.webui.routes.router`，而该模块在 W3 结构债清理中已删除
