@@ -54,11 +54,11 @@
 - [分层骨架设计](./layered-skeleton-design-20261103.md)
 - [三前端一核心设计](./l1-three-frontends-one-core-design-20261119.md)
 - [隔离执行 B2.2 设计](./isolated-execution-b22-design-20261119.md)
-- [B2.3 上下文跨界 R-014 方案与执行记录（3a–3c 完成）](./b23-context-crossing-r014-20261120.md)
-- [I3 父侧 ctx 校验 R-014 方案与执行记录（已完成）](./ctx-parent-validation-r014-20261120.md)
-- [I1 E5 declared capability 单点 R-014 记录（已完成）](./declared-capability-single-source-r014-20261120.md)
-- [I2 IsolationChannel.read() 返回契约 R-014 与执行记录（已完成）](./channel-read-contract-r014-20261120.md)
-- [S2 会话删除生命周期归一与执行记录（已完成）](./session-deletion-lifecycle-r014-20261120.md)
+- [B2.3 上下文跨界 R-014 方案与执行记录（3a–3c 完成）](../archive/2026-11/r014/b23-context-crossing-r014-20261120.md)
+- [I3 父侧 ctx 校验 R-014 方案与执行记录（已完成）](../archive/2026-11/r014/ctx-parent-validation-r014-20261120.md)
+- [I1 E5 declared capability 单点 R-014 记录（已完成）](../archive/2026-11/r014/declared-capability-single-source-r014-20261120.md)
+- [I2 IsolationChannel.read() 返回契约 R-014 与执行记录（已完成）](../archive/2026-11/r014/channel-read-contract-r014-20261120.md)
+- [S2 会话删除生命周期归一与执行记录（已完成）](../archive/2026-11/r014/session-deletion-lifecycle-r014-20261120.md)
 - [WP-8 evolution 迁移清单与执行记录](./wp8-evolution-migration-checklist-20261120.md)
 - [步骤 4c / 删除待批准项](./pending-approvals-20261119.md)
 - [M13 Workflow registry 复审](./m13-workflow-registry-review-20261119.md)
@@ -141,7 +141,7 @@
 - **状态**：3a–3c 已实施并验收；上下文 codec、worker 解码、错误回传和探针均已落地，全程未接入普通生产工具路径。
 - **目标**：定义并验证父进程/worker 之间必要上下文的传递与隔离，不传递不必要的进程内对象。
 - **前置**：B2.2 子批 3a–3d 完成；B2.3 方案和阶段批准已完成。
-- **方案/记录**：[B2.3 上下文跨界 R-014](./b23-context-crossing-r014-20261120.md)；3a–3c 的验收已逐项映射到 codec、Windows 真 worker 和全平台契约测试。
+- **方案/记录**：[B2.3 上下文跨界 R-014](../archive/2026-11/r014/b23-context-crossing-r014-20261120.md)；3a–3c 的验收已逐项映射到 codec、Windows 真 worker 和全平台契约测试。
 - **文件边界**：仅限隔离协议、上下文构造/解码与其测试；不与 Chat send-turn 生命周期迁移并发编辑。
 - **验收**：最小上下文往返、无效/不兼容版本拒绝、白名单外键拒绝、worker 非毒化及生产入口父侧校验（I3）均已覆盖。
 - **回滚**：协议版本化；回退到已验收的 B2.2 IPC，不改变普通工具调用。

@@ -1,6 +1,6 @@
 # 批次 3 设计：移除 `apps/study` + `apps/autoresearch`，提取 Ticket/Assignment
 
-> 状态：**设计（待实施）** · 2026-11-05
+> 状态：**已实施**（原「设计（待实施）」已过期）· 2026-11-05 · 完成提交 `411a7ee7`（安全点 `c69e1fde`）
 > 上游：`docs/design/agentnodes-split-plan-20261104.md` 阶段 2（AgentNodes 侧减法）
 > 前序批次：`08303f04`（批次 2：goal/hypothesis/validation/portfolio/export）
 

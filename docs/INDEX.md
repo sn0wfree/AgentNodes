@@ -45,13 +45,19 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（228 份，2026-12-04 刷新）
+## 2. design/ — 仍生效的设计与契约（194 份，2026-12-04 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
 > **2026-12-04 补录**：本索引此前停在 11-24（当时 175 份），11-25 → 12-04 期间新增的
 > **43 份**设计文档从未进索引——包括当前主线的六阶段路线、阶段 1/2 计划、覆盖率审计与
 > 补测计划（§2.9-H）。已按主线 / 补齐 / UI 三组补入 §2.9-H 与 §2.9-I。
+
+> **2026-12-04 归档（G2 + G3）**：本批把 **35 份**已完成的设计文档移出 `design/`——
+> r014 架构收敛族 **22 份**（→ `archive/2026-11/r014/`，族入口见 §2.9-A 的
+> [`r014-architecture-convergence-overview-20261204.md`](design/r014-architecture-convergence-overview-20261204.md)）
+> 与减法批次族 **13 份**（→ `archive/2026-11/`）。**这些条目仍在本索引内**（链接指向归档路径），
+> 归档不等于失联——任何一份 `design/` 文档都不会变成孤儿。
 
 ### 2.1 分层与拆分（当前主线）
 
@@ -64,7 +70,7 @@
 | [`target-directory-structure-20261026.md`](design/target-directory-structure-20261026.md) | 目标目录结构 |
 | [`agentnodes-split-plan-20261104.md`](design/agentnodes-split-plan-20261104.md) | **拆分总纲**：边界定义（哪些归框架/业务） |
 | [`subtraction-roadmap-v2-20261105.md`](design/subtraction-roadmap-v2-20261105.md) | **减法路线图**：批次 4–9 的执行顺序与终态预估 |
-| [`batch3-study-removal-design-20261105.md`](design/batch3-study-removal-design-20261105.md) | 批次 3 设计（study 移除 + Ticket 提取到 L3） |
+| [`batch3-study-removal-design-20261105.md`](archive/2026-11/batch3-study-removal-design-20261105.md) | 批次 3 设计（study 移除 + Ticket 提取到 L3） |
 | [`seam-contract-platform-research-20261030.md`](design/seam-contract-platform-research-20261030.md) | 接缝契约（方向规则 / 触点白名单） |
 | [`seam-hardening-design-20261030.md`](design/seam-hardening-design-20261030.md) | 接缝加固设计 |
 | [`orchestration-layer-membership.md`](design/orchestration-layer-membership.md) | 编排层成员归属 |
@@ -156,19 +162,25 @@
 | [`adr/ADR-002-l1-adapter-policy.md`](design/adr/ADR-002-l1-adapter-policy.md) | L1 适配器策略 |
 | [`adr/ADR-003-l3-l2-disposition.md`](design/adr/ADR-003-l3-l2-disposition.md) | L3→L2 处置（CapabilityRegistry 端口化） |
 
-### 2.9 架构收敛与复审执行记录（2026-11-06 → 11-22 · 95 份）
+### 2.9 架构收敛与复审执行记录（2026-11-06 → 11-22 · 166 份）
 
 **判据**：架构收敛四阶段（减法批次收口 → loop 统一 → L1 三前端一核心 → 隔离执行/L1/会话深 化四轮复审）的方案与执行记录。全部已实施并留痕；上行违规 0 由门禁持续钉住。主线入口：[`architecture-refactor-execution-roadmap-20261119.md`](design/architecture-refactor-execution-roadmap-20261119.md)。
+
+> **份数口径（2026-12-04 实测）**：本节列出 **166 份**——其中 **132 份**仍在 `design/`，
+> **34 份**已于 2026-12-04 归档（G2 的 r014 族 22 份 → `archive/2026-11/r014/`；
+> G3 的减法批次族 12 份 → `archive/2026-11/`；批次 3 在 §2.1）。
+> **归档条目仍保留在本节**（链接指向归档路径），确保无孤儿文档。
 
 #### A. 主线与复审轮次
 
 | 文档 | 内容 |
 |---|---|
 | [`architecture-refactor-execution-roadmap-20261119.md`](design/architecture-refactor-execution-roadmap-20261119.md) | **架构收敛执行路线图（主线）**：WP 批次与验收 |
+| [`r014-architecture-convergence-overview-20261204.md`](design/r014-architecture-convergence-overview-20261204.md) | **R-014 架构收敛族总览（22 份归档入口）**：子问题→落点→状态映射表 + 族内重叠/先后关系 + 搬迁链接处理 |
 | [`project-architecture-review-and-refactor-plan-20261118.md`](design/project-architecture-review-and-refactor-plan-20261118.md) | 架构评审与重构总计划 |
 | [`architecture-review-20261120-round2-dispositions.md`](design/architecture-review-20261120-round2-dispositions.md) | 第二轮复审候选处置记录（#6 冻结裁决） |
-| [`round4-c1-c2-c3-r014-20261121.md`](design/round4-c1-c2-c3-r014-20261121.md) | 第四轮 C1-C3 方案+执行记录（事件翻译/窄 port/构造归一） |
-| [`round4-c4-c8-r014-20261121.md`](design/round4-c4-c8-r014-20261121.md) | 第四轮 C4-C8 方案+执行记录（写回契约/ensure_sink/session_keys 等） |
+| [`round4-c1-c2-c3-r014-20261121.md`](archive/2026-11/r014/round4-c1-c2-c3-r014-20261121.md) | 第四轮 C1-C3 方案+执行记录（事件翻译/窄 port/构造归一） |
+| [`round4-c4-c8-r014-20261121.md`](archive/2026-11/r014/round4-c4-c8-r014-20261121.md) | 第四轮 C4-C8 方案+执行记录（写回契约/ensure_sink/session_keys 等） |
 | [`review-144502-crosscheck-20261119.md`](design/review-144502-crosscheck-20261119.md) | 复审交叉核对 |
 | [`sequence6-audit-20261119.md`](design/sequence6-audit-20261119.md) | sequence6 审计 |
 | [`m13-workflow-registry-review-20261119.md`](design/m13-workflow-registry-review-20261119.md) | workflow registry 审查 |
@@ -180,16 +192,16 @@
 | 文档 | 内容 |
 |---|---|
 | [`isolated-execution-b22-design-20261119.md`](design/isolated-execution-b22-design-20261119.md) | 隔离执行 B2 总设计（seam/通道/平台守卫） |
-| [`isolated-executor-deepening-r014-20261120.md`](design/isolated-executor-deepening-r014-20261120.md) | 隔离执行器深化（事件单源/编排下沉 IsolatedToolExecutor） |
-| [`isolated-executor-entry-convergence-r014-20261120.md`](design/isolated-executor-entry-convergence-r014-20261120.md) | 入口收敛（transient 复用 IsolationWorker） |
-| [`admission-module-extraction-r014-20261120.md`](design/admission-module-extraction-r014-20261120.md) | IsolationAdmission 深模块抽取（准入纯函数化） |
-| [`b23-context-crossing-r014-20261120.md`](design/b23-context-crossing-r014-20261120.md) | 上下文跨界 codec（ctx_v 白名单 + probe） |
-| [`b24-production-wiring-r014-20261120.md`](design/b24-production-wiring-r014-20261120.md) | 生产接线（per-call id / deadline/lease / E5 重注入） |
-| [`b25-tool-pilot-r014-20261120.md`](design/b25-tool-pilot-r014-20261120.md) | 真实工具试点 S5 + 准入 C1-C3 复核 |
-| [`ctx-parent-validation-r014-20261120.md`](design/ctx-parent-validation-r014-20261120.md) | 父侧 ctx 校验（validate_wire + 公开入口把关） |
-| [`declared-capability-single-source-r014-20261120.md`](design/declared-capability-single-source-r014-20261120.md) | E5 declared 单点解析（declared_capability） |
-| [`channel-read-contract-r014-20261120.md`](design/channel-read-contract-r014-20261120.md) | 通道读契约（ReadResult 三 kind + stderr_tail） |
-| [`executor-host-seam-r014-20261120.md`](design/executor-host-seam-r014-20261120.md) | _ExecHost 宿主适配器（4 能力面） |
+| [`isolated-executor-deepening-r014-20261120.md`](archive/2026-11/r014/isolated-executor-deepening-r014-20261120.md) | 隔离执行器深化（事件单源/编排下沉 IsolatedToolExecutor） |
+| [`isolated-executor-entry-convergence-r014-20261120.md`](archive/2026-11/r014/isolated-executor-entry-convergence-r014-20261120.md) | 入口收敛（transient 复用 IsolationWorker） |
+| [`admission-module-extraction-r014-20261120.md`](archive/2026-11/r014/admission-module-extraction-r014-20261120.md) | IsolationAdmission 深模块抽取（准入纯函数化） |
+| [`b23-context-crossing-r014-20261120.md`](archive/2026-11/r014/b23-context-crossing-r014-20261120.md) | 上下文跨界 codec（ctx_v 白名单 + probe） |
+| [`b24-production-wiring-r014-20261120.md`](archive/2026-11/r014/b24-production-wiring-r014-20261120.md) | 生产接线（per-call id / deadline/lease / E5 重注入） |
+| [`b25-tool-pilot-r014-20261120.md`](archive/2026-11/r014/b25-tool-pilot-r014-20261120.md) | 真实工具试点 S5 + 准入 C1-C3 复核 |
+| [`ctx-parent-validation-r014-20261120.md`](archive/2026-11/r014/ctx-parent-validation-r014-20261120.md) | 父侧 ctx 校验（validate_wire + 公开入口把关） |
+| [`declared-capability-single-source-r014-20261120.md`](archive/2026-11/r014/declared-capability-single-source-r014-20261120.md) | E5 declared 单点解析（declared_capability） |
+| [`channel-read-contract-r014-20261120.md`](archive/2026-11/r014/channel-read-contract-r014-20261120.md) | 通道读契约（ReadResult 三 kind + stderr_tail） |
+| [`executor-host-seam-r014-20261120.md`](archive/2026-11/r014/executor-host-seam-r014-20261120.md) | _ExecHost 宿主适配器（4 能力面） |
 | [`wp8-evolution-migration-checklist-20261120.md`](design/wp8-evolution-migration-checklist-20261120.md) | WP-8 evolution 迁移核对清单 |
 
 #### C. L1 三前端一核心 + 会话生命周期
@@ -200,20 +212,20 @@
 | [`composition-root-convergence-20261119.md`](design/composition-root-convergence-20261119.md) | 组合根收敛（M12） |
 | [`chat-send-turn-baseline-3a0-20261119.md`](design/chat-send-turn-baseline-3a0-20261119.md) | send_turn 基线（3a.0 冻结） |
 | [`chat-send-turn-usecase-extraction-20261119.md`](design/chat-send-turn-usecase-extraction-20261119.md) | send_turn 用例抽取（3a.3） |
-| [`session-deletion-lifecycle-r014-20261120.md`](design/session-deletion-lifecycle-r014-20261120.md) | 删除生命周期归一（归档+投影失效单点） |
-| [`session-shim-test-surface-r014-20261120.md`](design/session-shim-test-surface-r014-20261120.md) | session 垫片测试面（kernel.session 直测） |
-| [`router-service-seam-r014-20261120.md`](design/router-service-seam-r014-20261120.md) | router 服务取用 seam（session_service_from） |
-| [`available-actions-single-policy-r014-20261120.md`](design/available-actions-single-policy-r014-20261120.md) | 可用动作矩阵单策略（含 goal lease 抑制） |
+| [`session-deletion-lifecycle-r014-20261120.md`](archive/2026-11/r014/session-deletion-lifecycle-r014-20261120.md) | 删除生命周期归一（归档+投影失效单点） |
+| [`session-shim-test-surface-r014-20261120.md`](archive/2026-11/r014/session-shim-test-surface-r014-20261120.md) | session 垫片测试面（kernel.session 直测） |
+| [`router-service-seam-r014-20261120.md`](archive/2026-11/r014/router-service-seam-r014-20261120.md) | router 服务取用 seam（session_service_from） |
+| [`available-actions-single-policy-r014-20261120.md`](archive/2026-11/r014/available-actions-single-policy-r014-20261120.md) | 可用动作矩阵单策略（含 goal lease 抑制） |
 
 #### D. goal / RSI 深化
 
 | 文档 | 内容 |
 |---|---|
-| [`goal-coverage-unification-r014-20261120.md`](design/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
-| [`goal-completion-deep-operation-r014-20261120.md`](design/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |
-| [`goal-hook-runner-interface-r014-20261120.md`](design/goal-hook-runner-interface-r014-20261120.md) | hook/runner 公开面 + from_snapshot |
-| [`consumer-injection-port-r014-20261120.md`](design/consumer-injection-port-r014-20261120.md) | 消费者注入口归一（删 run_cycle 第二 seam） |
-| [`strong-candidates-g1-s1-r014-20261120.md`](design/strong-candidates-g1-s1-r014-20261120.md) | G1 emit 显式 port + S1 归属校验深 helper |
+| [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
+| [`goal-completion-deep-operation-r014-20261120.md`](archive/2026-11/r014/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |
+| [`goal-hook-runner-interface-r014-20261120.md`](archive/2026-11/r014/goal-hook-runner-interface-r014-20261120.md) | hook/runner 公开面 + from_snapshot |
+| [`consumer-injection-port-r014-20261120.md`](archive/2026-11/r014/consumer-injection-port-r014-20261120.md) | 消费者注入口归一（删 run_cycle 第二 seam） |
+| [`strong-candidates-g1-s1-r014-20261120.md`](archive/2026-11/r014/strong-candidates-g1-s1-r014-20261120.md) | G1 emit 显式 port + S1 归属校验深 helper |
 | [`gateway-timeout-and-strict-history-design-20261118.md`](design/gateway-timeout-and-strict-history-design-20261118.md) | Gateway 超时与严格历史（E5 契约） |
 | [`goal-gateway-session-lease-design-20261118.md`](design/goal-gateway-session-lease-design-20261118.md) | goal ↔ gateway 执行租约 |
 
@@ -239,17 +251,17 @@
 
 | 文档 | 内容 |
 |---|---|
-| [`batch4-backtest-removal-design-20261105.md`](design/batch4-backtest-removal-design-20261105.md) | 批次 4（backtest 移除） |
-| [`batch4d-kernel-noun-removal-20261106.md`](design/batch4d-kernel-noun-removal-20261106.md) | 批次 4d（kernel 名词清理） |
-| [`batch5-data-domain-removal-design-20261105.md`](design/batch5-data-domain-removal-design-20261105.md) | 批次 5（数据域移除） |
-| [`batch6-permission-hardening-20261107.md`](design/batch6-permission-hardening-20261107.md) | 批次 6（permission 加固） |
-| [`batch7-capability-enable-20261107.md`](design/batch7-capability-enable-20261107.md) | 批次 7（capability enable + 技能归档） |
-| [`batch9-b1-protocol-unification-20261107.md`](design/batch9-b1-protocol-unification-20261107.md) | 批次 9（B1 协议统一 + 重命名） |
-| [`batch10-b2-deciders-20261107.md`](design/batch10-b2-deciders-20261107.md) | 批次 10（B2 deciders） |
-| [`batch11-b3-skeleton-shadow-20261108.md`](design/batch11-b3-skeleton-shadow-20261108.md) | 批次 11（B3 skeleton shadow） |
-| [`batch12-b3-stage2-subtraction-20261109.md`](design/batch12-b3-stage2-subtraction-20261109.md) | 批次 12（B3 stage2 减法） |
-| [`batch13-appendix-same-class-audit-20261109.md`](design/batch13-appendix-same-class-audit-20261109.md) | 批次 13（同类审计） |
-| [`batch13-b3-s3-mixin-dissolution-20261109.md`](design/batch13-b3-s3-mixin-dissolution-20261109.md) | 批次 13（B3-S3 mixin 解体） |
+| [`batch4-backtest-removal-design-20261105.md`](archive/2026-11/batch4-backtest-removal-design-20261105.md) | 批次 4（backtest 移除） |
+| [`batch4d-kernel-noun-removal-20261106.md`](archive/2026-11/batch4d-kernel-noun-removal-20261106.md) | 批次 4d（kernel 名词清理） |
+| [`batch5-data-domain-removal-design-20261105.md`](archive/2026-11/batch5-data-domain-removal-design-20261105.md) | 批次 5（数据域移除） |
+| [`batch6-permission-hardening-20261107.md`](archive/2026-11/batch6-permission-hardening-20261107.md) | 批次 6（permission 加固） |
+| [`batch7-capability-enable-20261107.md`](archive/2026-11/batch7-capability-enable-20261107.md) | 批次 7（capability enable + 技能归档） |
+| [`batch9-b1-protocol-unification-20261107.md`](archive/2026-11/batch9-b1-protocol-unification-20261107.md) | 批次 9（B1 协议统一 + 重命名） |
+| [`batch10-b2-deciders-20261107.md`](archive/2026-11/batch10-b2-deciders-20261107.md) | 批次 10（B2 deciders） |
+| [`batch11-b3-skeleton-shadow-20261108.md`](archive/2026-11/batch11-b3-skeleton-shadow-20261108.md) | 批次 11（B3 skeleton shadow） |
+| [`batch12-b3-stage2-subtraction-20261109.md`](archive/2026-11/batch12-b3-stage2-subtraction-20261109.md) | 批次 12（B3 stage2 减法） |
+| [`batch13-appendix-same-class-audit-20261109.md`](archive/2026-11/batch13-appendix-same-class-audit-20261109.md) | 批次 13（同类审计） |
+| [`batch13-b3-s3-mixin-dissolution-20261109.md`](archive/2026-11/batch13-b3-s3-mixin-dissolution-20261109.md) | 批次 13（B3-S3 mixin 解体） |
 | [`b1-status-and-b2-plan-20261107.md`](design/b1-status-and-b2-plan-20261107.md) | B1 状态与 B2 计划 |
 | [`goal-capability-merge-design-20261105.md`](design/goal-capability-merge-design-20261105.md) | goal capability 合并设计 |
 | [`phase1-closure-report-20261107.md`](design/phase1-closure-report-20261107.md) | Phase 1 收口报告 |
@@ -305,7 +317,7 @@
 | [`composer-layout-industry-benchmark-20261124.md`](design/composer-layout-industry-benchmark-20261124.md) | 输入框布局对标调研（零代码）——ZCode 一手 bundle 源码直证：大圆角容器包住编辑器+工具条、左+更多/模式/后台、右用量/模型+推理档位/语音/圆形品牌蓝发送、排队消息编辑条、用量7段弹层、无常驻Markdown按钮；MimoCode/WorkBuddy 无公开布局资料(仅确认产品身份)；含 5 项建议(A 框内工具条/B 圆形发送按钮/C 分段用量依赖后端/D 编辑态/E 语音) |
 | [`composer-layout-abcd-20261124.md`](design/composer-layout-abcd-20261124.md) | 输入框布局对标改造方案——A 状态行并入输入框容器(rounded-2xl 大卡片)、B 圆形品牌色发送按钮（用户已批准实施）；C 7段分段用量、D 排队消息编辑态待后端契约调研后细化 |
 | [`composer-cd-subplan-20261124.md`](design/composer-cd-subplan-20261124.md) | C/D 子方案（待确认零代码）——C 分两步(C-1 实测值透传低风险/C-2 7段定义缺2段概念需决策)；D 分两步(D-1 Mailbox replace_pending/remove_pending+gateway封装+数据一致性/D-2 端点+事件+编辑条UI)；含4个决策点与建议顺序(C-1→D→C-2) |
-| [`context-breakdown-ring-r014-20261124.md`](design/context-breakdown-ring-r014-20261124.md) | 7段分段用量+圆环呈现 R-014 方案（待批准零代码）——现状:实测总量未通(C-1代码改但实机无效)、7段无数据源(2段概念缺失)；H0 C-1排障(5层排查顺序+3根因假设)→H1 定义7段数据(需决策5段/7段)→H2 圆环UI(SVG分段着色+hover弹层明细)；含验收与2个决策点 |
+| [`context-breakdown-ring-r014-20261124.md`](archive/2026-11/r014/context-breakdown-ring-r014-20261124.md) | 7段分段用量+圆环呈现 R-014 方案（待批准零代码）——现状:实测总量未通(C-1代码改但实机无效)、7段无数据源(2段概念缺失)；H0 C-1排障(5层排查顺序+3根因假设)→H1 定义7段数据(需决策5段/7段)→H2 圆环UI(SVG分段着色+hover弹层明细)；含验收与2个决策点 |
 | [`color-audit-20261124.md`](design/color-audit-20261124.md) | 前端配色审查（手动操作+WCAG 量化，零代码）——暗色基本健康(7项边缘)、亮色系统性弱(53项低对比)；根因 emerald/violet/rose 语义色 60+ 处硬编码未令牌化；建议 B-3 语义令牌化 |
 | [`semantic-color-unification-20261124.md`](design/semantic-color-unification-20261124.md) | 语义色统一方案（R-014 待批准/零代码）——令牌已存在(success/danger/warning/viz)仅缺 Tailwind 映射+60+处组件接线；C1补令牌映射/C2高频替换/C3全量清扫+门禁/C4验收；目标单点可调、亮色低对比53→≤10 |
 | [`composer-toolbar-evaluation-20261124.md`](design/composer-toolbar-evaluation-20261124.md) | 输入框工具行评估（零代码）——6 类控件均真接后端契约；实测 4 个问题：Plan/Build 持久化失效(__srModeSession 零调用)、角色下拉混裸id+编排助手+顺序不稳、列表/引用行中插错、格式化无快捷键；业界对照：8 图标常驻过密(375 下 4 行)宜改选中浮出 |
@@ -355,7 +367,7 @@
 | [`a0-fork-baseline-findings-20261129.md`](design/a0-fork-baseline-findings-20261129.md) | A0 取证：会话分叉基线（只读） |
 | [`fork-atomicity-discussion-20261129.md`](design/fork-atomicity-discussion-20261129.md) / [`fork-atomicity-plan-b-20261129.md`](design/fork-atomicity-plan-b-20261129.md) | 分叉原子性：讨论稿 / 方案 B 实施（已裁决） |
 | [`session-fork-turn-navigation-plan-20261128.md`](design/session-fork-turn-navigation-plan-20261128.md) | 会话分叉与回合导航实施规划（**B1–B3 已实施**） |
-| [`p0-bugfix-batch-20261127.md`](design/p0-bugfix-batch-20261127.md) | P0 缺陷修复批次（后端 · 只修已取证的真缺陷） |
+| [`p0-bugfix-batch-20261127.md`](archive/2026-11/p0-bugfix-batch-20261127.md) | P0 缺陷修复批次（后端 · 只修已取证的真缺陷） |
 | [`ruff-backlog-cleanup-20261128.md`](design/ruff-backlog-cleanup-20261128.md) | ruff 存量清理批次（I001 / F401 / F841；C901 明确不修） |
 | [`frontend-p0-low-cost-high-value-20261127.md`](design/frontend-p0-low-cost-high-value-20261127.md) / [`frontend-ui-optimization-proposal-20261127.md`](design/frontend-ui-optimization-proposal-20261127.md) | 前端 P0 底层优化（已批准实施）/ 页面优化美化讨论稿 |
 | [`composer-zcode-inspired-plan-20261125.md`](design/composer-zcode-inspired-plan-20261125.md) | 输入框分阶段改造（借鉴 ZCode · 已实施） |
@@ -387,7 +399,7 @@
 
 ---
 
-## 4. archive/ — 历史施工记录（266 份）
+## 4. archive/ — 历史施工记录（301 份）
 
 **判据**：已完成批次的执行记录、被取代的设计、一次性调研。**不维护，仅备查**——
 里面的数字与路径反映的是当时状态，不要按它操作。
@@ -397,7 +409,8 @@ archive/
 ├── 2026-08/   早期（session / study 技术债）
 ├── 2026-09/   调研与评估
 ├── 2026-10/   stage-* 施工、C1/B/R 系列、架构再评估
-├── 2026-11/   拆分批次、W 系列、graphify 评审
+├── 2026-11/   拆分批次、W 系列、graphify 评审、减法批次族
+│   └── r014/  R-014 架构收敛族 22 份（2026-11-20/21/24）
 └── undated/   无日期标记的设计稿
 ```
 
@@ -411,6 +424,8 @@ archive/
 | 调研报告（industry / deepseek / vibe-trading / openclaw） | `archive/undated/` 与 `archive/2026-10/` |
 | 过去的架构图（v6-v8 各版 svg/html） | `docs/` 根目录（保留原文件名） |
 | 业务侧设计（study / goal / alpha_zoo / backtest） | `archive/2026-11/` |
+| 减法批次族（batch3–batch13 + p0-bugfix-batch，13 份） | `archive/2026-11/` |
+| R-014 架构收敛族（22 份，2026-11-20/21/24） | `archive/2026-11/r014/`（入口：`design/r014-architecture-convergence-overview-20261204.md`） |
 
 > **状态说明**：`archive/` 里的文档大量引用了已删除的 `core/` 路径、`apps/goal`、
 > `apps/alpha_zoo` 等。这是**历史事实**，不是待修的 bug——它们记录的是当时的架构。
