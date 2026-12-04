@@ -160,6 +160,7 @@ python scripts/arch/sync_architecture_diagram.py            # 复核（应全 [O
 | `clear_pyc.py` | 清 __pycache__（搬迁后陈旧字节码会掩盖真实错误——陷阱③） |
 | `diff_pytest_failures.py` | 两份全量日志失败集差分（差分验证制度固化版） |
 | `codebase_stats.py` | 代码体量盘点（层体量 / 子包分解 / 大文件榜 / 测试与文档规模），**非门禁** |
+| `tool_surface_budget.py` | 工具面上下文预算盘点（工具 schema 占多少 tokens / 装载形态对照 / 快照对比），**非门禁** |
 
 ### `codebase_stats.py` — 口径钉死的体量盘点
 
@@ -191,6 +192,32 @@ python scripts/dev/codebase_stats.py --root <仓库根>  # 量别的 checkout
 **口径漂了就红**：`tests/test_codebase_stats.py` 把工具的层体量与门禁的
 `_layer_totals()` **逐项比对**（两套独立实现相等才算没漂），并断言
 「已登记层 + 层外文件 == src 下全部 .py」（不许有文件在统计里丢失）。
+
+### `tool_surface_budget.py` — 工具面上下文预算盘点
+
+**为什么需要它**：工具 schema 每次请求都进上下文，是上下文预算里最大且最容易失控的
+一块。阶段 3 的退出条件要求「同场景 token 降幅有**实测数字**」——本工具就是产这个
+数字的东西。
+
+口径与纪律与 `codebase_stats.py` 同源：token 一律用**仓库自己的**估算器
+（`foundation.utils.token_utils.estimate_tokens_text`），不引入第二套算法；
+工具面 = `ToolRegistry.get_definitions()` 的 JSON（provider 收到的形态）。
+
+```bash
+python scripts/dev/tool_surface_budget.py                    # 基线（工具数 / 字符 / tokens / 最贵工具）
+python scripts/dev/tool_surface_budget.py --shapes           # 三种装载形态的 token 对照
+python scripts/dev/tool_surface_budget.py --signature X      # 某 task_signature 的裁剪面
+python scripts/dev/tool_surface_budget.py --save base.json   # 存快照
+python scripts/dev/tool_surface_budget.py --compare base.json # 与快照做差（token 降幅）
+python scripts/dev/tool_surface_budget.py --json             # 机器可读
+```
+
+2026-12-04 基线：默认注册面 **21 个工具 / 每请求 2,449 tokens**；阶段装载形态
+979 / 1,470（40% / 60%）、工具卡+检索 691（28.2%）。数字与诚实边界见
+[基线快照](../docs/design/tool-surface-baseline-20261204.md)。
+
+**它是盘点器不是裁判**：永远退出 0（用法错误 2）。「降幅有没有」靠快照对比
+（`--save` / `--compare`），不靠退出码。
 
 ## 历史
 

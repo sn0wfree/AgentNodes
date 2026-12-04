@@ -158,3 +158,32 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
   真实 provider）⇒ 批 3 的对照数字必须在有 provider 凭据的环境里产出。
 - 形态 A 的阶段划分是**本仓自定的假设**（reason=读 / act=写），不是从行业实践推导来的
   ——真做之前应先看 2.3 的既有先例（`show_chart`/`show_report` 的「产物外置」）。
+
+---
+
+## 8. 执行记录
+
+### 8.1 批 0 · 基线固化（2026-12-04）
+
+| 产物 | 内容 |
+|---|---|
+| `scripts/dev/tool_surface_budget.py` | 工具面预算盘点（可复用）：基线 / `--shapes` 三形态对照 / `--signature` 裁剪面 / `--save` + `--compare` 快照对比 / `--json`。口径与 `codebase_stats.py` 同源（仓库自己的 `estimate_tokens_text`），**永远退出 0**（盘点器不是裁判） |
+| `docs/design/tool-surface-baseline-20261204.md` | 基线快照文档（21 工具 / 2,449 tokens · 最贵工具榜 · 三形态对照 · tier-1 裁剪面现状 · 三处「按需」雏形 · 诚实边界） |
+| `tests/test_tool_surface_budget.py` | 7 例：**钉不变量不钉数字**（工具面可枚举且名字唯一 · 每个工具有 description · 工具卡形态必然小于全量 · 快照 round-trip · 未配 harness 时裁剪面 == 全量）。刻意不钉「2,449」——工具面会随业务插件增减，钉死会在别人加工具时假红 |
+| `scripts/README.md` / `docs/INDEX.md` | dev/ 表登记该工具 + 基线文档索引 |
+
+**验证**：定向 7 文件 **107 passed**；`ruff check` 新文件 0 问题；
+**完整全量**（`PYTHONUTF8=1 -n 12 --dist loadgroup`）**8952 passed / 0 failed / 185 skipped / 2 xfailed**（125.48s）；
+`batch_gate` **ALL GREEN**。src/ 未改动 → 层体量数字不变（脚本在 `scripts/`，不计入 src）。
+
+**顺带发现（既有问题，未动）**：`scripts/dev/diff_pytest_failures.py:30` 的 `import sys`
+未使用（F401）。属仓库既有 lint 债（`ruff check .` 全仓 100 项，scripts/ 占 77 项），
+不在本批范围——**只报告不修**。
+
+### 8.2 下一批（批 1 · 阶段装载）的开工前置
+
+1. 阶段分组的**论证**：当前分组是本仓假设（reason=读 / act=写），
+   批 1 之前需用 2.3 的既有先例（`show_chart`/`show_report` 产物外置）复核；
+2. **失败模式必须可测**：批 1 的风险是「模型在 REASON 阶段看不到执行工具 → 主动调用率下降」，
+   这只能靠 eval 通道量 ⇒ **需要 provider 凭据授权**（`evals/run_evals_llm.py` 真跑）；
+3. 裁剪**只做减法**（沿用 tier-1 既有约定：不凭空启用未注册的工具，否则等于绕过权限闸）。
