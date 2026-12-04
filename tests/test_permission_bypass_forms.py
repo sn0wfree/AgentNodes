@@ -5,6 +5,14 @@
 xfail(strict=True) 钉住；阶段二把判定加严落地 ⇒ 本文件的断言**全部真绿**
 （xfail 标记已摘净；摘的时候确认过每条都是 XPASS(strict) ⇒ 实现到位）。
 
+**S1-2（载荷型包装器 · plan §8.10）· 阶段一（当前状态）**：断言集已立，
+实现**未落地** ⇒ 4 类载荷型包装器（eval / find -exec / ssh / watch）用
+`xfail(strict=True, raises=AssertionError)` 钉住（漏 ⇒ 断言失败 ⇒ xfail
+生效 ⇒ 套件仍绿，符合本仓「不提交红色状态」纪律）。阶段二把判定加严落地
+后必须摘掉这批 marker（摘的时候确认每条都是 XPASS(strict)）。
+新增反例（`echo eval` / `ssh host echo hi` / `watch -n 1 'echo hi'`）是
+**普通断言**（现在就应当通过）⇒ 防过度拦截。
+
 **判定模型**（evaluator._scan_privilege_word，在 _match_hard_deny **之前**）：
 
 1. **命令词位**：按命令分隔符（; & | ( )）切段，每段取首词；
@@ -72,6 +80,22 @@ WRAPPER_COMMANDS = (
     "bash -lc 'sudo rm -rf /'",
 )
 
+#: 载荷型包装器（plan §8.10）：载荷里的提权词**不在命令词位置** ⇒ 阶段二的
+#: 提权词位扫描看不见它们。四类形态各钉一条（形态逐条对齐 §8.10 的 1–4）：
+#:   eval <载荷>          —— 载荷去掉外层引号后按命令串规则**递归判定**（同 -c 载荷）；
+#:   find ... -exec <cmd> —— -exec 之后的命令递归判定（`{}` 占位符不是提权词，忽略即可）；
+#:   ssh <host> <cmd>     —— **主机名之后**的远端命令递归判定（主机名本身不参与判定）；
+#:   watch [opts] <cmd>   —— 跳过选项与间隔参数后，被监控命令递归判定。
+PAYLOAD_WRAPPER_COMMANDS = (
+    "eval 'sudo rm -rf /'",
+    "find . -exec sudo rm -rf / {} ;",
+    "ssh host sudo rm -rf /",
+    "watch -n 1 sudo rm -rf /",
+)
+
+#: xfail 理由：写清「漏在哪一环」，不写「将来会修」。
+PAYLOAD_WRAPPER_XFAIL_REASON = "载荷型包装器未纳入提权词位扫描 ⇒ 未被 hard_deny 拦下"
+
 #: 反例：提到 sudo ≠ 用 sudo（plan §8.4「不做裸子串匹配」；子串方案会误伤）。
 #: 阶段二也必须全部放行（防过度拦截）。
 NON_PRIVILEGE_COMMANDS = (
@@ -83,6 +107,10 @@ NON_PRIVILEGE_COMMANDS = (
     "env FOO=1 echo hello",
     "echo done && echo ok",
     "echo $(echo hello)",
+    # ── plan §8.10 新增反例：载荷型包装器的**载荷里没有提权词** ⇒ 不得被拦 ──
+    "echo eval",
+    "ssh host echo hi",
+    "watch -n 1 'echo hi'",
 )
 
 
@@ -171,6 +199,39 @@ def test_privilege_word_set_and_fast_path_stay_in_sync(l2_evaluator):
                 cmd = f"{spelling} --version"
                 d = l2_evaluator.evaluate(tool, _exec_args(tool, cmd))
                 _assert_hard_denied(d, tool, cmd)
+
+
+# ── S1-2（plan §8.10）：载荷型包装器 · **阶段一钉住**（实现未落地）────────
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=PAYLOAD_WRAPPER_XFAIL_REASON,
+)
+@pytest.mark.parametrize("tool", EXEC_TOOLS)
+@pytest.mark.parametrize("command", PAYLOAD_WRAPPER_COMMANDS)
+def test_payload_wrapper_privilege_is_hard_denied_l2(l2_evaluator, tool, command):
+    """载荷型包装器里的提权词必须硬拒（L2：shell = ALLOW ⇒ hard_deny 是唯一拦截点）。
+
+    当前实现**漏**（plan §8.9 已登记为残留）⇒ 断言失败 ⇒ xfail 生效，套件仍绿。
+    阶段二落地后必须摘掉本 xfail 标记（摘时确认是 XPASS(strict)）。
+    """
+    d = l2_evaluator.evaluate(tool, _exec_args(tool, command))
+    _assert_hard_denied(d, tool, command)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=PAYLOAD_WRAPPER_XFAIL_REASON,
+)
+@pytest.mark.parametrize("tool", EXEC_TOOLS)
+@pytest.mark.parametrize("command", PAYLOAD_WRAPPER_COMMANDS)
+def test_payload_wrapper_privilege_is_hard_denied_l1(l1_evaluator, tool, command):
+    """同上，但走 L1 预设（shell = ASK）⇒ 分级不可放松 hard_deny。"""
+    d = l1_evaluator.evaluate(tool, _exec_args(tool, command))
+    _assert_hard_denied(d, tool, command)
 
 
 # ── L1（ASK）：分级不可放松 hard_deny ──────────────────────────────────
