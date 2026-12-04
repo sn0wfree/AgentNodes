@@ -64,6 +64,113 @@ class _ExecHost:
             pass  # 刻意吞：终态重注入只需要 finalize 事件，不需要抛
 
 
+async def _run_tool_attempts(
+    self: Any,
+    tc: ToolCall,
+    tool: Any,
+    kwargs: dict[str, Any],
+    executor: Any,
+    check: Any,
+    result: LoopResult,
+    async_mode: bool,
+    max_attempts: int,
+) -> tuple[str, Any]:
+    """Run one tool call through the transient-retry loop (module-level helper).
+
+    Extracted **verbatim** from ``LoopToolsMixin._execute_tool_call_core``:
+    the ``for ... else`` control flow is preserved exactly — the ``else``
+    branch fires only when the loop finishes *without* ``break`` (i.e. every
+    attempt ended in a transient error) and yields the error envelope with
+    the ``hint`` field; every successful path ``break``s and skips it.
+
+    Returns ``(output, last_exc)``: the tool output string plus the last
+    transient exception (``None`` unless retries were exhausted).
+    """
+
+    last_exc = None
+    for _attempt in range(max_attempts):
+        if _attempt and async_mode and callable(check):
+            check(getattr(self, "_current_iter", 0), result, finalize=False)
+        try:
+            _deadline = getattr(self, "_attempt_deadline", None)
+            _remaining = (
+                max(0.0, _deadline - time.monotonic())
+                if _deadline is not None else None
+            )
+            _outcome = (
+                await executor.arun(
+                    tc, tool, tool_ctx=kwargs.get("ctx"),
+                    remaining_budget_s=_remaining,
+                    approval_decider=lambda req: "deny",  # 规则已过；ASK fail-closed
+                ) if async_mode else executor.run(
+                    tc, tool, tool_ctx=kwargs.get("ctx"),
+                    remaining_budget_s=_remaining,
+                    approval_decider=lambda req: "deny",
+                )
+            )
+            if _outcome is not None:
+                output = _outcome.payload
+                last_exc = None
+                break
+            if async_mode:
+                output = await tool.ainvoke(kwargs, kwargs.get("ctx"))
+            else:
+                # **批次 13 附录 P0**：sync 路径原先直调 ``tool.invoke``，
+                # 而权限闸只在 ``ainvoke`` 里 → ``AgentLoop.run()`` 完全
+                # 绕过权限（实测：evaluator 明确 deny shell，
+                # sync 仍执行了 ``echo hi``，exit_code=0）。
+                # ``enforce_permission_sync`` 是既有实现（原只被
+                # ``ToolRegistry.execute`` 使用），语义与 async 侧的
+                # 规则判定一致；ASK 在同步路径无提问通道 → fail-closed。
+                tool.enforce_permission_sync(
+                    dict(tc.arguments) if isinstance(tc.arguments, dict) else {},
+                    kwargs.get("ctx"),
+                )
+                output = tool.invoke(kwargs)
+            # 批 4a（§10.5）：截止后发现工具已自然返回（含失败返回）→
+            # 实际状态"returned"（结果拒收）。同步工具常阻塞到自然
+            # 返回后才被发现超时——按实际观察记录，不得记"仍在运行"。
+            # 并发调用各在自身完成点记录（_deadline 已在分支前统一取值）。
+            if _deadline is not None and time.monotonic() >= _deadline:
+                # I1：declared 单点解析（第三轮复审候选）——registry=None
+                # 也走 effective_capability（非法声明诚实回落 unstoppable）；
+                # state 仍是实际观测，不由声明推断。
+                _declared = declared_capability(self.registry, tc.name, tool)
+                self._record_timeout_outcome(
+                    "tool", tc.name, _declared, "returned",
+                )
+            last_exc = None
+            break
+        except AttemptTimeoutError:
+            raise
+        except TRANSIENT_TOOL_ERRORS as exc:
+            last_exc = exc
+            logger.warning("tool %s raised %s (attempt %d/%d): %s",
+                           tc.name, type(exc).__name__, _attempt + 1,
+                           max_attempts, exc)
+            if _attempt < max_attempts - 1:
+                if async_mode:
+                    await asyncio.sleep(_TOOL_RETRY_DELAY)
+                else:
+                    time.sleep(_TOOL_RETRY_DELAY)
+        except Exception as exc:                    # noqa: BLE001
+            logger.exception("tool %s raised", tc.name)
+            output = json.dumps(
+                {"status": "error", "error": f"{type(exc).__name__}: {exc}"},
+                ensure_ascii=False,
+            )
+            last_exc = None
+            break
+    else:
+        # All retries exhausted for transient errors
+        output = json.dumps(
+            {"status": "error", "error": f"{type(last_exc).__name__}: {last_exc}",
+             "hint": "tool failed after retries; check input parameters or data quality"},
+            ensure_ascii=False,
+        )
+
+    return output, last_exc
+
 class LoopToolsMixin:
 # ── Host surface (provided by AgentLoop / AutoresearchRunner) ──
     _build_data_store: Any
@@ -208,87 +315,10 @@ class LoopToolsMixin:
             max(1, int(getattr(_policy, "max_retries", _TOOL_MAX_RETRIES)))
             if _explicit else _TOOL_MAX_RETRIES
         )
-        last_exc = None
-        for _attempt in range(max_attempts):
-            if _attempt and async_mode and callable(check):
-                check(getattr(self, "_current_iter", 0), result, finalize=False)
-            try:
-                _deadline = getattr(self, "_attempt_deadline", None)
-                _remaining = (
-                    max(0.0, _deadline - time.monotonic())
-                    if _deadline is not None else None
-                )
-                _outcome = (
-                    await _executor.arun(
-                        tc, tool, tool_ctx=kwargs.get("ctx"),
-                        remaining_budget_s=_remaining,
-                        approval_decider=lambda req: "deny",  # 规则已过；ASK fail-closed
-                    ) if async_mode else _executor.run(
-                        tc, tool, tool_ctx=kwargs.get("ctx"),
-                        remaining_budget_s=_remaining,
-                        approval_decider=lambda req: "deny",
-                    )
-                )
-                if _outcome is not None:
-                    output = _outcome.payload
-                    last_exc = None
-                    break
-                if async_mode:
-                    output = await tool.ainvoke(kwargs, kwargs.get("ctx"))
-                else:
-                    # **批次 13 附录 P0**：sync 路径原先直调 ``tool.invoke``，
-                    # 而权限闸只在 ``ainvoke`` 里 → ``AgentLoop.run()`` 完全
-                    # 绕过权限（实测：evaluator 明确 deny shell，
-                    # sync 仍执行了 ``echo hi``，exit_code=0）。
-                    # ``enforce_permission_sync`` 是既有实现（原只被
-                    # ``ToolRegistry.execute`` 使用），语义与 async 侧的
-                    # 规则判定一致；ASK 在同步路径无提问通道 → fail-closed。
-                    tool.enforce_permission_sync(
-                        dict(tc.arguments) if isinstance(tc.arguments, dict) else {},
-                        kwargs.get("ctx"),
-                    )
-                    output = tool.invoke(kwargs)
-                # 批 4a（§10.5）：截止后发现工具已自然返回（含失败返回）→
-                # 实际状态"returned"（结果拒收）。同步工具常阻塞到自然
-                # 返回后才被发现超时——按实际观察记录，不得记"仍在运行"。
-                # 并发调用各在自身完成点记录（_deadline 已在分支前统一取值）。
-                if _deadline is not None and time.monotonic() >= _deadline:
-                    # I1：declared 单点解析（第三轮复审候选）——registry=None
-                    # 也走 effective_capability（非法声明诚实回落 unstoppable）；
-                    # state 仍是实际观测，不由声明推断。
-                    _declared = declared_capability(self.registry, tc.name, tool)
-                    self._record_timeout_outcome(
-                        "tool", tc.name, _declared, "returned",
-                    )
-                last_exc = None
-                break
-            except AttemptTimeoutError:
-                raise
-            except TRANSIENT_TOOL_ERRORS as exc:
-                last_exc = exc
-                logger.warning("tool %s raised %s (attempt %d/%d): %s",
-                               tc.name, type(exc).__name__, _attempt + 1,
-                               max_attempts, exc)
-                if _attempt < max_attempts - 1:
-                    if async_mode:
-                        await asyncio.sleep(_TOOL_RETRY_DELAY)
-                    else:
-                        time.sleep(_TOOL_RETRY_DELAY)
-            except Exception as exc:                    # noqa: BLE001
-                logger.exception("tool %s raised", tc.name)
-                output = json.dumps(
-                    {"status": "error", "error": f"{type(exc).__name__}: {exc}"},
-                    ensure_ascii=False,
-                )
-                last_exc = None
-                break
-        else:
-            # All retries exhausted for transient errors
-            output = json.dumps(
-                {"status": "error", "error": f"{type(last_exc).__name__}: {last_exc}",
-                 "hint": "tool failed after retries; check input parameters or data quality"},
-                ensure_ascii=False,
-            )
+        output, _last_exc = await _run_tool_attempts(
+            self, tc, tool, kwargs, _executor, check, result,
+            async_mode, max_attempts,
+        )
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
         # Emit tool_result event + circuit breaker + A3 history view.
