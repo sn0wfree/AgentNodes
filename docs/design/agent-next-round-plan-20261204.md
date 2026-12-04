@@ -402,3 +402,25 @@ D2(2) ──→ O1(3) 的剩余部分
 - **S1 的两处行为变更已记账**：① 提权词位扫描独立于 hard_deny 规则表 ⇒ 任何配置都关不掉（去掉了「受控环境可关」的逃生口）；② 包装器统一跳选项 ⇒ `command -v sudo` 也会被拒（fail-closed 代价）。
 - **S1 已知残留（需另立批次）**：`eval 'sudo x'`、`find . -exec sudo {} ;`、`ssh host sudo x`、`watch -n 1 sudo x` 仍放行 ⇒ 需加「载荷型包装器」清单。
 - **提而不删**：`legacy_audit.py::_is_comment_or_docstring_line`(L315) 全仓零调用＝死代码，按纪律只报告不擅自删。
+### 8.10 第三批（S1-2）：载荷型包装器的提权拦截加严
+
+**为什么现在做**：S1 阶段二把「提权词位扫描」建起来了，覆盖 env / bash -c / 命令替换 / 大写四类；但**载荷型包装器**不在扫描集合内 —— 实测这四类仍是 allow（§8.9 已登记为残留，本轮接上）。
+
+**判定口径**（在阶段二的扫描层上**扩展**，不新建第二套机制）：
+
+1. `eval <payload>`：payload 去掉外层引号后，按现有命令串规则**递归判定**（与 `-c` 载荷同款）；
+2. `find ... -exec <cmd> ... ;` / `-execdir`：`-exec` 之后的命令按命令串规则递归判定（`{}` 占位符不是提权词，忽略即可）；
+3. `ssh <host> <cmd>`：**主机名之后**的远端命令按命令串规则递归判定（主机名本身不是命令词，不参与判定）；
+4. `watch [opts] <cmd>`：跳过选项与间隔参数后，被监控命令按命令串规则递归判定；
+5. 大小写不敏感 + basename 判定的口径不变（沿用阶段二）。
+
+**fail-closed 代价（已知且接受）**：递归扫描会让 `ssh host echo sudo` 这类「远端普通命令里提到 sudo」也被拒（同理 `watch -n 1 'echo sudo'`）。理由：无法区分「远端/被监控命令里提到提权词」与「真的要提权」⇒ 方向取**拒得更宽**，与本仓 `_glob_match` 的既有取舍一致。
+
+**必测形态**：4 类 × 2 工具（shell / run_bg_command）× L2/L1 两预设。
+
+**反例（必须仍放行）**：既有 7 条（`echo sudo` / `ls /usr/sudoers` / `echo "sudo is not installed"` / `grep sudo /var/log/x` / `env FOO=1 echo hello` / `echo done && echo ok` / `echo $(echo hello)`）+ 新增 `echo eval`、`ssh host echo hi`、`watch -n 1 'echo hi'`（不含提权词的载荷不得被拦）。
+
+**验收**：探针 4 类必拒全拒；既有 18 种必拒形态**不回退**；既有 7 条 + 新增 3 条反例全放行；`tests/test_permission_bypass_forms.py` 的 xfail 归零；全量 pytest + `scripts\\batch_gate.cmd` 绿。
+
+**提交纪律**：阶段一（只加测试，`strict xfail` 钉住目标状态、套件保持绿）一个 commit；阶段二（实现 + 摘 marker）一个 commit。两个 commit 之间由我复核阶段一的红证据。
+
