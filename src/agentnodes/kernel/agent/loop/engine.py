@@ -36,6 +36,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Callable
 
 from agentnodes.kernel.agent._core_types import StepResult
@@ -167,6 +168,36 @@ def _record_hashes_to_deciders(
                     getattr(decider, "name", type(decider).__name__),
                     exc,
                 )
+
+
+# ── 循环控制指令（C901：run_stream 拆段用）──────────────────────────
+
+
+class _Directive(str, Enum):
+    """一轮迭代的收尾意图——承载原 ``for`` 循环的 break / continue 语义。
+
+    - ``PROCEED``：本段无收尾指令（REASON 段 = 进 ACT 段）
+    - ``CONTINUE``：本轮到此为止，**下一轮**继续（不吃掉 for...else 兜底）
+    - ``BREAK``：**结束循环**（吃掉 for...else 兜底 ⇒ 不落 "max_iter"）
+    """
+
+    PROCEED = "proceed"
+    CONTINUE = "continue"
+    BREAK = "break"
+
+
+@dataclass
+class _IterationCtx:
+    """一轮迭代的可变上下文（跨 helper 传递 REASON 产物与收尾指令）。
+
+    - ``iteration``：轮次序号
+    - ``response``：REASON 段的模型响应（交棒给 ACT 段）
+    - ``directive``：收尾意图（见 :class:``_Directive``）
+    """
+
+    iteration: int
+    response: Any = None
+    directive: _Directive = _Directive.PROCEED
 
 
 # ── Run spec ─────────────────────────────────────────────────────────
@@ -436,6 +467,177 @@ class LoopEngine:
 
     # ── 状态机 ───────────────────────────────────────────────────────
 
+    # 迭代分段（C901：run_stream 拆段）：一轮 = REASON 段 + ACT 段
+
+    async def _iter_reason_phase(
+        self,
+        state: Any,
+        result: Any,
+        spec: LoopEngineSpec,
+        ctx: _IterationCtx,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """REASON 段：轮次开头 → PRECHECK → REASON → DECIDE① → pre_act 闸。
+
+        只产出事件 dict（由 ``run_stream`` 原样转交消费方）；收尾意图写
+        ``ctx.directive``：PROCEED = 进 ACT 段 / CONTINUE = 下一轮 /
+        BREAK = 结束循环。
+
+        **break / continue 语义**：原实现里两处 ``continue``（after_reason
+        CONTINUE、pre_act CONTINUE）与循环末尾落空都表示「下一轮」；所有
+        ``break``（各闸 STOP、步骤失败、EXIT）都表示「结束循环」⇒
+        ``for...else`` 的 max_iter 兜底被吃掉。改写后由 ``ctx.directive``
+        逐条对应，**归属不变**。
+        """
+        iteration = ctx.iteration
+        state.iteration = iteration
+        result.iterations = iteration
+        if self._on_iteration_start is not None:
+            self._on_iteration_start(state, iteration)
+        await self._fire("before_iteration", state, iteration)
+
+        # ── PRECHECK（上限/预算/熔断等进入 ACT 前的闸）──
+        decision, reason = await self._run_gate("precheck", state)
+        for ev in self._drain_pending(state):
+            yield ev
+        if decision is Decision.STOP:
+            state.stop_reason = reason or "precheck"
+            result.stop_reason = state.stop_reason
+            # legacy 口径映射（C901：抽模块级）
+            _apply_budget_finished(result, reason)
+            ctx.directive = _Directive.BREAK
+            return
+        # precheck 无 EXIT：8 个默认 decider 中只有 NoProgressDecider
+        #（after_act）返回 EXIT（deciders.py AST 实测 2026-11-11）。
+        # 旧分支（L176-181）不可达，统一批 U1 删除——若未来某 decider
+        # 需要 precheck EXIT，必须同步恢复本分支并走 FINALIZE 漏斗。
+
+        # ── REASON（compaction + inbox + LLM 调用）──
+        r = await self._maybe_handle(self._reasoner, spec, state)
+        for ev in self._drain_pending(state):
+            yield ev
+        if not r.success:
+            result.error = r.error
+            state.stop_reason = "error"
+            await self._fire("on_error", state, r.error)
+            yield {"type": "error", "message": r.error}
+            ctx.directive = _Directive.BREAK
+            return
+        response = r.output
+        ctx.response = response
+
+        # ── DECIDE① after_reason ──
+        decision, reason = await self._run_gate(
+            "after_reason", state, payload=response
+        )
+        if decision is Decision.STOP:
+            _finalize_text_stop(state, result, reason, response)
+            await self._fire("after_iteration", state, iteration)
+            ctx.directive = _Directive.BREAK
+            return
+        if decision is Decision.CONTINUE:
+            await self._fire("after_iteration", state, iteration)
+            ctx.directive = _Directive.CONTINUE
+            return
+
+        # ── pre_act 闸（熔断——工具执行**前**）────────────────
+        # 缺口 A 裁决（2026-12-03，改实现）：CircuitBreakerDecider
+        # 从 precheck 迁到本闸位（precheck 只处理 STOP，CONTINUE
+        # 被忽略 → 熔断打开仍执行工具；legacy core.py:1466-1472
+        # 的语义在 skeleton 上丢失）。注入逻辑在模块级
+        # ``_breaker_feedback``（C901：保持 run_stream 薄）。
+        decision, reason = await self._run_gate(
+            "pre_act", state, payload=response
+        )
+        if decision is Decision.CONTINUE:
+            if _consume_breaker_flag(state):
+                _breaker_feedback(state, result, response)
+            await self._fire("after_iteration", state, iteration)
+            ctx.directive = _Directive.CONTINUE
+            return
+        if decision is Decision.STOP:
+            state.stop_reason = reason or "pre_act"
+            result.stop_reason = state.stop_reason
+            ctx.directive = _Directive.BREAK
+            return
+        # 其余（PROCEED / EXIT）→ 落 ACT 段（与原实现一致：pre_act
+        # 只有 CONTINUE / STOP 两个分派，EXIT 不在闸位契约内）。
+
+    async def _iter_act_phase(
+        self,
+        state: Any,
+        result: Any,
+        ctx: _IterationCtx,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """ACT 段：ACT（工具执行）→ DECIDE② after_act → OBSERVE。
+
+        只产出事件 dict；收尾意图写 ``ctx.directive``：CONTINUE = 下一轮
+        / BREAK = 结束循环（**不吃** for...else 的 max_iter 兜底）。
+        """
+        iteration = ctx.iteration
+        response = ctx.response
+
+        # ── ACT（工具执行）──
+        r = await self._maybe_handle(self._actor, response, state)
+        if not r.success:
+            result.error = r.error
+            state.stop_reason = "error"
+            await self._fire("on_error", state, r.error)
+            yield {"type": "error", "message": r.error}
+            ctx.directive = _Directive.BREAK
+            return
+
+        # ── DECIDE② after_act（抽出：C901）─────────────────
+        tool_hashes = (r.output or {}).get("tool_hashes") or []
+        _record_hashes_to_deciders(
+            self._deciders.get("after_act", ()), state, tool_hashes,
+        )
+        decision, reason = await self._run_gate(
+            "after_act", state, payload=r.output
+        )
+        for ev in self._drain_pending(state):
+            yield ev
+        stop = _handle_after_act_decision(state, result, decision, reason)
+        if stop:
+            ctx.directive = _Directive.BREAK
+            return
+
+        # ── OBSERVE（下一轮）──
+        await self._fire("after_iteration", state, iteration)
+        # 统一引擎 U4 / D2：第四闸 after_observe——**空位预留**，
+        # 默认零 decider（_run_gate 遇空列表直接 PROCEED，运行时
+        # 零变化）。恢复 llmwikify 原版检查点，判定搬迁留给后续
+        # 独立语义批（搬迁会改变判定时点 = 行为变更）。
+        decision, reason = await self._run_gate("after_observe", state)
+        if decision is not Decision.PROCEED:
+            state.stop_reason = reason or "after_observe"
+            result.stop_reason = state.stop_reason
+            if decision is Decision.EXIT:
+                if getattr(result, "finished_reason", "stop") == "stop":
+                    result.finished_reason = "exit"
+            ctx.directive = _Directive.BREAK
+            return
+        # 落空 = 本轮走完 → 下一轮（与原实现的 for 末尾落空一致）。
+        ctx.directive = _Directive.CONTINUE
+
+    async def _iter_iteration(
+        self,
+        state: Any,
+        result: Any,
+        spec: LoopEngineSpec,
+        ctx: _IterationCtx,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """一轮迭代 = REASON 段 → ACT 段（只产出事件 dict）。
+
+        REASON 段若已给出收尾指令（CONTINUE / BREAK），ACT 段不执行——
+        与原实现里 ``continue`` / ``break`` 直接跳过剩余步骤一致。
+        """
+        async for ev in self._iter_reason_phase(state, result, spec, ctx):
+            yield ev
+        if ctx.directive is not _Directive.PROCEED:
+            return
+        async for ev in self._iter_act_phase(state, result, ctx):
+            yield ev
+
     async def run_stream(
         self, spec: LoopEngineSpec
     ) -> AsyncIterator[dict[str, Any]]:
@@ -445,106 +647,10 @@ class LoopEngine:
 
         try:
             for iteration in range(1, max(1, spec.max_iterations) + 1):
-                state.iteration = iteration
-                result.iterations = iteration
-                if self._on_iteration_start is not None:
-                    self._on_iteration_start(state, iteration)
-                await self._fire("before_iteration", state, iteration)
-
-                # ── PRECHECK（上限/预算/熔断等进入 ACT 前的闸）──
-                decision, reason = await self._run_gate("precheck", state)
-                for ev in self._drain_pending(state):
+                ctx = _IterationCtx(iteration=iteration)
+                async for ev in self._iter_iteration(state, result, spec, ctx):
                     yield ev
-                if decision is Decision.STOP:
-                    state.stop_reason = reason or "precheck"
-                    result.stop_reason = state.stop_reason
-                    # legacy 口径映射（C901：抽模块级）
-                    _apply_budget_finished(result, reason)
-                    break
-                # precheck 无 EXIT：8 个默认 decider 中只有 NoProgressDecider
-                #（after_act）返回 EXIT（deciders.py AST 实测 2026-11-11）。
-                # 旧分支（L176-181）不可达，统一批 U1 删除——若未来某 decider
-                # 需要 precheck EXIT，必须同步恢复本分支并走 FINALIZE 漏斗。
-
-                # ── REASON（compaction + inbox + LLM 调用）──
-                r = await self._maybe_handle(self._reasoner, spec, state)
-                for ev in self._drain_pending(state):
-                    yield ev
-                if not r.success:
-                    result.error = r.error
-                    state.stop_reason = "error"
-                    await self._fire("on_error", state, r.error)
-                    yield {"type": "error", "message": r.error}
-                    break
-                response = r.output
-
-                # ── DECIDE① after_reason ──
-                decision, reason = await self._run_gate(
-                    "after_reason", state, payload=response
-                )
-                if decision is Decision.STOP:
-                    _finalize_text_stop(state, result, reason, response)
-                    await self._fire("after_iteration", state, iteration)
-                    break
-                if decision is Decision.CONTINUE:
-                    await self._fire("after_iteration", state, iteration)
-                    continue
-
-                # ── pre_act 闸（熔断——工具执行**前**）────────────────
-                # 缺口 A 裁决（2026-12-03，改实现）：CircuitBreakerDecider
-                # 从 precheck 迁到本闸位（precheck 只处理 STOP，CONTINUE
-                # 被忽略 → 熔断打开仍执行工具；legacy core.py:1466-1472
-                # 的语义在 skeleton 上丢失）。注入逻辑在模块级
-                # ``_breaker_feedback``（C901：保持 run_stream 薄）。
-                decision, reason = await self._run_gate(
-                    "pre_act", state, payload=response
-                )
-                if decision is Decision.CONTINUE:
-                    if _consume_breaker_flag(state):
-                        _breaker_feedback(state, result, response)
-                    await self._fire("after_iteration", state, iteration)
-                    continue
-                if decision is Decision.STOP:
-                    state.stop_reason = reason or "pre_act"
-                    result.stop_reason = state.stop_reason
-                    break
-
-                # ── ACT（工具执行）──
-                r = await self._maybe_handle(self._actor, response, state)
-                if not r.success:
-                    result.error = r.error
-                    state.stop_reason = "error"
-                    await self._fire("on_error", state, r.error)
-                    yield {"type": "error", "message": r.error}
-                    break
-
-                # ── DECIDE② after_act（抽出：C901）─────────────────
-                tool_hashes = (r.output or {}).get("tool_hashes") or []
-                _record_hashes_to_deciders(
-                    self._deciders.get("after_act", ()), state, tool_hashes,
-                )
-                decision, reason = await self._run_gate(
-                    "after_act", state, payload=r.output
-                )
-                for ev in self._drain_pending(state):
-                    yield ev
-                stop = _handle_after_act_decision(state, result, decision, reason)
-                if stop:
-                    break
-
-                # ── OBSERVE（下一轮）──
-                await self._fire("after_iteration", state, iteration)
-                # 统一引擎 U4 / D2：第四闸 after_observe——**空位预留**，
-                # 默认零 decider（_run_gate 遇空列表直接 PROCEED，运行时
-                # 零变化）。恢复 llmwikify 原版检查点，判定搬迁留给后续
-                # 独立语义批（搬迁会改变判定时点 = 行为变更）。
-                decision, reason = await self._run_gate("after_observe", state)
-                if decision is not Decision.PROCEED:
-                    state.stop_reason = reason or "after_observe"
-                    result.stop_reason = state.stop_reason
-                    if decision is Decision.EXIT:
-                        if getattr(result, "finished_reason", "stop") == "stop":
-                            result.finished_reason = "exit"
+                if ctx.directive is _Directive.BREAK:
                     break
 
             else:
