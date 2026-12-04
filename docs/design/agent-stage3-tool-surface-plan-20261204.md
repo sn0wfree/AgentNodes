@@ -514,6 +514,19 @@ held-in 集；held-out 23 条在仓外）。
 | 3 | **`role_factory` 的 4 个角色（researcher/evaluator/study_*）要不要补齐工具集** | ① 补（给它们各自的工具集）② 接受现状（只读 minimal）③ 改名对齐到 `TOOLSETS` 已有键 | 独立于阶段 3 的活缺口 |
 | 4 | **`toolset` 的生产接线挂在哪个入口** | ① chat router 请求模型增字段 ② CLI 参数 ③ 装配根按 role 注入 | 决定批 2′ 的落点 |
 
+### 9.4.1 裁决回填（2026-12-04，维护者已裁决）
+
+| # | 裁决 | 施工要点（**本轮实际怎么做**） |
+|---|---|---|
+| 1 | **① + ② 并行**（甲 + 乙） | **甲**：`toolsets.py` 新增**独立**的「插件 id → 工具集」映射表 + 一个 **eval 侧专用**解析函数；**不进 `resolve_toolset` 的默认路径**（`factory/role_factory.py::_get_tool_whitelist` 直接调它 ⇒ 走默认路径会连带改掉 §9.4-3 **未裁决**的 4 个角色行为 ⇒ 属擅自决定）。**乙**：47 条任务的 `toolset` 字段逐条改成 `TOOLSETS` 名，且**逐条**满足「该集 ⊇ 该任务在注册面内的 `expected_tools`」与「该集 ∌ 该任务的 `forbidden_tools`」（否则 `tool_recall` 恒 <1 / 违规恒 >0）；原 plugin id 用 `plugin:<id>` 标签保留，不丢溯源 |
+| 2 | **③ 标为「量化域任务，本仓不评」** | **实测是 8 条任务 / 11 次出现**（不是「11 个任务」——`11` 是**出现次数**：`compute_factor`4 + `factor_analysis`3 + `get_market_data`2 + `list_files`1 + `run_backtest`1）。按 11 条排除会多砍 3 条有效任务。落地方式：**打字段/标签**，**不在 `load_golden_tasks` 内过滤**（`golden_sets` 的 held-in=47 与 `test_eval_scorecard` 的 `total==70`、`heldin+heldout==70` 断言会红）；分母排除放在 **runner/scorecard 层** |
+| 3 | **未裁决 ⇒ 本轮不动** | `role_factory` 的 4 个角色仍 fail-safe 到 minimal；映射表**不被默认路径消费**，所以那 4 个角色的行为**零变化** |
+| 4 | **未裁决 ⇒ 本轮不动** | 批 2′（生产接线）不在本轮范围；本批只修 **eval 通道** |
+
+> **本批（批 1′）的判据随之明确**：47 条任务的 `toolset` **全部解析成功**且落到 ≥3 个工具的集；
+> **8 条**量化域任务被显式标注并从评分分母中排除（分母 = **39**）；
+> 期望工具在注册面内的任务占比 **≥ 90%**（39/39 = 100%）。
+
 ### 9.5 诚实边界
 
 - §9 的全部结论来自**本机静态取证**（`TOOLSETS` 键集 / `resolve_toolset` 返回值 /

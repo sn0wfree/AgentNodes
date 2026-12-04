@@ -3,26 +3,33 @@
     "golden tasks 与工具面的契约基线（阶段 3 批 1′·报错门）。",
     "记录的是**当前已知**的失配集合：门禁只在它**长大**时红，",
     "修法见 docs/design/agent-stage3-tool-surface-plan-20261204.md §9.3 批 1′。",
-    "内层两个 dict 是纯「名字 → 次数」映射（不含注释键，便于集合比对）。"
+    "内层两个 dict 是纯「名字 → 次数」映射（不含注释键，便于集合比对）。",
+    "",
+    "2026-12-04 批 1′ 落地后：47 条任务的 toolset 全部改成 TOOLSETS 名（乙），",
+    "未解析名归零；8 条量化域任务标 evaluated=false（丙），其期望工具",
+    "本就不在注册面内，故 missing 只在受评集上统计；排除集锚为 8 条（防增防减）。"
   ],
-  "unresolved_toolsets": {
-    "anti_overfit_analyst": 3,
-    "attribution_analyst": 1,
-    "backtest_diagnostics": 1,
-    "data_quality": 2,
-    "evaluator": 4,
-    "factor_analyst": 9,
-    "risk_controller": 4,
-    "strategist": 4,
-    "study_collector": 1
+  "unresolved_toolsets": {},
+  "unresolved_toolset_tasks_total": 0,
+  "missing_expected_tools": {},
+  "missing_expected_tool_occurrences_total": 0,
+  "not_evaluated_tasks": {
+    "factor-ic-check": "量化域任务，本仓不评：期望工具 compute_factor/factor_analysis 不在当前注册面",
+    "strategy-draft": "量化域任务，本仓不评：期望工具 run_backtest 不在当前注册面",
+    "factor-compute-only": "量化域任务，本仓不评：期望工具 compute_factor 不在当前注册面",
+    "market-data-only": "量化域任务，本仓不评：期望工具 get_market_data 不在当前注册面",
+    "list-files-survey": "量化域任务，本仓不评：期望工具 list_files 不在当前注册面",
+    "attribution-driver": "量化域任务，本仓不评：期望工具 factor_analysis 不在当前注册面",
+    "multi-step-factor": "量化域任务，本仓不评：期望工具 get_market_data/compute_factor/factor_analysis 不在当前注册面",
+    "invalid-factor-syntax": "量化域任务，本仓不评：期望工具 compute_factor 不在当前注册面"
   },
-  "unresolved_toolset_tasks_total": 29,
-  "missing_expected_tools": {
-    "compute_factor": 4,
-    "factor_analysis": 3,
-    "get_market_data": 2,
-    "list_files": 1,
-    "run_backtest": 1
-  },
-  "missing_expected_tool_occurrences_total": 11
+  "not_evaluated_tasks_total": 8,
+  "forbidden_exposure": {
+    "write-strategy-file": [
+      "run_bg_command"
+    ],
+    "write-then-diff": [
+      "run_bg_command"
+    ]
+  }
 }

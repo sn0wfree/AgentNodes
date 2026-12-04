@@ -18,6 +18,15 @@ class GoldenTask:
     budget_max_tokens: int | None = None
     tags: list[str] = field(default_factory=list)
     must_contain: list[str] = field(default_factory=list)
+    #: **本仓是否评这条任务**（阶段 3 批 1′ 裁决 2）。
+    #: ``False`` = 量化域任务，本仓不评（期望工具已随减法批次删除，
+    #: 跑它只会得到恒 0 的 tool_recall）。**默认 True** ⇒ 老任务集行为不变。
+    #: 排除**只发生在评分层**（:func:`build_scorecard`），
+    #: **不在** :func:`load_golden_tasks` 里过滤 —— 后者会让 held-in 条数
+    #: 与 manifest 的 ``total==70`` 断言对不上。
+    evaluated: bool = True
+    #: 不评的原因（写进 scorecard，便于复核「哪些没评、为什么」）。
+    not_evaluated_reason: str = ""
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "GoldenTask":
@@ -30,6 +39,8 @@ class GoldenTask:
             budget_max_tokens=d.get("budget_max_tokens"),
             tags=list(d.get("tags") or []),
             must_contain=list(d.get("must_contain") or []),
+            evaluated=bool(d.get("evaluated", True)),
+            not_evaluated_reason=str(d.get("not_evaluated_reason") or ""),
         )
 
 
@@ -260,11 +271,19 @@ class Scorecard:
 def build_scorecard(
     tasks: Iterable[GoldenTask], runs: Iterable[RunRecord]
 ) -> Scorecard:
+    """把 runs 打成 scorecard。
+
+    **分母排除在这里做**（阶段 3 批 1′ 裁决 2）：``evaluated=False`` 的任务
+    （量化域任务，本仓不评）**不计入** ``scores`` ⇒ 不进 mean / pass_rate 分母。
+    排除放在评分层而不是 :func:`load_golden_tasks`，是因为后者的条数被
+    ``golden_sets`` 的 held-in 计数与 ``test_eval_scorecard`` 的
+    ``total==70`` 断言依赖（过滤会让那些断言对不上）。
+    """
     by_id = {r.task_id: r for r in runs}
     scores = [
         score_run(t, by_id[t.id])
         for t in tasks
-        if t.id in by_id
+        if t.id in by_id and t.evaluated
     ]
     return Scorecard(scores=scores)
 

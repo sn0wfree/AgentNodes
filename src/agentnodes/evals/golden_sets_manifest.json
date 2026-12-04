@@ -7,7 +7,7 @@
     "count": 47,
     "file": "golden_tasks_heldin.jsonl",
     "ids_digest": "7583398c58431c7764328644d717c5125dd2f089b8cc45db249eca51aeb9c053",
-    "rows_digest": "87f950cdae81700984275e08c7931b713b6d611becbe39875db50e0906e7c4df"
+    "rows_digest": "f97abef7fd7c2dc431681401fb2a43833bab7a52b6466efde1aeba829c917fe9"
   },
   "heldout": {
     "count": 23,
@@ -16,5 +16,5 @@
     "ids_digest": "2b8864d55684c63c972e061843fceea9ff367601e84ef6de4fa26c317c10631e",
     "rows_digest": "7153a0315f67ee23e18c75dd45baced36c794a6c48c8339aa79a74d42d0aa78e"
   },
-  "union_digest": "d260c55af176a2feaae4f3e9c5aa477fdea260b8a34da34799e324417c32088d"
+  "union_digest": "a1e928a47e018ac38511e2c1620a61cbce6e0b7aae8b42516a303a53aded91aa"
 }

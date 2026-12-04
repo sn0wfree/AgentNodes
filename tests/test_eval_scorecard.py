@@ -32,6 +32,34 @@ class TestLoad:
         assert tasks[0].id
         assert tasks[0].prompt
 
+    def test_not_evaluated_tasks_are_excluded_from_the_denominator(self):
+        """**丙（阶段 3 批 1′）**：被标 ``evaluated=False`` 的量化域任务
+        **不进** scorecard 的评分分母。
+
+        这条断言让「分母 = 39」不是文档里的文字而是**代码事实**：
+        ``build_scorecard`` 只给 ``evaluated=True`` 的任务打分，
+        于是 mean / pass_rate 的分母是受评任务数（47 − 8 = 39）。
+        """
+        tasks = load_golden_tasks(GOLDEN)
+        excluded = [t for t in tasks if not t.evaluated]
+        evaluated = [t for t in tasks if t.evaluated]
+        assert excluded, "应存在被标注为本仓不评的任务"
+        assert all(t.not_evaluated_reason for t in excluded), (
+            "被排除的任务必须写明原因"
+        )
+
+        runs = [
+            RunRecord(task_id=t.id, tools_used=list(t.expected_tools), success=True)
+            for t in tasks
+        ]
+        card = build_scorecard(tasks, runs)
+        assert len(card.scores) == len(evaluated), (
+            f"scorecard 应只含受评任务：{len(card.scores)} vs {len(evaluated)}"
+        )
+        assert not ({t.id for t in excluded} & {s.task_id for s in card.scores}), (
+            "被排除的任务不应出现在评分里"
+        )
+
     def test_golden_set_is_heldin_split(self):
         """C9 双集：``golden_tasks.jsonl`` 现为 **held-in** 子集。
 
