@@ -159,6 +159,38 @@ python scripts/arch/sync_architecture_diagram.py            # 复核（应全 [O
 |---|---|
 | `clear_pyc.py` | 清 __pycache__（搬迁后陈旧字节码会掩盖真实错误——陷阱③） |
 | `diff_pytest_failures.py` | 两份全量日志失败集差分（差分验证制度固化版） |
+| `codebase_stats.py` | 代码体量盘点（层体量 / 子包分解 / 大文件榜 / 测试与文档规模），**非门禁** |
+
+### `codebase_stats.py` — 口径钉死的体量盘点
+
+**为什么需要它**：体量数字在这仓被反复引用（README / 架构图 / 框架文档 / 评审结论），
+但历史上**没有统一的量法**——同一天的同一棵树能算出三个数（PowerShell 的
+`Measure-Object -Line` 不计空行；`readlines()` 与 `splitlines()` 对 `\x85`/`\u2028`
+的切分不同）。2026-12-04 一次梳理就撞上了：手工统计 474 文件 / 100,306 行，
+门禁实测 473 文件 / 101,431 行，差 1,125 行——差的不是代码，是**口径**。
+
+本工具把口径钉成**架构门禁那一套**，并把「层外文件」显式列出来（差额落点）：
+
+| 维度 | 口径来源 |
+|---|---|
+| 层归属 | `scripts/arch/layer_matrix.py::resolve_layer`（唯一事实源，本工具不存第二份层表） |
+| 行数 | `read_text(encoding="utf-8", errors="replace").splitlines()`（与 `check_framework_numbers._layer_totals` 一致） |
+| 文件范围 | `src/**/*.py`，跳过 `__pycache__` |
+
+```bash
+python scripts/dev/codebase_stats.py                  # 全量报告（人读）
+python scripts/dev/codebase_stats.py --section layers # 只看层体量（layers/packages/files/tests/frontend/all）
+python scripts/dev/codebase_stats.py --json           # 机器可读（UTF-8 JSON）
+python scripts/dev/codebase_stats.py --top 25         # 大文件榜条数
+python scripts/dev/codebase_stats.py --root <仓库根>  # 量别的 checkout
+```
+
+**它是盘点器不是裁判**：永远退出 0（用法错误 2），不进 pytest 门禁；结论要人看。
+「漂了没有」的判定用 `scripts/arch/sync_architecture_diagram.py`。
+
+**口径漂了就红**：`tests/test_codebase_stats.py` 把工具的层体量与门禁的
+`_layer_totals()` **逐项比对**（两套独立实现相等才算没漂），并断言
+「已登记层 + 层外文件 == src 下全部 .py」（不许有文件在统计里丢失）。
 
 ## 历史
 
