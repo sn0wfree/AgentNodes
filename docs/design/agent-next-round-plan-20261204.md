@@ -1,0 +1,199 @@
+# 全项目梳理与下一轮规划（2026-12-04）
+
+> **本文只规划，不施工**。诉求原文：「再次梳理本项目所有代码，跟以前的计划和规划进行对比，
+> 看看还差什么需要进一步分析和规划，然后需要考虑优化并复用代码，删除不必要的代码，先规划」。
+>
+> **纪律**：所有数字是**本机实测**（Windows / Python 3.13 / 12 核 / `refactor/session-lifecycle-kernel`）；
+> 每条「已完成」都给出**可复核的证据**；每条「还差什么」都指明**缺的是证据还是缺的是决定**。
+
+---
+
+## 1. 现状快照（门禁口径）
+
+### 1.1 体量（`scripts/dev/codebase_stats.py`，与 `check_framework_numbers.py` 同口径）
+
+| 层 | 目录 | 文件 | 行数 |
+|---|---|---:|---:|
+| L1 | `interfaces/` | 121 | 22,906 |
+| L2 | `apps/` | 51 | 11,860 |
+| L3 | `kernel/` | 233 | 54,270 |
+| L4 | `foundation/` | 66 | 12,355 |
+| — | **合计** | **471** | **101,391** |
+| — | 层外 | 2 | 114 |
+
+> 含并行会话**工作区未提交**的 `src/` 改动（+36 行）；HEAD 口径为 471 文件 / 101,284 行。
+> `apps/` 的 11,860 = 7 个具名子目录 10,646 + 根下 5 个散文件 1,214
+> （`goal_tools.py` 582 · `capabilities.py` 255 · `workspace_setup.py` 168 ·
+> `data_store_registry.py` 99 · `__init__.py` 110）。
+
+### 1.2 测试与工具面
+
+| 项 | 实测 |
+|---|---|
+| 测试 | 599 文件 / 9,179 用例（8,992 passed + 185 skipped + 2 xfailed）|
+| 全量墙钟 | 串行 460.4s（重建后的基线）；本地 `-n 12` 约 120s |
+| 工具面 | **21 个工具 / 2,449 tokens**（本机口径；干净环境 20 个 —— 见 §4.4）|
+
+---
+
+## 2. 旧计划 × 现状 对照表
+
+按 `docs/INDEX.md` 的**计划族**归类（「收官 / 在途 / 未启动 / 被新证据取代」）。
+
+| # | 计划族 | 代表文档 | 状态 | 证据 | 还差什么 |
+|---|---|---|---|---|---|
+| 1 | **六阶段路线图** | `agent-spine-roadmap-20261202.md` | 阶段 1 **收官** · 阶段 2 **收官** · 阶段 3 **在途** · 阶段 4/5/6 **未启动** | 阶段 1：`47f57b40` 真机验收 PASS；阶段 2：计划 §「阶段 2 全部完成」+ 批 0–4 提交 | **阶段 4/5/6 没有详细计划、也没有基线**（路线图只给了退出条件）——见 §3.1 |
+| 2 | 阶段 2 执行计划 | `agent-stage2-execution-plan-20261204.md` | **收官** | 批 0–4 已提交（S6 退役 legacy 于 `ea0a41c7` 同日执行）| — |
+| 3 | 阶段 3 工具面 | `agent-stage3-tool-surface-plan-20261204.md` | **在途**（§9 重排已取代 §4）| 批 0/1 已落地；批 1′-0（eval 契约门）已落地 | 批 1′ 主体（命名空间对齐）· 批 2′（生产接线）· 批 3′（工具卡+检索）——三项**都被 §4.2 的裁决卡住** |
+| 4 | 减法路线图 v2 | `subtraction-roadmap-v2-20261105.md` | 批次 1–3 **收官**；4/5/6 **结构上已完成、逐批落地证据未定位**；7 **未做**；8/9 **已完成** | 4/5/6：`apps/` 已无 `backtest`/`data_source`/`builtin_tools`；8：`ea0a41c7` evolution 归位内核；9：`fd829bc6` 包名 `strategy_research → agentnodes` | ① 批次 4/5/6 的**提交级落地证据**没定位到（git log 关键词被其它「批次」编号淹没）② **批次 7 未做**：仓根 `templates/` 仍有 37 个文件（`.skills` 26 + `templates` 5 + `workflows` 4）③ 文档 §0 基线**过期**：写「L2 16,284 行 / 75 文件」，现为 **11,860 / 51** |
+| 5 | 覆盖率两轮 | `test-coverage-audit-and-plan-20261203.md`、`test-round2-execution-plan-20261204.md` | **收官** | 第一轮 7 批 + 第二轮 8 批全部执行；四档 A 92.9 / B 87.1 / C 91.9 / H 86.1 / 合计 89.1 | B（研究域）· H（兜底）**未达 90% 目标线**（已知缺口，非回归）|
+| 6 | 代码质量审计 | `code-quality-audit-20261204.md`（**并行会话，未跟踪在制**）| **在途** | 已执行：P1-1（ruff C901 入门禁，锚 14 只拦增长）· P1-5（单轮 LLMConfig 加载收敛到 1 次）· P1-4（`AgentLoop.__init__` 301→135 行）· P2-1/2/3 修补 · P1-3 的**测试锚迁移**（16 处） | ① **297 行 DEPRECATED 生产代码仍未删**（锚已迁完，只差确认）② **P1-2 shell 结构防御**未做（需独立绕过测试集）③ **44 参数 → 参数对象**未做（129 个构造点，需单独批次） |
+| 7 | 测试套件分析 | `test-suite-analysis-20261204.md` | **收官** | 画像 + 三轴归类 + 4 处热点修复（−35.2s）+ 分片成本模型重建（599/599 全覆盖）| §4.1 的 5 项待裁决 + §4.4 的工具面漂移 |
+| 8 | m2/m3 能力清单 | `m2-*.md`、`m3*.md` | **收官** | m2 四批（基线/快速修复/取消/持久化/令牌）· m3 四批（工具/文件编辑/复盘/图片输入）| m3-d（图片输入 D3）**待验收**；A8–A11 属阶段 6 |
+| 9 | frontend 族 | `frontend-*.md`、`ui-*.md` | **在途**（多份未提交）| 已有 P0 落地记录 | 3 份未跟踪文档（`frontend-ui-optimization-proposal`、`ui-zcode-comparison`、`ui-agent-market-research`）**未进索引、未提交** |
+| 10 | 能力补齐计划 | `agent-capability-gap-closure-plan-20261128/29.md` | **未跟踪在制** | 两版并存（11-29 为复审版）| 未进索引；与阶段 3 的 `toolset` 接线有交叉 |
+
+### 2.1 一句话结论
+
+**四个阶段的「做」已经做完了（阶段 1、2、覆盖率两轮、质量审计的执行部分），
+剩下的全是三类东西：① 缺证据的收尾（减法批次 4/5/6 的落地证据、批次 7）、
+② 卡在裁决上的（阶段 3 的 4 项、297 行删除的确认）、
+③ 完全没开始的（阶段 4/5/6 的详细计划）。**
+
+---
+
+## 3. 需进一步分析清单（缺的是「证据」还是缺的是「决定」）
+
+> 这一节直接回答「还差什么需要进一步分析和规划」。
+
+### 3.1 阶段 4/5/6 —— 只有退出条件，没有计划，也没有基线（**缺证据**）
+
+六阶段路线图给了可判定的退出条件（阶段 4：上下文三要素可测 / 记忆写入端 scope·时效·否定 /
+召回有过滤与基线），但仓内**没有任何一份阶段 4 的现状盘点**：
+`context-breakdown-ring-r014`、`context-usage-unify-plan`、`b23-context-crossing` 等 6 份
+都是**局部机制**的设计，不构成「阶段 4 的差距 → 批次」这一步。
+
+⇒ **要做的分析**：按阶段 4 的三条退出条件，逐条量当前达成度（哪些已有、哪些没量过），
+产出与阶段 3 同形的「现状基线 → 批次表」。
+
+### 3.2 参数对象化 —— 只覆盖了 `AgentLoop`（**缺分析**）
+
+审计的 P1-4 只处理了 `AgentLoop.__init__`（拆成 5 个 `_init_*`，**签名仍是 45 参数**）。
+本次扫描全仓 **≥10 参数的函数 12 个**：
+
+| 参数数 | 位置 |
+|---:|---|
+| 45 | `kernel/agent/loop/core.py:423 __init__` |
+| 23 | `kernel/gateway/session_controller.py:115 __init__` |
+| 20 | `kernel/agent/factory/chat_loop.py:81 build_chat_agent_loop` |
+| 19 | `kernel/gateway/gateway.py:49 __init__` |
+| 18 | `kernel/agent/factory/role_factory.py:182 run_agent_via_llm` |
+| 17 | `kernel/agent/factory/role_factory.py:86 build_agent_loop` |
+| 16 | `interfaces/api/routers/chat.py:527 _send_via_gateway` |
+| 15 | `apps/goal/store.py:358 replace_goal` · `kernel/gateway/entry_adapters.py:33 api_chat_request` · `kernel/agent/tools/context.py:16 build_tool_context` |
+| 14 | `kernel/agent/strategy/factory.py:120 __init__` |
+| 13 | `kernel/workflow/graph_compiler.py:70 __init__` |
+
+审计给的第一步是「**先按职责分组统计真实共现率**（哪些参数总是一起传），不要凭直觉分组」——
+**这一步从未做过**。⇒ 要做的分析：12 个函数的参数共现矩阵。
+
+### 3.3 shell 提权绕过 —— 形态已列出，测试集未建（**缺证据**）
+
+审计 P1-2 列了 5 类可绕过形态（`sudo  echo` 双空格 / `env sudo` / `bash -c 'sudo'` /
+`$(printf sudo)` / `python -c "shutil.rmtree"`），但**没有对应的「注入违规 → 门禁红」测试集**
+（仓库既有做法见 R-019：改一个测试文件 → 跑 → 恢复 → 确认 rc≠0）。
+⇒ 要做的分析：把这 5 类形态写成**会失败的断言**，先让它们红，再改实现。
+
+### 3.4 工具面基线随环境漂移（**缺决定**）
+
+`pymupdf` 未在 `pyproject.toml` 声明 + 代码用已废弃的 `fitz` 别名
+⇒ 干净环境（CI 按 `.[dev,api]` 装）注册面是 **20 个工具**（本地实测：拦截
+`fitz`/`pymupdf` 导入后重建注册表，差集恰为 `read_document`，该工具占 90 tokens）。
+⇒ **降幅比例仍成立**（前后对照必在同一环境），**绝对基线不成立**。
+⇒ 要做的决定：声明依赖 + 改用 `import pymupdf`（已存为建议卡）。
+
+### 3.5 阶段 3 的 4 项待裁决（**缺决定**，详见 `agent-stage3-tool-surface-plan` §9.4）
+
+命名空间对齐 · 11 条引用不存在工具的任务怎么办 · `role_factory` 4 个角色是否补齐 ·
+`toolset` 的生产入口挂哪儿。⇒ **这 4 项不裁决，阶段 3 的批 1′/2′/3′ 都不能开工。**
+
+### 3.6 减法批次 4/5/6 的落地证据（**缺证据**）
+
+结构上已完成（`apps/` 已无对应目录），但**提交级证据没定位到**。
+⇒ 要做的分析：按文件路径反查提交历史（如 `git log --diff-filter=D -- 'src/agentnodes/apps/backtest'`），
+拿到可复核的落地记录，并**更新路线图 v2 §0 的过期基线**（16,284 行 / 75 文件 → 11,860 / 51）。
+
+---
+
+## 4. 三线工作清单（优化 / 复用 / 删除）
+
+> 每条都给出**证据**、**风险**、**与其它线的关系**。删除一律是**末位工序**（R-020）。
+
+### 4.1 删除线
+
+| # | 候选 | 规模 | 证据 | 状态 / 阻塞 |
+|---|---|---|---|---|
+| **D1** | `interfaces/api/routers/chat.py` 三处 DEPRECATED 区块 | **≈301 行**（`_install_answer_persister`+`_persist_answer` 49 行 + `_install_chat_event_bridge` 252 行）| `chat.py:493/552/648` 注释自述「生产零调用；**下一版本删除**」；测试锚已由并行会话迁到 `apps/chat/send_turn.py`（16 处）| ⏸ **只差确认**。⚠️ 第三处 `_send_via_gateway`（`:527`，16 参数）**仍被 `send_async`/`send_sync` 调用** ⇒ **不可删** |
+| **D2** | `kernel/workflow/orchestrate_guard.py` | **30 行** | 纯兼容壳（实现已下沉 `kernel/agent/guards/text_guard.py`），注释自述「**本文件择期删除**（随 U6 之后的清理批，需满足 R-015 四项）」| ✅ **7 个零入边模块里唯一经核验的真候选**。其余 6 个都**活着**：`run_evals.py`=CI eval-sim 入口 · `_isolation_worker.py`=spawn worker（`isolation.py:98`）· `admin_users.py`=函数内 import（`app.py:305`）· `quant_prompts.py`=动态 import（`agent_plugins/__init__.py:43`）· `swebench_to_golden.py`=独立脚本 · `rsi.py`=字符串注册（`cli/commands/registry.py:194`）|
+| **D3** | 仓根 `templates/` | 37 文件（`.skills` 26 + `templates` 5 + `workflows` 4）| 减法路线图 v2 **批次 7 未做**（该族其余批次均已落地）| ⏸ 未启动；需先定「技能/模板的归属」|
+| **D4** | 量化工具实现（3,091 行 / 21 工具）| 3,091 行 | `apps/agent_plugins/quant.py::PENDING_TOOLS` 显式清单 + 恢复锚 `9e2432de^`；当前它们**不在注册面内**（本地实测 21 个工具里没有）| ⏸ 与 §3.5 第 2 项裁决绑定（恢复 vs 重锚 vs 不评）|
+
+### 4.2 复用线
+
+| # | 候选 | 证据 | 风险 / 前提 |
+|---|---|---|---|
+| **R1** | 323 组跨文件重复块（≥6 行，出现在 ≥2 文件）| 本次 AST+MD5 扫描（473 个 .py）；其中 2 组出现在 4 个文件、14 组出现在 3 个文件 | ⛔ **只是线索，不是指标**。唯一被人工复核过的（deepseek ↔ siliconflow 36 处）**已被反证**：两者已配置驱动，Python 侧只剩装配 + 3 个常量，抽基类会重演 R-014 记录的「抽象空转」。⇒ 须先做**语义聚类 + 人工判定**，禁止按数量抽基类 |
+| **R2** | 12 个 ≥10 参数函数 → 参数对象 | §3.2 表 | ⛔ 前置是**参数共现分析**（从未做过）。且「44 参数 → 参数对象」被审计明确列为**需单独批次**（129 个构造点，一次性迁移违反 R-011 逐文件复核纪律）|
+| **R3** | 单轮 LLMConfig 重复加载 | 并行会话 P1-5 **已收敛到 1 次/轮**（`SendTurnDeps.llm_config` 透传 + 2 条计数回归测试）| ✅ 已完成 —— 本轮**不需要再做**，登记为已收口 |
+
+### 4.3 优化线
+
+| # | 候选 | 证据 | 风险 / 前提 |
+|---|---|---|---|
+| **O1** | C901 14 → 0 | 门禁已接（`check_complexity_baseline.py` + `complexity_anchor.json`，锚 14 **只拦增长**）；top3：`chat.py _install_chat_event_bridge` 43 · `send_turn.py _event_bridge` 35 · `loop/engine.py run_stream` 24 | ⚠️ O1 的头号目标 `_install_chat_event_bridge` **正是 D1 要删的 252 行** ⇒ **先做 D1，复杂度自然降 2 处**，不必手改 |
+| **O2** | 大文件拆解 | `kernel/session/service.py` 1,980 行 · `apps/goal/store.py` 1,809 · `kernel/agent/loop/core.py` 1,745 · `interfaces/api/routers/chat.py` 1,219 · `kernel/evolution/validation_gate.py` 1,117 | ⚠️ `chat.py` 的 1,219 行里 301 行是 D1 的死代码 ⇒ 拆解前先做 D1 |
+| **O3** | 每用例固定开销（11 个 autouse fixture）| 未量化 | ⛔ 本仓已知的顺序敏感性来源（`known-test-defects-20261104.md`）⇒ 先**量一次「空测试」的 fixture 成本**再决定动不动 |
+| **O4** | 分片均衡 | 成本模型已重建（599/599 全覆盖，均衡度 max/mean **1.00**，旧模型 1.35）| ✅ 已完成 |
+
+---
+
+## 5. 建议的执行顺序（下一轮）
+
+```
+第 0 步  裁决三件事（不裁决则后面全停）
+        ① 阶段 3 的 §3.5 四项 → 解锁批 1′/2′/3′
+        ② D1 的 297 行删除确认 → 解锁 O1/O2 的头号目标
+        ③ 减法批次 4/5/6 的证据补齐 + 路线图 v2 §0 基线刷新（纯文档）
+第 1 步  D1 删除（≈301 行，锚已迁完）→ 单独 commit → 全量 + 门禁 + 架构图同步
+第 2 步  D2 删除（30 行兼容壳）→ 单独 commit
+第 3 步  O1 拆 top3 剩余复杂度（chat.py 删完后只剩 2 处）→ 逐个 commit
+第 4 步  §3.1 阶段 4 的现状盘点 → 产出「阶段 4 批次表」（这是新的规划，不是施工）
+第 5 步  §3.2 参数共现分析 → 再决定参数对象化的批次切分
+第 6 步  §3.3 shell 绕过测试集 → 补齐 R-019 式的「注入即红」
+```
+
+**并行窗口**：本轮**零 `src/` 改动**。并行会话正在改 `kernel/agent/loop/core.py`、
+`kernel/session/service.py`、`kernel/session/state/event_store.py`、
+`apps/goal/completion_strategy.py`、`evals/run_evals*.py` + 6 个测试 + 2 份框架文档
++ `docs/architecture-diagram.html` + `.gitignore` ⇒ 本计划的所有**施工**步骤都排在其后。
+
+---
+
+## 6. 两张已启动的建议卡的现状（不再重复施工）
+
+| 卡 | 状态 |
+|---|---|
+| CI eval-sim job 路径失效 | ✅ **已解决**（并行会话提交 `82fa6abc`：`evals/run_evals.py` → `src/agentnodes/evals/run_evals.py`；nightly 的 3 处路径由 `2bcba806` 一并修正）|
+| eval 运行器 workspace 默认落进包目录 | ✅ **修法已在并行会话工作区**（`_repo_root()` 按目录结构定位 + `_default_workspace()`；实测默认值已是仓库根的 `evals/_ws`）。本计划不重复施工，等其提交 |
+
+---
+
+## 7. 诚实边界
+
+- 体量与文件数取自**门禁口径**（`layer_matrix.resolve_layer` + `read_text().splitlines()`），
+  与 `check_framework_numbers.py` 一致；含并行会话工作区未提交的 `src/` 改动。
+- 「已完成」的判定依据是**提交与文档执行记录**，不是「代码看起来在」。
+- 323 组重复块、12 个高参数函数、7 个零入边模块都是**扫描线索**；
+  本文的删除候选**逐个经人工核验**（其余 6 个零入边模块已证活）。
+- 本文**不含任何未经核验的删除建议**；D1 的 301 行删除仍需维护者确认（锚已迁完）。
+- 阶段 4/5/6 的差距**尚未量化**——本文只指出「这一步缺失」，不预设结论。
