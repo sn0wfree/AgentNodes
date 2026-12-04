@@ -105,7 +105,11 @@ docs/*.pdf
 skills-lock.json
 
 # Golden-eval runtime workspace (run_evals_llm.py)
+# 仓库根的 evals/_ws/ 是**默认**工作区（run_evals_llm.py 按仓库根推导）；
+# 下面那条是防御性兜底 —— --workspace 仍可被显式指到包目录内，
+# 别让那里的产物变成未跟踪垃圾、也别让 src/ 被污染。
 evals/_ws/
+src/agentnodes/evals/_ws/
 
 # Root-level templates/ — W1 dropped the drifted copy; the canonical
 # templates live in src/strategy_research/templates/ as package data.
@@ -146,3 +150,7 @@ tests/.halt/
 
 # pytest-testmon local incremental test database
 .testmondata*
+
+# ZCode workspace config: machine-specific absolute paths (pinned interpreters,
+# local uvx path) — keep local, never commit
+.zcode/config.json
