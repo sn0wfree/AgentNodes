@@ -368,7 +368,7 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 | 2 | conftest 的 **11 个 autouse fixture** 是每 case 的固定底噪 | 量一次「空测试」的 fixture 成本，再决定是否合并/降级 | 本仓已知的顺序敏感性来源（`known-test-defects-20261104.md`），动它风险高于收益 |
 | 3 | 「按开销档位」这条轴目前只在**文档**里 | 考虑把 heavy/monster 做成机器可读清单（类似 `slow` 但更细） | 新造一套机制会和既有 lane 重复；先看 §7 刷新后的车道够不够用 |
 | 4 | CI 的 PR lane 用**同一份 shard 列表**跑全量与过滤版（成本模型不知道 `-m` 过滤） | PR lane 应在装箱前就排除车道文件（`pytest_shard.py` 已有 `--exclude`，但 CI 没用） | **优先级已下降**：新基线把 PR lane 的均衡度做到 max/mean **1.03**（旧模型 1.17），收益不大；而改 CI 矩阵属于工作流变更，需要单独批次 + 验证 |
-| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见 §8.1：②（裸连接补并发保护）**已做并隔离验证**；①（每 worker 独立 user DB）**已由并行会话在途实现**（`conftest.py` monkeypatch + `_home_sandbox.worker_user_db_dir()`，**零 `src/` 改动**；脏树全量绿，但与其它在途 `src/` 改动混跑、**未隔离** ⇒ 待其提交后复核）| 属**既有缺陷**，不属本批改动；**① 不必再授权**，本批不重复施工 |
+| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见 §8.1：②（裸连接补并发保护）**已落地，但概率性未消除**（干净提交树全量第 1 轮 8 failed/8,993 passed、第 2 轮 9001 passed 全绿，单跑该文件绿）⇒ **真正根治是 ①（每 worker 独立 user DB），正在并行会话在途实现中**（`conftest.py` monkeypatch + `_home_sandbox.worker_user_db_dir()`，零 `src/` 改动，未提交）| 属**既有缺陷**，不属本批改动；**① 不必再授权**，本批不重复施工；① 落地后需按「同一命令 ≥3 轮」复测确认归零 |
 
 ### 8.1 已知偶发项（2026-12-04 复核时实测到，非本批引入）· **②已做并隔离验证 / ①在途实现**
 
@@ -403,11 +403,33 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 | ② | **给裸连接补并发保护** | ✅ **已做 + 已隔离验证** | `tests/test_security_hardening.py`：裸 `sqlite3.connect` 加 `timeout=30.0`（等锁而非立刻失败）+ 只对消息含 `locked` 的 `OperationalError` 有限重试（其它错误立即抛，不白等）。**零 `src/` 改动**。验证见下方「② 的隔离验证」 |
 | ① | **每 worker 独立 user DB 路径** | 🔄 **在途实现（并行会话，未提交）** | `tests/conftest.py` 在 xdist 下 monkeypatch `get_user_db()`，默认位置改落 worker 专属目录（`_home_sandbox.worker_user_db_dir()`）+ `tests/test_security_hardening.py` 新增 `TestUserDbWorkerIsolation` 用例。**零 `src/` 改动** ⇒ 不必登记 env 变量、不必回填框架数字。**脏树全量绿，但未隔离验证** ⇒ 见下方「①的现状」 |
 
-**② 的隔离验证（2026-12-04 19:47 的 `455afd63`）**：
+**② 的隔离验证与**它的边界**（2026-12-04 实测，结论有反复）**：
 
 在 `D:\Github\_wt455`（**真实 home 之外**）建 `455afd63` 的 detached worktree，
 连跑两轮全量：**8,995 passed + 188 skipped + 2 xfailed**，**零 `database is locked`、零 `NameError`**。
 另（在**主工作区脏树**，非隔离）：定向 `tests/test_security_hardening.py` 连跑 3 轮 = 14 passed ×3。
+
+**⚠️ 但「② 已根治」不成立**（2026-12-04 20:3x 在**干净提交树**复测）：
+
+| 轮次 | 口径 | 结果 |
+|---|---|---|
+| 第 1 轮 | 干净提交树 `99ef49ef`（不含并行会话在途的 worker 隔离改动），全量 `-n 12` | **8 failed / 8,993 passed** —— 失败项**全部**是 `tests/test_security_hardening.py` 的 `sqlite3.OperationalError: database is locked`（`TestSessionIDOR` 7 项 + `TestTokenForgery` 1 项，该文件 8/8 同时命中）|
+| 第 2 轮 | 同一提交树、同一命令，全量 `-n 12` | **9001 passed / 188 skipped / 2 xfailed（绿）**，墙钟 117.56s |
+| 单跑 | 同一提交树，单独跑 `tests/test_security_hardening.py`（`-n 12`） | **14 passed / 1 skipped（绿）**，墙钟 6.81s |
+
+⇒ **定性（两个方向都不夸大）**：
+- ②（`busy_timeout=30` + 有限重试）**明显降低了失败概率**（第 2 轮与单跑都绿）；
+- 但它**没有消除**该失败（第 1 轮 8 项全红，且**单跑同一文件是绿的** ⇒ 触发条件是**全量并发**下的跨 worker 锁争用，不是该文件自身的问题）；
+- ⇒ 结论是「**概率性未消除**」，不是「必然复现」，也不是「已根治」。
+
+⇒ **真正根治的是 ①（每 worker 独立 user DB）**，它正在**并行会话的在途工作树**里
+（`tests/conftest.py` monkeypatch + `tests/_home_sandbox.py` 的 `worker_user_db_dir()`，**零 `src/` 改动**，**未提交**）。
+① 落地后需复测确认锁失败**归零**（同一命令 ≥3 轮）。**本批不重复授权、不重复施工。**
+
+**方法论教训（比结论更重要）**：
+「在某个 worktree 里连跑 2 轮全量都绿」**不足以证明**并发类缺陷已修复 ——
+本节该结论随后被**同一提交树的第 3 轮**推翻。并发/竞态类缺陷的验证必须
+**在目标并发度下多轮复现并记录每轮结果**；「单次绿」只能当作「本轮未复现」，不是「已修复」。
 
 > **隔离成立的前提（两条，缺一条就白跑）**：
 > 1. **editable 安装把 `agentnodes` 指向主工作区 `src/`**（`pip show agentnodes` → `Location: D:\Github\AgentNodes\src`）⇒
