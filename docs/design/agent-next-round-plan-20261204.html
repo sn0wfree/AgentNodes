@@ -576,7 +576,7 @@ footer code{font-family:'JetBrains Mono',monospace;font-size:11.8px}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
       治理分 5 批，每批一个 commit，删除永远是末位工序
     </div>
-    <p><strong>G1</strong> INDEX 份数自述刷新（design 217→<strong>228</strong>（223 顶层 md + adr/ 3 + html 2，以 G1 当刻实测为准）· prompt-genome 8→20）→ <strong>G2</strong> r014 合并（先出映射表）→ <strong>G3</strong> 批次族归档 + 减法路线基线刷新 → <strong>G4</strong> 根级 2 份处置 → <strong>G5</strong> 归档后死链清理（建议加一条「INDEX 链接全可达」门禁）。<strong>本轮零文件移动</strong>，全部需维护者确认。</p>
+    <p><strong>G1</strong> INDEX 份数自述刷新 ✅（design 217→228→（G2/G3 归档后）<strong>194</strong> · prompt-genome 8→20）→ <strong>G2</strong> r014 合并 ✅（<code style="font-family:'JetBrains Mono',monospace;font-size:12.5px">3376de7c</code>：22 行映射表总览 + 21 份归档）→ <strong>G3</strong> 批次族归档 + 减法路线基线刷新 ✅（同 commit：13 份归档，§0 基线 16,284 行/75 文件 → <strong>11,860 行/51 文件</strong>）→ <strong>G4</strong> 根级 2 份处置 ⏸ → <strong>G5</strong> 归档后死链清理（建议加一条「INDEX 链接全可达」门禁）⏸。<strong>G4/G5 仍未做</strong>，需维护者确认。</p>
   </div>
 </section>
 
