@@ -159,21 +159,45 @@ class TestSystemMutationAuth:
 
 class TestSessionIDOR:
     def _make_two_users(self, client, auth_headers) -> tuple[str, str]:
-        """Create session for 'admin' + a second user's session."""
+        """Create session for 'admin' + a second user's session.
+
+        **裸 sqlite 连接要自己兜并发**（2026-12-04）：这里直连
+        ``db._db_path``，绕过了 ``UserDB._lock``（那是**进程内**的
+        ``threading.Lock``，跨 xdist worker 无效）⇒ 撞上别的 worker 的写事务
+        会报 ``database is locked``。故：给 ``busy_timeout``（等锁而非立刻失败）
+        + 有限重试。
+        """
         import sqlite3
         import time
         import uuid
 
         from agentnodes.interfaces.api.user_db import get_user_db, hash_password
         db = get_user_db()
-        with sqlite3.connect(str(db._db_path)) as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO users "
-                "(id, username, display_name, password_hash, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (str(uuid.uuid4()), "alice", "Alice",
-                 hash_password("alicepw"), time.time()),
-            )
+        row = (
+            str(uuid.uuid4()), "alice", "Alice",
+            hash_password("alicepw"), time.time(),
+        )
+        last_err: Exception | None = None
+        for attempt in range(5):
+            try:
+                with sqlite3.connect(str(db._db_path), timeout=30.0) as conn:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO users "
+                        "(id, username, display_name, password_hash, created_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        row,
+                    )
+                last_err = None
+                break
+            except sqlite3.OperationalError as exc:
+                # **只对锁争用重试**：其它 OperationalError（如表结构/约束问题）
+                # 重试没有意义，只会让这条用例白等约 3s 后照样失败。
+                if "locked" not in str(exc).lower():
+                    raise
+                last_err = exc
+                time.sleep(0.2 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
 
         # admin's session
         resp = client.post("/api/chat/session", headers=auth_headers, json={

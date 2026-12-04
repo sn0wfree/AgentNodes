@@ -345,9 +345,9 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 | 2 | conftest 的 **11 个 autouse fixture** 是每 case 的固定底噪 | 量一次「空测试」的 fixture 成本，再决定是否合并/降级 | 本仓已知的顺序敏感性来源（`known-test-defects-20261104.md`），动它风险高于收益 |
 | 3 | 「按开销档位」这条轴目前只在**文档**里 | 考虑把 heavy/monster 做成机器可读清单（类似 `slow` 但更细） | 新造一套机制会和既有 lane 重复；先看 §7 刷新后的车道够不够用 |
 | 4 | CI 的 PR lane 用**同一份 shard 列表**跑全量与过滤版（成本模型不知道 `-m` 过滤） | PR lane 应在装箱前就排除车道文件（`pytest_shard.py` 已有 `--exclude`，但 CI 没用） | **优先级已下降**：新基线把 PR lane 的均衡度做到 max/mean **1.03**（旧模型 1.17），收益不大；而改 CI 矩阵属于工作流变更，需要单独批次 + 验证 |
-| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见下方「已知偶发项」 | 属**既有缺陷**，不属本批改动；修法要动 `tests/conftest.py` 与 user DB 路径，需要单独批次 |
+| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见 §8.1：②（裸连接补并发保护）**已做**；①（每 worker 独立 user DB）**未做**（需动 `src/` + 框架数字回填，与并行会话在制改动冲突 ⇒ **待裁决**）| 属**既有缺陷**，不属本批改动；① 的落法要你拍板 |
 
-### 8.1 已知偶发项（2026-12-04 复核时实测到，非本批引入）
+### 8.1 已知偶发项（2026-12-04 复核时实测到，非本批引入）· **②已做 / ①未做**
 
 **现象**：本地 `pytest tests -n 12 --dist loadgroup` 偶发红，全在
 `tests/test_security_hardening.py::TestSessionIDOR`，根异常
@@ -373,12 +373,26 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 
 ⇒ **不是本批改动引入**，但它会让「本地并行全量偶发红」这一事实持续存在。
 
-**两条修法都要做**（只做①会漏②）：
+**两条修法的现状（②已做 / ①未做）**：
 
-1. **每 worker 独立 user DB 路径**——照 `tests/conftest.py:29-34` 给 halt 文件做的那套
-   （按 `PYTEST_XDIST_WORKER` 区分每 worker 一份；串行运行该变量为空 ⇒ 行为不变）；
-2. **给裸连接补并发保护**——`test_security_hardening.py:170` 的裸连接需要
-   `busy_timeout` + 重试，或改走 `UserDB` 自己的连接与锁。
+| # | 修法 | 状态 | 说明 |
+|---|---|---|---|
+| ② | **给裸连接补并发保护** | ✅ **已做** | `tests/test_security_hardening.py`：裸 `sqlite3.connect` 加 `timeout=30.0`（等锁而非立刻失败）+ 只对消息含 `locked` 的 `OperationalError` 有限重试（其它错误立即抛，不白等）。**零 `src/` 改动** |
+| ① | **每 worker 独立 user DB 路径** | ⏸ **未做（待裁决）** | 见下方「①为何没做」 |
+
+**① 为何没做（附实测）**：
+先试了**改面更大但不动 `src/`** 的方案——把整个沙箱 home 改成每 worker 一份
+（`tests/_home_sandbox.py`：按 `PYTEST_XDIST_WORKER` 分目录，与 halt 文件同手法）。
+**被全量实测否证**：改动后全量 **6 failed + 3 errors**（`test_isolation_channel` ·
+`test_graph_engine_fanout_t2` · `test_cli_tui_startup_capture` 的 halt 断言 ·
+`test_sse_e2e`）；**只回退这一处**、同批 47 个用例即 **全绿** ⇒ 失败确由该改动引起
+（它让各 worker 的 home 互不可见，而有用例依赖跨 worker 共享 home）。该方案已回退。
+
+**收窄后的 ①**（只隔离 user DB 目录，不动整个 home）需要动 `src/`：
+`get_user_db()` 目前**没有 env 覆盖**（`Path.home()/".agentnodes"` 写死）⇒ 要加覆盖变量
+⇒ 还得在 `foundation/config/settings.py` **登记新变量**（`check_env_access` 门禁会扫）⇒
+`src/` 变更又要回填框架文档的 4 处体量数字。**与并行会话在制的 `src/` 改动冲突**
+（其 `session/service.py` / `event_store.py` / `loop/core.py` 未提交）⇒ 落法待裁决。
 
 **CI 不受影响**：CI 的 `unit` job **每 job 串行**跑 pytest（workflow 无 `-n`），
 且每个 job 是独立 checkout ⇒ 各 job 的沙箱互不共享 ⇒ 不会触发这个跨 worker 争用。
