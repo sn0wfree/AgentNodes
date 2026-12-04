@@ -185,7 +185,11 @@
 > **✅ 已裁决（2026-12-04，维护者）**：① 阶段 3 命名空间对齐 = **甲 + 乙 并行**（映射表**不进** `resolve_toolset` 默认路径；47 条任务逐条改 `TOOLSETS` 名）；② 11 条量化工具任务 = **丙「本仓不评」**（**实测 8 条任务 / 11 次出现**）；③ 删除线 = **甲（D1 + D2 都做）**；④ 额外授权 = **G2 + G3 可做**（git first / doc first）。
 > 书面裁决已回填 `agent-stage3-tool-surface-plan` §9.4.1（口径与施工要点逐条对应），落地结果见 **§9.4.2**（**判据 2「成功率不下降」仍未满足** —— 同集基线需 provider 凭据才能重建）。
 >
-> **本轮落地状态**：① 阶段 3 批 1′ = ✅ 已做（`6e8f622d`）· ② D2 = ✅ 已做（`65229a0d` / `077975bb`）· ③ D1 = ⏸ **暂缓**（等并行会话的测试迁移落地）· ④ G2+G3 = ✅ 已做（`3376de7c`，35 份归档 + 22 行映射表总览，断链增量 0）· 分片基线补条 = ✅ 已做。
+> **本轮落地状态**：① 阶段 3 批 1′ = ✅ 已做（`6e8f622d`，映射表后迁至 `src/agentnodes/evals/toolset_aliases.py`，见 `99ef49ef`）· ② D2 = ✅ 已做（`65229a0d` / `077975bb`）· ③ D1 = ⏸ **暂缓**（等并行会话的测试迁移落地）· ④ G2+G3 = ✅ 已做（`3376de7c`，35 份归档 + 22 行映射表总览，断链增量 0）· 分片基线补条 = ✅ 已做。
+>
+> **⚠️ 留给并行会话的必做项（体量数字会被覆盖）**：本轮派生的层体量数字是 **L3 233 文件/54,240 行 · 合计 471 文件/101,355 行**（提交树口径，干净 worktree 实测 `check_framework_numbers` 全 [OK]）。
+> 并行会话**工作树**里那三份数字文件（`docs/design/framework-and-principles-v1.2.md`、`docs/框架与理念 · v1.2.html`、`docs/architecture-diagram.html`）仍是 **471 / 101,391**，且其 `src/` 在途改动会让实际值继续漂移 ⇒
+> **并行会话提交前必须重跑 `python scripts/arch/sync_architecture_diagram.py --write` 并同步 `framework-and-principles-v1.2.md` 与 `框架与理念 · v1.2.html` 的层体量表**，否则提交树会红在 `check_framework_numbers` 与 `test_framework_numbers_real_repo_consistent`。
 
 | 项 | 内容 |
 |---|---|
