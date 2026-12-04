@@ -479,22 +479,7 @@ _LANE_E2E_FILES = frozenset({
     # fast e2e-named files (0.01–0.5s, mock-backed) stay in the PR gate
     # because excluding them buys no time and costs coverage.
     "test_chat_e2e_playwright.py",  # browser-driven
-    "test_goal_e2e.py",
     "test_sse_e2e.py",
-    "test_study_e2e_api.py",
-    "test_study_e2e_integration.py",
-    "test_integration.py",
-    "test_p3_integration.py",
-    # A1 (2026-10-28): these five were never tagged, so the PR lane ran
-    # them and hung indefinitely (live uvicorn + socket waits).
-    # NOTE: the 1800s approval wait in test_e2e_full_flow.py was fixed at
-    # the source (make_loop passes approval_timeout=1.0); the lane tag is
-    # still correct because the file drives a live uvicorn process.
-    "test_e2e_full_flow.py",        # live uvicorn
-    "test_e2e_chat.py",             # live uvicorn
-    "test_e2e_comprehensive.py",    # live uvicorn
-    "test_webui_e2e.py",            # live uvicorn
-    "test_webui_e2e_playwright.py", # browser-driven
     # 2026-11-10：playwright 装进 PYTEST_PI 后这 3 个才真正开始执行
     # （此前一直是收集错误）。都驱动 live uvicorn + 真浏览器，且
     # test_e2e_persist 的 backend_server 会触发前端 npm build —— PR 门
@@ -504,35 +489,60 @@ _LANE_E2E_FILES = frozenset({
     "test_webui_visual.py",         # browser (visual baseline)
     # 2026-11-10：驱动真实 uvicorn 子进程（~90s/次），属 e2e 而非纯 live。
     "test_chat_real_llm.py",
+    # 2026-11-11（阶段 3 批 2）：清理 7 个**幽灵条目**——文件已删但白名单
+    # 仍留着（test_goal_e2e / test_study_e2e_api / test_study_e2e_integration /
+    # test_integration / test_p3_integration / test_e2e_full_flow /
+    # test_webui_e2e_playwright）。幽灵条目不产生标记，但会让白名单失真：
+    # 「这个文件为什么没进 e2e 车道」再也查不出答案（文件已经不存在了）。
+    # 真正仍存在的 e2e 文件：
+    "test_e2e_chat.py",             # live uvicorn
+    "test_e2e_comprehensive.py",    # live uvicorn
+    "test_webui_e2e.py",            # live uvicorn
 })
 
 _LANE_SLOW_FILES = frozenset({
-    # >=5s wall time in .shard-timings.json (measured 2026-10-08)
-    "test_dead_code_no_imports.py",   # 75.2s — repo-wide AST scan
-    "test_bg_proc.py",                # 19.3s
-    "test_backtest.py",               # 16.9s
-    "test_decide_wired.py",           # 16.3s
-    "test_cli_init.py",               # 9.4s
-    "test_llm_retry.py",              # 8.4s
-    "test_study_api.py",              # 8.4s
-    "test_mcp_data_tools.py",         # 7.2s
-    "test_api.py",                    # 6.2s
-    "test_backtest_metrics_contract.py",  # 6.2s
-    "test_config_runner_import.py",   # 6.0s
-    "test_data_readiness.py",         # 5.8s
-    "test_security_hardening.py",     # 5.8s
-    "test_load_ohlcv.py",             # 5.7s
-    "test_study_actions.py",          # 5.3s
-    "test_hypothesis_ops.py",         # 5.2s
-    # added after the first incremental timings fill (2026-10-08):
-    # test_alpha_zoo.py 已随 alpha_zoo 移除（2026-11-04 做减法批次 1）
-    "test_swarm_presets_30.py",       # 22.9s
-    "test_tools_integration.py",      # 16.5s
-    "test_tool_retry.py",             # 8.1s
-    "test_system_api.py",             # 7.3s
-    "test_all_tools.py",              # 5.4s
-    # test_session_triggers.py removed (B4 Step 4-5): it tested the retired
-    # legacy session stack.
+    # **判据**：串行实测 >= 5s（沿用 pyproject 里 `slow` marker 的既有定义
+    # ">~5s wall time"）。数据来源 = 2026-12-04 重建的 `.shard-timings.json`
+    # （599/599 全覆盖，合计 460.4s；这 21 个文件合计 263.1s = 总额 57.1%）。
+    #
+    # 2026-12-04（阶段 3 批 2）刷新：旧列表 21 项里 **14 项是幽灵**（文件已删），
+    # 且**漏掉了 13 个真正 ≥5s 的重文件**——最重的 `test_m2c_persistence.py`
+    # （30.6s）压根没进列表。现在这份是**按数据全量重算**的。
+    "test_m2c_persistence.py",            # 30.55s
+    "test_graph_engine_fanout_t2.py",      # 28.15s
+    "test_sse_e2e.py",                    # 25.72s（同时是 e2e）
+    "test_bg_proc.py",                    # 25.05s
+    "test_gateway_timeout_and_strict_history.py",  # 15.44s
+    "test_minimax_search.py",             # 12.44s
+    "test_scripts_arch.py",               # 11.81s
+    "test_isolation_pilot.py",            # 11.36s
+    "test_llm_retry.py",                  # 10.31s
+    "test_dead_params.py",                # 10.08s
+    "test_bare_loop_differential.py",     # 10.02s
+    "test_workflow_sse_stream.py",        #  8.57s
+    "test_tool_retry.py",                 #  8.04s
+    "test_workflow_segment_loop.py",      #  8.00s
+    "test_loop_engine_equivalence.py",    #  7.77s
+    "test_executor_bridge.py",            #  7.56s
+    "test_system_api.py",                 #  7.36s
+    "test_engine_parity.py",              #  6.61s
+    "test_workflow_approval_api.py",      #  6.57s
+    "test_isolation_channel.py",          #  6.41s
+    "test_shell_tool.py",                 #  5.28s
+    #
+    # **退出 slow 车道**（本批优化后的实测值，说明优化确实见效）：
+    #   test_dead_code_no_imports.py  75.2s -> 0.62s（结果缓存）
+    #   test_legacy_audit.py          12.7s -> 1.54s（生产侧预筛 + 复用）
+    # 两个都不再 ≥5s ⇒ 回到 PR 门。
+    #
+    # 历史条目已随文件删除而失效（2026-11-04 减法批次 1 起陆续删除）：
+    # test_backtest.py / test_decide_wired.py / test_cli_init.py /
+    # test_study_api.py / test_mcp_data_tools.py /
+    # test_backtest_metrics_contract.py / test_config_runner_import.py /
+    # test_data_readiness.py / test_load_ohlcv.py / test_study_actions.py /
+    # test_hypothesis_ops.py / test_swarm_presets_30.py /
+    # test_tools_integration.py / test_all_tools.py
+    #
     # not listed (covered by other lanes): test_chat_real_llm (llm),
     # test_goal_e2e (e2e). test_integration was retired with the same legacy
     # stack in B4 Step 4-5.

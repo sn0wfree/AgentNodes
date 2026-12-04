@@ -19,7 +19,10 @@ from pathlib import Path
 #   0.12s call     tests/test_loop.py::test_foo
 #   1.03s setup    tests/test_loop.py::test_bar
 # We want to sum every duration line whose target is a tests/test_*.py node.
-DURATION_RE = re.compile(r"^\s*([\d.]+)s\s+\S+\s+(\S+::\S+)\s*$")
+#
+# **nodeid 里可能含空格**（参数化 id 形如 ``test_x[case one]``）⇒ nodeid
+# 用「行尾全部」捕获，而不是 ``\S+``（否则这些行会被整条丢掉）。
+DURATION_RE = re.compile(r"^\s*([\d.]+)s\s+(setup|call|teardown)\s+(\S.*?)\s*$")
 NODE_FILE_RE = re.compile(r"^(tests/[^:]+)::")
 
 
@@ -30,6 +33,13 @@ def collect(root: Path, extra_args: list[str]) -> dict[str, float]:
         "pytest",
         str(root),
         "--durations=0",
+        # **pytest ≥ 9 的坑**：`--durations=0` 只表示「不截断条数」，**仍会
+        # 隐藏 < 5ms 的时长**（输出尾部有 "N durations < 0.005s hidden"）。
+        # 后果：一个文件里所有用例都快 ⇒ **一条时长行都没有** ⇒ 该文件在
+        # 基线里**完全消失**，LPT 装箱时按默认 1.0s 计（把轻文件当重文件）。
+        # 2026-12-04 实测：599 个测试文件里 **217 个**因此缺失（36%）。
+        # `--durations-min=0` 把下限降到 0 ⇒ 全量条目可见。
+        "--durations-min=0",
         "-q",
         "--no-header",
         # test_session_triggers.py is excluded by pytest_shard.py too —
@@ -50,7 +60,7 @@ def collect(root: Path, extra_args: list[str]) -> dict[str, float]:
         if not m:
             continue
         seconds = float(m.group(1))
-        nodeid = m.group(2)
+        nodeid = m.group(3)
         file_m = NODE_FILE_RE.match(nodeid)
         if not file_m:
             continue
@@ -90,6 +100,18 @@ def main() -> int:
     print(
         f"wrote {out} — {len(timings)} files, total {total:.1f}s "
         f"(max {max(timings.values()):.1f}s, median {sorted(timings.values())[len(timings) // 2]:.1f}s)",
+        file=sys.stderr,
+    )
+
+    # **覆盖率自检**（2026-12-04）：基线的价值全在「覆盖了多少文件」——
+    # 缺条目的文件在 LPT 装箱里按默认 1.0s 计，成本模型直接失真。
+    # 采集脚本曾经静默丢掉 pytest ≥9 隐藏的 <5ms 时长 ⇒ 217/599 个文件
+    # 消失（见 --durations-min=0 的注释）。这里把缺口显式报出来。
+    on_disk = {f"tests/{p.name}" for p in root.glob("test_*.py")}
+    missing = sorted(on_disk - set(timings))
+    print(
+        f"coverage: {len(timings)}/{len(on_disk)} test files have timing data"
+        + (f" — MISSING {len(missing)}: {missing[:5]}" if missing else " (complete)"),
         file=sys.stderr,
     )
     return 0
