@@ -217,6 +217,9 @@ def stage_backup(
             mp = _meta_path(workspace, key, vid)
             if cp.exists() and mp.exists():
                 candidates.append((0.0, _rel_key(f"{key}:{vid}"), vid, [cp, mp]))
+    # legacy 平铺备份也占配额且可被 confirm 阶段的 prune 清除，
+    # 预检必须把它们算作可裁剪候选，否则容量够用时仍报「超限」并永久拒绝写入。
+    candidates.extend(_legacy_candidates(workspace))
     total = sum(p.stat().st_size for p in backup_root(workspace).rglob("*")
                 if p.is_file()) + new_size
     _select_for_size(candidates, selected=set(), total=total,
