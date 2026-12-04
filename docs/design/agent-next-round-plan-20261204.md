@@ -134,7 +134,7 @@
 
 | # | 候选 | 规模 | 证据 | 状态 / 阻塞 |
 |---|---|---|---|---|
-| **D1** | `interfaces/api/routers/chat.py` 三处 DEPRECATED 区块 | **≈301 行**（`_install_answer_persister`+`_persist_answer` 49 行 + `_install_chat_event_bridge` 252 行）| `chat.py:493/552/648` 注释自述「生产零调用；**下一版本删除**」；测试锚已由并行会话迁到 `apps/chat/send_turn.py`（16 处）| ⏸ **本轮暂缓**（维护者已裁决「做」，但**提交树里 HEAD 版的 5 个测试文件仍调 `chat_router._install_*`**；迁移版在并行会话的**未跟踪** `tests/bridge_anchor.py` + 在途工作树里 ⇒ 只提交 src 删除会让**提交树**红）。待并行会话落地测试迁移后，按 R-020 两提交（主体→删除）执行。⚠️ 第三处 `_send_via_gateway`（`:527`，16 参数）**仍被 `send_async`/`send_sync` 调用** ⇒ **不可删** |
+| **D1** | `interfaces/api/routers/chat.py` 三处 DEPRECATED 区块 | **≈301 行**（`_install_answer_persister`+`_persist_answer` 49 行 + `_install_chat_event_bridge` 252 行）| `chat.py:493/552/648` 注释自述「生产零调用；**下一版本删除**」；测试锚已由并行会话迁到 `apps/chat/send_turn.py`（16 处）| ✅ **已做**（`e1271e89` 主体 → `f86d180a` 删除 → `abc5f593` 数字同步，R-020 两提交）。**实测**：删 301 行（`_install_answer_persister`+`_persist_answer` 49 行 + `_install_chat_event_bridge` 252 行），`chat.py` 1219 → **918** 行；C901 **14 → 12**（删掉的 `_install_chat_event_bridge` 43 正是原最高项，新最高 35 = `send_turn._event_bridge`）；nodeid 差分（`e1271e89` vs `f86d180a` 干净树实测）= **删除 0 / 新增 3**（R-015 第 4 项的审计用例）。⚠️ 第三处 `_send_via_gateway`（`:527`，16 参数）**仍被 `send_async`/`send_sync` 调用 ⇒ 不可删**——其 DEPRECATED 文案已改写为「不在 D1 范围内，待入口改走 `apps/chat.send_turn` 后再删」 |
 | **D2** | `kernel/workflow/orchestrate_guard.py` | **30 行** | 纯兼容壳（实现已下沉 `kernel/agent/guards/text_guard.py`），注释自述「**本文件择期删除**（随 U6 之后的清理批，需满足 R-015 四项）」| ✅ **7 个零入边模块里唯一经核验的真候选**（**已做**：`65229a0d` 主体 + `077975bb` 删除，R-015 四项已核：规范已定 / 接线已完成（`service.py::_run_with_guard` 走新路径）/ 绝对值断言齐 / 审计可独立发现）。其余 6 个都**活着**：`run_evals.py`=CI eval-sim 入口 · `_isolation_worker.py`=spawn worker（`isolation.py:98`）· `admin_users.py`=函数内 import（`app.py:305`）· `quant_prompts.py`=动态 import（`agent_plugins/__init__.py:43`）· `swebench_to_golden.py`=独立脚本 · `rsi.py`=字符串注册（`cli/commands/registry.py:194`）|
 | **D3** | 仓根 `templates/` | 37 文件（`.skills` 26 + `templates` 5 + `workflows` 4）| 减法路线图 v2 **批次 7 未做**（该族其余批次均已落地）| ⏸ 未启动；需先定「技能/模板的归属」|
 | **D4** | 量化工具实现（3,091 行 / 21 工具）| 3,091 行 | `apps/agent_plugins/quant.py::PENDING_TOOLS` 显式清单 + 恢复锚 `9e2432de^`；当前它们**不在注册面内**（本地实测 21 个工具里没有）| ⏸ 与 §3.5 第 2 项裁决绑定（恢复 vs 重锚 vs 不评）|
@@ -185,10 +185,11 @@
 > **✅ 已裁决（2026-12-04，维护者）**：① 阶段 3 命名空间对齐 = **甲 + 乙 并行**（映射表**不进** `resolve_toolset` 默认路径；47 条任务逐条改 `TOOLSETS` 名）；② 11 条量化工具任务 = **丙「本仓不评」**（**实测 8 条任务 / 11 次出现**）；③ 删除线 = **甲（D1 + D2 都做）**；④ 额外授权 = **G2 + G3 可做**（git first / doc first）。
 > 书面裁决已回填 `agent-stage3-tool-surface-plan` §9.4.1（口径与施工要点逐条对应），落地结果见 **§9.4.2**（**判据 2「成功率不下降」仍未满足** —— 同集基线需 provider 凭据才能重建）。
 >
-> **本轮落地状态**：① 阶段 3 批 1′ = ✅ 已做（`6e8f622d`，映射表后迁至 `src/agentnodes/evals/toolset_aliases.py`，见 `99ef49ef`）· ② D2 = ✅ 已做（`65229a0d` / `077975bb`）· ③ D1 = ⏸ **暂缓**（等并行会话的测试迁移落地）· ④ G2+G3 = ✅ 已做（`3376de7c`，35 份归档 + 22 行映射表总览，断链增量 0）· 分片基线补条 = ✅ 已做。
+> **本轮落地状态**：① 阶段 3 批 1′ = ✅ 已做（`6e8f622d`，映射表后迁至 `src/agentnodes/evals/toolset_aliases.py`，见 `99ef49ef`）· ② D2 = ✅ 已做（`65229a0d` / `077975bb`）· ③ D1 = ✅ **已做**（`e1271e89` 主体 → `f86d180a` 删除 → `abc5f593` 数字同步；-301 行，C901 14→12，nodeid 删除 0/新增 3）· ④ G2+G3 = ✅ 已做（`3376de7c`，35 份归档 + 22 行映射表总览，断链增量 0）· 分片基线补条 = ✅ 已做。
 >
-> **⚠️ 留给并行会话的必做项（体量数字会被覆盖）**：本轮派生的层体量数字是 **L3 233 文件/54,277 行 · 合计 471 文件/101,392 行**（当前 HEAD 口径，干净 worktree 实测 `check_framework_numbers` 全 [OK]）。
-> 并行会话**工作树**里那三份数字文件（`docs/design/framework-and-principles-v1.2.md`、`docs/框架与理念 · v1.2.html`、`docs/architecture-diagram.html`）仍是 **L3 233/54,270 · 合计 471/101,391**，且其 `src/` 在途改动会让实际值继续漂移 ⇒
+> **⚠️ 留给并行会话的必做项（体量数字会被覆盖）**：本轮派生的层体量数字是 **L1 121 文件/22,610 行 · L2 51 文件/11,854 行 · L3 233 文件/54,277 行 · 合计 471 文件/101,096 行**（D1 删 301 行后的当前 HEAD 口径，干净 worktree 实测 `check_framework_numbers` 全 [OK]）。
+> 本轮已把并行会话**工作树**里那三份数字文件（`docs/design/framework-and-principles-v1.2.md`、`docs/框架与理念 · v1.2.html`、`docs/architecture-diagram.html`）的旧值（101,499 等）**就地校正**为当前正确值（只改数字，保留其在途的链接修正等编辑）⇒ 这三份现在是干净的。
+> 但并行会话的 `src/` 在途改动（`kernel/session/service.py`、`kernel/agent/loop/core.py`、`evals/run_evals*.py`、`apps/goal/completion_strategy.py`）会让实际值继续漂移 ⇒
 > **并行会话提交前必须重跑 `python scripts/arch/sync_architecture_diagram.py --write` 并同步 `framework-and-principles-v1.2.md` 与 `框架与理念 · v1.2.html` 的层体量表**，否则提交树会红在 `check_framework_numbers` 与 `test_framework_numbers_real_repo_consistent`。
 
 | 项 | 内容 |
@@ -205,6 +206,7 @@
 | 改什么 | 删 `interfaces/api/routers/chat.py` 的 `_install_answer_persister` + `_persist_answer`（:478-526）与 `_install_chat_event_bridge` 及其 4 个闭包（:625-876）。**⚠️ 不动 `_send_via_gateway`（:527）**——它仍被 `send_async`/`send_sync` 调用 |
 | 跑什么 | 全量 `pytest tests -n 12 --dist loadgroup` → `scripts\batch_gate.cmd` → `python scripts/arch/sync_architecture_diagram.py --write` + `check_framework_numbers.py` |
 | 什么算做完 | **collected nodeid 集合零增零减**（与 D1 前**同一 commit** 的基线做 nodeid 差分，不用绝对数——当日增删测试文件会让总数漂移，实测 9,179→9,185 全部来自新增文件/用例，零删除）；C901 少 2 处；`chat.py` 1219 → 约 918 行；门禁 ALL GREEN |
+| **实测结果（2026-12-04）· 判据偏离已显式记录** | nodeid 差分（`e1271e89` vs `f86d180a`，干净树 `pytest --collect-only -q` 差分）= **删除 0 个 / 新增 3 个** ⇒ **「零删」成立**（无测试被删、覆盖率不减），但**「零增」不成立**：3 个新增 nodeid 全部是 R-015 第 4 项要求的 D1 审计用例（`tests/test_chat_deprecated_removed.py`：router 不再暴露被删属性 / 活接缝仍在 / AST 扫 `src/` 全树无残留引用）。唯一替代是删掉审计用例——那会牺牲 R-015 第 4 项，故**保留并在此记账**。C901 14 → 12 ✓；`chat.py` 1219 → 918 ✓；门禁 ALL GREEN ✓（`abc5f593` 后实测） |
 | 提交边界 | **2 个 commit**：先迁剩余引用（若还有）+ 全量绿，再单独一个 commit 删主体。删除后**立即**重跑全量 + 门禁 |
 
 #### 第 2 步 · D2 删除 `orchestrate_guard.py` 兼容壳（30 行）
