@@ -392,13 +392,14 @@ D2(2) ──→ O1(3) 的剩余部分
 | O1-g loop/tools | 两函数 ≤15 | _execute_tool_call_core 17→7（新增批；for...else 整块搬运，81 行归一化比对 0 差异） | 已做 590077ab |
 | O1-h session_controller._execute | 两函数 ≤15 | _execute 21→5（新增批；self._turn_* 隐式契约写入时机未变；16 场景逐事件对拍逐字节相同） | 已做 45a771f7 |
 | S1 shell 提权绕过 | ②③④+大写全拒、① 不回归 | 18 种必拒形态全拒（含 env/bash -c/-lc/$(printf sudo)/SUDO//usr/bin/sudo/sudoedit/&& 后置/env FOO=1/command/nohup/timeout 5/nice -n 5）+ 10 条反例全放行 + bg 路径同拒；我方独立探针 31/31 全绿 | 已做 26ffc9c1 + b9cf6fa8 |
+| S1-2 载荷型包装器 | 4 类载荷包装器全拒、反例全放行 | eval / find -exec / ssh / watch 四类 × 2 工具 × L1/L2 两预设全部 DENY+hard+reason；既有 18 种必拒 + 7 条反例不回退，新增 3 条反例（echo eval / ssh host echo hi / watch -n 1 'echo hi'）全放行；我方独立探针 **76/76 全绿** | 已做 f49ee9a7（阶段一）+ c45db642（阶段二） |
 
 **全局实测**：
 
 - **src/ 的 C901 复杂度债 14 → 0**（本轮清零）⇒ `tests/test_lint_hygiene_guard.py` 的基线断言同步改为 0（`e9546059`），从「不超 12 就放过」变成**真正的硬门禁**；`check_complexity_baseline.py` 的锚仍是并行会话的未跟踪文件（14），请其提交时下调到 0。
-- 层体量（干净提交树实测）：L1 121/22,610 · L2 51/11,949 · L3 233/55,212 · L4 66/12,355 · 合计 471/102,126 行（拆分新增 helper ⇒ 行数上升，文件数不变）⇒ `edd7e490` 同步三份数字文件。
-- 门禁：干净 worktree 全量 pytest **9064 passed / 188 skipped / 2 xfailed**（+61 用例来自 S1 新增断言与 D1 审计用例）；`scripts\batch_gate.cmd` **ALL GREEN**；`check_framework_numbers` 全 [OK]；`check_kernel_nouns` clean；`ruff`（含 C901）全绿。
-- **剩余失败全部先前已存在**：SSE e2e 4 项（子进程拿不到确定 admin 凭据 → 登录 401，已存建议卡）+ `test_m3c_restore` 2 项（并行会话自己的提交）⇒ **本轮零回归**。
+- 层体量（干净提交树实测）：L1 121/22,610 · L2 51/11,949 · L3 233/55,338 · L4 66/12,355 · 合计 471/102,252 行（拆分新增 helper ⇒ 行数上升，文件数不变）⇒ `edd7e490` 同步三份数字文件。
+- 门禁：干净 worktree 全量 pytest **9094 passed / 188 skipped / 2 xfailed**（S1-2 后；旧值 9064 含 D1 审计用例）；`scripts\batch_gate.cmd` **ALL GREEN**；`check_framework_numbers` 全 [OK]；`check_kernel_nouns` clean；`ruff`（含 C901）全绿。
+- **剩余失败全部先前已存在**：SSE e2e 4 项（子进程拿不到确定 admin 凭据 → 登录 401）**已由并行会话的 `1b2d5201` 修复（落在本轮提交之间），本轮实测已不再出现**；剩下 `test_m3c_restore` 2 项（并行会话自己的提交）⇒ **本轮零回归**。
 - **S1 的两处行为变更已记账**：① 提权词位扫描独立于 hard_deny 规则表 ⇒ 任何配置都关不掉（去掉了「受控环境可关」的逃生口）；② 包装器统一跳选项 ⇒ `command -v sudo` 也会被拒（fail-closed 代价）。
 - **S1 已知残留（需另立批次）**：`eval 'sudo x'`、`find . -exec sudo {} ;`、`ssh host sudo x`、`watch -n 1 sudo x` 仍放行 ⇒ 需加「载荷型包装器」清单。
 - **提而不删**：`legacy_audit.py::_is_comment_or_docstring_line`(L315) 全仓零调用＝死代码，按纪律只报告不擅自删。
