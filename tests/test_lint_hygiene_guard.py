@@ -1,11 +1,11 @@
 """Guard: the ruff cleanup must not regress.
 
 2026-11-28 清理批次把 I001（113）/ F401（103）/ F841（6）全部归零，
-C901（14）按方案保留为复杂度债。本测试把「已清理的类别归零」变成
+C901（12）按方案保留为复杂度债。本测试把「已清理的类别归零」变成
 可回归的断言，防止新代码把未用 import / 未排序 import 重新带回来。
 
 C901 **不在**断言范围：按 `docs/design/ruff-backlog-cleanup-20261128.md`
-§批 4 的决策，14 项核心运行时函数复杂度债需另立重构批次消化，且刻意
+§批 4 的决策，12 项核心运行时函数复杂度债需另立重构批次消化，且刻意
 不加 per-file-ignore 屏蔽（屏蔽会让最需要看住复杂度的文件失去检查）。
 """
 from __future__ import annotations
@@ -70,9 +70,9 @@ def test_c901_is_still_visible_and_not_silenced():
     findings = [
         l for l in proc.stdout.splitlines() if l.strip().startswith("src")
     ]
-    # 2026-11-28 实测基线：14 项（最高 43 = _install_chat_event_bridge）。
-    assert len(findings) == 14, (
-        f"C901 数量应保持 14（新增或误删都需人工确认），实测 {len(findings)}：\n"
+    # 2026-12-04 D1 后实测基线：12 项（最高 35 = send_turn._event_bridge）。
+    assert len(findings) == 12, (
+        f"C901 数量应保持 12（新增或误删都需人工确认），实测 {len(findings)}：\n"
         + proc.stdout
     )
 

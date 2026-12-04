@@ -8,7 +8,7 @@
 | 职责 | 例子 | 该在哪 |
 |---|---|---|
 | HTTP 适配 | ``send_sync`` / ``chat_events`` | L1 ✅ |
-| 会话编排 | ``_send_via_gateway`` / ``_install_chat_event_bridge`` | L3 |
+| 会话编排 | ``_send_via_gateway`` / ``send_turn._event_bridge`` | L3 |
 | **业务策略** | **persona 清单** / **shell 工具开关** / **导出格式** | **L2 ← 本包** |
 
 业务策略不需要跨进程、不需要状态、不需要协议——但它们**会随产品决策
@@ -25,7 +25,7 @@ HTML）。这类东西放 L1 会让「渠道适配器」变成产品配置中心
 
 **刻意不包含**（这些不是产品策略）：
 
-- **会话编排**（``_send_via_gateway`` / ``_install_chat_event_bridge`` /
+- **会话编排**（``_send_via_gateway`` / ``send_turn._event_bridge`` /
   SSE 事件生成）—— 有状态、跨进程，属 L3
 - **trace 读取**（``get_session_trace``）—— 读 event_log + 回退 jsonl
   的编排逻辑，属 L1 适配或 L3 机制，不是可替换的产品决策

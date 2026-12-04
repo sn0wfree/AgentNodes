@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -475,55 +475,6 @@ def _get_gateway():
     return get_gateway(stream=True)
 
 
-def _install_answer_persister(gw: Any) -> None:
-    """把 ``run.answer`` 的 assistant_message 落库收归**进程单例观察器**。
-
-    批1-S2（三前端一核心 · STEER 单次通知，A1+B2 裁决）：此前三个 HTTP
-    落库点（receipt 桥 / sync 分支 / STEER 跟随桥）各自 emit——STEER 被
-    吸收时两个同会话桥对同一 ``run.answer`` 分别落库，transcript 出现
-    重复 assistant 行。收归单点后：
-
-    - 每次成功的 run 恰好落库一次（按 run_id 去重，防桥内外重复触发）；
-    - **外部启动 run**（消费者驱动、无 HTTP 桥）与**原桥超时**场景天然
-      覆盖——落库不依赖任何桥存活；
-    - 各等待方连接的通知/流式转发保持不变（A1：多等待方各自得到结果）。
-
-    落库失败只记 warning，不阻断事件流与各等待方 SSE。
-
-    DEPRECATED（2026-11-19，3a.4 裁决）：同一观察器已下沉为
-    apps/chat/send_turn.py::_install_answer_persister，生产零调用；
-    **下一版本删除**，本版本保留兼容（单例语义不变）。
-    """
-    if getattr(gw, "_answer_persister_installed", False):
-        return
-    seen_run_ids: set[str] = set()
-
-    def _persist_answer(kind: str, data: dict) -> None:
-        if kind != "run.answer":
-            return
-        run_id = str(data.get("run_id") or "")
-        # 归属键 = business_session_id（controller 剥掉 chat:/automation:
-        # kind 前缀后的物理 session id）。run_meta["session_id"] 是 EntryPoint
-        # 回执 id（UUID），不能用于持久化归属。
-        session_id = str(data.get("business_session_id") or "")
-        if not run_id or not session_id or run_id in seen_run_ids:
-            return
-        seen_run_ids.add(run_id)
-        try:
-            service = _get_session_service()
-            service.event_bus.emit(session_id, "assistant_message", {
-                "message_id": str(data.get("assistant_message_id") or run_id),
-                "role": "assistant",
-                "content": str(data.get("content") or ""),
-                "created_at": time.time(),
-            })
-        except Exception:  # noqa: BLE001 —— 落库失败不吞事件流
-            logger.warning("answer persister: assistant persist failed", exc_info=True)
-
-    gw.add_sink(_persist_answer)
-    gw._answer_persister_installed = True
-
-
 async def _send_via_gateway(
     session_id: str,
     content: str,
@@ -553,6 +504,11 @@ async def _send_via_gateway(
     过渡面，生产调用已全部迁至 apps/chat.send_turn。**下一版本删除**
     （与批 2 死代码同批次协调）；本版本只标注、不改行为。测试锚按
     R-016 出口网逐项迁移，迁移完成前保留此面。
+
+    2026-12-04（D1）：同批删掉的两处 DEPRECATED 区块（router 的
+    ``_install_answer_persister`` / ``_install_chat_event_bridge``）已删除。
+    本 wrapper **不在 D1 范围内**——``send_async`` / ``send_sync`` 仍直接
+    调用它，故保留；等这两个入口改走 apps/chat.send_turn 后再删。
     """
     from agentnodes.apps.chat import send_turn as usecase
 
@@ -620,258 +576,6 @@ def _chat_wait_timeout() -> float:
         return float(raw) if raw else 300.0
     except ValueError:
         return 300.0
-
-
-def _install_chat_event_bridge(
-    gw: Any, session_id: str, message_id_holder: dict[str, str],
-    *, service: Any = None, persist: bool = False,
-    seed_user: dict | None = None,
-    event_correlation_id: str | None = None,
-    terminal_observer: Callable[[str, dict], None] | None = None,
-) -> Any:
-    """把引擎的平台事件翻译成前端词表并推 SSE（P5-1b）。
-
-    引擎事件（node.started / text_delta / tool.started）是平台观测语义；
-    前端需要 tool_call / tool_result / text_delta 等产品语义。翻译层放这里，
-    不改引擎。
-
-    R2.1c：``persist=True``（receipt 路径）时，桥还承担收尾——
-    ``run.answer`` → assistant_message 落库 + agent_done；
-    ``run.failed`` / ``run.settled{fenced}`` → error + agent_done。
-    消费者线程里没有人替请求做这些（请求早已返回 receipt）。
-
-    R7：返回注销函数。**收尾事件后自动注销**——否则旧 bridge 闭包会
-    一直存活，用旧 message_id 推送重复 SSE（同一 session 第二次请求时
-    出现重复文本），且 sink 链随请求数线性增长。调用方也应在 finally
-    里兜底注销。
-
-    DEPRECATED（2026-11-19，3a.4 裁决）：本桥已下沉为
-    apps/chat/send_turn.py::_event_bridge 内部 seam，生产零调用；
-    **下一版本删除**（测试 import/patch 锚先迁走），本版本保留兼容。
-    """
-    # 3a.2：引擎→产品事件映射与流式直通集合收归 apps/chat.events 单点
-    # （词表值从 kernel EventType 取，wire 名绝对值不变）。
-    from agentnodes.apps.chat.events import (
-        ENGINE_TO_PRODUCT,
-        STREAM_PASSTHROUGH_KINDS,
-    )
-
-    mapping = ENGINE_TO_PRODUCT
-    state: dict[str, Any] = {"unsubscribe": None, "closed": False}
-
-    def _close() -> None:
-        if state["closed"]:
-            return
-        state["closed"] = True
-        unsub = state.get("unsubscribe")
-        if callable(unsub):
-            try:
-                unsub()
-            except Exception:  # noqa: BLE001
-                logger.debug("bridge unsubscribe failed", exc_info=True)
-
-    def bridge(kind: str, data: dict) -> None:
-        if (
-            event_correlation_id is not None
-            and kind == "steer.applied"
-            and event_correlation_id in data.get("applied_event_correlations", ())
-        ):
-            state["followed_correlation_id"] = data["event_correlation_id"]
-            _bridge_body("run.started", data)
-            return
-        if event_correlation_id is not None:
-            correlation = data.get("event_correlation_id")
-            followed = state.get("followed_correlation_id")
-            if correlation != event_correlation_id and (not followed or correlation != followed):
-                return
-        try:
-            if terminal_observer is not None:
-                terminal_observer(kind, data)
-            _bridge_body(kind, data)
-        finally:
-            # 收尾事件 → 本 turn 结束 → 注销，防累积/重复推送
-            if kind == "work.summarized":
-                _close()
-            elif terminal_observer is None and kind in (
-                "run.answer", "run.failed", "run.cancelled", "run.fenced",
-            ):
-                _close()
-            elif kind == "run.settled" and (
-                terminal_observer is not None
-                or data.get("fenced") or not data.get("ok", True)
-            ):
-                _close()
-
-    def _update_attempt(
-        data: dict,
-        status: str,
-        *,
-        summary: str | None = None,
-        error: str = "",
-    ) -> None:
-        attempt_id = data.get("attempt_id")
-        if service is None or not isinstance(attempt_id, str) or not attempt_id:
-            return
-        try:
-            attempt = service.store.get_attempt(session_id, attempt_id)
-            if attempt is None:
-                logger.warning("Gateway event references missing Attempt %s", attempt_id)
-                return
-            if status == "running":
-                attempt.mark_running()
-            elif status == "completed":
-                attempt.mark_completed(summary)
-            elif status == "cancelled":
-                attempt.mark_cancelled()
-            elif status == "failed":
-                attempt.mark_failed(error or "Gateway run failed")
-            else:
-                raise ValueError(f"unsupported Attempt status: {status}")
-            service.store.update_attempt(attempt)
-            # 3a.3 候选3：attempt.* 产品事件名从单一事实源取（wire 零变化）
-            from agentnodes.apps.chat.events import ChatEvent
-
-            lifecycle_event = {
-                "running": (ChatEvent.ATTEMPT_STARTED, {
-                    "attempt_id": attempt_id,
-                    "message_id": str(attempt.message_id or ""),
-                }),
-                "completed": (ChatEvent.ATTEMPT_COMPLETED, {
-                    "attempt_id": attempt_id,
-                    "status": "completed",
-                    "summary": summary or "",
-                }),
-                "cancelled": (ChatEvent.ATTEMPT_FAILED, {
-                    "attempt_id": attempt_id,
-                    "status": "cancelled",
-                }),
-                "failed": (ChatEvent.ATTEMPT_FAILED, {
-                    "attempt_id": attempt_id,
-                    "status": "error",
-                    "error": error or "Gateway run failed",
-                }),
-            }[status]
-            try:
-                service.event_bus.emit(
-                    session_id,
-                    lifecycle_event[0],
-                    lifecycle_event[1],
-                )
-            except Exception:  # noqa: BLE001 — lifecycle event failure is observable
-                logger.warning(
-                    "Gateway Attempt event failed for %s", attempt_id, exc_info=True,
-                )
-        except Exception:  # noqa: BLE001 — bookkeeping must not stop chat delivery
-            logger.warning(
-                "Gateway Attempt update failed for %s", attempt_id, exc_info=True,
-            )
-
-    def _bridge_body(kind: str, data: dict) -> None:
-        if kind == "work.summarized":
-            error = "queued request summarized before execution"
-            _update_attempt(data, "failed", error=error)
-            if persist:
-                mid = str(
-                    data.get("assistant_message_id") or (seed_user or {}).get("message_id") or ""
-                )
-                _push_sse("error", {"message_id": mid, "error": error}, session_id)
-                _push_sse("agent_done", {"message_id": mid, "status": "error"}, session_id)
-            return
-        if kind == "run.started":
-            _update_attempt(data, "running")
-        elif kind == "run.answer":
-            _update_attempt(
-                data, "completed", summary=str(data.get("content") or ""),
-            )
-        elif kind == "run.failed":
-            _update_attempt(data, "failed", error=str(data.get("error") or ""))
-        elif kind == "run.cancelled":
-            _update_attempt(data, "cancelled")
-        elif kind == "run.fenced":
-            _update_attempt(data, "failed", error=str(data.get("reason") or ""))
-
-        # 在 run.started 就把 assistant message ID 写入 holder——此后的
-        # 流式事件（text_delta / thinking_delta / tool_call）经 setdefault 拿到
-        # message_id，前端按 text_id/think_id 路由的 handlers 才能落件。
-        # 此前 holder 到 run.answer 才置，整个流式阶段的 chunk 全部无主。
-        if kind == "run.started" and not message_id_holder.get("id"):
-            mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
-            if mid:
-                message_id_holder["id"] = mid
-                # **W3**：占位 seed——前端 `messageReceived` 只有在事件带
-                # `assistant_message_id` 时才创建 assistant 占位消息（而
-                # 提交时 run_id 尚不存在，receipt 的 emit 带不了），缺了
-                # 它 `updateMessage` 对不存在的消息是 no-op，流式 chunk
-                # 全部落空。这里以完整 message_received 形状补推（含
-                # user_mid）：projector 首事件胜出（真实 user 事件已在
-                # 途，同 id 去重，零副作用）；前端幂等覆盖 user + 新建
-                # assistant 占位并进入流式态。
-                if seed_user is not None:
-                    try:
-                        _push_sse("message_received", {
-                            **seed_user,
-                            "assistant_message_id": mid,
-                            "status": "processing",
-                        }, session_id)
-                    except Exception:  # noqa: BLE001 —— seed 失败不阻断
-                        logger.debug("assistant seed push failed", exc_info=True)
-        if persist:
-            if kind == "run.answer":
-                mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
-                message_id_holder["id"] = mid
-                # 批1-S2（A1+B2）：assistant_message 落库已收归进程单例
-                # 观察器（_install_answer_persister，run.answer 触发）——
-                # 桥不再 emit。STEER 被吸收时跟随桥与所有者桥只各自通知
-                # （agent_done），落库恰一次。
-                _push_sse("agent_done", {
-                    "message_id": mid, "status": "completed",
-                }, session_id)
-                return
-            if kind in ("run.failed", "run.fenced", "run.cancelled") or (
-                kind == "run.settled" and (data.get("fenced") or data.get("cancelled"))
-            ):
-                mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
-                reason = str(data.get("error") or data.get("reason") or "")
-                cancelled = kind == "run.cancelled" or data.get("cancelled")
-                if not cancelled:
-                    _push_sse("error", {
-                        "message_id": mid, "error": reason,
-                    }, session_id)
-                _push_sse("agent_done", {
-                    "message_id": mid,
-                    "status": "cancelled" if cancelled else "error",
-                }, session_id)
-                return
-
-        out_kind = mapping.get(kind)
-        if out_kind is None:
-            # 3a.2：流式直通集合收归 apps/chat.events（现网 8 个事件名
-            # 逐字一致）；AgentLoop 的 3-step / thinking / stream.failed
-            # 协议前端 handlers 全都注册。
-            if kind in STREAM_PASSTHROUGH_KINDS:
-                out_kind = kind
-            else:
-                return
-        payload = dict(data)
-        payload.pop("event_correlation_id", None)
-        mid = message_id_holder.get("id")
-        if mid:
-            payload.setdefault("message_id", mid)
-        # bridge 在引擎执行线程内被调用：SSE 故障绝不能中断对话
-        try:
-            _push_sse(out_kind, payload, session_id)
-        except Exception:  # noqa: BLE001
-            logger.debug("sse bridge push failed: %s", out_kind, exc_info=True)
-
-    # R7：注册到集合（不再链式累积），把注销函数交给 bridge 自用。
-    # 优先 add_sink；鸭子类型替身只有 install_sink 时退回（返回 None，
-    # 自注销退化为 no-op——测试路径无泄漏）。
-    adder = getattr(gw, "add_sink", None)
-    if callable(adder):
-        state["unsubscribe"] = adder(bridge)
-    else:
-        gw.install_sink(bridge)
-    return _close
 
 
 @router.post("/send")
