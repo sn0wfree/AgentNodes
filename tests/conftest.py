@@ -197,8 +197,35 @@ def _admin_seed_password(monkeypatch):
     seed_admin_if_empty); without this fixture the 12+ suites that log in
     as admin/admin would break. Declaring it here keeps that dependency
     explicit and host runs unaffected.
+
+    口令常量与子进程夹具共用（_home_sandbox.ADMIN_SEED_PASSWORD）——
+    进程内与进程外必须同一个值，否则两边永远对不上。
     """
-    monkeypatch.setenv("AGENTNODES_ADMIN_PASSWORD", "admin")
+    monkeypatch.setenv(
+        "AGENTNODES_ADMIN_PASSWORD", _home_sandbox.ADMIN_SEED_PASSWORD
+    )
+
+
+@pytest.fixture(scope="session")
+def isolated_subprocess_env(tmp_path_factory):
+    """独立子进程（server 类夹具）用的 env 覆盖片段。
+
+    返回两个键：
+
+    - USERPROFILE / HOME：子进程**专属 home** ⇒ 用户库
+      （Path.home()/".agentnodes"）落在自己的目录里——路径确定，且不与
+      测试进程 / 其它 worker 共用同一个 sqlite 文件；
+    - AGENTNODES_ADMIN_PASSWORD：已知的 admin 播种口令——生产首启播种
+      **随机**口令，子进程不显式拿到这个常量就永远登录不上
+      （/api/auth/login 401）。
+
+    两者缺一，「起独立 server 的夹具」就会随机 401（2026-12-05 修的就是
+    这个：SSE e2e 4 个用例长期红）。
+    """
+    home = tmp_path_factory.mktemp("subproc_home")
+    env = _home_sandbox.subprocess_home_env(home)
+    env["AGENTNODES_ADMIN_PASSWORD"] = _home_sandbox.ADMIN_SEED_PASSWORD
+    return env
 
 
 @pytest.fixture(autouse=True)

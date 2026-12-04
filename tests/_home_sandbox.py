@@ -53,12 +53,40 @@ SANDBOX_HOME = Path(__file__).resolve().parent / "_user_home_sandbox"
 # POSIX 读 HOME；另有代码直读 HOME（model_catalog）。
 _HOME_VARS = ("USERPROFILE", "HOME")
 
+#: 测试统一使用的 admin 播种口令（SEC-4 的「已知口令」opt-in）。
+#:
+#: 生产首启播种的是**随机** admin 口令（user_db.seed_admin_if_empty），
+#: 只有显式设置 AGENTNODES_ADMIN_PASSWORD 才是已知值。测试进程内由
+#: conftest 的 _admin_seed_password 用 monkeypatch 注入；**子进程**拿不到
+#: monkeypatch，必须在 env 里显式带上——两处共用同一常量，避免口径漂移
+#: （2026-12-05：tests/test_sse_e2e.py 长期 401 就是漂移的后果）。
+ADMIN_SEED_PASSWORD = "admin"
+
 
 def apply() -> None:
     """进程级重定向（幂等）。必须在任何 agentnodes import 之前调用。"""
     SANDBOX_HOME.mkdir(parents=True, exist_ok=True)
     for var in _HOME_VARS:
         os.environ[var] = str(SANDBOX_HOME)
+
+
+def subprocess_home_env(home: Path) -> dict[str, str]:
+    """子进程专属 home 的 env 覆盖片段（USERPROFILE + HOME）。
+
+    **为什么需要**：user_db.get_user_db() 的默认位置是
+    Path.home()/".agentnodes" ⇒ 子进程若沿用测试进程的沙箱 home，就与
+    测试进程**共用同一个 sqlite 用户库**：
+
+    - 已存在的 admin（可能是随机口令播种的）会让 admin/admin 稳定 401；
+    - xdist 下多个 worker 的子进程抢同一个文件（database is locked）。
+
+    给子进程一个专属 home ⇒ 用户库路径确定（该 home 下新建）、口令确定
+    （配合 AGENTNODES_ADMIN_PASSWORD），且不与任何其它进程共享。
+
+    Windows 上 Path.home() 读 USERPROFILE（3.8+ 不再看 HOME），
+    两个都设 ⇒ POSIX 侧同样成立。
+    """
+    return {"USERPROFILE": str(home), "HOME": str(home)}
 
 
 def restore_real(env: dict[str, str | None]) -> None:

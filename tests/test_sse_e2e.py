@@ -46,7 +46,7 @@ def _wait_for_http(url: str, timeout: float = 30.0) -> None:
 
 
 @pytest.fixture(scope="session")
-def sse_server():
+def sse_server(isolated_subprocess_env):
     """Start backend with TEST_MODE for SSE tests."""
     port = _find_free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -59,6 +59,15 @@ def sse_server():
         "PYTHONUNBUFFERED": "1",
         "AGENTNODES_WORKSPACE": str(REPO_ROOT),
     })
+    # 子进程必须拿到**确定**的 admin 口令 + **确定**的用户库路径：
+    #   - 播种口令：生产首启播种**随机** admin 口令
+    #     （user_db.seed_admin_if_empty），子进程不显式拿到已知口令 ⇒
+    #     /api/auth/login 稳定 401（2026-12-05 长期红的根因）。
+    #   - 专属 home：用户库默认落 Path.home()/".agentnodes"；沿用测试
+    #     进程的沙箱 home 会与进程内 / 其它 worker 共用同一个 sqlite。
+    # env 其余部分继承父进程（PYTHONPATH 一并继承 ⇒ 子进程与测试进程
+    # 跑的是同一份源码）。
+    env.update(isolated_subprocess_env)
 
     cmd = [
         sys.executable, "-u", "-m", "uvicorn",
