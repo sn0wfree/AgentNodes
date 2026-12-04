@@ -157,6 +157,38 @@ class TestSystemMutationAuth:
 # ── Session IDOR ────────────────────────────────────────────────────
 
 
+class TestUserDbWorkerIsolation:
+    """user DB 的 worker 隔离（xdist 并行全量偶发 ``database is locked`` 的根因）。
+
+    **为什么需要**：``get_user_db()`` 的默认位置是
+    ``Path.home()/".agentnodes"`` ⇒ 同一台机器上 12 个 xdist worker 共写
+    **同一个** sqlite 文件；``UserDB._lock`` 是**进程内**的
+    ``threading.Lock``，跨 worker 无效 ⇒ 撞上别人的写事务就是
+    ``sqlite3.OperationalError: database is locked``。
+
+    **修法**（``tests/conftest.py``）：按 ``PYTEST_XDIST_WORKER`` 给每个
+    worker 一份 user DB；**串行运行时该变量为空 ⇒ 落回原位置，行为不变**。
+    """
+
+    def test_user_db_path_is_worker_scoped(self) -> None:
+        """xdist 下 user DB 落在**本 worker 专属**目录；串行下位置不变。"""
+        import os
+
+        from agentnodes.interfaces.api.user_db import get_user_db
+
+        db_path = get_user_db()._db_path
+        worker = os.environ.get("PYTEST_XDIST_WORKER", "")
+        if worker:
+            assert db_path.parent.name == worker, (
+                f"user DB 必须每 worker 一份（当前 {db_path}）"
+            )
+            assert db_path.parent.parent.name == "_userdb"
+        else:
+            assert db_path.parent.name == ".agentnodes", (
+                f"串行运行必须落在 ~/.agentnodes（当前 {db_path}）"
+            )
+
+
 class TestSessionIDOR:
     def _make_two_users(self, client, auth_headers) -> tuple[str, str]:
         """Create session for 'admin' + a second user's session.

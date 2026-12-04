@@ -33,6 +33,29 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
     _worker_halt.parent.mkdir(parents=True, exist_ok=True)
     os.environ["AGENTNODES_HALT_PATH"] = str(_worker_halt)
 
+# ── xdist worker 隔离：user DB 每 worker 一份 ──────────────────────
+# **为什么需要**：user DB 默认落 ``Path.home()/".agentnodes"`` ⇒ 12 个 worker
+# 共写**同一个** sqlite 文件 ⇒ 偶发 ``database is locked``（``UserDB._lock``
+# 是**进程内**锁，跨 worker 无效 ⇒ 只能靠**路径**隔离）。
+# **只隔离 user DB**：整个沙箱 home 按 worker 分目录实测会让依赖「跨 worker
+# 共享 home」的用例失败（6 failed + 3 errors，2026-12-04 复核）⇒ home 共享是
+# **被依赖**的，不能拆。
+# 手法与 halt 文件同源：按 ``PYTEST_XDIST_WORKER`` 区分；串行时该变量为空
+# ⇒ 不装补丁 ⇒ 行为完全不变。
+if os.environ.get("PYTEST_XDIST_WORKER"):
+    from agentnodes.interfaces.api import user_db as _user_db_mod
+
+    _real_get_user_db = _user_db_mod.get_user_db
+    _worker_user_db_dir = _home_sandbox.worker_user_db_dir()
+
+    def _get_user_db_per_worker(workspace_path=None):
+        """默认位置改落本 worker 专属目录；显式传 workspace 时行为不变。"""
+        if workspace_path is None:
+            workspace_path = _worker_user_db_dir
+        return _real_get_user_db(workspace_path)
+
+    _user_db_mod.get_user_db = _get_user_db_per_worker
+
 from agentnodes.interfaces.cli.halt import clear_halt  # noqa: E402
 
 

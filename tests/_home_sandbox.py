@@ -78,6 +78,30 @@ def restore_real(env: dict[str, str | None]) -> None:
         env[var] = str(REAL_HOME)
 
 
+#: xdist worker 专属的 user DB 目录名（放在沙箱内 ⇒ 已被 .gitignore 覆盖）。
+_USER_DB_DIRNAME = "_userdb"
+
+
+def worker_user_db_dir() -> Path:
+    """xdist worker 专属的 user DB 目录（**每 worker 一份**）。
+
+    **为什么需要**（2026-12-04）：``get_user_db()`` 的默认位置是
+    ``Path.home()/".agentnodes"`` ⇒ xdist 下 12 个 worker 共写**同一个**
+    sqlite 文件 ⇒ 本地并行全量偶发 ``sqlite3.OperationalError: database is
+    locked``（实测同一提交树 ``-n 12`` 连跑 3 次 1 红 2 绿，7 项全在
+    ``test_security_hardening.py::TestSessionIDOR``）。``UserDB._lock`` 是
+    **进程内**的 ``threading.Lock``，跨 worker 无效 ⇒ 只能靠**路径**隔离。
+
+    **只隔离 user DB，整个 home 仍共享**：把整个沙箱 home 按 worker 分目录
+    实测会让依赖「跨 worker 共享 home」的用例失败（6 failed + 3 errors，
+    2026-12-04 复核）⇒ 共享 home 是**被依赖**的，不能拆。
+    """
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "")
+    if not worker:
+        return SANDBOX_HOME / ".agentnodes"
+    return SANDBOX_HOME / _USER_DB_DIRNAME / worker
+
+
 def sandboxed() -> bool:
     """当前进程 home 是否已指向沙箱。"""
     return os.environ.get("USERPROFILE") == str(SANDBOX_HOME)

@@ -368,9 +368,9 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 | 2 | conftest 的 **11 个 autouse fixture** 是每 case 的固定底噪 | 量一次「空测试」的 fixture 成本，再决定是否合并/降级 | 本仓已知的顺序敏感性来源（`known-test-defects-20261104.md`），动它风险高于收益 |
 | 3 | 「按开销档位」这条轴目前只在**文档**里 | 考虑把 heavy/monster 做成机器可读清单（类似 `slow` 但更细） | 新造一套机制会和既有 lane 重复；先看 §7 刷新后的车道够不够用 |
 | 4 | CI 的 PR lane 用**同一份 shard 列表**跑全量与过滤版（成本模型不知道 `-m` 过滤） | PR lane 应在装箱前就排除车道文件（`pytest_shard.py` 已有 `--exclude`，但 CI 没用） | **优先级已下降**：新基线把 PR lane 的均衡度做到 max/mean **1.03**（旧模型 1.17），收益不大；而改 CI 矩阵属于工作流变更，需要单独批次 + 验证 |
-| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见 §8.1：②（裸连接补并发保护）**已落地，但概率性未消除**（干净提交树全量第 1 轮 8 failed/8,993 passed、第 2 轮 9001 passed 全绿，单跑该文件绿）⇒ **真正根治是 ①（每 worker 独立 user DB），正在并行会话在途实现中**（`conftest.py` monkeypatch + `_home_sandbox.worker_user_db_dir()`，零 `src/` 改动，未提交）| 属**既有缺陷**，不属本批改动；**① 不必再授权**，本批不重复施工；① 落地后需按「同一命令 ≥3 轮」复测确认归零 |
+| 5 | **xdist 多 worker 共享同一份 user sqlite** ⇒ 本地并行全量偶发 `database is locked` | 见 §8.1：**①（每 worker 独立 user DB）+ ②（裸连接补并发保护）均已落地并通过隔离验证**（`conftest.py` monkeypatch + `_home_sandbox.worker_user_db_dir()`，零 `src/` 改动；隔离树三轮全量 sqlite lock 族归零）| 属**既有缺陷**，非本批改动引入；两条修法已补齐并按「同一命令 ≥3 轮」复测 ⇒ **该偶发项已修** |
 
-### 8.1 已知偶发项（2026-12-04 复核时实测到，非本批引入）· **②已做并隔离验证 / ①在途实现**
+### 8.1 已知偶发项：xdist 多 worker 共享同一份 user sqlite（2026-12-04 复核时实测到，非本批引入）· **① + ② 均已落地并隔离验证 ⇒ 已修**
 
 **现象**：本地 `pytest tests -n 12 --dist loadgroup` 偶发红，全在
 `tests/test_security_hardening.py::TestSessionIDOR`，根异常
@@ -396,12 +396,12 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 
 ⇒ **不是本批改动引入**，但它会让「本地并行全量偶发红」这一事实持续存在。
 
-**两条修法的现状（②已做并隔离验证 / ①在途实现）**：
+**两条修法的现状（① + ② 均已落地并隔离验证 ⇒ 该偶发项已修）**：
 
 | # | 修法 | 状态 | 说明 |
 |---|---|---|---|
-| ② | **给裸连接补并发保护** | ✅ **已做 + 已隔离验证** | `tests/test_security_hardening.py`：裸 `sqlite3.connect` 加 `timeout=30.0`（等锁而非立刻失败）+ 只对消息含 `locked` 的 `OperationalError` 有限重试（其它错误立即抛，不白等）。**零 `src/` 改动**。验证见下方「② 的隔离验证」 |
-| ① | **每 worker 独立 user DB 路径** | 🔄 **在途实现（并行会话，未提交）** | `tests/conftest.py` 在 xdist 下 monkeypatch `get_user_db()`，默认位置改落 worker 专属目录（`_home_sandbox.worker_user_db_dir()`）+ `tests/test_security_hardening.py` 新增 `TestUserDbWorkerIsolation` 用例。**零 `src/` 改动** ⇒ 不必登记 env 变量、不必回填框架数字。**脏树全量绿，但未隔离验证** ⇒ 见下方「①的现状」 |
+| ① | **每 worker 独立 user DB 路径** | ✅ **已做 + 已隔离验证** | `tests/_home_sandbox.py` 新增 `worker_user_db_dir()`（按 `PYTEST_XDIST_WORKER` 分目录，与 halt 文件同手法）+ `tests/conftest.py` 在 xdist 下 monkeypatch `get_user_db()`，默认位置改落 worker 专属目录 + `tests/test_security_hardening.py` 新增 `TestUserDbWorkerIsolation` 用例。**零 `src/` 改动** ⇒ 不必登记 env 变量、不必回填框架数字。隔离复测见下方「① 的隔离验证」 |
+| ② | **给裸连接补并发保护** | ✅ **已做 + 已隔离验证** | `tests/test_security_hardening.py`：裸 `sqlite3.connect` 加 `timeout=30.0`（等锁而非立刻失败）+ 只对消息含 `locked` 的 `OperationalError` 有限重试（其它错误立即抛，不白等）。**零 `src/` 改动**。边界见下方「② 的隔离验证」 |
 
 **② 的隔离验证与**它的边界**（2026-12-04 实测，结论有反复）**：
 
@@ -422,9 +422,27 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 - 但它**没有消除**该失败（第 1 轮 8 项全红，且**单跑同一文件是绿的** ⇒ 触发条件是**全量并发**下的跨 worker 锁争用，不是该文件自身的问题）；
 - ⇒ 结论是「**概率性未消除**」，不是「必然复现」，也不是「已根治」。
 
-⇒ **真正根治的是 ①（每 worker 独立 user DB）**，它正在**并行会话的在途工作树**里
-（`tests/conftest.py` monkeypatch + `tests/_home_sandbox.py` 的 `worker_user_db_dir()`，**零 `src/` 改动**，**未提交**）。
-① 落地后需复测确认锁失败**归零**（同一命令 ≥3 轮）。**本批不重复授权、不重复施工。**
+⇒ **真正根治的是 ①（每 worker 独立 user DB）**——**现已落地并按同款口径隔离复测，锁失败归零**（见下表）。
+
+**① 的隔离验证（2026-12-04 21:0x 实测 · 口径见下方「隔离成立的前提」）**：
+
+隔离树 `D:\Github\AgentNodes_wt_db`（**真实 home 之外**）+ `PYTHONPATH` 指向该树的 `src`；
+每轮都是**全量** `pytest tests -n 12 --dist loadgroup`。
+
+| 轮次 | 树内内容 | 全量结果 |
+|---|---|---|
+| 基线 第 1–3 轮 | HEAD，**不含 ① patch** | 每轮 **5 failed + 8,974 passed + 22 errors** |
+| 带 patch 第 1–3 轮 | ① patch（+ ②） | 每轮 **2 failed + 8,997 passed + 188 skipped + 2 xfailed + 3 errors** |
+
+⇒ **sqlite lock 族全归零**：8 项 `TestSessionIDOR` + 11 项 `test_system_api`/`test_system_llm_api`
++ 401 认证级联，带 patch 的三轮里**一项未再出现**。
+残留的 **2 failed**（`test_sse_e2e.py::test_concurrent_sse_sessions`、
+`test_workspace_git_tools.py::test_git_commit_rich_message_format`）与 **3 errors**（`test_sse_e2e.py`）
+在**基线同样存在** ⇒ **非本次改动引入**。墙钟：基线 ~107–110s，带 patch ~107–132s。
+
+**定向复测**：`tests/test_security_hardening.py` 在 `-n 12` 下 = **15 passed / 1 skipped**（连跑 3 轮同结果），
+串行单跑同结果；相关用户库套件（`test_user_db.py` `test_auth_api.py` `test_user_admin.py`
+`test_m2d_token_epoch.py` `test_api_middleware.py`）`-n 12` = **86 passed**。
 
 **方法论教训（比结论更重要）**：
 「在某个 worktree 里连跑 2 轮全量都绿」**不足以证明**并发类缺陷已修复 ——
@@ -441,19 +459,17 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 >
 > **隔离树用的是 HEAD 的「共享沙箱」变体**（`tests/_home_sandbox.py` 无按 worker 隔离）⇒ 这正是 ② 要修的那个前提。
 >
-> **⚠️ ① 已由并行会话在途实现（未提交）**——截至 2026-12-04 20:0x，主工作区有在途改动：
+> **① 已落地（零 `src/` 改动）+ 已隔离验证**——落地形态：
 > `tests/conftest.py`（xdist 下 monkeypatch `get_user_db`，默认位置改落 worker 专属目录）+ 
 > `tests/_home_sandbox.py`（新增 `worker_user_db_dir()`）+ 
 > `tests/test_security_hardening.py`（新增 `TestUserDbWorkerIsolation::test_user_db_path_is_worker_scoped`）。
 > **零 `src/` 改动**（不需要 `get_user_db()` 加 env 覆盖，也就不必登记新变量、不必回填框架数字）。
-> **最终脏树全量 8,999 passed / 185 skipped / 2 xfailed 为绿**，但它与其它在途 `src/` 改动混跑、**未隔离** ⇒
-> 「① 修好了」目前只是**脏树绿**，不是**隔离证据**；落法与归属仍待并行会话提交后复核。
-> ⇒ **本批不重复授权 ①**，也**不碰、不提交**这些在途文件。
+> 隔离复测见上方「① 的隔离验证」表：sqlite lock 族**三轮全归零**。
 >
-> 本批自己那版「整个沙箱 home 按 worker 分目录」（**只改 `tests/_home_sandbox.py`**）实测 **6 failed + 3 errors**（见「①为何没做」），已回退；
-> 在途那一版**只隔离 user DB、home 仍共享**，正是本条经验指向的收窄方向。
+> 本批自己那版「整个沙箱 home 按 worker 分目录」（**只改 `tests/_home_sandbox.py`**）实测 **6 failed + 3 errors**（见「① 的落法与被否证的更宽方案」），已回退；
+> 最终落地那一版**只隔离 user DB、home 仍共享**，正是本条经验指向的收窄方向。
 
-**① 为何没做（附实测）**：
+**① 的落法与被否证的更宽方案（附实测）**：
 先试了**改面更大但不动 `src/`** 的方案——把整个沙箱 home 改成每 worker 一份
 （`tests/_home_sandbox.py`：按 `PYTEST_XDIST_WORKER` 分目录，与 halt 文件同手法）。
 **被全量实测否证**：改动后全量 **6 failed + 3 errors**（`test_isolation_channel` ·
@@ -461,16 +477,11 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 `test_sse_e2e`）；**只回退这一处**、同批 47 个用例即 **全绿** ⇒ 失败确由该改动引起
 （它让各 worker 的 home 互不可见，而有用例依赖跨 worker 共享 home）。该方案已回退。
 
-**① 的现状（2026-12-04 20:0x 实测，与本节早先版本不同）**：
-
-早先版本断言「收窄后的 ① 必须动 `src/`（给 `get_user_db()` 加 env 覆盖 + 在 `settings.py` 登记变量 + 回填框架数字）」——
-**该断言已被实测推翻**：`get_user_db()` 虽无 env 覆盖，但**不需要**改它——
-在 `tests/conftest.py` 里 monkeypatch `get_user_db` 即可（xdist 下把默认位置改指 worker 专属目录），
-**零 `src/` 改动** ⇒ 不必登记变量、不必回填框架数字、也不与并行会话的 `src/` 在途改动冲突。
-并行会话已在工作区实现了这一版（`tests/conftest.py` + `tests/_home_sandbox.py` + `TestUserDbWorkerIsolation` 用例），
-**最终脏树全量 8,999 passed / 185 skipped / 2 xfailed 为绿**；但它与其它在途 `src/` 改动**混跑、未隔离**
-⇒ 「① 修好了」目前只是**脏树绿**，不是隔离证据 ⇒ **等其提交后按本文「② 的隔离验证」同款口径复核**。
-**本批不重复授权、不重复施工，也不碰、不提交这些在途文件。**
+**① 的现状（2026-12-04 21:0x 实测）**：① 已按上述「收窄后」形态**落地并通过隔离验证**——
+`tests/_home_sandbox.py` 的 `worker_user_db_dir()` + `tests/conftest.py` 的 monkeypatch +
+`tests/test_security_hardening.py` 的 `TestUserDbWorkerIsolation` 用例，**零 `src/` 改动**。
+隔离口径与三轮实测数字见上方「① 的隔离验证」：**sqlite lock 族归零**；残留的 2 failed + 3 errors
+在基线同样存在（非本次改动引入）。
 
 **CI 不受影响**：CI 的 `unit` job **每 job 串行**跑 pytest（workflow 无 `-n`），
 且每个 job 是独立 checkout ⇒ 各 job 的沙箱互不共享 ⇒ 不会触发这个跨 worker 争用。
