@@ -93,9 +93,15 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
 初稿把「阶段」设成 reason=读 / act=写——**取证后这个假设不成立**，理由三条：
 
 1. **仓库已有按角色分的工具集**：`kernel/agent/tools/toolsets.py::TOOLSETS`
-   定义了 **9 个命名工具集**——`minimal`（3 个工具）· `chat` · `explorer` ·
+   定义了 **8 个命名工具集**——`minimal`（3 个工具）· `chat` · `explorer` ·
    `coder` · `planner` · `critic` · `orchestrator` · `general`。
    这就是**有据的分组**（按角色，不是按读/写），且是仓库既有的资产。
+
+   > **2026-12-04 复核更正**：初稿此处写「**9 个**命名工具集」，是**计数笔误**——
+   > 初稿自己列的清单就正好是 8 个。实测 `TOOLSETS` 的键为
+   > `chat / coder / critic / explorer / general / minimal / orchestrator / planner`
+   > ⇒ **8 个**（`toolset_names()` 打印）。计数不影响任何结论（token 表本身就
+   > 只有 8 行），但对外引用必须用 8。
 2. **「按上下文层级装载」的机制全线已存在**（初稿以为 `toolset` 是死参数，
    **核查后是我的错**——它已接通）：
 
@@ -129,12 +135,16 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
 （`TOOLSETS` 里出现的工具**全部**在注册面内——`check_tool_refs.py` 不会拦。）
 
 **修正后的结论**：形态 A 的「阶段」应读作「**角色 × 上下文层级**」——
-层级（主 agent / 子 agent）已有机制，角色（9 个命名工具集）已有定义，
+层级（主 agent / 子 agent）已有机制，角色（8 个命名工具集）已有定义，
 **缺的是让主 agent 也能按角色名收窄**（它现在只认白名单列表）。
 
 ---
 
 ## 4. 批次
+
+> **2026-12-04 复核后重排**：本节的批次顺序已被 **§9 重新规划**取代
+> （新增的取证把「先做工具卡+检索」改成了「先修验收通道与命名空间」）。
+> 本节保留为**原始论证的存档**；实际执行顺序以 §9 为准。
 
 ### 批 0 · 基线固化（先做，零行为变化）
 
@@ -205,6 +215,11 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
   但绝对值不要当 provider 计费依据。
 - 条件 3（成功率不下降）**需要真 LLM 运行**（`run_evals_llm.py`），本轮未跑（无授权调用
   真实 provider）⇒ 批 3 的对照数字必须在有 provider 凭据的环境里产出。
+  > **2026-12-04 复核更正**：缺的不只是凭据——**即便有凭据也测不了**。
+  > §9.1 ③ 实测：eval 通道当前测不到本仓的工具面（任务集的 toolset 字段用的是插件 id
+  > 命名空间 → 9/12 解析失败 → 29/47 条任务静默降到 3 工具的 minimal 集；
+  > 另有 11 条任务的期望工具在注册面内不存在；历史 baseline 的 11/20 个工具也已不存在）。
+  > ⇒ 判据 2 的前置是**修 eval 通道**（§9.3 批 1′），凭据只是其后的第二道门。
 - 形态 A 的阶段划分是**本仓自定的假设**（reason=读 / act=写），不是从行业实践推导来的
   ——真做之前应先看 2.3 的既有先例（`show_chart`/`show_report` 的「产物外置」）。
 
@@ -243,8 +258,10 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
 
 1. **「阶段 = reason/act」的假设不成立**：一次 LLM 请求只带**一份**工具表，引擎的
    REASON/ACT 在同一轮内 ⇒ provider 侧不存在「按阶段换工具表」的形态。
-   仓库真正有据的分组是**按角色**：`tools/toolsets.py::TOOLSETS` 的 **9 个命名工具集**
+   仓库真正有据的分组是**按角色**：`tools/toolsets.py::TOOLSETS` 的 **8 个命名工具集**
    （minimal / chat / explorer / coder / planner / critic / orchestrator / general）。
+   （**2026-12-04 复核更正**：初稿写「9 个」，是计数笔误——清单本身就是 8 个，
+   实测 `TOOLSETS` 键也是 8 个。）
 2. **`toolset` 不是死参数**（初稿说它「无消费点」——**核查后是我的错**）：
    它已接通（`builtin_tools/subagent_tool.py:178-181` 把它转成白名单）。
    **缺的是主 agent 侧没有「角色名」入口**（它只认 `allowed_tools` 白名单列表）。
@@ -360,3 +377,125 @@ A 通过后再评估 B。**理由**：A 的失败模式（模型不调工具）*
   对重文件无影响（LPT 只看相对量级），对轻文件是低估——但**条目在**，
   比「整条消失」好得多。
 - 本批**没有**改任何被测语义；优化后的全量**只在本机**跑通（未上 CI 验证）。
+
+---
+
+## 9. 重新规划（2026-12-04 复核后）
+
+> **触发**：批 1 落地后复核「机制有没有真的接上」，发现**三处取证错误**，
+> 连带 §4 的批次顺序不成立。本节是**取代 §4 的新批次表**（§4 保留作原始论证存档）。
+>
+> **本节不改 §1 的退出条件**——那三条来自路线图，不可自设。本节只标注
+> 每条**当前能不能测**，以及**缺什么前置**。
+
+### 9.0 一句话结论
+
+**阶段 3 的机制层已经齐备，但「验收层」是空的**——不是缺 provider 凭据，
+而是**现成的 eval 通道测不到当前仓的工具面**。所以下一批不是「造工具卡」，
+而是**先把验收通道修好**：否则造出来的东西也无从判定。
+
+### 9.1 复核取证（三条，全部本机实测）
+
+#### ① `toolset` 机制**有 5 个调用面**，不是「没有调用方」
+
+| 调用面 | 位置 | 状态 |
+|---|---|---|
+| 主 agent 折叠 | `loop/core.py`（`ContextSpec.toolset` → `_resolve_tool_registry`） | 批 1 新增 ✅ |
+| 请求级 | `gateway/session_controller.py:901 _payload_toolset`（读 `request.payload["toolset"]`） | 批 1 新增 ✅ |
+| 子 agent | `builtin_tools/subagent_tool.py:177-181`（toolset → 白名单） | 既有 ✅ |
+| **角色工厂** | `factory/role_factory.py:56-58 _get_tool_whitelist(role)` → `resolve_toolset` | 既有 ✅ |
+| **DAG 配置** | `agent/plugins/dag_config.py:31,46`（`toolset` 字段） | 既有 ✅ |
+
+**更正**：先前「机制齐备 ≠ 有收益」的落点说错了。准确的说法是：
+**生产侧（`interfaces/` 与 `apps/`）没有任何调用方给 `toolset` 赋值**——
+`interfaces/` 下 `grep toolset` **零命中**；`apps/` 下 3 处命中全是
+`apps/evolution/cycle_driver.py` 里谈「role/toolset 签名」的**注释**，没有一处赋值。
+唯一的读取方是 eval harness（`evals/run_evals_llm.py:62` 读 golden task 的 `toolset` 字段）。
+⇒ 机制齐备 ✅，**生产接线 ❌**。
+
+#### ② 角色工厂已经在按 role→toolset 收窄，但**6 个角色里 4 个静默降到 minimal**
+
+```
+critic / planner                    → TOOLSETS 命中（5 个工具）
+researcher / evaluator / study_reviewer / study_collector → 未命中 → fail-safe 到 minimal（3 个工具）
+```
+
+这是**活的缺口**（不是本批引入）：`researcher` 拿不到 `websearch`/`list_history`，
+`study_collector` 拿不到 `webfetch`。要不要补齐属**待裁决**（§9.4）。
+
+#### ③ 判据 2「成功率不下降」**当前不可测**——三个独立原因叠加
+
+| # | 事实 | 实测 |
+|---|---|---|
+| a | **golden tasks 的 `toolset` 字段用的是「插件 id」命名空间，不是 `TOOLSETS` 命名空间** | 12 个名字里 **9 个解析失败**（`factor_analyst` / `strategist` / `risk_controller` / `evaluator` / `anti_overfit_analyst` / `attribution_analyst` / `data_quality` / `backtest_diagnostics` / `study_collector`）——它们命中的是 `apps/agent_plugins/quant.py` 的**插件 id**；与 `TOOLSETS` 的键只有 `chat`/`critic`/`minimal` 重合 |
+| b | 解析失败 → **fail-safe 到 minimal**（3 个工具） | **29 / 47** 条任务受影响（实测 `resolve_toolset` 返回值） |
+| c | 期望工具**不在 base registry**（21 个工具）里 | `compute_factor`(4) / `factor_analysis`(3) / `get_market_data`(2) / `run_backtest`(1) / `list_files`(1)——`list_files` 连名字都对不上（注册面叫 `list`）；这些正是 `quant.py::PENDING_TOOLS` 里**实现已随批次 4/5 删除**的那批（3,091 行 / 21 工具可从 `9e2432de^` 恢复）|
+
+⇒ **有 provider 凭据也测不了**：29/47 条任务会拿到 3 工具的 minimal 集，
+其余任务的期望工具压根不存在（`tool_recall` 恒为 0）。
+**⇒ 判据 2 需要先修 eval 通道，不是先加凭据。**
+
+**补充取证**：`src/agentnodes/evals/nightly-baseline.json`（n=70）**不是当前仓的基线**——
+它记录的工具里有 **11/20 个在当前注册面不存在**（`compute_factor` / `get_market_data` /
+`factor_analysis` / `run_backtest` / `search_symbol` / `list_goals` / `strategy_compare` /
+`drawdown_analysis` / `list_data_sources` / `factor_cross_sectional_analysis` /
+`factor_quintile_returns`）⇒ 它是**量化工具包还在时**留下的历史对照。
+另：`golden_tasks.jsonl` 与 `golden_tasks_heldin.jsonl` **内容完全相同**（47 条 = manifest 的
+held-in 集；held-out 23 条在仓外）。
+
+### 9.2 退出条件的当前可测性（**不改 §1 的条件本身**）
+
+| # | 条件（§1 原文） | 当前可测性 | 缺什么 |
+|---|---|---|---|
+| 1 | 工具面可按阶段装载 | ✅ **可测**（批 1 已落地，有断言） | — |
+| 2 | 同场景 token 降幅有实测数字 | ⚠️ **半可测**：静态 token 已测（2,449 → 289/702/1,253），但「同场景」缺真实请求对照 | 一个真实调用方（见 §9.3 批 2′） |
+| 3 | 成功率不下降 | ❌ **当前不可测**（§9.1 ③ 的三个原因） | eval 通道修复（批 1′） |
+
+### 9.3 重排后的批次（取代 §4）
+
+#### 批 1′ · **eval 通道修复**（先做——它是判据 2 的前置）
+
+| 项 | 内容 |
+|---|---|
+| 为什么先做 | 判据 2 是阶段 3 的**硬条件**（§1 条件 3），而它当前不可测。**先造功能、后修尺子 = 造完无法判定** |
+| 落点 ① | **命名空间对齐**：`golden_tasks.jsonl` 的 `toolset` 字段（插件 id 空间）→ `TOOLSETS` 空间。要么在 `toolsets.py` 增加「插件 id → 工具集」映射，要么把任务集改成 `TOOLSETS` 名字。**二者选一必须由用户裁决**（§9.4）|
+| 落点 ② | **期望工具对齐**：11 个任务引用了不存在的量化工具。三选一：① 从 `9e2432de^` 恢复量化工具包（3,091 行，大工程）② 把这些任务重锚到现有 21 工具 ③ 明确标注这 11 条为「量化域任务，本仓不评」。**待裁决**（§9.4）|
+| 落点 ③ | **基线重建**：`nightly-baseline.json` 的 11/20 个工具在当前仓不存在 ⇒ 不能当「前版」对照。要么按当前工具面重建基线，要么改用**同批次前后对照**（同一份任务、同一模型，只切换工具面）|
+| 判据 | 47/47 条任务的 `toolset` **全部解析成功**且落到 ≥3 个工具的集；期望工具在注册面内的任务占比 ≥ 90%；`run_evals_llm.py --json` 能产出可比的 `pass_rate@0.7` |
+| 风险 | 恢复量化工具包会**改动工具注册面** ⇒ `tool_surface_budget.py` 基线（2,449 tokens）要重测 |
+
+#### 批 2′ · **生产接线**（让「有收益」成立）
+
+| 项 | 内容 |
+|---|---|
+| 为什么 | §9.1 ①：**生产侧零调用方**。批 1 的 49–88% 降幅目前只是「能力」，不是「收益」 |
+| 落点 | 在 `interfaces/` 或 `apps/` 侧真正传 `toolset`（例如 chat router 的请求模型增 `toolset` 字段 → `session_controller._payload_toolset` 已经会读它）——**具体挂在哪个入口由用户裁决**（§9.4） |
+| 判据 | 至少一个生产入口能带 `toolset` 到达 loop；该入口的请求级 token 有前后对照数字 |
+| 约束 | 只做**减法**（沿用 tier-1 约定）；默认不传 ⇒ 行为零变化 |
+
+#### 批 3′ · **工具卡 + 检索**（原 §4 批 2，顺延到批 1′/2′ 之后）
+
+| 项 | 内容 |
+|---|---|
+| 前提 | **`tool_search` 不存在**——本批要先造这个工具（注册面 21 个工具里没有它） |
+| 前提 ② | 卡片文本需人工校对（3 个工具的描述首句偏长）|
+| 前提 ③ | 造完若新增了工具，`tool_surface_budget.py` 基线要重测 |
+| 判据 | 每请求 tokens ≤ 基线的 35%；检索命中率可测；成功率不下降（**依赖批 1′ 已修好**）|
+
+### 9.4 待裁决（本轮不擅自决定）
+
+| # | 事项 | 选项 | 影响 |
+|---|---|---|---|
+| 1 | **golden tasks 的 toolset 命名空间怎么对齐** | ① 在 `toolsets.py` 加「插件 id → 工具集」映射（改动小，但引入第二套名字）② 把 47 条任务的 `toolset` 改成 `TOOLSETS` 名（改动中等，任务集变语义）③ 放弃量化域任务，只保留 18 条可解析的 | 决定批 1′ 的落点 |
+| 2 | **11 个引用不存在量化工具的任务怎么办** | ① 恢复量化工具包（`9e2432de^`，3,091 行 / 21 工具）② 重锚到现有 21 工具 ③ 标为「本仓不评」 | 决定判据 2 的覆盖面；① 是大工程且会改注册面 |
+| 3 | **`role_factory` 的 4 个角色（researcher/evaluator/study_*）要不要补齐工具集** | ① 补（给它们各自的工具集）② 接受现状（只读 minimal）③ 改名对齐到 `TOOLSETS` 已有键 | 独立于阶段 3 的活缺口 |
+| 4 | **`toolset` 的生产接线挂在哪个入口** | ① chat router 请求模型增字段 ② CLI 参数 ③ 装配根按 role 注入 | 决定批 2′ 的落点 |
+
+### 9.5 诚实边界
+
+- §9 的全部结论来自**本机静态取证**（`TOOLSETS` 键集 / `resolve_toolset` 返回值 /
+  注册面工具名 / golden tasks 字段 / 插件 id 集合），**未跑真 LLM**。
+- 「不可测」指的是**用现有 eval 通道测不出有意义的对照**，不等于「这条路走不通」——
+  批 1′ 就是把它修成可测。
+- `tool_surface_budget.py` 的 token 数字是**近似值**（仓库自己的字符数估算），
+  与 §2 的口径一致，不是 provider 的真实 tokenizer 计数。
