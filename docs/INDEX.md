@@ -45,9 +45,13 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（175 份，2026-11-24 补录）
+## 2. design/ — 仍生效的设计与契约（217 份，2026-12-04 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
+
+> **2026-12-04 补录**：本索引此前停在 11-24（当时 175 份），11-25 → 12-04 期间新增的
+> **43 份**设计文档从未进索引——包括当前主线的六阶段路线、阶段 1/2 计划、覆盖率审计与
+> 补测计划（§2.9-H）。已按主线 / 补齐 / UI 三组补入 §2.9-H 与 §2.9-I。
 
 ### 2.1 分层与拆分（当前主线）
 
@@ -306,6 +310,55 @@
 | [`semantic-color-unification-20261124.md`](design/semantic-color-unification-20261124.md) | 语义色统一方案（R-014 待批准/零代码）——令牌已存在(success/danger/warning/viz)仅缺 Tailwind 映射+60+处组件接线；C1补令牌映射/C2高频替换/C3全量清扫+门禁/C4验收；目标单点可调、亮色低对比53→≤10 |
 | [`composer-toolbar-evaluation-20261124.md`](design/composer-toolbar-evaluation-20261124.md) | 输入框工具行评估（零代码）——6 类控件均真接后端契约；实测 4 个问题：Plan/Build 持久化失效(__srModeSession 零调用)、角色下拉混裸id+编排助手+顺序不稳、列表/引用行中插错、格式化无快捷键；业界对照：8 图标常驻过密(375 下 4 行)宜改选中浮出 |
 | [`composer-toolbar-p0p1-fix-20261124.md`](design/composer-toolbar-p0p1-fix-20261124.md) | 输入框工具行 P0→P1 修复方案（R-014 待批准/零代码）——F0 mode 持久化(store 自持 sessionId 删 window 钩子)/F1 personas 过滤(11 项固定序,排除内部角色+编排助手)/F2 applyMarkdown 行首多行语义/F3 删 8 图标+补 Cmd+B/I/E 快捷键；含去图标的能力取舍说明；375 宽 4 行→2 行 |
+
+#### H. 骨架重构主线：六阶段路线 · 阶段 1 收官 · 阶段 2 排期 · 覆盖率补测（2026-12-01 → 12-04）
+
+> **这一组是当前主线的权威入口**。从「长期路线」到「阶段 1 已完成什么」到「阶段 2 下一步做什么」
+> 到「覆盖率的现状与补测安排」，四份文档构成一条可读的链条。
+
+| 文档 | 内容 |
+|---|---|
+| [`agent-spine-roadmap-20261202.md`](design/agent-spine-roadmap-20261202.md) | **长期路线六阶段**（顺序骨架）——阶段 1「最朴素的 Agent 做对」→ 阶段 2「骨架瘦身：边界外移」→ 工具面 → 上下文记忆 → harness 账本 → 规模化；每阶段带**可判定**的退出条件 |
+| [`agent-design-arch-not-prompt-research-20261202.md`](design/agent-design-arch-not-prompt-research-20261202.md) | 调研《别把该做架构的事，写进 Prompt》并与本仓逐条对照（loop 是骨架 / 上下文是注意力 / 工具面是接口）——六阶段路线的外部依据 |
+| [`agent-stage1-bare-loop-plan-20261202.md`](design/agent-stage1-bare-loop-plan-20261202.md) | 阶段 1 实施计划：语义契约 + bare 形态 + 参照实现 + 差分测试 + 不变量门禁（**已收官**） |
+| [`agent-stage1-b1-bare-plan-20261202.md`](design/agent-stage1-b1-bare-plan-20261202.md) | B1 bare 形态方案终版（注册表第 5 个 strategy + `LoopSpec.minimal` 旁路位，非新引擎非产品入口） |
+| [`bare-live-completeness-matrix-20261203.md`](design/bare-live-completeness-matrix-20261203.md) | bare 真机完整性矩阵（22 场景全 PASS）——阶段 1 退出条件的最后一环 |
+| [`agent-loop-intrusion-map-20261203.md`](design/agent-loop-intrusion-map-20261203.md) | **侵入点清单**：loop 体内「环境 / 拐杖 / 已有归属」逐条判定（S1–S10）+ 阶段 2 的 P0–P4 排期 |
+| [`agent-stage2-execution-plan-20261204.md`](design/agent-stage2-execution-plan-20261204.md) | **阶段 2 执行计划（第一批「减法与收口」）**：对侵入点清单的源码级复核（4 处修正）+ 批 0–4 的改动清单 / 断言锚 / 验证清单 / 与并行会话的互斥窗口 |
+| [`project-structure-map-20261202.md`](design/project-structure-map-20261202.md) | 项目结构测绘（两套口径先说清：官方层归属按 `layer_matrix`） |
+| [`current-data-flow-20261202.md`](design/current-data-flow-20261202.md) | 现状数据流图（主干 + loop 内部 + 事实源与投影） |
+| [`preexisting-issues-fix-20261202.md`](design/preexisting-issues-fix-20261202.md) | 既有问题修复 E1–E11（前端 fixture 对齐、settings 声明缺口等） |
+| [`test-coverage-audit-and-plan-20261203.md`](design/test-coverage-audit-and-plan-20261203.md) | 覆盖率审计与补测规划（八档现状 + 低覆盖清单 + 命名盲区） |
+| [`test-round2-execution-plan-20261204.md`](design/test-round2-execution-plan-20261204.md) | 补测第二轮执行计划（P0-A 墙钟抗噪 → P1 五项）——与阶段 2 计划**共享文件范围**，两边须对齐 |
+
+#### I. 能力补齐 / 会话分叉 / UI 批次（2026-11-23 → 11-30）
+
+| 文档 | 内容 |
+|---|---|
+| [`agent-capability-gap-closure-plan-20261129.md`](design/agent-capability-gap-closure-plan-20261129.md) | **功能补齐计划（复审版）**——A0–A11 批次总览 + F1–F8 复审发现（会话分叉的边界语义 / 动作覆盖 / 重试参数 / 草稿 / 并发原子性） |
+| [`agent-capability-gap-closure-plan-20261128.md`](design/agent-capability-gap-closure-plan-20261128.md) | 上一版补齐计划（已被 11-29 复审版取代，保留对照） |
+| [`m2-baseline-findings-20261130.md`](design/m2-baseline-findings-20261130.md) | M2 基线取证：A2 身份/权限/隔离 + A3 任务生命周期/队列/SSE/Plan |
+| [`m2-industry-practices-20261130.md`](design/m2-industry-practices-20261130.md) | M2 业界对标：权限/隔离/队列/恢复/取消（一手来源） |
+| [`m2a-quickfix-plan-20261130.md`](design/m2a-quickfix-plan-20261130.md) | M2-A 快修包实施方案（D1–D5 已裁决） |
+| [`m2-closure-review-20261201.md`](design/m2-closure-review-20261201.md) | M2 收口复核 |
+| [`m2b-cancel-plan-20261201.md`](design/m2b-cancel-plan-20261201.md) / [`m2c-persistence-plan-20261201.md`](design/m2c-persistence-plan-20261201.md) / [`m2d-token-plan-20261201.md`](design/m2d-token-plan-20261201.md) | M2 B/C/D 三批：取消语义 / 持久化 / token |
+| [`m3-baseline-findings-20261201.md`](design/m3-baseline-findings-20261201.md) | M3 基线取证 |
+| [`m3a-tools-plan-20261201.md`](design/m3a-tools-plan-20261201.md) / [`m3b-file-edit-plan-20261201.md`](design/m3b-file-edit-plan-20261201.md) | M3 A/B：编码工具补全 / file_edit 接线 |
+| [`m3c-restore-plan-20261201.md`](design/m3c-restore-plan-20261201.md) / [`m3c-m3d-completion-plan-20261201.md`](design/m3c-m3d-completion-plan-20261201.md) | M3-C 回退 / M3-C+M3-D 收口（含 **D3 的 catalog 源优先级阻塞裁决**） |
+| [`m3d-image-input-plan-20261201.md`](design/m3d-image-input-plan-20261201.md) / [`m3d-wiring-plan-20261201.md`](design/m3d-wiring-plan-20261201.md) / [`m3d-d3-acceptance-plan-20261202.md`](design/m3d-d3-acceptance-plan-20261202.md) | M3-D 图片链路：准入设计 / 接线 / D3 端到端验收 |
+| [`a0-fork-baseline-findings-20261129.md`](design/a0-fork-baseline-findings-20261129.md) | A0 取证：会话分叉基线（只读） |
+| [`fork-atomicity-discussion-20261129.md`](design/fork-atomicity-discussion-20261129.md) / [`fork-atomicity-plan-b-20261129.md`](design/fork-atomicity-plan-b-20261129.md) | 分叉原子性：讨论稿 / 方案 B 实施（已裁决） |
+| [`session-fork-turn-navigation-plan-20261128.md`](design/session-fork-turn-navigation-plan-20261128.md) | 会话分叉与回合导航实施规划（**B1–B3 已实施**） |
+| [`p0-bugfix-batch-20261127.md`](design/p0-bugfix-batch-20261127.md) | P0 缺陷修复批次（后端 · 只修已取证的真缺陷） |
+| [`ruff-backlog-cleanup-20261128.md`](design/ruff-backlog-cleanup-20261128.md) | ruff 存量清理批次（I001 / F401 / F841；C901 明确不修） |
+| [`frontend-p0-low-cost-high-value-20261127.md`](design/frontend-p0-low-cost-high-value-20261127.md) / [`frontend-ui-optimization-proposal-20261127.md`](design/frontend-ui-optimization-proposal-20261127.md) | 前端 P0 底层优化（已批准实施）/ 页面优化美化讨论稿 |
+| [`composer-zcode-inspired-plan-20261125.md`](design/composer-zcode-inspired-plan-20261125.md) | 输入框分阶段改造（借鉴 ZCode · 已实施） |
+| [`context-usage-unify-plan-20261125.md`](design/context-usage-unify-plan-20261125.md) | 上下文用量统一数据源（已实施并真机验证） |
+| [`sse-reconnect-reliability-20261124.md`](design/sse-reconnect-reliability-20261124.md) | SSE 重连与恢复修复（**待验收**） |
+| [`frontend-test-findings-20261125.md`](design/frontend-test-findings-20261125.md) | 前端页面完整测试记录（真机 GUI + 截图留证） |
+| [`account-settings-merge-20261123.md`](design/account-settings-merge-20261123.md) | 用户管理与设置合并方案（待批准 / 零代码） |
+| [`frontend-dev-launcher-20261123.md`](design/frontend-dev-launcher-20261123.md) | Python 管理前端热更新启动方案 |
+
 
 ---
 
