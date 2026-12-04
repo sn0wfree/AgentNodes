@@ -19,6 +19,15 @@ schema 估算 : 2,449 tokens（每次请求都带）
 口径：`ToolRegistry.get_definitions()` 的 JSON（provider 收到的形态），token 用仓库自己的
 `estimate_tokens_text`（按字符数 ÷ `CHARS_PER_TOKEN`）。
 
+> **口径注记（2026-12-04 复核）**：上面的**绝对数字**（21 个工具 / 7,349 字符 /
+> 2,449 tokens）是**本机**实测——本机装了 `pymupdf`，所以 `read_document` 在注册面内。
+> 该依赖**未在 `pyproject.toml` 声明**，且代码用的是已废弃的 `fitz` 别名 ⇒
+> **干净环境（CI 按 `.[dev,api]` 装）注册面是 20 个工具**（本地以拦截
+> `fitz`/`pymupdf` 导入的方式实测，差集恰为 `read_document`，该工具占 90 tokens）。
+> ⇒ **降幅比例仍然成立**（前后对照必在同一环境内），但**绝对基线随环境漂移**，
+> 引用「2,449 tokens」时必须带上「本机 / 装了 pymupdf」这个前提。
+> 修法（声明依赖 + 改用 `import pymupdf`）待办，见本批的建议卡。
+
 ### 最贵的 12 个工具（单工具 schema tokens）
 
 | tokens | 工具 | 字符 |
