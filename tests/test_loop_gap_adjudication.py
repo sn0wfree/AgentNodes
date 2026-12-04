@@ -152,6 +152,31 @@ class TestGapBAttemptTimeout:
     """缺口 B：工具内 attempt 超时 → stop_reason/finished_reason=timeout。"""
 
     def test_tool_overrun_reports_timeout(self, tmp_path):
+        """工具内超时 → stop_reason/finished_reason=timeout（缺口 B）。
+
+        2026-12-04 抗噪加固（原参数在重载下间歇红，机理见
+        docs/design/test-round2-execution-plan-20261204.md §1 同族）：
+        原 deadline 0.1s / 工具睡 0.4s 的余量只有 4×，且存在**两条到期
+        路径**——快速机器上 deadline 活过 REASON、在 ACT 后由 actor
+        检查点触发（ATE → timeout，本用例钉住的设计路径）；重载下
+        iteration-1 的 REASON 本身就能耗掉 0.1s，``_with_iteration_timeout``
+        把已到期的 attempt 截止折算成 ``wait_for(timeout≈0)`` → 取消任务
+        **返回 None**（而非抛 ATE）→ llm_call 把 None 标成
+        ``stop_reason="llm_none"`` → after_reason 的 StopSignalDecider
+        以该 reason 收尾 → ``result.stop_reason`` 被改写成 "llm_none"
+        （``finished_reason`` 仍为 timeout，控制流正确）。
+
+        后者是**已在案的产品缺陷 m7**（真机矩阵观察项，「stop_reason=
+        llm_none 而非 timeout，只措辞精度」，裁决留阶段 2 S2）——本用例
+        **不修产品**，而是把参数改成 deadline 只可能在工具睡眠期间到期，
+        让设计路径成为唯一可能：
+
+        - ``_attempt_timeout_s`` 0.1 → **2.0**：iteration-1 的
+          REASON（mock 即回 + compaction/注入器全内存操作）在重载下也
+          远用不完 2.0s（余量 20×+）；
+        - 工具睡 0.4 → **2.5**：``time.sleep`` 永不提前返回 → actor
+          检查点必然 ≥2.5s > 2.0s → ATE → timeout（确定性）。
+        """
 
         slept: list[float] = []
 
@@ -161,8 +186,8 @@ class TestGapBAttemptTimeout:
             parameters = {}
 
             def execute(self, **kwargs):
-                time.sleep(0.4)
-                slept.append(0.4)
+                time.sleep(2.5)
+                slept.append(2.5)
                 return "late"
 
         registry = ToolRegistry()
@@ -173,15 +198,16 @@ class TestGapBAttemptTimeout:
         ])
         loop = _run(tmp_path, mock)
         loop.registry.register(SlowTool())
-        # attempt 级墙钟：从执行开始 0.1s；工具睡 0.4s → 必然超限
-        loop._attempt_timeout_s = 0.1
+        # attempt 级墙钟：deadline 2.0s（REASON 用不完），工具睡 2.5s
+        # → 必然在 ACT 之后、由 actor 检查点触发（设计路径）
+        loop._attempt_timeout_s = 2.0
         r = loop.run("slow down")
 
         # ①②：超时语义归位（修复前是 "error"/"error"）
         assert r.stop_reason == "timeout"
         assert r.finished_reason == "timeout"
         # 工具确实执行了（超时不是"没跑"）
-        assert slept == [0.4]
+        assert slept == [2.5]
         # 不再伪装成成功
         assert r.success is False
 

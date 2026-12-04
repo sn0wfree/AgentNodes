@@ -90,22 +90,41 @@ class TestWaitBgStallDetection(unittest.TestCase):
         self.assertIsNotNone(proc.poll())
 
     def test_log_progress_defers_stall_indefinitely(self) -> None:
-        # A writer that keeps appending past the stall timeout must not
-        # be killed — log progress = alive, no wall-clock ceiling.
+        """持续写日志的进程**不因墙钟被杀**——日志前进 = 活着，无墙钟上限。
+
+        2026-12-04 抗噪重写（重载下假红，机理与修法见
+        docs/design/test-round2-execution-plan-20261204.md §1）：
+
+        ``wait_bg`` 的启动宽限窗是 ``max(10s, poll*5)``（bg_proc.py
+        硬编码下限 10s）——原版 30 步 × 0.2s = 6s 总时长**没活过宽限窗**，
+        stall 判定正常情况下从未参与（空语义）；重载下（``-n 12`` +
+        coverage 插桩，实测全量 7:45 vs 平时 2:55）子进程冷启动变慢，
+        总时长被顶过 10s → stall 检查开始生效，而写日志间隔又被调度
+        拉长超过 0.6s 窗口 → 假杀。余量 ``stall_timeout / 写间隔 =
+        0.6 / 0.2 = 3×`` 对「子进程被去调度」这种噪声太薄。
+
+        新参数：120 步 × 0.1s = 12s（**有意活过宽限窗**——stall 检查
+        真正参与约 10 次判定机会，语义不再空转）+ ``stall_timeout``
+        2.0s（余量 20×）+ ``poll`` 0.2s。代价是本用例 ~13s（接受：
+        换取真语义 + 抗噪余量）。
+
+        对侧保证：``test_stalled_process_is_killed``（静默写手）仍必须
+        被杀——抗噪**不得**放松真正的卡死检测。
+        """
         script = (
             "import time\n"
-            "for i in range(30):\n"
+            "for i in range(120):\n"
             "    print(f'step {i}', flush=True)\n"
-            "    time.sleep(0.2)\n"
+            "    time.sleep(0.1)\n"
         )
         proc = bg_proc.run_bg(_py(script), self.log)
         ok, output = bg_proc.wait_bg(
-            proc, self.log, stall_timeout=0.6, poll=0.1,
+            proc, self.log, stall_timeout=2.0, poll=0.2,
         )
-        # 30 steps × 0.2s = 6s of total run, well past the 0.6s stall
-        # window — but the log keeps advancing so it must complete.
+        # 12s 总时长 > 10s 宽限窗 → stall 判定真正参与；日志持续前进
+        # → 必须跑完而不是被杀。
         self.assertTrue(ok)
-        self.assertIn("step 29", output)
+        self.assertIn("step 119", output)
 
     def test_startup_grace_allows_first_lines(self) -> None:
         # The child takes a moment before writing its first line; the
