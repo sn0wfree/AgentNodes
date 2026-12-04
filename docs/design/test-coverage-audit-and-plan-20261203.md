@@ -362,6 +362,61 @@
 
 结论：跑批期间**只等，不动手**；要并行干活就先提交再跑。
 
+## 10. 第二轮补测执行记录（2026-12-04 回填）
+
+> 依据 [第二轮执行计划](./test-round2-execution-plan-20261204.md)（35588364，用户确认后执行）。
+> 执行期间**并行会话同时在对 loop 骨架做阶段 2 骨架瘦身**（core/endings/engine/engine_adapters 四文件在途）——架构体量数字的两次漂移均源于此，数字同步由并行会话与本会话各自收敛。
+
+### 10.1 第 0 批 · P0-A 墙钟抗噪（`58dda22d`）
+
+计划只列了 `test_bg_proc`，实际修了**两个同族实例**（第二个在验证跑批中暴露）：
+
+1. `test_bg_proc` stall 判定：原用例 30×0.2s=6s **没活过 10s 宽限窗**（`max(10s, poll*5)` 硬编码），stall 判定从未参与（空语义）→ 120×0.1s=12s + stall 2.0s（余量 20×）+ poll 0.2s；对侧卡死检测锚不动。
+2. `test_loop_gap_adjudication::test_tool_overrun_reports_timeout`：**不是纯噪声**——是已在案缺陷 **m7** 在负载下显形（deadline 在 REASON 期间到期 → `_with_iteration_timeout` 返回 None → `llm_none` 标签经 StopSignalDecider 覆写 `result.stop_reason`，`finished_reason` 仍 timeout）。修法不改产品：deadline 0.1→2.0s + 工具睡 2.5s，让 deadline **只可能在工具睡眠期间到期**（设计路径成为唯一可能）。
+
+**验证**：覆盖跑批（插桩+满载，最恶劣环境）共 4 轮：2 绿 → 第 3 轮暴露 gap_adjudication → 修复后 1 绿（8777 passed / 0 failed）。
+
+### 10.2 第 1 批 · P1-1 engine_adapters 接线契约（`6d019ef5`）
+
+41 例，最小假 loop（duck-typing）驱动 6 个 adapter，80.4% → **92.5%**。关键锚：messages 回写（MiniMax 400 防线）、预算记账先于 after_reason 闸、注入器 order 分支、Prepare 失败=raise、`before_iteration` 必须为空、`after_run` 幂等、max_iter 文案、收尾三件套幂等 + `budget_exhausted` 补发。
+
+**假件契约教训**：假 step 必须匹配真实 step 的成功契约——compaction 成功 ⇒ `output={"messages":[...]}`（adapter :65 无条件取）、llm_call 成功 ⇒ `ctx.response=response`（llm_call.py:78，adapter :122 无条件读）。假件弱化契约 = 「实现没问题假件先炸」的假红。
+
+### 10.3 第 2 批 · P1-2 options_tools 解析性质（`fb6c1c19`）
+
+18 例，**28.6% → 100%**（C 档原最差）。BS 解析性质断言：put-call parity（容差 2e-4 = 4 位舍入噪声的 2 倍）、delta 界、gamma/vega>0、单调性、下界、幂等、字符串参数容错、非法入参结构化错误。theta 不 assert（计划明确排除）。
+
+### 10.4 第 3 批 · P1-3 CLI 命令面（`d58630db`）
+
+83 例，`interfaces/cli/__init__.py` **38.7% → 86.5%**（H 档单批最大 +152 行）。钉住：7 个命名子 parser + 11 组子命令 parse 形状、`_platform_arg` 别名归一（同 dest/后者赢/默认值不被 SUPPRESS 冲掉/stderr 一次性告警）、`main()` 分派表 10 路委派 + 退出码、swarm run 缺 workspace 的 dispatch 层校验（批 C 裁决）、遗留 `cmd_status`/`cmd_reproduce` 文件协议。**踩坑**：注册面命令集随做减法批次演进（run/evaluate 已移除），快照断言首版写了不存在的 `run` 被实测打脸——只锁存在性不锁全集。
+
+### 10.5 第 4 批 · P1-4 工具编排（`a305a988`）
+
+25 例，`loop/tools.py` 79.0% → **87.3%**。钉住：计数口径（missing/guard-denied 不计入）、sync 权限闸（批次 13 P0）、transient 重试（穿透 tool_errors 的业务异常 + executor 层异常**同样进重试**）、batch 顺序一致、ATE 穿透 gather、circuit breaker、no-progress、`_ExecHost.finalize_timeout` 吞 ATE。
+
+**实证方法论**：两条路径的真实信封格式靠探针实锤（`probe_tools_shape*.py`）——错误 JSON 经 render 错误视图渲染成 `[Tool error]: <error>` 文本；content 断言用子串、事件 `result` 用 json.loads，不猜格式。另：**executor 层异常会进重试**（首版误判「不重试」源于测试自身名字遮蔽没跑到的假象——重跑后 attempt 1/2、2/2 实锤）。
+
+### 10.6 计划偏差与顺延
+
+- **P1-5（context/injector.py）顺延**：并行会话正在编辑 loop 包核心文件，context 预算优先保证 P1-4 的实证深度；且阶段 2 S4「注入器收编 ContextHub」落地后目标形态更清晰，现在钉是钉移动靶。
+- P2（goal DB 主干）/P3（装配层/CLI 命令族/回填）未动——按计划排在 P1 之后。
+
+### 10.7 第二轮当前成绩（截至本批）
+
+| 对象 | 第二轮前 | 现在 |
+|---|---|---|
+| C 能力层（档） | 91.2% | **91.9%** |
+| H 兜底（档） | 85.1% | **86.2%** |
+| 合计 | 88.4% | **89.1%**（未覆盖 4401 → 4143 行） |
+| `bg_proc` / `gap_adjudication` 墙钟用例 | 重载假红 | 修复（最恶劣环境 4 轮验证） |
+| `engine_adapters.py` | 80.4% | 92.5% |
+| `options_tools.py` | 28.6% | 100% |
+| `cli/__init__.py` | 38.7% | 86.5% |
+| `loop/tools.py` | 79.0% | 87.3% |
+
+方向性锚已重算（向下取整）：A 92.9 / B 87.1 / C **91.9** / H **86.1** / total **89.1**。全量验证 **8953 passed / 0 failed**（3:00）。B/H 两档仍未达 90% 目标线——剩余缺口按 §11-P2/P3 顺延。
+
+
 ## 8. 本轮补测的最终成绩（2026-12-03）
 
 **验证**：全量 `pytest tests -q -n 12 --dist loadgroup --cov=agentnodes` → **8768 passed / 0 failed**（185 skipped / 2 xfailed，175s），`cov_gate` 判定**无回归**。
