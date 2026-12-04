@@ -239,6 +239,204 @@ def _install_answer_persister(gw: Any, deps: SendTurnDeps) -> None:
 
 # ── 内部 seam 2：事件桥（引擎 → 产品 SSE + Attempt 生命周期）────────
 
+@dataclass
+class _BridgeCtx:
+    """事件桥的运行期上下文——把原闭包捕获的量显式化（O1-d 复杂度拆分）。
+
+    字段与原 `_event_bridge` 闭包捕获的量一一对应；`state` 保留
+    `unsubscribe` / `closed` / `followed_correlation_id` 三个可变槽。
+    """
+
+    deps: SendTurnDeps
+    session_id: str
+    assistant_mid_holder: dict[str, str]
+    event_correlation_id: str
+    terminal_observer: Callable[[str, dict], None] | None
+    seed_user: dict | None
+    persist: bool
+    state: dict[str, Any]
+
+
+def _bridge_close(ctx: _BridgeCtx) -> None:
+    """注销 sink（幂等）——原 `_event_bridge` 内 `_close` 闭包。"""
+    if ctx.state["closed"]:
+        return
+    ctx.state["closed"] = True
+    unsub = ctx.state.get("unsubscribe")
+    if callable(unsub):
+        try:
+            unsub()
+        except Exception:  # noqa: BLE001
+            logger.debug("bridge unsubscribe failed", exc_info=True)
+
+
+def _bridge_update_attempt(ctx: _BridgeCtx, data: dict, status: str, *,
+                            summary: str | None = None, error: str = "") -> None:
+    """attempt 状态机推进 + lifecycle 事件——原 `_update_attempt` 闭包。"""
+    attempt_id = data.get("attempt_id")
+    if not isinstance(attempt_id, str) or not attempt_id:
+        return
+    try:
+        # C2：attempt 状态机 + 持久化归 kernel 公开面（缺失 → None）
+        attempt = ctx.deps.update_attempt_status(
+            ctx.session_id, attempt_id, status, summary=summary, error=error,
+        )
+        if attempt is None:
+            logger.warning("Gateway event references missing Attempt %s", attempt_id)
+            return
+        lifecycle_event = {
+            "running": (ChatEvent.ATTEMPT_STARTED, {
+                "attempt_id": attempt_id,
+                "message_id": str(attempt.message_id or ""),
+            }),
+            "completed": (ChatEvent.ATTEMPT_COMPLETED, {
+                "attempt_id": attempt_id, "status": "completed",
+                "summary": summary or "",
+            }),
+            "cancelled": (ChatEvent.ATTEMPT_FAILED, {
+                "attempt_id": attempt_id, "status": "cancelled",
+            }),
+            "failed": (ChatEvent.ATTEMPT_FAILED, {
+                "attempt_id": attempt_id, "status": "error",
+                "error": error or "Gateway run failed",
+            }),
+        }[status]
+        ctx.deps.emit(ctx.session_id, lifecycle_event[0], lifecycle_event[1])
+    except Exception:  # noqa: BLE001
+        logger.debug("bridge attempt update failed", exc_info=True)
+
+
+def _bridge_attempt_lifecycle(ctx: _BridgeCtx, kind: str, data: dict) -> None:
+    """引擎事件 → attempt 状态——原 `_bridge_body` 的 run.* if/elif 链。"""
+    if kind == "run.started":
+        _bridge_update_attempt(ctx, data, "running")
+    elif kind == "run.answer":
+        _bridge_update_attempt(ctx, data, "completed", summary=str(data.get("content") or ""))
+    elif kind == "run.failed":
+        _bridge_update_attempt(ctx, data, "failed", error=str(data.get("error") or ""))
+    elif kind == "run.cancelled":
+        _bridge_update_attempt(ctx, data, "cancelled")
+    elif kind == "run.fenced":
+        _bridge_update_attempt(ctx, data, "failed", error=str(data.get("reason") or ""))
+
+
+def _bridge_seed_assistant(ctx: _BridgeCtx, kind: str, data: dict) -> None:
+    """run.started 补推 assistant 占位 seed——原 `_bridge_body` 的 seed 块。"""
+    if kind != "run.started" or ctx.assistant_mid_holder.get("id"):
+        return
+    mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
+    if not mid:
+        return
+    ctx.assistant_mid_holder["id"] = mid
+    if ctx.seed_user is None:
+        return
+    try:
+        ctx.deps.publish_sse("message_received", {
+            **ctx.seed_user, "assistant_message_id": mid, "status": "processing",
+        }, ctx.session_id)
+    except Exception:  # noqa: BLE001
+        logger.debug("assistant seed push failed", exc_info=True)
+
+
+def _bridge_summarized(ctx: _BridgeCtx, data: dict) -> None:
+    """work.summarized：attempt 失败 + error/agent_done 两推（原首分支）。"""
+    error = "queued request summarized before execution"
+    _bridge_update_attempt(ctx, data, "failed", error=error)
+    mid = str(data.get("assistant_message_id") or (ctx.seed_user or {}).get("message_id") or "")
+    ctx.deps.publish_sse("error", {"message_id": mid, "error": error}, ctx.session_id)
+    ctx.deps.publish_sse("agent_done", {"message_id": mid, "status": "error"}, ctx.session_id)
+
+
+def _bridge_persist_terminal(ctx: _BridgeCtx, kind: str, data: dict) -> None:
+    """receipt 路径（persist=True）的终态 SSE 通知——原 `_bridge_body` 的 persist 块。
+
+    assistant_message 落库已收归单例观察器（run.answer 触发），桥不 emit。
+    """
+    if kind == "run.answer":
+        mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
+        ctx.assistant_mid_holder["id"] = mid
+        ctx.deps.publish_sse("agent_done", {
+            "message_id": mid, "status": "completed",
+        }, ctx.session_id)
+        return
+    if kind not in ("run.failed", "run.fenced", "run.cancelled") and not (
+        kind == "run.settled" and (data.get("fenced") or data.get("cancelled"))
+    ):
+        return
+    mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
+    reason = str(data.get("error") or data.get("reason") or "")
+    cancelled = kind == "run.cancelled" or data.get("cancelled")
+    if not cancelled:
+        ctx.deps.publish_sse("error", {"message_id": mid, "error": reason}, ctx.session_id)
+    ctx.deps.publish_sse("agent_done", {
+        "message_id": mid,
+        "status": "cancelled" if cancelled else "error",
+    }, ctx.session_id)
+
+
+def _bridge_body(ctx: _BridgeCtx, kind: str, data: dict) -> None:
+    """引擎事件 → attempt 生命周期 + seed + receipt 终态（原 `_bridge_body` 闭包）。"""
+    if kind == "work.summarized":
+        _bridge_summarized(ctx, data)
+        return
+    _bridge_attempt_lifecycle(ctx, kind, data)
+    _bridge_seed_assistant(ctx, kind, data)
+    if ctx.persist:
+        _bridge_persist_terminal(ctx, kind, data)
+
+
+def _bridge_maybe_close(ctx: _BridgeCtx, kind: str, data: dict) -> None:
+    """终态注销判定——原 `bridge` 的 finally 块。"""
+    if kind == "work.summarized":
+        _bridge_close(ctx)
+    elif ctx.terminal_observer is None and kind in (
+        "run.answer", "run.failed", "run.cancelled", "run.fenced",
+    ):
+        _bridge_close(ctx)
+    elif kind == "run.settled" and (
+        ctx.terminal_observer is not None or data.get("fenced") or not data.get("ok", True)
+    ):
+        _bridge_close(ctx)
+
+
+def _bridge_publish(ctx: _BridgeCtx, kind: str, data: dict) -> None:
+    """引擎事件 → 产品 SSE 直通推送——原 `bridge` 的尾部。"""
+    out_kind = translate_engine_event(kind)
+    if out_kind is None:
+        return
+    payload = dict(data)
+    payload.pop("event_correlation_id", None)
+    mid = ctx.assistant_mid_holder.get("id")
+    if mid:
+        payload.setdefault("message_id", mid)
+    try:
+        ctx.deps.publish_sse(out_kind, payload, ctx.session_id)
+    except Exception:  # noqa: BLE001
+        logger.debug("sse bridge push failed: %s", out_kind, exc_info=True)
+
+
+def _bridge_dispatch(ctx: _BridgeCtx, kind: str, data: dict) -> None:
+    """sink 入口：关联过滤 → observer → 桥体 → 注销 → 直通推送（原 `bridge` 闭包）。"""
+    if kind == "steer.applied" and ctx.event_correlation_id in data.get(
+        "applied_event_correlations", ()
+    ):
+        ctx.state["followed_correlation_id"] = data["event_correlation_id"]
+        _bridge_body(ctx, "run.started", data)
+        return
+    correlation = data.get("event_correlation_id")
+    followed = ctx.state.get("followed_correlation_id")
+    if correlation != ctx.event_correlation_id and (not followed or correlation != followed):
+        return
+    try:
+        if ctx.terminal_observer is not None:
+            ctx.terminal_observer(kind, data)
+        _bridge_body(ctx, kind, data)
+    finally:
+        _bridge_maybe_close(ctx, kind, data)
+
+    _bridge_publish(ctx, kind, data)
+
+
 def _event_bridge(
     gw: Any,
     *,
@@ -254,153 +452,30 @@ def _event_bridge(
 
     事件名翻译走 :func:`events.translate_engine_event`（第四轮 C1）——
     词汇表与翻译规则的单一定义点；本地硬编码 mapping 已删。
+
+    O1-d：原四个闭包拆成模块级私有 helper（`_bridge_*`），本函数只负责
+    装配上下文、装 sink、返回注销函数；事件名/顺序/收尾语义逐条不变。
     """
-    state: dict[str, Any] = {"unsubscribe": None, "closed": False}
-
-    def _close() -> None:
-        if state["closed"]:
-            return
-        state["closed"] = True
-        unsub = state.get("unsubscribe")
-        if callable(unsub):
-            try:
-                unsub()
-            except Exception:  # noqa: BLE001
-                logger.debug("bridge unsubscribe failed", exc_info=True)
-
-    def _update_attempt(data: dict, status: str, *, summary: str | None = None,
-                        error: str = "") -> None:
-        attempt_id = data.get("attempt_id")
-        if not isinstance(attempt_id, str) or not attempt_id:
-            return
-        try:
-            # C2：attempt 状态机 + 持久化归 kernel 公开面（缺失 → None）
-            attempt = deps.update_attempt_status(
-                session_id, attempt_id, status, summary=summary, error=error,
-            )
-            if attempt is None:
-                logger.warning("Gateway event references missing Attempt %s", attempt_id)
-                return
-            lifecycle_event = {
-                "running": (ChatEvent.ATTEMPT_STARTED, {
-                    "attempt_id": attempt_id,
-                    "message_id": str(attempt.message_id or ""),
-                }),
-                "completed": (ChatEvent.ATTEMPT_COMPLETED, {
-                    "attempt_id": attempt_id, "status": "completed",
-                    "summary": summary or "",
-                }),
-                "cancelled": (ChatEvent.ATTEMPT_FAILED, {
-                    "attempt_id": attempt_id, "status": "cancelled",
-                }),
-                "failed": (ChatEvent.ATTEMPT_FAILED, {
-                    "attempt_id": attempt_id, "status": "error",
-                    "error": error or "Gateway run failed",
-                }),
-            }[status]
-            deps.emit(session_id, lifecycle_event[0], lifecycle_event[1])
-        except Exception:  # noqa: BLE001
-            logger.debug("bridge attempt update failed", exc_info=True)
-
-    def _bridge_body(kind: str, data: dict) -> None:
-        if kind == "work.summarized":
-            error = "queued request summarized before execution"
-            _update_attempt(data, "failed", error=error)
-            mid = str(data.get("assistant_message_id") or (seed_user or {}).get("message_id") or "")
-            deps.publish_sse("error", {"message_id": mid, "error": error}, session_id)
-            deps.publish_sse("agent_done", {"message_id": mid, "status": "error"}, session_id)
-            return
-        if kind == "run.started":
-            _update_attempt(data, "running")
-        elif kind == "run.answer":
-            _update_attempt(data, "completed", summary=str(data.get("content") or ""))
-        elif kind == "run.failed":
-            _update_attempt(data, "failed", error=str(data.get("error") or ""))
-        elif kind == "run.cancelled":
-            _update_attempt(data, "cancelled")
-        elif kind == "run.fenced":
-            _update_attempt(data, "failed", error=str(data.get("reason") or ""))
-
-        if kind == "run.started" and not assistant_mid_holder.get("id"):
-            mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
-            if mid:
-                assistant_mid_holder["id"] = mid
-                if seed_user is not None:
-                    try:
-                        deps.publish_sse("message_received", {
-                            **seed_user, "assistant_message_id": mid, "status": "processing",
-                        }, session_id)
-                    except Exception:  # noqa: BLE001
-                        logger.debug("assistant seed push failed", exc_info=True)
-
-        # receipt 路径（persist=True）：桥负责各等待方的终态 SSE 通知。
-        # assistant_message 落库已收归单例观察器（run.answer 触发），桥不 emit。
-        if persist:
-            if kind == "run.answer":
-                mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
-                assistant_mid_holder["id"] = mid
-                deps.publish_sse("agent_done", {
-                    "message_id": mid, "status": "completed",
-                }, session_id)
-                return
-            if kind in ("run.failed", "run.fenced", "run.cancelled") or (
-                kind == "run.settled" and (data.get("fenced") or data.get("cancelled"))
-            ):
-                mid = str(data.get("assistant_message_id") or data.get("run_id") or "")
-                reason = str(data.get("error") or data.get("reason") or "")
-                cancelled = kind == "run.cancelled" or data.get("cancelled")
-                if not cancelled:
-                    deps.publish_sse("error", {"message_id": mid, "error": reason}, session_id)
-                deps.publish_sse("agent_done", {
-                    "message_id": mid,
-                    "status": "cancelled" if cancelled else "error",
-                }, session_id)
-                return
+    ctx = _BridgeCtx(
+        deps=deps,
+        session_id=session_id,
+        assistant_mid_holder=assistant_mid_holder,
+        event_correlation_id=event_correlation_id,
+        terminal_observer=terminal_observer,
+        seed_user=seed_user,
+        persist=persist,
+        state={"unsubscribe": None, "closed": False},
+    )
 
     def bridge(kind: str, data: dict) -> None:
-        if kind == "steer.applied" and event_correlation_id in data.get("applied_event_correlations", ()):
-            state["followed_correlation_id"] = data["event_correlation_id"]
-            _bridge_body("run.started", data)
-            return
-        correlation = data.get("event_correlation_id")
-        followed = state.get("followed_correlation_id")
-        if correlation != event_correlation_id and (not followed or correlation != followed):
-            return
-        try:
-            if terminal_observer is not None:
-                terminal_observer(kind, data)
-            _bridge_body(kind, data)
-        finally:
-            if kind == "work.summarized":
-                _close()
-            elif terminal_observer is None and kind in (
-                "run.answer", "run.failed", "run.cancelled", "run.fenced",
-            ):
-                _close()
-            elif kind == "run.settled" and (
-                terminal_observer is not None or data.get("fenced") or not data.get("ok", True)
-            ):
-                _close()
-
-        out_kind = translate_engine_event(kind)
-        if out_kind is None:
-            return
-        payload = dict(data)
-        payload.pop("event_correlation_id", None)
-        mid = assistant_mid_holder.get("id")
-        if mid:
-            payload.setdefault("message_id", mid)
-        try:
-            deps.publish_sse(out_kind, payload, session_id)
-        except Exception:  # noqa: BLE001
-            logger.debug("sse bridge push failed: %s", out_kind, exc_info=True)
+        _bridge_dispatch(ctx, kind, data)
 
     adder = getattr(gw, "add_sink", None)
     if callable(adder):
-        state["unsubscribe"] = adder(bridge)
+        ctx.state["unsubscribe"] = adder(bridge)
     else:
         gw.install_sink(bridge)
-    return _close
+    return lambda: _bridge_close(ctx)
 
 
 # ── 内部 seam 3：历史预检（先验证，再创建 Attempt）──────────────────
@@ -498,6 +573,62 @@ def precheck_history(inp: SendTurnInput, deps: HistoryDeps) -> list[dict]:
     return _precheck_history(inp, deps)
 
 
+def _observe_turn(outcome: dict[str, Any], completion: threading.Event,
+                  kind: str, data: dict) -> None:
+    """引擎事件 → turn 终态观察（send_turn 的 terminal_observer）。
+
+    O1-d：从 send_turn 内闭包提取为模块级 helper；写入的 outcome 键、
+    completion.set() 时机与原闭包逐字一致。
+    """
+    if kind in ("run.answer", "run.failed", "run.cancelled", "run.fenced"):
+        outcome["terminal"] = (kind, data)
+    elif kind == "work.summarized":
+        outcome["terminal"] = (kind, data)
+        outcome["settled"] = {"ok": False}
+        completion.set()
+    elif kind == "run.settled":
+        outcome["settled"] = data
+        completion.set()
+
+
+def _finalize_turn(inp: SendTurnInput, deps: SendTurnDeps, outcome: dict[str, Any],
+                   user_mid: str) -> SendTurnResult:
+    """终态折叠 → 结果或错误（同步 / wait 路径的收尾）。
+
+    O1-d：从 send_turn 提取为模块级 helper；抛出的异常类型、SSE 推送的
+    内容与顺序、返回字段与原实现逐字一致。
+    """
+    terminal = outcome.get("terminal")
+    settled = outcome.get("settled", {})
+    if terminal is None:
+        raise MissingRunTerminal({"error": "missing_run_terminal"})
+    terminal_kind, terminal_data = terminal
+    if terminal_kind == "work.summarized":
+        error = "queued request summarized before execution"
+        mid = inp.assistant_message_id or user_mid
+        deps.publish_sse("error", {"message_id": mid, "error": error}, inp.session_id)
+        deps.publish_sse("agent_done", {"message_id": mid, "status": "error"}, inp.session_id)
+        raise RequestSummarized({"error": "request_summarized", "reason": error})
+    run_id = str(terminal_data.get("run_id") or "")
+    if not run_id:
+        raise MissingRunId({"error": "missing_run_id"})
+    if not settled.get("ok") or terminal_kind != "run.answer":
+        error = str(terminal_data.get("error") or terminal_data.get("reason") or "")
+        deps.publish_sse("error", {"message_id": run_id, "error": error}, inp.session_id)
+        deps.publish_sse("agent_done", {"message_id": run_id, "status": "error"}, inp.session_id)
+        raise RunFailed({"error": "run_failed", "reason": error})
+    answer = str(terminal_data.get("content") or "")
+
+    assistant_mid = run_id
+    deps.publish_sse(
+        "agent_done", {"message_id": assistant_mid, "status": "completed"}, inp.session_id,
+    )
+    return SendTurnResult(
+        accepted=True, message_id=assistant_mid, attempt_id=run_id,
+        reply=answer, status="completed",
+    )
+
+
 async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
     """执行一次 chat send（receipt 或 completed）。
 
@@ -529,15 +660,7 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
     outcome: dict[str, Any] = {}
 
     def observe_turn(kind: str, data: dict) -> None:
-        if kind in ("run.answer", "run.failed", "run.cancelled", "run.fenced"):
-            outcome["terminal"] = (kind, data)
-        elif kind == "work.summarized":
-            outcome["terminal"] = (kind, data)
-            outcome["settled"] = {"ok": False}
-            completion.set()
-        elif kind == "run.settled":
-            outcome["settled"] = data
-            completion.set()
+        _observe_turn(outcome, completion, kind, data)
 
     _unsub = _event_bridge(
         gw, deps=deps, session_id=inp.session_id,
@@ -627,32 +750,4 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
     finally:
         _unsub()
 
-    terminal = outcome.get("terminal")
-    settled = outcome.get("settled", {})
-    if terminal is None:
-        raise MissingRunTerminal({"error": "missing_run_terminal"})
-    terminal_kind, terminal_data = terminal
-    if terminal_kind == "work.summarized":
-        error = "queued request summarized before execution"
-        mid = inp.assistant_message_id or user_mid
-        deps.publish_sse("error", {"message_id": mid, "error": error}, inp.session_id)
-        deps.publish_sse("agent_done", {"message_id": mid, "status": "error"}, inp.session_id)
-        raise RequestSummarized({"error": "request_summarized", "reason": error})
-    run_id = str(terminal_data.get("run_id") or "")
-    if not run_id:
-        raise MissingRunId({"error": "missing_run_id"})
-    if not settled.get("ok") or terminal_kind != "run.answer":
-        error = str(terminal_data.get("error") or terminal_data.get("reason") or "")
-        deps.publish_sse("error", {"message_id": run_id, "error": error}, inp.session_id)
-        deps.publish_sse("agent_done", {"message_id": run_id, "status": "error"}, inp.session_id)
-        raise RunFailed({"error": "run_failed", "reason": error})
-    answer = str(terminal_data.get("content") or "")
-
-    assistant_mid = run_id
-    deps.publish_sse(
-        "agent_done", {"message_id": assistant_mid, "status": "completed"}, inp.session_id,
-    )
-    return SendTurnResult(
-        accepted=True, message_id=assistant_mid, attempt_id=run_id,
-        reply=answer, status="completed",
-    )
+    return _finalize_turn(inp, deps, outcome, user_mid)
