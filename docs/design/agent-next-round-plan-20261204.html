@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>下一轮怎么走 · AgentNodes 规划流程图（2026-12-04）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --line-soft:#f0ece2;
+  --ink:#14171e; --ink-2:#3a4256; --muted:#7c7a72;
+  --primary:#2f6f5e; --primary-soft:rgba(47,111,94,.09);
+  --warm:#c97b3f; --warm-soft:rgba(201,123,63,.11);
+  --rose:#b06367; --rose-soft:rgba(176,99,103,.10);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:'Outfit','PingFang SC','Microsoft YaHei',sans-serif;
+  font-size:14.5px; line-height:1.62; -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background:
+    radial-gradient(420px 300px at 8% -4%, rgba(47,111,94,.07), transparent 70%),
+    radial-gradient(380px 280px at 96% 2%, rgba(201,123,63,.06), transparent 70%);
+}
+.wrap{position:relative;z-index:1;max-width:1040px;margin:0 auto;padding:48px 24px 72px}
+h1,h2{font-family:'DM Serif Display',serif;font-weight:400;letter-spacing:-.005em}
+h1{font-size:32px;line-height:1.22;margin-bottom:10px}
+h2{font-size:23px;margin-bottom:6px}
+.serif-sub{color:var(--muted);font-size:14px;margin-bottom:22px}
+section{margin-top:46px}
+.h2-head{display:flex;align-items:center;gap:9px;margin-bottom:16px}
+.h2-head svg{width:19px;height:19px;color:var(--primary);flex:none}
+.lede{color:var(--ink-2);max-width:74ch;margin-bottom:4px}
+.dim{color:var(--muted);font-size:13px}
+.rule{height:1px;background:var(--line);border:0;margin:14px 0}
+
+/* ── hero ── */
+.hero{
+  background:var(--card);border:1px solid var(--line);border-radius:18px;
+  padding:26px 28px;box-shadow:0 4px 16px -2px rgba(0,0,0,.06);
+}
+.hero .tag{
+  display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--primary);
+  background:var(--primary-soft);border-radius:999px;padding:3px 11px;margin-bottom:13px;font-weight:500;
+}
+.hero p{color:var(--ink-2);max-width:80ch}
+
+/* ── stats ── */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:15px 17px}
+.stat .n{font-family:'DM Serif Display',serif;font-size:27px;line-height:1;color:var(--ink)}
+.stat .n small{font-size:14px;color:var(--muted);font-family:'Outfit',sans-serif;margin-left:3px}
+.stat .k{color:var(--muted);font-size:12.5px;margin-top:6px}
+
+/* ── plan family status ── */
+.stack{display:flex;height:26px;border-radius:9px;overflow:hidden;border:1px solid var(--line);margin:6px 0 16px}
+.stack div{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff}
+.sg-done{background:#2f6f5e}.sg-wip{background:#c97b3f}.sg-mix{background:#8a8f7a}.sg-draft{background:#b06367}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12.5px;color:var(--muted);margin-bottom:18px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:1px}
+.fams{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.fam{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:13px 15px}
+.fam .top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:5px}
+.fam .nm{font-weight:600;font-size:14px}
+.chip{font-size:11.5px;padding:2px 9px;border-radius:999px;white-space:nowrap;font-weight:500}
+.c-done{background:var(--primary-soft);color:var(--primary)}
+.c-wip{background:var(--warm-soft);color:#9c5c27}
+.c-mix{background:#eeece4;color:#6d6a60}
+.c-draft{background:var(--rose-soft);color:var(--rose)}
+.fam .gap{color:var(--ink-2);font-size:12.8px;line-height:1.5}
+.fam code{font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--muted)}
+
+/* ── flow ── */
+.flow{position:relative;margin-top:6px}
+.step{
+  display:grid;grid-template-columns:44px 1fr;gap:16px;
+  position:relative;padding-bottom:20px;
+}
+.step:last-child{padding-bottom:0}
+.step::before{
+  content:"";position:absolute;left:21px;top:40px;bottom:2px;width:2px;background:var(--line);
+}
+.step:last-child::before{display:none}
+.step .num{
+  width:44px;height:44px;border-radius:12px;background:var(--card);border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;
+  font-size:14px;font-weight:500;color:var(--muted);z-index:1;
+}
+.step.gate .num{background:var(--primary);border-color:var(--primary);color:#fff}
+.step.gate .body{background:var(--primary-soft);border-color:rgba(47,111,94,.28)}
+.step.work .num{background:var(--warm-soft);border-color:rgba(201,123,63,.35);color:#9c5c27}
+.step .body{
+  background:var(--card);border:1px solid var(--line);border-radius:13px;padding:14px 17px;
+}
+.step .body h3{font-size:15px;font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.step .body p{color:var(--ink-2);font-size:13.4px}
+.tagline{
+  font-size:11.5px;padding:1.5px 8px;border-radius:5px;font-weight:500;
+  background:#eeece4;color:#6d6a60;
+}
+.tagline.del{background:var(--rose-soft);color:var(--rose)}
+.tagline.gate{background:var(--primary-soft);color:var(--primary)}
+.tagline.plan{background:var(--warm-soft);color:#9c5c27}
+
+/* ── three lanes ── */
+.lanes{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;margin-top:6px}
+.lane{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.lane h3{font-size:15.5px;font-weight:600;margin-bottom:3px;display:flex;align-items:center;gap:8px}
+.lane h3 svg{width:17px;height:17px;color:var(--primary)}
+.lane .sub{color:var(--muted);font-size:12.5px;margin-bottom:11px}
+.item{border-top:1px solid var(--line-soft);padding:10px 0 9px;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start}
+.item:first-of-type{border-top:0}
+.item .t{font-size:13.6px;font-weight:500}
+.item .t .mono{font-family:'JetBrains Mono',monospace;font-size:12.4px;font-weight:400;color:var(--ink-2)}
+.item .d{color:var(--muted);font-size:12.3px;margin-top:2px}
+.item .sz{font-family:'JetBrains Mono',monospace;font-size:12.6px;color:var(--warm);white-space:nowrap}
+.item .ok{font-family:'JetBrains Mono',monospace;font-size:12.6px;color:var(--primary);white-space:nowrap}
+.item .no{font-family:'JetBrains Mono',monospace;font-size:12.6px;color:var(--rose);white-space:nowrap}
+.side{display:flex;flex-direction:column;gap:14px}
+.note{
+  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:15px 17px;
+}
+.note .t{font-size:14px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+.note .t svg{width:16px;height:16px;color:var(--warm)}
+.note p{color:var(--ink-2);font-size:13.1px}
+.note code{font-family:'JetBrains Mono',monospace;font-size:12px;background:#f2efe7;padding:1px 5px;border-radius:4px}
+
+/* ── analysis list ── */
+.need{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:6px}
+.nd{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:14px 16px}
+.nd .h{font-size:14px;font-weight:600;margin-bottom:5px}
+.nd p{color:var(--ink-2);font-size:13px}
+.nd .kind{font-size:11.5px;margin-top:8px;display:inline-block;padding:2px 8px;border-radius:5px}
+.k-ev{background:var(--warm-soft);color:#9c5c27}
+.k-dec{background:var(--rose-soft);color:var(--rose)}
+
+footer{margin-top:52px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+footer code{font-family:'JetBrains Mono',monospace;font-size:11.8px}
+
+@media (max-width:860px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .fams,.need{grid-template-columns:1fr}
+  .lanes{grid-template-columns:1fr}
+  h1{font-size:27px}
+}
+@media (max-width:520px){
+  .wrap{padding:32px 16px 56px}
+  .stats{grid-template-columns:1fr 1fr}
+  .step{grid-template-columns:36px 1fr;gap:12px}
+  .step .num{width:36px;height:36px;font-size:13px;border-radius:10px}
+  .step::before{left:17px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <span class="tag">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    阶段 3 批 2 收官 · 全项目梳理与下一轮规划
+  </span>
+  <h1>下一轮怎么走</h1>
+  <p class="lede">
+    四个阶段的「做」已经做完了。剩下的全是三类东西：<strong>缺证据的收尾</strong>、
+    <strong>卡在裁决上的</strong>、<strong>完全没开始的</strong>。
+    这张图把「旧计划 × 现状」压成一张对照，并把下一轮拆成
+    <strong>1 个裁决关口 + 6 个施工步骤</strong>。
+  </p>
+  <div class="stats">
+    <div class="stat"><div class="n">10<small>族</small></div><div class="k">旧计划族对照</div></div>
+    <div class="stat"><div class="n">4<small>收官</small></div><div class="k">阶段 1·2 / 覆盖率两轮 / m2·m3 / 套件分析</div></div>
+    <div class="stat"><div class="n">6<small>项</small></div><div class="k">需进一步分析</div></div>
+    <div class="stat"><div class="n">7<small>步</small></div><div class="k">下一轮执行顺序</div></div>
+  </div>
+</header>
+
+<section>
+  <div class="h2-head">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+    <h2>旧计划族 × 现状</h2>
+  </div>
+  <p class="lede">按 <code style="font-family:'JetBrains Mono',monospace;font-size:12.5px">docs/INDEX.md</code> 的计划族归类，不按文档逐个读。「状态」只写有提交或执行记录可复核的结论。</p>
+
+  <div class="stack" role="img" aria-label="计划族状态分布：收官 4、在途 3、混合 1、未跟踪在制 2">
+    <div class="sg-done" style="width:40%">收官 4</div>
+    <div class="sg-wip" style="width:30%">在途 3</div>
+    <div class="sg-mix" style="width:10%">混合 1</div>
+    <div class="sg-draft" style="width:20%">未跟踪 2</div>
+  </div>
+  <div class="legend">
+    <span><i class="sg-done"></i>收官＝有执行记录且退出条件已满足</span>
+    <span><i class="sg-wip"></i>在途＝部分落地，剩项卡在裁决或独立批次</span>
+    <span><i class="sg-mix"></i>混合＝批次间状态不一</span>
+    <span><i class="sg-draft"></i>未跟踪＝在制品，未进索引未提交</span>
+  </div>
+
+  <div class="fams">
+    <div class="fam">
+      <div class="top"><span class="nm">六阶段路线图</span><span class="chip c-wip">在途</span></div>
+      <div class="gap">阶段 1·2 收官 · 阶段 3 在途 · <strong>阶段 4/5/6 未启动</strong>：退出条件可判定，但没有现状基线。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">阶段 2 执行计划</span><span class="chip c-done">收官</span></div>
+      <div class="gap">批 0–4 全部提交（S6 退役 legacy 于 <code>ea0a41c7</code> 同日执行）。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">阶段 3 工具面</span><span class="chip c-wip">在途</span></div>
+      <div class="gap">批 0·1 与 1′-0（eval 契约门）已落地；批 1′主体 / 2′ / 3′ <strong>全被 4 项待裁决卡住</strong>。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">减法路线图 v2</span><span class="chip c-mix">混合</span></div>
+      <div class="gap">批次 1–3 收官 · 4/5/6 结构上完成但<strong>落地证据未定位</strong> · 7 <strong>未做</strong>（<code>templates/</code> 37 文件）· 8·9 完成。文档基线过期：16,284 行/75 文件 → 现 11,860/51。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">覆盖率两轮</span><span class="chip c-done">收官</span></div>
+      <div class="gap">第一轮 7 批 + 第二轮 8 批全部执行；四档 A 92.9 / B 87.1 / C 91.9 / H 86.1。B·H 未达 90%（已知缺口，非回归）。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">代码质量审计</span><span class="chip c-wip">在途</span></div>
+      <div class="gap">P1-1·P1-5·P1-4·P2 已执行；<strong>297 行 DEPRECATED 生产代码未删</strong>（测试锚已迁完，只差确认）· P1-2 shell 防御未做 · 参数对象化未做。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">测试套件分析</span><span class="chip c-done">收官</span></div>
+      <div class="gap">画像 + 三轴归类 + 4 处热点修复（−35.2s）+ 分片成本模型重建（599/599 全覆盖）。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">m2 / m3 能力清单</span><span class="chip c-done">收官</span></div>
+      <div class="gap">m2 四批 + m3 四批已收官；m3-d（图片输入 D3）待验收。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">frontend 族</span><span class="chip c-draft">未跟踪</span></div>
+      <div class="gap">多份提案在制品，3 份未跟踪文档未进索引、未提交。</div>
+    </div>
+    <div class="fam">
+      <div class="top"><span class="nm">能力补齐计划</span><span class="chip c-draft">未跟踪</span></div>
+      <div class="gap">11-28 / 11-29 两版并存（后者为复审版）；与阶段 3 的 <code>toolset</code> 接线有交叉。</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="h2-head">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+    <h2>下一轮执行流程</h2>
+  </div>
+  <p class="lede">
+    第 0 步是<strong>关口</strong>：三项裁决不落地，后面 6 步全部停摆（不是保守——是依赖关系）。
+    施工步骤排到并行会话的在制文件落地之后。
+  </p>
+
+  <div class="flow">
+    <div class="step gate">
+      <div class="num">0</div>
+      <div class="body">
+        <h3>裁决三件事 <span class="tagline gate">关口 · 不做则全停</span></h3>
+        <p>① 阶段 3 的 4 项待裁决（命名空间对齐 · 11 条引用不存在工具的任务 · <code>role_factory</code> 4 角色 · 生产接线入口）<br>
+        ② D1 的 297 行删除确认　③ 减法批次 4/5/6 的落地证据补齐 + 基线刷新</p>
+      </div>
+    </div>
+
+    <div class="step work">
+      <div class="num">1</div>
+      <div class="body">
+        <h3>D1 · 删 <code style="font-family:'JetBrains Mono',monospace;font-size:13px">chat.py</code> 三处 DEPRECATED <span class="tagline del">删除 · ≈301 行</span></h3>
+        <p>测试锚已迁到 <code style="font-family:'JetBrains Mono',monospace;font-size:12.5px">apps/chat/send_turn.py</code>（16 处）⇒ 只差删除动作。单独 commit → 全量 + 门禁 + 架构图同步。</p>
+      </div>
+    </div>
+
+    <div class="step work">
+      <div class="num">2</div>
+      <div class="body">
+        <h3>D2 · 删 <code style="font-family:'JetBrains Mono',monospace;font-size:13px">orchestrate_guard.py</code> 兼容壳 <span class="tagline del">删除 · 30 行</span></h3>
+        <p>实现已下沉 <code style="font-family:'JetBrains Mono',monospace;font-size:12.5px">kernel/agent/guards/text_guard.py</code>；7 个零入边模块里<strong>唯一</strong>经核验的真候选。</p>
+      </div>
+    </div>
+
+    <div class="step work">
+      <div class="num">3</div>
+      <div class="body">
+        <h3>O1 · 拆剩余圈复杂度 <span class="tagline plan">优化 · C901 14 → 0</span></h3>
+        <p>头号目标（<code style="font-family:'JetBrains Mono',monospace;font-size:12.5px">_install_chat_event_bridge</code> 43）正是 D1 删掉的 252 行 ⇒ 先删自然降 2 处，不必手改。</p>
+      </div>
+    </div>
+
+    <div class="step work">
+      <div class="num">4</div>
+      <div class="body">
+        <h3>阶段 4 · 现状盘点 → 批次表 <span class="tagline plan">新规划 · 不是施工</span></h3>
+        <p>按阶段 4 的三条退出条件逐条量当前达成度，产出与阶段 3 同形的「基线 → 批次」。这是<strong>规划</strong>，不是实现。</p>
+      </div>
+    </div>
+
+    <div class="step work">
+      <div class="num">5</div>
+      <div class="body">
+        <h3>参数共现分析 <span class="tagline plan">分析</span></h3>
+        <p>12 个 ≥10 参数函数里，哪些参数总是一起传？——审计要求的第一步，从未做过；做完才谈得上参数对象化。</p>
+      </div>
+    </div>
+
+    <div class="step work">
+      <div class="num">6</div>
+      <div class="body">
+        <h3>shell 绕过测试集 <span class="tagline plan">补证据</span></h3>
+        <p>5 类绕过形态已列出，但缺 R-019 式的「注入违规 → 门禁红」测试集 ⇒ 先让它们红，再改实现。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="h2-head">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M7 12h10M10 18h4"/></svg>
+    <h2>三条工作线</h2>
+  </div>
+
+  <div class="lanes">
+    <div class="lane">
+      <h3>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+        删除线
+      </h3>
+      <div class="sub">每条都经人工核验 —— 没有未经验证的建议</div>
+
+      <div class="item">
+        <div>
+          <div class="t"><span class="mono">chat.py</span> 三处 DEPRECATED 区块</div>
+          <div class="d">锚已迁完，只差确认。⚠️ 其中 <span class="mono">_send_via_gateway</span> 仍被调用 ⇒ 不可删</div>
+        </div>
+        <div class="sz">≈301 行</div>
+      </div>
+
+      <div class="item">
+        <div>
+          <div class="t"><span class="mono">kernel/workflow/orchestrate_guard.py</span></div>
+          <div class="d">纯兼容壳，实现已下沉。7 个零入边模块里唯一经核验的真候选</div>
+        </div>
+        <div class="sz">30 行</div>
+      </div>
+
+      <div class="item">
+        <div>
+          <div class="t">仓根 <span class="mono">templates/</span></div>
+          <div class="d">减法批次 7 未做（<span class="mono">.skills</span> 26 + templates 5 + workflows 4）</div>
+        </div>
+        <div class="sz">37 文件</div>
+      </div>
+
+      <div class="item">
+        <div>
+          <div class="t">量化工具实现（<span class="mono">PENDING_TOOLS</span>）</div>
+          <div class="d">当前不在注册面内；恢复锚 <span class="mono">9e2432de^</span>；与阶段 3 裁决绑定</div>
+        </div>
+        <div class="sz">3,091 行</div>
+      </div>
+
+      <div class="item">
+        <div>
+          <div class="t" style="color:var(--muted)">其余 6 个「零入边」模块</div>
+          <div class="d">CI 入口 · spawn worker · 动态 import · 字符串注册 ⇒ <strong>都活着</strong>，不动</div>
+        </div>
+        <div class="ok">已证活</div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="lane">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M18 15l3 3-3 3"/></svg>
+          复用线
+        </h3>
+        <div class="sub">线索 ≠ 结论</div>
+        <div class="item">
+          <div>
+            <div class="t">跨文件重复块</div>
+            <div class="d">唯一复核过的（deepseek ↔ siliconflow）<strong>已被反证</strong>：已配置驱动，抽基类会重演「抽象空转」⇒ 须先语义聚类 + 人工判定</div>
+          </div>
+          <div class="sz">323 组 · 仅线索</div>
+        </div>
+        <div class="item">
+          <div>
+            <div class="t">参数对象化</div>
+            <div class="d">只覆盖了 <span class="mono">AgentLoop</span>；前置是共现分析（从未做）</div>
+          </div>
+          <div class="sz">12 个函数</div>
+        </div>
+        <div class="item">
+          <div>
+            <div class="t" style="color:var(--muted)">单轮 LLMConfig 重复加载</div>
+            <div class="d">并行会话 P1-5 已收敛到 1 次/轮</div>
+          </div>
+          <div class="ok">已收口</div>
+        </div>
+      </div>
+
+      <div class="lane">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="4"/></svg>
+          优化线
+        </h3>
+        <div class="sub">门禁已接，只拦增长</div>
+        <div class="item">
+          <div>
+            <div class="t">圈复杂度 C901</div>
+            <div class="d">锚 14 只拦增长；头号目标随 D1 删除自然消失</div>
+          </div>
+          <div class="sz">14 → 0</div>
+        </div>
+        <div class="item">
+          <div>
+            <div class="t">大文件</div>
+            <div class="d"><span class="mono">session/service.py</span> 1,980 · <span class="mono">apps/goal/store.py</span> 1,809 · <span class="mono">loop/core.py</span> 1,745</div>
+          </div>
+          <div class="no">未量化</div>
+        </div>
+        <div class="item">
+          <div>
+            <div class="t">每用例固定开销</div>
+            <div class="d">11 个 autouse fixture；本仓已知的顺序敏感性来源 ⇒ 先量再动</div>
+          </div>
+          <div class="no">未量化</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="h2-head">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+    <h2>需进一步分析清单</h2>
+  </div>
+  <p class="lede">区分两类：<strong style="color:#9c5c27">缺证据</strong>（量一遍就有）与 <strong style="color:var(--rose)">缺决定</strong>（要人拍板）。</p>
+
+  <div class="need">
+    <div class="nd">
+      <div class="h">阶段 4 / 5 / 6 无基线</div>
+      <p>退出条件可判定，但没做过「现状盘点 → 差距 → 批次」这一步。</p>
+      <span class="kind k-ev">缺证据</span>
+    </div>
+    <div class="nd">
+      <div class="h">参数共现分析未做</div>
+      <p>全仓 ≥10 参数函数 12 个（<span style="font-family:'JetBrains Mono',monospace;font-size:12px">session_controller</span> 23 · <span style="font-family:'JetBrains Mono',monospace;font-size:12px">chat_loop</span> 20 · <span style="font-family:'JetBrains Mono',monospace;font-size:12px">gateway</span> 19 …），审计要求的第一步从未做过。</p>
+      <span class="kind k-ev">缺证据</span>
+    </div>
+    <div class="nd">
+      <div class="h">shell 绕过测试集未建</div>
+      <p>5 类绕过形态已列出（<span style="font-family:'JetBrains Mono',monospace;font-size:12px">sudo</span> 双空格 · <span style="font-family:'JetBrains Mono',monospace;font-size:12px">env sudo</span> · <span style="font-family:'JetBrains Mono',monospace;font-size:12px">bash -c</span> · <span style="font-family:'JetBrains Mono',monospace;font-size:12px">$(printf)</span> · <span style="font-family:'JetBrains Mono',monospace;font-size:12px">python -c rmtree</span>），缺 R-019 式的「注入即红」测试集。</p>
+      <span class="kind k-ev">缺证据</span>
+    </div>
+    <div class="nd">
+      <div class="h">工具面绝对基线随环境漂移</div>
+      <p><span style="font-family:'JetBrains Mono',monospace;font-size:12px">pymupdf</span> 未声明 + <span style="font-family:'JetBrains Mono',monospace;font-size:12px">fitz</span> 别名已废弃 ⇒ 干净环境 20 个工具（本地实测差集恰为 <span style="font-family:'JetBrains Mono',monospace;font-size:12px">read_document</span>，占 90 tokens）。比例仍成立，绝对值不成立。</p>
+      <span class="kind k-dec">缺决定</span>
+    </div>
+    <div class="nd">
+      <div class="h">阶段 3 的 4 项待裁决</div>
+      <p>命名空间对齐 · 11 条引用不存在工具的任务怎么办 · <span style="font-family:'JetBrains Mono',monospace;font-size:12px">role_factory</span> 4 角色是否补齐 · 生产接线挂哪个入口。<strong>不裁决则批 1′/2′/3′ 都不能开工。</strong></p>
+      <span class="kind k-dec">缺决定</span>
+    </div>
+    <div class="nd">
+      <div class="h">减法批次 4/5/6 落地证据</div>
+      <p>结构上已完成（<span style="font-family:'JetBrains Mono',monospace;font-size:12px">apps/</span> 已无对应目录），但提交级证据没定位到；且路线图 §0 基线已过期。</p>
+      <span class="kind k-ev">缺证据</span>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="h2-head">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>
+    <h2>并行窗口与现状数字</h2>
+  </div>
+
+  <div class="note" style="margin-bottom:12px">
+    <div class="t">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/></svg>
+      本轮零 src 改动
+    </div>
+    <p>并行会话在制 <code>kernel/agent/loop/core.py</code> · <code>kernel/session/service.py</code> · <code>kernel/session/state/event_store.py</code> · <code>apps/goal/completion_strategy.py</code> · <code>evals/*</code> 与 6 个测试文件 ⇒ 规划里的<strong>所有施工步骤都排在其后</strong>。</p>
+  </div>
+
+  <div class="stats" style="grid-template-columns:repeat(2,1fr)">
+    <div class="stat"><div class="n">101,391<small>行</small></div><div class="k">src 总行（工作区口径 · 门禁层归属）<br>HEAD 101,284 行 · L1 22,906 / L2 11,860 / L3 54,270 / L4 12,355</div></div>
+    <div class="stat"><div class="n">9,179<small>用例</small></div><div class="k">599 个测试文件 · 串行 460.4s · 本地 -n 12 约 120s<br>全量 8,992 passed + 185 skipped + 2 xfailed</div></div>
+  </div>
+</section>
+
+<footer>
+  全部数字为本机实测（Windows / Python 3.13 / 12 核 / <code>refactor/session-lifecycle-kernel</code>），口径与门禁一致。<br>
+  规划正文：<code>docs/design/agent-next-round-plan-20261204.md</code>　·　本文只规划，不施工。
+</footer>
+
+</div>
+</body>
+</html>
