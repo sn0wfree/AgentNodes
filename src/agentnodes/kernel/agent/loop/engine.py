@@ -4,8 +4,8 @@
 
     PRECHECK → [REASON → DECIDE① → ACT → DECIDE② → OBSERVE] → FINALIZE
 
-与 ``AgentLoop._run_loop_core`` 的关系：**影子引擎**。默认路径
-（legacy）不经过本模块任何一行；``engine="skeleton"`` 或
+与 ``AgentLoop`` 的关系：**唯一执行引擎**。legacy 循环体已于阶段 2
+批 3 退役（``_run_loop_core`` 删除），本模块是唯一实现；``engine="skeleton"`` 或
 ``AGENTNODES_SKELETON=1`` 显式启用。等价性由
 ``tests/test_loop_engine_equivalence.py`` 的双引擎对照测试钉住。
 
@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from agentnodes.kernel.agent._core_types import StepResult
@@ -140,8 +140,8 @@ def _finalize_text_stop(
     state.stop_reason = reason or "final"
     result.stop_reason = state.stop_reason
     _apply_budget_finished(result, reason)
-    # Legacy 在文本终答前也发 after_iteration（_run_loop_core:1097）；
-    # 批次 13 S3-a 实测引擎缺这一次（legacy 3 次 vs skeleton 2 次）。
+    # 历史：legacy 在文本终答前也发 after_iteration（旧 _run_loop_core:1097）；
+    # 批次 13 S3-a 实测引擎缺这一次（legacy 3 次 vs skeleton 2 次）——已补齐。
     # （after_iteration 由调用方 fire——保持原顺序。）
     if hasattr(result, "answer"):
         result.answer = getattr(response, "content", "") or ""
@@ -181,25 +181,7 @@ class LoopEngineSpec:
     history: list[dict[str, Any]] | None = None
     max_iterations: int = 8
     session_id: str = ""
-    #: no-progress 用户批准续跑（批次 10 的 approved_continuation）
-    progress_approved: bool = False
     images: list[str] | None = None
-
-
-@dataclass
-class SkeletonState:
-    """引擎内部最小状态（**鸭子协议**——adapters 可换成 LoopContext）。
-
-    引擎只读写字段：``iteration / stop_reason / error / t0``。
-    ``messages`` / ``response`` 由 handlers 管理（引擎不触碰）。
-    """
-
-    iteration: int = 0
-    t0: float = 0.0
-    stop_reason: str | None = None
-    error: str | None = None
-    #: handlers 的自由挂载点（message 列表、response 等）
-    extra: dict[str, Any] = field(default_factory=dict)
 
 
 # ── 引擎 ─────────────────────────────────────────────────────────────
@@ -235,8 +217,10 @@ class LoopEngine:
         :param hooks: ``before_run/before_iteration/after_iteration/
             after_run/on_error``（duck-typed，全部可缺省）
         :param finalize: 终局处理 ``(state, result)``——metrics/git/trace
-        :param prepare: 运行准备，收 spec，返回 ``(state, result)``；
-            None = 引擎自建空 state + SimpleResult
+        :param prepare: 运行准备，收 spec，返回 ``(state, result)``。
+            **必须注入**——装配漏了 prepare 会**立刻失败**（见
+            :meth:`_prepare_state`）；旧的「引擎自建空 state + 空 result」
+            兜底分支已退役（阶段 2 · S9c）。
         :param on_iteration_start: 每轮开头动作（wrap-up nudge 等）
         :param event_source: 可选 ``() -> loop``——统一引擎 U3 的
             **双通道流式**：run_stream 开始时经它取 loop，把 loop 侧
@@ -604,14 +588,6 @@ class LoopEngine:
             "iterations": state.iteration,
         }
 
-    async def run_to_completion(self, spec: LoopEngineSpec) -> Any:
-        """drain run_stream，返回 prepare 提供的 result 对象。"""
-        self._last_result = None
-        async for event in self.run_stream(spec):
-            if event.get("type") == "error":
-                logger.debug("skeleton event: %s", event.get("message"))
-        return self._last_result
-
     # ── 内部 ─────────────────────────────────────────────────────────
 
     @staticmethod
@@ -624,19 +600,25 @@ class LoopEngine:
     def _prepare_state(
         self, spec: LoopEngineSpec
     ) -> tuple[Any, Any]:
-        if self._prepare is not None:
-            return self._prepare(spec)
-        return SkeletonState(), SimpleResult()
+        """运行准备：返回 ``(state, result)``。
+
+        **prepare 必须注入**（阶段 2 · S9c）：旧的兜底分支（没注入就由引擎
+        自建空 state + 空 result）**全仓无任何调用者**——生产唯一构造点
+        ``core.py:1248`` 恒注入 ``prepare=LoopPrepare(self)``，全部测试
+        构造点同样注入。
+
+        该兜底是「装配漏注入时静默返回空结果」，恰好**掩盖真正的装配 bug**；
+        现在改为**快速失败**。
+
+        **为什么仍留作可选关键字参数**：部分测试只测闸位
+        （``_run_gate_once``），从不驱动引擎循环——它们不需要 prepare。
+        """
+        if self._prepare is None:
+            raise RuntimeError(
+                "LoopEngine 需要 prepare：装配漏注入准备处理器"
+                "（引擎不再自建空 state/result 兜底）"
+            )
+        return self._prepare(spec)
 
 
-class SimpleResult:
-    """prepare 未注入时的最小 result（引擎自测用）。"""
-
-    def __init__(self) -> None:
-        self.final_content = ""
-        self.stop_reason: str | None = None
-        self.finished_reason: str | None = None
-        self.iterations = 0
-
-
-__all__ = ["LoopEngine", "SimpleResult", "LoopEngineSpec", "SkeletonState"]
+__all__ = ["LoopEngine", "LoopEngineSpec"]

@@ -173,8 +173,8 @@ class TodosInjector:
 class GoalContinuationInjector:
     """Injects continuation prompt when goal needs more work.
 
-    Replaces the hardcoded ``_check_goal_continuation()`` call in
-    ``_run_loop_core()``.
+    Replaces the hardcoded ``_check_goal_continuation()`` call that used
+    to live in the legacy loop (retired in stage 2 batch 3).
     """
 
     @property

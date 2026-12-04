@@ -6,7 +6,7 @@ Actually drives the finalization work + fires ``after_run``:
 - ``_run_claim_validation(result, messages)``
 - ``after_run`` hook (normal-end path)
 
-Note: the no-progress early-return path in ``_run_loop_core`` fires
+Note: the no-progress early-return path in the (now retired) legacy loop fired
 ``after_run`` itself (it returns before reaching FinalizationStep) —
 that call stays in the skeleton so the hook isn't lost.
 

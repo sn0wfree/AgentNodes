@@ -13,14 +13,18 @@
 3. **退出码语义**（与批 E-1 的 ``audit-legacy`` 一致）：
    0=干净 / 1=有残留 / 2=审计自身失败。
 
-**审计范围**：
+**审计范围**（**阶段 2 批 3 起：角色翻转**）：
 
-| 类别 | 判定 | 是否阻塞删除 |
+legacy 循环体已于阶段 2 批 3 退役（``_run_loop_core`` 删除）。本审计器随之从
+「**阻塞删除 legacy** 的证据」翻转为「**防止 legacy 复活**的看门狗」：
+判据从「legacy 符号是否存在」改成「**legacy 是否可达**」。
+
+| 类别 | 判定 | 是否阻塞 |
 |---|---|---|
-| legacy 引擎真调用（AST）| ``_run_loop_core(...)`` 的 Call 节点 | **是** |
-| legacy 引擎定义 | ``def _run_loop_core`` | **是**（删之前应移除）|
-| 引擎选择开关读取 | ``AGENTNODES_ENGINE`` / ``AGENTNODES_SKELETON`` 的读取 | **是** |
-| 测试显式依赖 legacy | ``engine="legacy"`` / ``engine='legacy'`` | **是**（遗产网等要一并处理）|
+| legacy 引擎真调用（AST）| ``_run_loop_core(...)`` 的 Call 节点 | **是**（复活）|
+| legacy 引擎定义 | ``def _run_loop_core`` | **是**（复活）|
+| 引擎选择开关读取 | ``AGENTNODES_ENGINE`` / ``AGENTNODES_SKELETON`` 的读取 | **否**——回退链**保留**，但 legacy 值只会被显式拒绝（``core._LEGACY_RETIRED_MSG``），没有可回退的目标 |
+| 测试显式依赖 legacy | ``engine="legacy"`` / ``engine='legacy'`` | **否**——现在只用于**断言它被拒绝** |
 | 注释 / 文档提及 | 文本命中但非代码 | 否（仅计数）|
 """
 from __future__ import annotations
@@ -319,6 +323,10 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
                             kind="test_legacy" if in_test else "call",
                             path=rel, line=kw.value.lineno,
                             text=_snippet(lines, kw.value.lineno),
+                            # 测试里的 engine="legacy" 现在只用于**断言它被拒绝**
+                            # （阶段 2 批 3 起 legacy 值显式报错）⇒ 不阻塞；
+                            # 非测试代码里的同名字面量仍算「活的 legacy 路径」→ 阻塞。
+                            blocking=not in_test,
                         ))
                     elif isinstance(kw.value, (ast.Name, ast.Call)):
                         # engine=<变量> —— **静态不可判定**（值来自
@@ -340,6 +348,11 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
                 result.findings.append(_Finding(
                     kind="env_read", path=rel, line=node.lineno,
                     text=_snippet(lines, node.lineno),
+                    # **不阻塞**（阶段 2 批 3 起）：回退链的开关读取点**保留**
+                    # ——但 legacy 值只会被显式拒绝（``core._LEGACY_RETIRED_MSG``），
+                    # 没有任何可回退的目标 ⇒ 不是「活的 legacy 路径」。
+                    # 阻塞判据交给 definition/call 两类（legacy 复活检测）。
+                    blocking=False,
                 ))
 
     # ── 文本层：引擎字面量 + 开关字符串 + 注释提及 ──
@@ -372,6 +385,8 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
                 result.findings.append(_Finding(
                     kind="test_legacy", path=rel, line=i,
                     text=_snippet(lines, i),
+                    # 同上：测试里的 engine="legacy" 只用于断言它被拒绝 → 不阻塞。
+                    blocking=False,
                 ))
             continue
         # engine=<变量>（真实代码行，静态不可判定）
@@ -399,7 +414,8 @@ def _scan_file(path: Path, root: Path, result: LegacyAuditResult) -> None:
                 result.findings.append(_Finding(
                     kind="mention" if is_comment else "env_read",
                     path=rel, line=i, text=_snippet(lines, i),
-                    blocking=not is_comment,
+                    # 回退链保留 ⇒ env_read 不再阻塞（见上）。
+                    blocking=False,
                 ))
                 break
         # legacy 引擎符号的注释/文档提及
@@ -512,9 +528,11 @@ def audit_legacy_engine_text(result: LegacyAuditResult | None = None) -> tuple[s
     )
     if result.blocking:
         lines.append(
-            "→ **尚不可删除 legacy**：先清掉上述阻塞项（调用 / 定义 / 开关 / 测试依赖）"
+            "→ **检测到 legacy 复活**：清掉上述阻塞项（legacy 引擎的定义 / 真调用）"
         )
     else:
-        lines.append("→ **legacy 已无残留依赖**，可以进入删除流程")
+        lines.append(
+            "→ **无 legacy 残留依赖**（legacy 已退役；回退链保留但只用于显式拒绝）"
+        )
 
     return "\n".join(lines), (1 if result.blocking else 0)

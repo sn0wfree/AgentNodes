@@ -10,7 +10,7 @@ as the legacy hard-coded pre-run block.
 从不走 strategy 槽位。现在 ``LoopPrepare`` 改为委托本 step：
 
 - 引擎路径：``LoopPrepare`` → ``strategy.pre_run.handle`` → ``_prepare_run``
-- legacy 路径：``_run_loop_core`` 内联 ``_prepare_run``（U6-2 随 legacy 删除）
+- 旧循环体路径：内联 ``_prepare_run``（legacy 已于阶段 2 批 3 退役）
 
 两条路径各自单跑、互斥（**不会双跑**）——原 docstring 的 ⚠ 互斥约定
 按路径成立，见 §3.6 的 grep 网（``_prepare_run(`` 代码调用恰 3 处：

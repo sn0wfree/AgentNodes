@@ -32,7 +32,7 @@ from agentnodes.evals.scorecard import (  # noqa: E402
 def _elapsed_ms(metrics: dict) -> int:
     """Read the loop's already-measured elapsed time, in milliseconds.
 
-    **Passthrough, not collection** (W2 / review R): ``loop_lifecycle``
+    **Passthrough, not collection** (W2 / review R): the loop's finalization
     writes ``elapsed_s``; ``executor`` writes ``elapsed_s`` on its result
     objects. Prefer the seconds key when both exist. Missing → 0, which the
     cost/latency aggregation treats as "no sample" rather than as 0 ms.

@@ -275,7 +275,7 @@ class GoalContinuationDecider(Decider):
 class InjectorContinuationDecider(Decider):
     """post-response injector 请求续跑（``ctx.metadata["injector_continued"]``）。
 
-    **批次 13（S3-a）新增**。legacy 在 ``_run_loop_core:1075-1086`` 直接
+    **批次 13（S3-a）新增**。旧循环体（legacy，已于阶段 2 批 3 退役）曾直接
     问 injector 的返回值并 ``continue``；引擎把它表达成 CONTINUE 决策，
     使顺序与 legacy 一致：continuation → injector → stop。
 

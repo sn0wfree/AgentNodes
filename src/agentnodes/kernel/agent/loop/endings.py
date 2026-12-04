@@ -1,11 +1,13 @@
 """AgentLoop 的收尾帮手（批次 13 · S3-b1）。
 
-**背景**：这些方法原先在 ``loop_lifecycle.py`` 的 ``LoopLifecycleMixin`` 上。
+**背景**：这些方法原先在 ``loop_lifecycle.py`` 的 ``LoopLifecycleMixin`` 上
+（该薄壳已于阶段 2 批 2 删除）。
 它们已是纯函数形态（只读 loop 的预算字段、写 result、发事件），唯一
 依赖 ``self`` 的原因是它们在 mixin 里。
 
-**形态**：全部显式传 ``loop`` 的模块级函数。``loop_lifecycle.py`` 保留为
-薄转发壳（阶段 3 删）。
+**形态**：全部显式传 ``loop`` 的模块级函数。``loop_lifecycle.py`` 这个薄
+转发壳**已于阶段 2 批 2 删除**——11 个方法搬进 ``core.py`` 的 ``AgentLoop``
+本体，调用点形态不变（``self._handle_max_iter(...)``）。
 
 **为什么值得搬**：``_run_claim_validation`` 与 ``_finalize_metrics`` 是
 ``DefaultFinalizationStep`` 的降级路径（step 未绑定时会自己实现一遍），
@@ -23,13 +25,40 @@ from agentnodes.foundation.utils.token_utils import estimate_tokens
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "effective_max_iterations",
     "finalize_metrics",
     "handle_attempt_timeout",
     "handle_iteration_timeout",
-    "handle_max_iter",
-    "handle_stop",
     "run_claim_validation",
 ]
+
+
+def effective_max_iterations(loop: Any) -> Any:
+    """生效的迭代上限（显式 strategy 优先）。
+
+    **为什么需要它**（阶段 2 · S10）：max_iter 终答文案原先读
+    ``loop.max_iterations``，而显式 strategy 会把上限改在
+    ``strategy.config.max_iterations`` 上——显式 strategy 下文案里的数字
+    因此是错的。语义与 ``AgentLoop._effective_max_iterations()`` 一致。
+
+    **为什么不直接调 ``loop._effective_max_iterations()``**：本模块是
+    模块级纯函数，调用方可能是**鸭子类型桩**（测试里的假 loop）——缺该
+    方法时回落到 ``loop.max_iterations``，不抛 AttributeError。
+
+    **为什么放在本模块**：统一引擎侧（``engine_adapters.LoopFinalize``）与
+    legacy 侧（:func:`handle_max_iter`）都要用它，且两边文案必须**逐字
+    一致**（``engine_adapters.py:375`` 的契约）——共用一个取数函数，
+    避免第三处分叉。
+
+    **刻意不强制 int()**：旧文案是 f-string 直接插值，**任何值**都能
+    格式化（``None`` → "None"，字符串 → 原样）；加 ``int()`` 会引入
+    旧代码没有的 TypeError 路径，与「行为零变化」冲突，也与参照实现
+    （``tests/_fixtures/reference_loop.py:130`` 的同名插值）不一致。
+    """
+    effective = getattr(loop, "_effective_max_iterations", None)
+    if callable(effective):
+        return effective()
+    return loop.max_iterations
 
 
 def handle_attempt_timeout(
@@ -40,7 +69,7 @@ def handle_attempt_timeout(
     与 :func:`handle_iteration_timeout` 的区别：迭代级是单次 LLM 调用超时
     （循环正常退出，终态 ``finished_reason="timeout"``）；attempt 级是**整轮
     预算耗尽**，必须**中止执行**——本函数只负责补齐终态字段与事件，
-    抛异常由调用方（``_run_loop_core``）完成。
+    抛异常由调用方（统一引擎的 attempt 超时检查点）完成。
 
     事件面与迭代级保持同构（``loop_end`` + ``iter_end``），让下游按
     ``finish_reason`` 归一处理时不必区分两级超时。
@@ -79,35 +108,6 @@ def handle_iteration_timeout(
     loop._emit("iter_end", {
         "iteration": iteration,
         "finish_reason": "timeout",
-        "tool_calls_made": result.tool_calls_made,
-    })
-
-
-def handle_max_iter(loop: Any, result: Any) -> None:
-    """Populate max_iter result fields, emit trace + event."""
-    result.finished_reason = "max_iter"
-    if not result.answer:
-        result.answer = (
-            f"Reached max_iterations={loop.max_iterations} without a final answer."
-        )
-    loop._trace_and_emit("loop_end", {"reason": "max_iter", "iteration": result.iterations})
-    loop._emit("assistant_message", {"content": result.answer})
-    loop._emit("iter_end", {
-        "iteration": result.iterations,
-        "finish_reason": "max_iter",
-        "tool_calls_made": result.tool_calls_made,
-    })
-
-
-def handle_stop(loop: Any, response: Any, result: Any, iteration: int) -> None:
-    """Populate stop result fields, emit trace + event."""
-    result.answer = response.content
-    result.finished_reason = "stop"
-    loop._trace_and_emit("loop_end", {"reason": "stop", "iteration": iteration})
-    loop._emit("assistant_message", {"content": response.content or ""})
-    loop._emit("iter_end", {
-        "iteration": iteration,
-        "finish_reason": "stop",
         "tool_calls_made": result.tool_calls_made,
     })
 

@@ -16,6 +16,7 @@ from typing import Any
 
 from agentnodes.kernel.agent._core_types import StepHandler, StepResult
 from agentnodes.kernel.agent.loop.core import _make_strategy_ctx
+from agentnodes.kernel.agent.loop.endings import effective_max_iterations
 from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 logger = logging.getLogger(__name__)
@@ -43,8 +44,8 @@ class LoopReasoner(StepHandler):
     - ``order == 0``：per-iteration（TodosInjector 等）
     - ``order >= 100``：post-response（``GoalContinuationInjector``）——
       返回 True = 追加了续跑提示，须让本轮走 CONTINUE
-    - 预算：``_record_budget_usage`` 原只在 legacy 的 ``_run_loop_core``
-      调用，导致 ``budget_max_tokens`` / ``budget_max_cost_usd`` 在默认引擎
+    - 预算：``_record_budget_usage`` 原只在旧循环体（legacy，已于阶段 2
+      批 3 退役）里调用，导致 ``budget_max_tokens`` / ``budget_max_cost_usd`` 在默认引擎
       完全不生效
     """
 
@@ -209,8 +210,8 @@ class LoopPrepare:
             ] if isinstance(content, list) else []
             if image_urls != ctx.images:
                 raise RuntimeError("pre_run did not preserve the current images")
-        # 批次 12 S1：每轮 run 重置委派计数（legacy 在 _run_loop_core:799
-        # 做同一件事；漏了会让 subagent 的 per-turn 上限跨调用累积）
+        # 批次 12 S1：每轮 run 重置委派计数（旧循环体做同一件事；
+        # 漏了会让 subagent 的 per-turn 上限跨调用累积）
         try:
             loop._subagent_count[0] = 0
         except Exception:  # noqa: BLE001
@@ -235,7 +236,7 @@ class LoopPrepare:
 
 
 class LoopIterationStart:
-    """每轮开头动作：``wrap_up_nudge``（legacy ``_run_loop_core:1002-1009``）。
+    """每轮开头动作：``wrap_up_nudge``（原内联在旧循环体里）。
 
     **批次 13（S3-a）新增**：注入逻辑原先内联在 legacy 循环体里，引擎
     ``LoopEngine`` 预留了 ``on_iteration_start`` 钩子但从未收到实现，
@@ -283,9 +284,9 @@ class LoopHooks:
         批次 12 S1 补：原为空实现，翻默认后 ``test_arun_hooks_are_awaited``
         暴露缺失（hooks 只有 after_run）。
 
-        **批次 13（S3-a）**：用户输入的 guardrail 扫描也在这一步——legacy
-        在 ``_run_loop_core:980-989`` 于 before_run 之后立刻扫描，引擎
-        完全没有对应点（翻默认后 ``scan_user_input`` 永不执行）。
+        **批次 13（S3-a）**：用户输入的 guardrail 扫描也在这一步——旧循环体
+        在 before_run 之后立刻扫描，引擎当时**没有**对应点（导致
+        ``scan_user_input`` 永不执行）——**现已补齐**。
         """
         loop = self._loop
         hook_ctx = getattr(ctx, "hook_ctx", None)
@@ -352,7 +353,8 @@ class LoopFinalize:
     批次 12 S1 补：翻默认后 ``test_arun_emits_iter_start_and_end`` 暴露
     ``iter_end`` / ``assistant_message`` / ``loop_end`` 一条未发——
     legacy 这三个事件由 ``_handle_stop`` / ``_handle_max_iter`` 发
-    （loop_lifecycle.py:41-68），引擎没调那两个方法。
+    （实现见 ``loop/endings.py``，方法已搬进 ``core.py`` 的 ``AgentLoop``
+    本体——阶段 2 批 2 删掉了 ``loop_lifecycle.py`` 薄壳），引擎没调那两个方法。
 
     **批次 13（S3-a）**：
 
@@ -373,10 +375,13 @@ class LoopFinalize:
         # 在发事件与跑 finalization step 之前补，这样 assistant_message /
         # metrics 看到的都是最终答案文本。语义与 legacy _handle_max_iter
         # 逐字一致（含 "Reached max_iterations=N" 前缀）。
+        # **数值来源**（阶段 2 · S10）：经 ``endings.effective_max_iterations``
+        # 取**生效上限**（显式 strategy 优先），不再裸读 ``loop.max_iterations``——
+        # 显式 strategy 下后者是错的。两边共用同一取数函数以免分叉。
         finish = getattr(result, "finished_reason", "stop") or "stop"
         if finish == "max_iter" and not getattr(result, "answer", ""):
             result.answer = (
-                f"Reached max_iterations={loop.max_iterations} "
+                f"Reached max_iterations={effective_max_iterations(loop)} "
                 f"without a final answer."
             )
 

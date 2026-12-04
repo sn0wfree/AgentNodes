@@ -40,7 +40,7 @@ from typing import Any, AsyncIterator, Callable
 
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, OpenAICompatClient, ToolCall
-from agentnodes.foundation.llm.errors import LLMError
+from agentnodes.foundation.llm.errors import LLMConfigError, LLMError
 from agentnodes.foundation.utils.git import git_commit
 from agentnodes.foundation.utils.ids import SessionId
 from agentnodes.kernel.agent._core_types import StepResult, maybe_await
@@ -184,6 +184,73 @@ def _make_strategy_ctx(
     )
 
 
+def _message_sequence_error(messages: list[dict[str, Any]]) -> str | None:
+    """发往 provider 前的消息序列自检（阶段 2 · 批 4 · 方案 A）。
+
+    **为什么在生产侧查**：``_make_strategy_ctx`` 做 messages 浅拷贝 +
+    调用方 rebind 的契约（见其 docstring），**漏 rebind** 会让
+    assistant(tool_calls) 轮丢在副本里 → 发给 provider 的序列缺 assistant 轮
+    → MiniMax 等严格 provider 直接 400（"tool result's tool id not found"）。
+    多数 provider 不校验，所以这类 bug 历史上只能在生产暴露。
+
+    **判定规则与 provider 严格校验一致**：
+    ① tool 消息的**最近一条非 tool 前驱**必须是 assistant；
+    ② 该 assistant 的 tool_calls 里必须含匹配的 tool_call_id。
+
+    **注意 ① 的「跳过连续 tool 消息」**：并行工具调用是一条 assistant 带 N 个
+    tool_calls、后跟 N 条 tool 结果——第 2 条 tool 的前驱是 tool 消息（不是
+    assistant），但这是**合法**序列（OpenAI 允许），不能误伤。
+
+    **不改任何既有语义**：坏序列本来就会被 provider 拒（必然 400），
+    本检查只是把「远端 400」提前成「本地可读错误」（fail-loud）。
+    返回 ``None`` = 序列可发。
+    """
+    for i, m in enumerate(messages):
+        if not isinstance(m, dict) or m.get("role") != "tool":
+            continue
+        # 向前跳过**连续的 tool 消息**（并行工具调用的形态），
+        # 找最近的一条 assistant——它才是这批 tool 结果的归属轮。
+        j = i - 1
+        while (
+            j >= 0
+            and isinstance(messages[j], dict)
+            and messages[j].get("role") == "tool"
+        ):
+            j -= 1
+        prev = messages[j] if j >= 0 else None
+        if not isinstance(prev, dict) or prev.get("role") != "assistant":
+            return (
+                f"第 {i} 条是 tool 消息，但其前一条非 tool 消息不是 assistant"
+                f"（role={(prev or {}).get('role')!r}）——"
+                "provider 会以 400 拒绝"
+                "（tool result 必须紧跟带 tool_calls 的 assistant 轮）"
+            )
+        ids: set[Any] = set()
+        for tc in (prev.get("tool_calls") or []):
+            ids.add(tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None))
+        tcid = m.get("tool_call_id")
+        if tcid not in ids:
+            return (
+                f"第 {i} 条 tool 消息的 tool_call_id={tcid!r} "
+                f"不在前一条 assistant 的 tool_calls"
+                f"（{sorted(str(x) for x in ids)}）里——provider 会以 400 拒绝"
+            )
+    return None
+
+
+#: legacy 引擎退役后的统一报错文案（阶段 2 批 3）。
+#:
+#: **为什么是「显式报错」而不是「静默映射到统一引擎」**：回退链指向的旧循环体
+#: 已删除，``AGENTNODES_ENGINE=legacy`` 没有任何可回退的目标——静默映射会让运维
+#: 以为自己在 legacy 路径上（而那条路径已经没有独立语义），静默失效则让
+#: 配置错误长期潜伏。二者都不可取 ⇒ 报错并给出迁移提示。
+_LEGACY_RETIRED_MSG = (
+    "legacy 引擎已于阶段 2 批 3 退役（唯一实现是统一引擎 LoopEngine）。"
+    "请移除 AGENTNODES_ENGINE=legacy / AGENTNODES_SKELETON=0，"
+    "或改用 engine='skeleton'（等价于默认）。"
+)
+
+
 def _merge_spec(explicit: Any, folded: Any) -> Any:
     """合并显式传入的 LoopSpec 与旧 kwargs 折叠结果（批次 12 S2）。
 
@@ -292,18 +359,15 @@ def _tool_call_hash(tc: ToolCall) -> str:
 
 
 from agentnodes.kernel.agent.compact.loop_compaction import LoopCompactionMixin
-from agentnodes.kernel.agent.loop.lifecycle import LoopLifecycleMixin
+from agentnodes.kernel.agent.loop import endings as _end
 from agentnodes.kernel.agent.loop.progress import LoopProgressMixin
 from agentnodes.kernel.agent.loop.stream import LoopStreamMixin
-from agentnodes.kernel.agent.loop.telemetry import LoopTelemetryMixin
 from agentnodes.kernel.agent.loop.tools import LoopToolsMixin
 
 
 class AgentLoop(
     LoopStreamMixin,
-    LoopTelemetryMixin,
     LoopProgressMixin,
-    LoopLifecycleMixin,
     LoopToolsMixin,
     LoopCompactionMixin,
 ):
@@ -362,8 +426,8 @@ class AgentLoop(
         strict_claim_validation: bool = False,
         # ── P1-5: LoopStrategy integration ──────────────────────
         # v0.1: accept the strategy spec; build / resolve into a
-        # ``LoopStrategy`` and store on self. The actual rewrite of
-        # ``_run_loop_core`` to drive the strategy lands in L7.
+        # ``LoopStrategy`` and store on self. 统一引擎（``LoopEngine``
+        # + ``engine_adapters``）由 strategy 驱动（L7 已落地）。
         # Accepts: ``LoopStrategy`` / str / dict / None.
         strategy: Any | None = None,
         # ── DSH-inspired: pluggable context injectors ──────────
@@ -481,8 +545,8 @@ class AgentLoop(
         # 覆盖既有的 2 次重试行为）。
         self._retry_policy_explicit = _folded.capability.retry_policy is not None
         # P1-5: build / resolve the LoopStrategy from the spec.
-        # v0.1 stores it on self; ``_run_loop_core`` does not yet
-        # consult it (that's L7's job).
+        # v0.1 stores it on self；统一引擎已 consult 它
+        # （``engine_adapters`` 的 5 个 handler 都读 strategy 槽位）。
         from agentnodes.kernel.agent.strategy.profile_resolver import resolve_loop_strategy
         self._strategy = resolve_loop_strategy(_folded.context.strategy)
         # L7 v0.2: when the caller passed an explicit strategy, its
@@ -624,6 +688,77 @@ class AgentLoop(
             self._on_event = None
             self._event_bus = None
 
+    # ── 收尾与遥测原语（阶段 2 · 批 2：从两个薄转发壳搬入本体）────────
+    #
+    # **为什么搬**：``loop/lifecycle.py`` 与 ``loop/telemetry.py`` 曾经是
+    # ``AgentLoop`` 的两个 mixin 基类，但方法体早已搬到模块级实现
+    # （``endings.py`` / ``telemetry/agent_telemetry.py``），壳里只剩 1 行转发。
+    # 两个壳文件已删除——它们只为了保留 MRO 形状与旧导入路径。
+    #
+    # **为什么不改调用点**：这些方法全仓 89 处引用，绝大多数是 ``self._xxx(...)``
+    # 形态；改成 ``endings.handle_max_iter(self, ...)`` 要改全部调用点，
+    # churn（89 处 + 11 个测试文件）远超收益。**先消除 mixin 这一层，
+    # 调用点形态保持不变**——这是本批的收益上限。
+    #
+    # **方法名不能改**：``_emit`` / ``_trace_and_emit`` 是全仓 32 处引用的咽喉
+    # （``loop._emit(...)``），改名即破坏调用方。
+
+    def _handle_iteration_timeout(self, result: Any, iteration: int) -> None:
+        """Finalize the result for a per-iteration timeout."""
+        _end.handle_iteration_timeout(self, result, iteration)
+
+    def _handle_attempt_timeout(
+        self, result: Any, iteration: int, elapsed: float,
+    ) -> None:
+        """Finalize the result for an attempt-level (整轮) timeout."""
+        _end.handle_attempt_timeout(self, result, iteration, elapsed)
+
+    def _finalize_metrics(
+        self, result: Any, messages: list[dict[str, Any]], t0: float,
+    ) -> None:
+        """Populate elapsed/tokens metrics, emit loop_final trace."""
+        _end.finalize_metrics(self, result, messages, t0)
+
+    def _run_claim_validation(
+        self, result: Any, messages: list[dict[str, Any]],
+    ) -> None:
+        """Validate metric claims in the final answer against tool results."""
+        _end.run_claim_validation(self, result, messages)
+
+    def _fire_hooks(self, method_name: str, *args: Any, **kwargs: Any) -> None:
+        """Sync adapter for async CompositeHook methods."""
+        _tel.fire_hooks(self, method_name, *args, **kwargs)
+
+    async def _afire_hooks(
+        self, method_name: str, *args: Any, **kwargs: Any,
+    ) -> None:
+        """Async version of _fire_hooks - awaits coroutine hooks directly."""
+        await _tel.afire_hooks(self, method_name, *args, **kwargs)
+
+    def _emit(self, event_type: str, data: dict | None = None) -> None:
+        """Emit an event to the on_event callback (if set)."""
+        _tel.emit(self, event_type, data)
+
+    def _trace_and_emit(self, event_type: str, data: dict | None = None) -> None:
+        """Write a trace entry AND emit it onto the event bus."""
+        _tel.trace_and_emit(self, event_type, data)
+
+    def emit_tool_progress(
+        self,
+        *,
+        tool: str,
+        call_id: str,
+        stage: str,
+        current: int | None = None,
+        total: int | None = None,
+        message: str = "",
+    ) -> None:
+        """Emit a tool_progress event from inside a tool execution."""
+        _tel.emit_tool_progress(
+            self, tool=tool, call_id=call_id, stage=stage,
+            current=current, total=total, message=message,
+        )
+
     # ── Hook sync adapter ─────────────────────────
 
     def _build_hook_context(
@@ -695,8 +830,8 @@ class AgentLoop(
     def get_strategy(self):
         """Return the ``LoopStrategy`` resolved from the ``strategy=``
         constructor arg (or the default ReAct strategy when none was
-        supplied). v0.1 stores the strategy on ``self._strategy`` but
-        ``_run_loop_core`` does not yet consult it (L7 work)."""
+        supplied). v0.1 stores the strategy on ``self._strategy``；统一引擎
+        已 consult 它（L7 已落地）。"""
         return self._strategy
 
     # ── L7 v0.2: step execution with uniform error isolation ──────
@@ -1093,11 +1228,19 @@ class AgentLoop(
                 ``{"role": ..., "content": ...}`` format. Inserted between
                 the system prompt and the current user message so the LLM
                 has full conversation context.
-            engine: ``"skeleton"``（默认，批次 12 S1 翻转）/ ``"legacy"``。
-                ``AGENTNODES_ENGINE=legacy`` 环境变量可回退到旧循环体；
-                ``AGENTNODES_SKELETON=0`` 保留为兼容别名（等价于 legacy）。
-                引擎：``LoopEngine`` 消费 deciders 的状态机，等价性由
-                ``tests/test_loop_engine_equivalence.py``（5 场景）钉住。
+            engine: ``"skeleton"``（**唯一实现**）。``"legacy"`` 已被
+                **显式拒绝**（阶段 2 批 3 退役了 legacy 循环体）——见下方
+                「退役后的回退链」说明。
+                引擎：``LoopEngine`` 消费 deciders 的状态机。
+
+        **退役后的回退链**（阶段 2 批 3）：两个环境变量**仍在读取**
+        （``AGENTNODES_ENGINE`` / ``AGENTNODES_SKELETON``），但 legacy 值
+        不再有可回退的目标 ⇒ 改为**显式报错**（fail-loud + 迁移提示），
+        既不静默失效也不静默映射：
+
+        - ``AGENTNODES_ENGINE=skeleton`` / ``engine="skeleton"`` → 统一引擎（等价默认）
+        - ``AGENTNODES_ENGINE=legacy`` / ``AGENTNODES_SKELETON=0`` → **报错**
+          （旧名不再有任何效果，请移除）
 
         Returns:
             LoopResult with answer, iterations, tool_calls_made, finished_reason.
@@ -1107,29 +1250,25 @@ class AgentLoop(
         self._begin_attempt_deadline()
         if engine is None:
 
-            # 批次 12 S1：默认翻到 skeleton。回退链：
-            #   AGENTNODES_ENGINE=legacy  → 旧循环体（显式回退）
-            #   AGENTNODES_SKELETON=0     → 同上（兼容别名）
+            # 回退链（保留读取点，legacy 值显式拒绝）：
+            #   AGENTNODES_ENGINE=legacy  → 旧循环体已退役 → 报错（迁移提示）
+            #   AGENTNODES_ENGINE=skeleton → 统一引擎（显式，等价默认）
+            #   AGENTNODES_SKELETON=0     → legacy 的兼容别名 → 同上，报错
             env_engine = _settings.get_str("AGENTNODES_ENGINE").strip().lower()
-            if env_engine in ("legacy", "skeleton"):
-                engine = env_engine
-            elif _settings.get_str("AGENTNODES_SKELETON") == "0":
-                engine = "legacy"
-            else:
-                engine = "skeleton"
-        if engine == "skeleton":
-            if images:
-                return await self._run_via_skeleton(task, context, history, images)
-            return await self._run_via_skeleton(task, context, history)
+            if env_engine == "legacy" or _settings.get_str("AGENTNODES_SKELETON") == "0":
+                raise ValueError(_LEGACY_RETIRED_MSG)
+            engine = "skeleton"
+        elif engine != "skeleton":
+            raise ValueError(_LEGACY_RETIRED_MSG)
         if images:
-            return await self._run_loop_core(task, context, history, async_mode=True, images=images)
-        return await self._run_loop_core(task, context, history, async_mode=True)
+            return await self._run_via_skeleton(task, context, history, images)
+        return await self._run_via_skeleton(task, context, history)
 
     def _ensure_trace_context(self) -> None:
         """确保本次运行有 trace_id / session_id（ContextVar 兜底）。
 
-        **为什么在入口而不是循环体**：原兜底在 ``_run_loop_core``（legacy
-        引擎）内部——统一引擎（``LoopEngine``）走不到，于是**生产主路径的
+        **为什么在入口而不是循环体**：原兜底在旧循环体（legacy，已于阶段 2
+        批 3 退役）内部——统一引擎（``LoopEngine``）走不到，于是**生产主路径的
         日志与事件没有 request 级标识**（``event_store.py:167`` 注入时拿到
         None）。走 API 的路径由 ``session/service.py:601`` 先设了
         ``attempt_id``，所以此前没被发现；直接用 ``AgentLoop`` 的调用则缺失。
@@ -1212,7 +1351,7 @@ class AgentLoop(
             yield ev
 
     def _skeleton_result(self) -> LoopResult:
-        """取最近一次引擎运行的结果（``run_to_completion`` 等价物）。"""
+        """取最近一次引擎运行的结果（统一引擎路径的结果出口）。"""
         skeleton = getattr(self, "_skeleton", None)
         if skeleton is None:
             raise RuntimeError("no skeleton run yet")
@@ -1322,290 +1461,6 @@ class AgentLoop(
             except asyncio.QueueEmpty:
                 break
 
-    async def _run_loop_core(  # noqa: C901
-        self,
-        task: str,
-        context: str | None,
-        history: list[dict[str, Any]] | None,
-        *,
-        async_mode: bool,
-        images: list[str] | None = None,
-    ) -> LoopResult:
-        """Shared run-loop core (single source for ``run``/``arun``).
-
-        ``async_mode`` selects the await-based I/O (achat/astream/ainvoke/
-        gather/afire_hooks) vs the synchronous equivalents (chat/stream/
-        invoke/ThreadPoolExecutor/fire_hooks). Both paths share the same
-        iteration/hook/compact/stop/no-progress semantics.
-
-        **trace_id / session_id 兜底已移到入口**（``_ensure_trace_context``，
-        U5.5 统一入口后两条路径都覆盖）——原先只在 legacy 体内，导致统一
-        引擎路径的日志/事件缺 request 级标识。
-        """
-        if images:
-            full_task, result, messages, t0 = self._prepare_run(
-                task, context, history, images=images,
-            )
-        else:
-            full_task, result, messages, t0 = self._prepare_run(task, context, history)
-        response = None  # L7 v0.4: set by LLMCallStep each iteration
-        self._subagent_count[0] = 0  # reset per-turn delegation counter
-        hook_ctx = self._build_hook_context(0, messages)
-
-        async def _fire(name: str, ctx: Any, *args: Any) -> None:
-            # Both modes await hook coroutines on the current loop: the
-            # sync adapter (_fire_hooks) runs them on a throwaway loop,
-            # which raises in 3.10 when the coroutine was created inside
-            # a running loop (the sync `run` bridge thread).
-            await self._afire_hooks(name, ctx, *args)
-
-        await _fire("before_run", hook_ctx)
-
-        # Phase 5-guardrails v1: observe injection signatures in the user
-        # task (docs/design/phase5-guardrails-design.md §2.3). Emits only — never
-        # alters the message path; see extension-points.md hooks red line.
-        try:
-            from agentnodes.kernel.agent.guards.guardrails import scan_user_input
-
-            for finding in scan_user_input(task, source_id=self.session_id or ""):
-                self._emit("guardrail.finding", finding.to_dict())
-                await _fire("on_guardrail_finding", hook_ctx, finding)
-        except Exception:  # noqa: BLE001 — guardrails never break the loop
-            logger.debug("guardrail scan failed (user input)", exc_info=True)
-
-        # L7 v0.2: iteration cap — an explicit strategy config drives
-        # it (a profile said max_iterations=N); otherwise fall back to
-        # the constructor ``self.max_iterations`` so existing tests /
-        # callers that pass max_iterations=2 keep working unchanged.
-        max_iter = self._effective_max_iterations()
-        for iteration in range(1, max_iter + 1):
-            # attempt 级超时检查点（**迭代边界**）：到点即中止——
-            # 不再进入本轮（不再调 LLM/工具/写库）→ 无孤儿写入。
-            self._check_attempt_timeout(iteration, result)
-            result.iterations = iteration
-            hook_ctx = self._build_hook_context(iteration, messages)
-
-            # SwarmWorker parity: one-shot wrap-up nudge at configurable
-            # ratio (default 0.8) to push the model toward a final text answer.
-            if (
-                self._wrap_up_nudge
-                and iteration == max(1, int(max_iter * getattr(self, "_wrap_up_ratio", WRAP_UP_RATIO)))
-            ):
-                messages.append({
-                    "role": "system",
-                    "content": WRAP_UP_NUDGE_TEXT,
-                })
-
-            # L7 v0.5: compaction + per-iteration observability delegated
-            # to the strategy's CompactionStep. The step runs the
-            # compaction engine, emits _emit_compaction, _emit_iter_start.
-            comp_ctx = _make_strategy_ctx(
-                self, messages, None, result, iteration, hook_ctx,
-            )
-            # B2-① T2：compaction 迁新形状——产物走 output（替换态不入 ctx）。
-            # 失败吞没（现状语义）：messages 保持原值继续跑，本站不回填 stop。
-            comp_r = await self._call_step(self._strategy.compaction, comp_ctx)
-            if comp_r.success:
-                messages = comp_r.output["messages"]
-
-            # DSH-inspired: drain steering inbox (mid-loop message injection)
-            self._drain_inbox(messages)
-
-            # DSH-inspired: run per-iteration injectors (order=0, e.g. TodosInjector)
-            for injector in self._injectors:
-                if getattr(injector, "order", 0) == 0:
-                    try:
-                        injector.inject_per_iteration(self, messages)
-                    except Exception:  # noqa: BLE001
-                        pass  # injectors must not break the loop
-
-            # L7 v0.4: LLM call + before_iteration + on_error delegated
-            # to the strategy's LLMCallStep. The step fires
-            # before_iteration before _get_response and on_error after
-            # _handle_llm_error.
-            llm_ctx = _make_strategy_ctx(
-                self, messages, None, result, iteration, hook_ctx,
-            )
-            step_r = await self._call_step(self._strategy.llm_call, llm_ctx)
-            if not step_r.success:
-                # 崩溃信号回填旧通道（B2-① T1）：_call_step 不再写 ctx；
-                # 业务写（"error"）优先，崩溃文本与旧 catch 一致。
-                # 空响应走 ok(None)（非失败），不进本分支。
-                llm_ctx.should_stop = True
-                llm_ctx.stop_reason = llm_ctx.stop_reason or "step_llm_call"
-            if llm_ctx.should_stop:
-                break
-            response = step_r.output
-            if response is None:
-                break
-            messages = llm_ctx.messages
-
-            # A1: accumulate LLM usage into the run budget, then stop
-            # if tokens/cost/time are exhausted before doing more work.
-            self._record_budget_usage(response, t0)
-            budget_stop, budget_reason = self._check_budget(t0)
-            if budget_stop:
-                result.finished_reason = "budget"
-                result.stop_reason = budget_reason
-                self._trace_and_emit("budget_exhausted", {
-                    "reason": budget_reason,
-                    "tokens_used": self._budget_tokens,
-                    "cost_usd": round(self._budget_cost_usd, 6),
-                    "elapsed": round(time.perf_counter() - t0, 3),
-                })
-                await _fire("after_iteration", hook_ctx)
-                break
-
-            if not response.has_tool_calls():
-                # L7: consult the strategy's ContinuationStep before
-                # the goal check. DefaultContinuationStep is a no-op
-                # (returns False); the legacy path still runs.
-                should_continue, _ = self._strategy.continuation.evaluate(
-                    _make_strategy_ctx(self, messages, response, result, iteration, hook_ctx)
-                )
-                if should_continue:
-                    continue
-                # DSH-inspired: run post-response injectors (order>=100, e.g. GoalContinuationInjector)
-                injector_continued = False
-                for injector in self._injectors:
-                    if getattr(injector, "order", 0) >= 100:
-                        try:
-                            if injector.inject_post_response(self, response, messages, result, iteration):
-                                injector_continued = True
-                                break
-                        except Exception:  # noqa: BLE001
-                            pass  # injectors must not break the loop
-                if injector_continued:
-                    continue
-                # L7: consult the strategy's StopStep before the legacy
-                # _handle_stop. DefaultStopStep is a no-op; the legacy
-                # path still runs.
-                should_stop, _stop_reason = self._strategy.stop.evaluate(
-                    _make_strategy_ctx(self, messages, response, result, iteration, hook_ctx)
-                )
-                if should_stop:
-                    await _fire("after_iteration", hook_ctx)
-                    break
-                self._handle_stop(response, result, iteration)
-                await _fire("after_iteration", hook_ctx)
-                break
-
-            # L7 v0.2 decision point 3: circuit-breaker gate delegated to
-            # the strategy's ResilienceStep. DefaultResilienceStep reads
-            # ``self._circuit_breaker`` directly, so behaviour is
-            # identical unless a custom strategy overrides is_open().
-            if self._strategy.resilience.is_open(
-                _make_strategy_ctx(self, messages, response, result, iteration, hook_ctx)
-            ):
-                tool_result_msgs = self._breaker_open_messages(response.tool_calls)
-                self._append_tool_results(response.tool_calls, tool_result_msgs, messages, result)
-                await _fire("after_iteration", hook_ctx)
-                continue
-
-            # L7 v0.3: tool execution + tool lifecycle hooks delegated
-            # to the strategy's ToolExecutionStep. The step fires
-            # before_execute_tools / on_tool_error / after_tool_executed
-            # and collects hashes into ctx.metadata["tool_hashes"].
-            tool_ctx = _make_strategy_ctx(
-                self, messages, response, result, iteration, hook_ctx
-            )
-            try:
-                step_r = await self._call_step(
-                    self._strategy.tool_execution, tool_ctx
-                )
-            except AttemptTimeoutError:
-                # 缺口 B 裁决（2026-12-03）：``_call_step`` 现在对 ATE
-                # 放行（skeleton 路径需要——否则 stop_reason 被降级
-                # "error"）。legacy 在此**写终态后 break**：终态原本由
-                # 下方 ``_check_attempt_timeout``（finalize=True）写——
-                # 以 finalize=True 重入同一检查（写 finished/error +
-                # loop_end/iter_end 事件），再 break（与既有 break 同路）。
-                try:
-                    self._check_attempt_timeout(iteration, result, finalize=True)
-                except AttemptTimeoutError:
-                    pass  # 已写；防御性吞（finalize=True 也可能再抛同异常）
-                break
-            try:
-                self._check_attempt_timeout(iteration, result)
-            except AttemptTimeoutError:
-                break
-            if not step_r.success:
-                # 崩溃信号回填旧通道（B2-① T1）——tool_execution 自身不写
-                # should_stop，文本与旧 catch 一致。
-                tool_ctx.should_stop = True
-                tool_ctx.stop_reason = tool_ctx.stop_reason or "step_tool_execution"
-            if tool_ctx.should_stop:
-                await _fire("after_iteration", hook_ctx)
-                break
-            tool_result_msgs = tool_ctx.metadata.get("tool_result_msgs") or []
-            # B2-① T4：hashes 走 output（权威通道）；metadata 双写仍在。
-            tool_hashes = step_r.output.get("tool_hashes", []) if step_r.output else []
-            tool_result_msgs = step_r.output.get(
-                "tool_result_msgs", tool_result_msgs) if step_r.output else tool_result_msgs
-            # The step already appended tool results into ctx.messages
-            # via _append_tool_results; messages = tool_ctx.messages to
-            # pick them up.
-            messages = tool_ctx.messages
-            await _fire("after_iteration", hook_ctx)
-
-            # L7 v0.2 decision point 2: no-progress detection delegated
-            # to the strategy's ProgressStep. We record the hashes into
-            # the step's window, then ask it whether the window shows
-            # no progress. DefaultProgressStep mirrors AgentLoop's
-            # legacy _recent_hashes / _detect_no_progress, so behaviour
-            # is identical unless a custom strategy overrides it.
-            progress_ctx = _make_strategy_ctx(
-                self, messages, response, result, iteration, hook_ctx
-            )
-            for h in tool_hashes:
-                self._strategy.progress.record_hash(progress_ctx, h)
-            if self._strategy.progress.is_no_progress(progress_ctx):
-                # Keep the legacy side-effect path (record_event,
-                # circuit_breaker.record_no_progress, emit) intact.
-                # hashes_pre_recorded=True avoids double-counting the
-                # window (record_hash already did the extend above).
-                #
-                # Honour the return value: True = exit (user rejected /
-                # timeout-reject), False = user approved continuation —
-                # fall through to the next iteration instead of leaving.
-                # (Previously the value was discarded, so an approved
-                # continuation still exited — the approval gate was
-                # unreachable.)
-                if self._check_no_progress(
-                    tool_hashes, response, result, iteration,
-                    hashes_pre_recorded=True,
-                ):
-                    await _fire("after_run", hook_ctx, result)
-                    if self._trace_writer is not None:
-                        result.trace_path = str(self._trace_writer.path)
-                        self._trace_writer.close()
-                    return result
-        else:
-            self._handle_max_iter(result)
-
-        # L7 v0.4: finalization (metrics + claim validation) + the
-        # normal-end ``after_run`` hook delegated to the strategy's
-        # FinalizationStep. The no-progress early-return path fires
-        # after_run in the skeleton above (it returns before reaching
-        # this Step) — that call is intentionally kept.
-        fin_ctx = _make_strategy_ctx(
-            self, messages, response, result, result.iterations, hook_ctx,
-        )
-        fin_ctx.t0 = t0
-        # B2-① T1：失败吞没（现状语义——无人读 fin_ctx.should_stop）；
-        # 崩溃时 _call_step 内部已 warning。
-        await self._call_step(self._strategy.finalization, fin_ctx)
-        if async_mode:
-            await asyncio.to_thread(self._git_commit, full_task, result)
-        else:
-            self._git_commit(full_task, result)
-
-        if self._trace_writer is not None:
-            result.trace_path = str(self._trace_writer.path)
-            self._trace_writer.close()
-
-        return result
-
     async def _get_response(
         self,
         messages: list[dict[str, Any]],
@@ -1621,6 +1476,16 @@ class AgentLoop(
         Raises ``LLMError`` when the error was NOT stream-fallback-eligible
         (caller handles + fires ``on_error``).
         """
+        # ── 发 provider 前的序列自检（阶段 2 · 批 4 · 方案 A）─────────
+        # 漏 rebind 的历史事故（provider 400）在这里提前成**本地可读错误**，
+        # 形状与 provider 错误路径完全一致（result.error + error 事件 +
+        # on_error + 返回 None）——**不改既有语义**（坏序列本来必被拒）。
+        seq_error = _message_sequence_error(messages)
+        if seq_error is not None:
+            exc = LLMConfigError(seq_error)
+            self._handle_llm_error(exc, iteration, result)
+            await self._afire_hooks("on_error", hook_ctx, exc)
+            return None
         try:
             if self._stream_mode:
                 # §9 复核修复：此前硬编码 tools=None → 流式路径的

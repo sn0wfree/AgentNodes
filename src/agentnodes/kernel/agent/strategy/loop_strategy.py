@@ -2,7 +2,8 @@
 
 A ``LoopStrategy`` is a composition of the 9 step Protocols from
 ``protocol.py``. v0.1 ships one built-in strategy (``ReActStrategy``)
-that mirrors the current ``AgentLoop._run_loop_core`` behaviour.
+that mirrors the unified engine's behaviour (``AgentLoop`` now drives
+the strategy through ``engine_adapters``; the legacy loop is gone).
 
 ``LoopConfig`` holds the numbers the AgentLoop currently keeps as
 constructor kwargs (max_iterations, no_progress_window, etc.) so

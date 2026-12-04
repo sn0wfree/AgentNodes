@@ -6,12 +6,14 @@
     spec.py           原 ``loop_spec.py`` —— LoopSpec 数据结构
     engine.py         原 ``loop_engine.py`` —— 骨架引擎
     engine_adapters.py 原 ``loop_engine_adapters.py`` —— 引擎适配（→ core._make_strategy_ctx）
-    lifecycle.py      原 ``loop_lifecycle.py`` —— 收尾与 metrics 归集
     endings.py        原 ``loop_endings.py`` —— 终止路径判定
     progress.py       原 ``loop_progress.py`` —— 进展检测
     stream.py         原 ``loop_stream.py`` —— 流式迭代
-    telemetry.py      原 ``loop_telemetry.py`` —— 遥测钩子
     tools.py          原 ``loop_tools.py`` —— loop 侧工具调用编排
+
+（``lifecycle.py`` / ``telemetry.py`` 两个薄转发壳已于阶段 2 批 2 删除——
+方法体早已搬到 ``endings.py`` 与 ``telemetry/agent_telemetry.py``，壳只为准留
+MRO 形状；11 个方法已搬进 ``core.py`` 的 ``AgentLoop`` 本体。）
 
 **命名注意**：``agentnodes.kernel.agent.loop.tools``（本包，loop 侧工具编排）
 与 ``agentnodes.kernel.agent.tools``（工具注册表层，阶段 3 建的）是**两个不同的包**，

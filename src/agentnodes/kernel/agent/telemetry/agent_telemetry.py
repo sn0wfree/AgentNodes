@@ -1,7 +1,7 @@
 """AgentLoop 的遥测原语（批次 13 · S3-b1）。
 
 **背景**：这些方法原先散在两处——5 个在 ``loop_telemetry.py`` 的
-``LoopTelemetryMixin`` 上（纯转发），``_trace`` / ``_trace_llm_request``
+``LoopTelemetryMixin`` 上（纯转发，该壳已于阶段 2 批 2 删除），``_trace`` / ``_trace_llm_request``
 在 ``loop.py`` 里（``_trace_llm_request`` 有 95 行，是 loop.py 里最长的
 非引擎方法）。
 
@@ -9,9 +9,10 @@
 继承，任何持有 ``_on_event`` / ``_trace_writer`` / ``_hooks`` 的对象
 （AgentLoop、未来的组合式 engine）都能复用。
 
-**兼容层**：``loop_telemetry.LoopTelemetryMixin`` 保留为薄壳，方法体
-1 行转发到这里（阶段 3 删）。``AgentLoop`` 上的 ``_trace`` /
-``_trace_llm_request`` 也是 1 行转发（外部 32 处按名字引用，不能改）。
+**兼容层**：``loop_telemetry.LoopTelemetryMixin`` 这个薄壳**已于阶段 2 批 2
+删除**——11 个方法（含本文件的 5 个）已搬进 ``core.py`` 的 ``AgentLoop`` 本体，
+调用点形态不变。``AgentLoop`` 上的 ``_trace`` / ``_trace_llm_request`` 也是
+1 行转发（外部 32 处按名字引用，不能改）。
 
 **为什么 ``_emit`` / ``_trace_and_emit`` 不留在 loop.py**：它们是全仓
 32 处引用的咽喉（``loop._emit(...)``），所以方法名必须留在 ``AgentLoop``
