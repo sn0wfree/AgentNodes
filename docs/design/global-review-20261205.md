@@ -91,3 +91,22 @@
 **重要发现**：shell 5 类绕过的任务背景**已过时**——并行会话 S1-2「提权词位扫描」层（`evaluator.py::_scan_privilege_word` / `_COMMAND_WRAPPERS`，:541/:633）已落地，5 类里 4 类（`sudo  ` 双空格 / `env sudo` / `bash -c sudo` / `$(printf sudo)`）独立探针复核**已被拦**（deny+hard）；只剩 `python -c "shutil.rmtree"` 一类仍放行。按 R-010 只有后一类保留 strict xfail（含 run_bg 镜像 2 条），前 4 类转成正常断言的回归网。
 
 **提交纪律修正**：`aaea2eff` 的初版误把并行会话已 stage 的 docs 治理文件（删除/重命名/新增 check_doc_links.py）一并带进我的提交，已 `git reset --soft HEAD~1` 撤销并重新只 add 我自己的文件（新提交 `aaea2eff` 只含 1 个文档）。后续每批提交都逐路径确认暂存区。
+
+
+## 9. 执行收官（2026-12-05）
+
+| 顺位 | 内容 | 提交 | 结果 |
+|---|---|---|---|
+| 1 | 方向性锚抬回（棘轮恢复） | `be5bd34b` | A 92.9 / B 87.2 / C 92.7 / H 86.0 / total 89.3 |
+| 4 | m3c 两条已知缺陷钉子补 strict xfail | `be5bd34b` | 37 passed + 2 xfailed，全量偶红消除 |
+| 3 | shell 提权绕过测试集 14 例（subagent） | `be5bd34b` | 4 类已修复转正常断言，`python -c rmtree` 一类保留 xfail |
+| 2 | 阶段 4 批 C 召回过滤链 13 例（subagent） | `746905fb` | 6 passed（R-009 前提）+ 7 xfailed（R-010 目标），无 XPASS |
+
+**最终验证**：全量 `cov_gate --run` → **9217 passed / 0 failed**（185 skipped / 13 xfailed，2:39）；四档 A 93.0 / B 87.2 / C 92.8 / H 86.0 / 合计 89.3%，**全部 ≥ 锚、无回归**；`scripts\batch_gate.cmd` **ALL GREEN**（含新增的 doc links 门禁）。
+
+**两处 model 之外的发现**（已写进各自提交信息）：
+
+1. shell 5 类绕过的任务背景**已过时**——并行会话 S1-2 提权词位扫描（`evaluator.py::_scan_privilege_word` / `_COMMAND_WRAPPERS`）已落地，4 类已被拦；我用独立探针（非 subagent 自报）复核 5 类真实判定后才提交。
+2. 批 C 的目标 API 仍是空白（`find_relevant` / `_find_keyword` 无 scope/expires/negation 参数）——subagent 用 `inspect.signature` 探测，未实现时退回无过滤路径，使 xfail 因 `AssertionError` 而非 `TypeError` 红（符合 R-010），我复核了该逻辑。
+
+**仍未做**（按原排序）：顺位 5 P1-5 injector（等阶段 2 S4）、顺位 6 P2 goal 域 → P3 装配层/回填；合并项「门禁收紧」（他们的 C901 + 我的分支覆盖独立锚）。
