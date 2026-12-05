@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from agentnodes.kernel.gateway.session_controller import SessionController, _payload_text
+from agentnodes.kernel.agent.prompt.governance import GOVERNANCE_MARKER
 from agentnodes.kernel.orchestration import (
     EntryPoint,
     SourceKind,
@@ -250,6 +251,28 @@ def test_system_prompt_injected():
     ep.submit(chat())
     controller.run_pending()
     assert client.calls[0][0] == {"role": "system", "content": "你是助手"}
+
+
+def test_early_return_prompts_get_governance_block(monkeypatch, tmp_path):
+    """N8：_system / _turn_system_prompt 早退分支也要注入治理块。"""
+    path = tmp_path / "AGENTS.md"
+    path.write_text("早退分支规则", encoding="utf-8")
+    monkeypatch.setenv("AGENTNODES_GOVERNANCE_AGENTS_PATH", str(path))
+    monkeypatch.delenv("AGENTNODES_GOVERNANCE_MAX_BYTES", raising=False)
+
+    controller, _, _, _ = make_controller()
+    controller._system = "显式 system"
+    result = controller._resolve_system_prompt()
+    assert result is not None
+    assert "显式 system" in result
+    assert GOVERNANCE_MARKER in result
+
+    controller._system = None
+    controller._turn_system_prompt = "turn system"
+    result = controller._resolve_system_prompt()
+    assert result is not None
+    assert "turn system" in result
+    assert GOVERNANCE_MARKER in result
 
 
 def test_per_turn_model_persona_and_tool_limits_reach_agent_loop(monkeypatch):

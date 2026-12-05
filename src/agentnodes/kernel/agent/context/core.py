@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from agentnodes.foundation.llm.config import LLMConfig
+from agentnodes.kernel.agent.prompt.governance import apply_governance_block
 from agentnodes.kernel.agent.tools.core import ToolRegistry
 from agentnodes.kernel.memory.persistent import PersistentMemory
 
@@ -122,6 +123,10 @@ class ContextBuilder:
                 memory_snapshot=self._format_memory_snapshot(),
                 user_section="",
             )
+        # 治理文档快照：在占位符展开之后、缓存之前追加；未启用时原样返回。
+        injected = apply_governance_block(prompt, workspace=self.workspace)
+        if injected is not None:
+            prompt = injected
         self._system_prompt_cache = prompt
         return prompt
 

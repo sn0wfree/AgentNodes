@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from agentnodes.kernel.agent.context.core import (
     ContextBuilder,
     estimate_tokens,
 )
+from agentnodes.kernel.agent.prompt.governance import GOVERNANCE_MARKER
 from agentnodes.kernel.agent.tools.core import ToolRegistry
 from agentnodes.kernel.memory.persistent import PersistentMemory
 
@@ -355,3 +357,51 @@ class TestCustomSystemPrompt:
         sp1 = b.build_system_prompt()
         sp2 = b.build_system_prompt()
         assert sp1 is sp2
+
+
+class TestGovernanceInjection:
+    """阶段 1：AGENTS.md 进入最终 system prompt（N2/N3/N4）。"""
+
+    @pytest.fixture
+    def registry(self) -> ToolRegistry:
+        return build_default_registry()
+
+    @pytest.fixture
+    def workspace(self, tmp_path: Path) -> Path:
+        (tmp_path / "strategies").mkdir()
+        return tmp_path
+
+    def test_default_has_no_governance_block(self, monkeypatch, registry,
+                                             workspace):
+        monkeypatch.delenv("AGENTNODES_GOVERNANCE_AGENTS_PATH", raising=False)
+        b = ContextBuilder(LLMConfig(), registry, workspace=workspace)
+        assert GOVERNANCE_MARKER not in b.build_system_prompt()
+
+    def test_prompt_contains_agents_md_with_hash(self, monkeypatch, registry,
+                                                 workspace):
+        text = "# 项目治理\n\n- 先跑测试\n"
+        path = workspace / "AGENTS.md"
+        path.write_text(text, encoding="utf-8")
+        monkeypatch.setenv("AGENTNODES_GOVERNANCE_AGENTS_PATH", str(path))
+        monkeypatch.delenv("AGENTNODES_GOVERNANCE_MAX_BYTES", raising=False)
+
+        b = ContextBuilder(LLMConfig(), registry, workspace=workspace)
+        sp = b.build_system_prompt()
+        assert GOVERNANCE_MARKER in sp
+        assert text.strip() in sp
+        assert hashlib.sha256(path.read_bytes()).hexdigest() in sp
+
+    def test_custom_prompt_with_marker_is_not_duplicated(
+            self, monkeypatch, registry, workspace):
+        text = "去重规则"
+        path = workspace / "AGENTS.md"
+        path.write_text(text, encoding="utf-8")
+        monkeypatch.setenv("AGENTNODES_GOVERNANCE_AGENTS_PATH", str(path))
+        monkeypatch.delenv("AGENTNODES_GOVERNANCE_MAX_BYTES", raising=False)
+
+        b = ContextBuilder(LLMConfig(), registry, workspace=workspace)
+        sp = b.build_system_prompt()
+        second = ContextBuilder(
+            LLMConfig(), registry, workspace=workspace, system_prompt=sp
+        ).build_system_prompt()
+        assert second.count(GOVERNANCE_MARKER) == 1

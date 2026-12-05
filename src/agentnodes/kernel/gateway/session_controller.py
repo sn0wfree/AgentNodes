@@ -952,10 +952,19 @@ class SessionController:
         engaged only for the react path (registry present), where the
         AgentLoop chat path would also have rendered a role prompt.
         """
+        # 显式 prompt 的两个早退分支也要带治理块（装配核到不了这里）。
+        from agentnodes.kernel.agent.prompt.governance import (
+            apply_governance_block,
+        )
+
         if self._turn_system_prompt is not None:
-            return self._turn_system_prompt
+            return apply_governance_block(
+                self._turn_system_prompt, workspace=self._workspace
+            )
         if self._system is not None:
-            return self._system
+            return apply_governance_block(
+                self._system, workspace=self._workspace
+            )
         if self._registry is None:
             return None
         try:

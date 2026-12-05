@@ -6,7 +6,13 @@ import hashlib
 from pathlib import Path
 
 import pytest
+from llm_client_mock import patch_client_achat
 
+import agentnodes.kernel.agent.loop.core as loop_mod
+from agentnodes.apps.agent_plugins.quant import BUILTIN_PLUGINS
+from agentnodes.foundation.llm import LLMConfig, LLMResponse
+from agentnodes.kernel.agent.plugins.executor import AgentExecutor
+from agentnodes.kernel.agent.plugins.registry import AgentPluginRegistry
 from agentnodes.kernel.agent.prompt.governance import (
     GOVERNANCE_MARKER,
     apply_governance_block,
@@ -99,3 +105,49 @@ def test_apply_appends_once_and_dedupes(monkeypatch, tmp_path):
     assert second is first
     assert second is not None
     assert second.count(GOVERNANCE_MARKER) == 1
+
+
+def test_plugin_executor_prompt_contains_governance_block(
+        monkeypatch, tmp_path):
+    """N9：插件执行器直调 builder 的路径最终也带治理块。"""
+    path = tmp_path / "AGENTS.md"
+    path.write_text("插件执行器规则", encoding="utf-8")
+    (tmp_path / "strategies").mkdir(exist_ok=True)
+    monkeypatch.setenv("AGENTNODES_GOVERNANCE_AGENTS_PATH", str(path))
+    monkeypatch.delenv("AGENTNODES_GOVERNANCE_MAX_BYTES", raising=False)
+
+    plugin = next(p for p in BUILTIN_PLUGINS if p.id == "researcher")
+    captured: dict = {}
+    orig_init = loop_mod.AgentLoop.__init__
+
+    def fake_chat(messages, **kwargs):
+        # 取真正发给 LLM 的 system 消息，而不是 AgentLoop 构造参数：
+        # 治理块在 ContextBuilder.build_system_prompt() 里才追加。
+        if messages and messages[0].get("role") == "system":
+            captured["system_prompt"] = messages[0]["content"]
+        return LLMResponse(
+            content='{"ok": true}', tool_calls=[], finish_reason="stop",
+        )
+
+    def patched_init(self, *args, **kwargs):
+        orig_init(self, *args, **kwargs)
+        self._stream_mode = False
+        self.stream_mode = False
+        self.client.chat = fake_chat
+        patch_client_achat(self.client, fake_chat)
+
+    loop_mod.AgentLoop.__init__ = patched_init
+    try:
+        executor = AgentExecutor(
+            AgentPluginRegistry(BUILTIN_PLUGINS),
+            llm_config=LLMConfig(api_key="sk-test"),
+        )
+        result = executor.execute(plugin, "检查治理块", tmp_path)
+    finally:
+        loop_mod.AgentLoop.__init__ = orig_init
+
+    assert result.success
+    system_prompt = captured.get("system_prompt")
+    assert system_prompt is not None
+    assert GOVERNANCE_MARKER in system_prompt
+    assert "插件执行器规则" in system_prompt
