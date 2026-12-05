@@ -163,6 +163,13 @@ _DECLARED: tuple[Setting, ...] = (
        "会话库绝对路径覆盖"),
     _s("AGENTNODES_WORKSPACE", "paths", None,
        "workspace 根覆盖（旧名：AN_WORKSPACE_PATH / SR_WORKSPACE_PATH）"),
+    # AGENTS.md 治理文档注入（阶段 1：单文件显式路径；默认空=关闭）。
+    # 相对路径按 workspace 解析（workspace 为空时按 cwd），读取点在
+    # kernel/agent/prompt/governance.py，经 settings 统一读取。
+    _s("AGENTNODES_GOVERNANCE_AGENTS_PATH", "paths", "",
+       "AGENTS.md 路径覆盖（空=关闭；相对路径按 workspace 解析）"),
+    _i("AGENTNODES_GOVERNANCE_MAX_BYTES", "paths", 32768,
+       "AGENTS.md 单次注入字节上限（超限显式 TRUNCATED 标记）"),
     _s("AGENTNODES_MODEL_CATALOG_DIR", "paths", "",
        "model catalog 缓存目录覆盖"),
     _s("AGENTNODES_CHECKPOINTS_DIR", "paths", "",

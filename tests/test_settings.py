@@ -466,6 +466,23 @@ def test_known_names_sorted_and_complete():
     assert "AGENTNODES_JWT_SECRET" in names
 
 
+def test_governance_agents_declarations():
+    """AGENTS.md 加载升级（阶段 1）的两条配置必须登记且有默认值。"""
+    path = settings.ENV_TABLE["AGENTNODES_GOVERNANCE_AGENTS_PATH"]
+    cap = settings.ENV_TABLE["AGENTNODES_GOVERNANCE_MAX_BYTES"]
+    assert path.kind == "str"
+    assert path.default == ""
+    assert cap.kind == "int"
+    assert cap.default == 32768
+
+    snap = settings.snapshot({})
+    assert snap["AGENTNODES_GOVERNANCE_AGENTS_PATH"]["source"] == "default"
+    assert snap["AGENTNODES_GOVERNANCE_MAX_BYTES"]["value"] == 32768
+    assert settings.unknown_env_vars(
+        {"AGENTNODES_GOVERNANCE_AGENTS_PATH": "AGENTS.md"}
+    ) == []
+
+
 # ── 演练：替换一个真实读取点后行为不变 ───────────────────────────────
 
 
