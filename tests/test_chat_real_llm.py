@@ -543,6 +543,12 @@ class TestRealLLMChat:
         env = os.environ.copy()
         env["LLM_API_KEY"] = "sk-invalid"
         env["HOME"] = str(fake_home)
+        # **Windows 上 Path.home() 读 USERPROFILE**（3.8+ 不再看 HOME）——
+        # 只设 HOME 时 fake home 完全不生效：子进程仍解析到继承来的
+        # USERPROFILE，读得到宿主/沙箱的 ~/.quantnodes/.env，被
+        # _try_load_dotenv 重新注入真 key，测试要的「invalid key」前提就
+        # 塌了。两个都设（与本文件 real_server 夹具同一写法）。
+        env["USERPROFILE"] = str(fake_home)
         # Keep the host's user site-packages importable (uvicorn lives
         # in ~/.local for /usr/bin/python3; a fake HOME would break it).
         env["PYTHONUSERBASE"] = str(Path.home() / ".local")
