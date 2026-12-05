@@ -109,4 +109,13 @@
 1. shell 5 类绕过的任务背景**已过时**——并行会话 S1-2 提权词位扫描（`evaluator.py::_scan_privilege_word` / `_COMMAND_WRAPPERS`）已落地，4 类已被拦；我用独立探针（非 subagent 自报）复核 5 类真实判定后才提交。
 2. 批 C 的目标 API 仍是空白（`find_relevant` / `_find_keyword` 无 scope/expires/negation 参数）——subagent 用 `inspect.signature` 探测，未实现时退回无过滤路径，使 xfail 因 `AssertionError` 而非 `TypeError` 红（符合 R-010），我复核了该逻辑。
 
-**仍未做**（按原排序）：顺位 5 P1-5 injector（等阶段 2 S4）、顺位 6 P2 goal 域 → P3 装配层/回填；合并项「门禁收紧」（他们的 C901 + 我的分支覆盖独立锚）。
+**顺位 5/6 追加落地**（用户说「继续」，其他 agent 已停，目标文件稳定，不再需要等 S4）：
+
+| 顺位 | 内容 | 提交 | 结果 |
+|---|---|---|---|
+| 5 | injector 生命周期契约 23 例（subagent） | `f62e1c86` | 21 passed + 2 strict xfail（S4 目标：默认链收敛 context_hub / pre_run 不直接调外部能力） |
+| 6 | goal store/workflow 契约 44 例（subagent） | `807e2763` | 44 passed，B 研究域 **87.2% → 88.6%**（+1.4） |
+
+**最终验证（顺位 5/6 后）**：全量 **9282 passed / 0 failed**（185 skipped / 15 xfailed，2:13）；四档 A 93.0 / B **88.6** / C 92.8 / H 86.0 / 合计 **89.4%**（未覆盖 4109 → 4075 行），全部 ≥ 锚、无回归；`batch_gate.cmd` **ALL GREEN**。方向性锚再次抬回（A 93.0 / B 88.5 / C 92.7 / H 86.0 / total 89.4，floor）。
+
+**仍未做**：合并项「门禁收紧」（他们的 C901 + 我的分支覆盖独立锚）——需要动 batch_gate.cmd，属独立批；P3 装配层/CLI 命令族/事件回填（H 档剩余缺口）；S4 真修（当前以 strict xfail 钉目标态）。
