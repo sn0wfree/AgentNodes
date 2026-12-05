@@ -473,3 +473,84 @@ D2(2) ──→ O1(3) 的剩余部分
 - 批 B：1 个 commit（基线脚本 + 语料 + 测试 + 基线数字回填）。
 - 批 C：1 个 commit（过滤链 + 前后对照）。
 - 每批一个路径限定提交；全量 pytest + `scripts\\batch_gate.cmd` 绿；改了 `src/` 就同步层体量数字。
+
+## 10. 第四轮（2026-12-05）：护栏复位（W0）
+
+> **性质**：护栏复位（零行为变更）。上一轮全局勘察发现的三条护栏失效与两处口径脱节，
+> 本轮把它们修到「会红」为止，并落一条**把门禁自身钉死**的回归测试。
+>
+> **前置**：8 个在途 `src/` 文件属并行会话，未收口 ⇒ 本轮**不改其所在文件**，
+> **不以含在途改动的树跑出的数字作为基线**（实测证实：在途树 total 89.4 = 现有锚，
+> 而干净 HEAD 只有 89.3 ⇒ 现锚是在途树的快照）。
+
+### 10.1 三条失效与两处脱节（实测）
+
+| 项 | 实测 | 后果 |
+|---|---|---|
+| **collect 锚失真** | 锚 `min_collected=7178`，实测收集 **9,469**（干净 HEAD + 本批改动，Python 3.12/3.13 一致） | 允许**静默删掉 2,291 个用例**而不报警 |
+| **cov_gate 路径归一只认 Windows** | 旧实现只剥离 `src\\agentnodes\\`；Linux 的 `src/agentnodes/...` 剥不掉 | Linux 上 A/B/C 三档恒为 0，全部落进 H 档 ⇒ **覆盖率判定在 CI 上等于不存在** |
+| **`.coveragerc` 包名陈旧** | `source = strategy_research`（改名前的包名） | 裸 `pytest --cov` 报 `Module strategy_research was never imported` + `No data was collected` |
+| 分档前缀陈旧 | `apps/study/`、`apps/hypothesis` 已随减法路线删除 | 口径与现状脱节（**数值中性**：实测清理前后四档逐位相同） |
+| `EXTERNAL_HEAVY` 陈旧 | 6 个目录全部不存在 | 排除表已空转 |
+
+### 10.2 本轮改动
+
+| 改动 | 文件 | 性质 |
+|---|---|---|
+| collect 锚抬到实测基线 | `tests/baselines/collect_anchor.json` | 数值：7,178 → **9,469** |
+| cov_gate 路径归一跨平台 | `scripts/cov_gate.py` | 新增 `_normalize_path()`（反斜杠归一 + 取最后一个 `src/agentnodes/` 之后的片段） |
+| 分档前缀与外部排除表对齐现状 | `scripts/cov_gate.py` | 数值中性（已实测） |
+| 回归容差显式化为常量 | `scripts/cov_gate.py` | `REGRESSION_TOLERANCE = 0.3`，**暂不收紧到 0**（见 §10.3） |
+| `.coveragerc` 包名更正 | `.coveragerc` | `source = agentnodes` |
+| 锚元数据口径更正 | `scripts/cov_gate.py` | `captured_at` 用真实日期；note 写明口径=**分支覆盖**（旧注记写「行覆盖」与实现不符） |
+| **门禁自检** | `tests/test_guardrail_anchors.py`（新） | 10 项断言，见 §10.4 |
+
+### 10.3 容差为何暂不收紧到 0（登记触发条件）
+
+`cov_gate` 的回归判定是 `pct < anchor - 容差`。容差收到 0 会让**本轮要提交的树**立刻变红：
+
+| 树 | A | B | C | H | total |
+|---|---:|---:|---:|---:|---:|
+| 干净 HEAD（实测） | 93.1 | 88.6 | **92.5** | **85.9** | **89.3** |
+| 现有锚（HEAD 里的值） | 93.0 | 88.5 | **92.7** | **86.0** | **89.4** |
+| 含在途 `src/` 改动（实测） | 93.0 | 88.6 | 92.8 | 86.0 | 89.4 |
+
+⇒ 现锚是**在途树**的快照，比干净 HEAD 高 0.1~0.3pp。容差收到 0 ⇒ C/H/total 三档在
+干净 HEAD 上判红。这是「用未提交的树去卡已提交的树」，属**放宽前的错配**。
+
+**触发条件**（写死，避免下次重新推导）：① 并行会话的 8 个在途 `src/` 文件提交落地；
+② 在落地后的树上重跑一次 `cov_gate --run --update-baseline`；③ 此时把
+`REGRESSION_TOLERANCE` 改为 `0.0`。三步必须同批完成，否则会出现「锚已重算但容差仍宽」
+的中间态。
+
+### 10.4 门禁自检（把「门禁有效」变成会红的断言）
+
+`tests/test_guardrail_anchors.py` 覆盖 10 项：collect 锚不失真、锚值与 note 实测值自洽、
+cov_gate 路径归一跨平台一致、非本仓路径不被误剥、分档前缀全部指向真实目录、
+`EXTERNAL_HEAVY` 无陈旧条目、覆盖率锚档名与 `cov_gate.BANDS` 逐项一致（含 `total`）、
+CI 的 ruff `select` 含 `C90`（复杂度真被拦）、复杂度锚若接线则必须为 0、
+`.coveragerc` 的 `source` 等于现包名。
+
+**注入验证（R-019，5/5 通过）**：锚退回 7,178 → 红；覆盖率锚档名漂移 → 红；
+cov_gate 退回只认 Windows 路径 → 红；`.coveragerc` 退回旧包名 → 红；
+未接线状态 → 绿。
+
+### 10.5 对上一轮报告的一处更正
+
+上一轮称「C901 门禁完全未接线、门禁有效性为零」——**不准确**。
+`pyproject.toml` 的 ruff `select` 含 `"C90"` 且 `max-complexity = 15`，
+而 CI 的 lint job 跑 `ruff check src` ⇒ **CI 一直在拦复杂度超限的函数**；
+`tests/test_lint_hygiene_guard.py` 另有断言「`src` 内 C901 命中数必须为 0」。
+真正的问题是仓库里存在一份**未跟踪**的 `complexity_anchor.json`（值 14）与
+`check_complexity_baseline.py`：它一旦被接线，会引入**比现行口径更宽松**的第二道门
+（允许 14 个违规，而 pytest lint 守卫要求 0）。
+**红线：不得把锚 14 接线。** 本轮按 L0 原则 3「无关未跟踪文件 → 不动」不删不改它们，
+改用 §10.4 的断言把这条红线钉成会红的测试。
+
+### 10.6 提交边界
+
+- 1 个 commit：门禁复位（脚本 + 锚 + 测试 + 本节规格）。
+- 不动：并行会话在途的 8 个 `src/` 文件与其暂存项；未跟踪的 `complexity_anchor.json`
+  与 `check_complexity_baseline.py`（他人产出，归属待维护者裁决）。
+- 验证：`pytest tests/test_guardrail_anchors.py`（10 passed）+ 全量 pytest +
+  `scripts\\batch_gate.cmd` ALL GREEN + `ruff check src`（0 C901）。
