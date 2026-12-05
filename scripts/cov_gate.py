@@ -16,7 +16,7 @@ foundation 其余 + interfaces），聚合时只消费窄档未认领的行。
   docs/design/test-coverage-audit-and-plan-20261203.md），**不单独决定退出码**。
 - **方向性锚**（``--baseline``，默认 tests/baselines/coverage_baseline.json）：
   「只许涨不许跌」的快照（类比 tests/baselines/collect_anchor.json）。
-  任一档低于锚值 → **回归** → 退出码 1（硬门禁）。
+  任一档低于锚值容差 → **回归** → 退出码 1（硬门禁）。
   补测试让覆盖率涨 → 锚值应随之重算（``--update-baseline``）。
 
 用法：
@@ -36,10 +36,20 @@ import math
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]  # scripts/ → 仓库根
 _BASELINE_PATH = ROOT / "tests" / "baselines" / "coverage_baseline.json"
+
+#: 覆盖率「方向性锚」允许的下滑容差（百分点）。
+#:
+#: **为什么现在不是 0**（2026-12-05 实测）：锚值是在含在途 src 改动的树上测的
+#: （该树 total 89.4 = 锚 89.4），而已提交树缺这些改动时 total 只有 89.3。
+#: 容差收到 0 会让**已提交树**立刻判红（C 92.5 < 92.7、H 85.9 < 86.0、
+#: total 89.3 < 89.4）—— 用未提交的树去卡已提交的树，是放宽前的错配。
+#: **触发条件**：在途 src 改动落地后复算一次锚，届时本常量置 0。
+REGRESSION_TOLERANCE = 0.3
 
 # 档位定义：(名称, 路径前缀元组)
 BANDS: dict[str, tuple[str, ...]] = {
@@ -48,7 +58,10 @@ BANDS: dict[str, tuple[str, ...]] = {
         "kernel/context/", "foundation/llm/", "foundation/storage/",
         "foundation/observability/",
     ),
-    "B 研究域": ("apps/study/", "apps/goal/", "apps/hypothesis"),
+    # B 研究域：apps/study/ 与 apps/hypothesis/ 已随减法路线批次删除（实测不存在），
+    # 保留 apps/goal/ —— 当前唯一的「研究域」实现。**口径变化但数值中性**：
+    # 旧定义里那两个前缀本就匹配不到任何文件（实测清理前后四档逐位相同）。
+    "B 研究域": ("apps/goal/",),
     "C 能力层": (
         "kernel/agent/", "kernel/memory/", "kernel/swarm/", "kernel/workflow/",
     ),
@@ -63,12 +76,31 @@ BANDS: dict[str, tuple[str, ...]] = {
 # 永不进入分母的目录（与 .coveragerc 的 omit 对齐）
 EXCLUDED = ("/_archived/",)
 
-# 数据加载 / 回测引擎：外部数据源与重型数值计算，投产比低，
-# 显式排除在门禁外（不假装它们被覆盖）。
-EXTERNAL_HEAVY = (
-    "apps/data_source/", "apps/backtest_engine/", "apps/alpha_zoo/",
-    "apps/portfolio/", "apps/export/", "apps/validation/",
-)
+# 数据加载 / 回测引擎：外部数据源与重型数值计算，投产比低，显式排除在门禁外
+# （不假装它们被覆盖）。**这 6 个目录已随减法路线批次全部删除（实测不存在）**，
+# 因此排除项当下是空操作。保留空元组而非陈旧目录名：将来若重新引入重型外部域，
+# 应在此显式登记，而不是让门禁静默把它算进分母。
+EXTERNAL_HEAVY: tuple[str, ...] = ()
+
+
+def _normalize_path(raw: str) -> str:
+    r"""把 coverage 报告里的模块路径归一成「相对 src/agentnodes 的 POSIX 路径」。
+
+    **为什么不能只认一种分隔符**（2026-12-05 实测）：coverage 在 Windows 上
+    输出 ``src\agentnodes\kernel\...``，在 Linux 上输出
+    ``src/agentnodes/kernel/...``。旧实现只剥离 Windows 形态的前缀，于是
+    Linux 上每个模块都匹配不上任何窄档前缀、全部落进 H 兜底档，A/B/C 三档
+    恒为 0 —— 覆盖率判定在 CI 上等于不存在。
+
+    归一步骤：① 反斜杠统一成正斜杠；② 取最后一个 ``src/agentnodes/`` 之后的
+    片段（相对路径与绝对路径都成立）。
+    """
+    p = raw.replace("\\", "/")
+    marker = "src/agentnodes/"
+    idx = p.rfind(marker)
+    if idx >= 0:
+        p = p[idx + len(marker):]
+    return p
 
 
 def parse_rows(log_path: str) -> list[tuple[str, int, int, int]]:
@@ -88,7 +120,7 @@ def parse_rows(log_path: str) -> list[tuple[str, int, int, int]]:
         )
         if not m or m.group(1).startswith("TOTAL"):
             continue
-        p = m.group(1).replace("src\\agentnodes\\", "").replace("\\", "/")
+        p = _normalize_path(m.group(1))
         rows.append((p, int(m.group(2)), int(m.group(3)), int(float(m.group(4)))))
     return rows
 
@@ -128,9 +160,11 @@ def _write_baseline(path: str | Path, pcts: dict[str, float]) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "captured_at": "2026-12-03",
+        "captured_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "note": (
             "覆盖率方向性锚：每档只许涨不许跌（类比 collect_anchor.json）。"
+            "口径=**分支覆盖**（.coveragerc 的 branch=True 生效，coverage 报告含"
+            "branch/brpart 列；旧注记写「行覆盖」与实现不符，已更正）。"
             "数值来自全量 pytest --cov=agentnodes 实测，**向下取整**到一位小数"
             "（保守：实测跨过下一个十分位才算涨）；补测试后用 "
             "scripts/cov_gate.py --run --update-baseline 重算。"
@@ -227,7 +261,7 @@ def main() -> int:
         if pct < args.min:
             below_target.append(f"{name} {pct:.1f}% < 目标 {args.min:.0f}%")
             verdict = "⚠ 未达目标"
-        if anchor is not None and pct < anchor - 0.3:
+        if anchor is not None and pct < anchor - REGRESSION_TOLERANCE:
             regressions.append(f"{name} {pct:.1f}% < 锚 {anchor:.1f}%")
             verdict = "❌ 回归"
         anchor_txt = f"{anchor:.1f}%" if anchor is not None else "-"
@@ -243,7 +277,7 @@ def main() -> int:
             f"\n门禁覆盖合计: {total_st} 语句 · {total_miss} 未覆盖 · {total_pct:.1f}%"
             f"（锚 {anchor_txt}）"
         )
-        if anchor is not None and total_pct < anchor - 0.3:
+        if anchor is not None and total_pct < anchor - REGRESSION_TOLERANCE:
             regressions.append(f"合计 {total_pct:.1f}% < 锚 {anchor:.1f}%")
 
     if args.update_baseline:
