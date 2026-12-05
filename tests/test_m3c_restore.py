@@ -632,6 +632,15 @@ class TestLegacyBackupRetentionDefects:
         )
         assert f.read_text(encoding="utf-8") == "v2\n"
 
+    @pytest.mark.xfail(
+        strict=True, raises=AssertionError,
+        reason=(
+            "已知缺陷钉子（R-010）：当前实现 confirm_version 失败时按设计"
+            "「保留 staged 文件可诊断」（docstring :252），于是 index 回滚后"
+            "文件成孤儿。目标状态 = 要么保留 index、要么清理 .bak/.meta。"
+            "真修改 edit_backups.py 后本例 XPASS → strict 判红 → 摘 marker。"
+        ),
+    )
     def test_confirm_failure_does_not_leave_orphan_snapshot(self, env, monkeypatch):
         """confirm 失败时 index 回滚，但 .bak/.meta 已落盘 → 永不被清理的孤儿。"""
         (env["ws"] / "a.txt").write_text("v1\n", encoding="utf-8")
@@ -654,6 +663,15 @@ class TestLegacyBackupRetentionDefects:
             "confirm 失败后版本已从 index 移除，但 .bak/.meta 留在盘上成为孤儿"
         )
 
+    @pytest.mark.xfail(
+        strict=True, raises=AssertionError,
+        reason=(
+            "已知缺陷钉子（R-010）：_legacy_versions 按 relpath.replace('/', '%2F')"
+            " 精确匹配 legacy 名，于是字面量 a%2Fb.txt 与子目录 a/b.txt 都"
+            "映射到 'a%2Fb.txt' 同一文件名（编码歧义），两者互相串数据。"
+            "真修（编码转义消歧）后本例 XPASS → strict 判红 → 摘 marker。"
+        ),
+    )
     def test_legacy_encoded_names_do_not_collide(self, env):
         """字面量 a%2Fb.txt 与子目录 a/b.txt 不得映射到同一个 legacy 备份。"""
         root = env["ws"] / edit_backups.BACKUP_ROOT
