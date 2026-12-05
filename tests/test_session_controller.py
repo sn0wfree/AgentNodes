@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from agentnodes.kernel.gateway.session_controller import SessionController, _payload_text
 from agentnodes.kernel.agent.prompt.governance import GOVERNANCE_MARKER
+from agentnodes.kernel.gateway.session_controller import SessionController, _payload_text
 from agentnodes.kernel.orchestration import (
     EntryPoint,
     SourceKind,
