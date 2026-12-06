@@ -162,6 +162,71 @@ class ProposalStore:
         out = [p for p in (self.get(pid) for pid in ids) if p is not None]
         return [p for p in out if p.status is ProposalStatus.PENDING_REVIEW]
 
+    # ── 回滚请求（用户裁决：回滚与批准同级，也走审批态）──────────────
+    #
+    # 回滚请求是**另一类对象**（目标是版本号，不是组件+change），
+    # 但与提案共用同一个 append-only 事件账本：同一工作区、同一基因组、
+    # 同样可回放审计。事件用 ``rollback_id`` 键，**不带** ``proposal_id``，
+    # 因此不会混入提案的 ``get()`` / ``list_pending()`` 回放。
+
+    def get_rollback_request(self, rollback_id: str) -> dict[str, Any] | None:
+        """按 ID 回放一个回滚请求；不存在返回 None。"""
+        events = [e for e in self.load_all() if e.get("rollback_id") == rollback_id]
+        if not events:
+            return None
+
+        requested = next((e for e in events if e.get("type") == "rollback_requested"), None)
+        if requested is None:
+            logger.warning(
+                "rollback request %s has events but no requested event", rollback_id
+            )
+            return None
+
+        status = "pending"
+        reviewed_by: str | None = None
+        review_evidence: list[str] = []
+        approved_at: str | None = None
+        executed_version_id: str | None = None
+        rejection_reason: str | None = None
+
+        for event in events:
+            kind = event.get("type")
+            if kind == "rollback_approved":
+                status = "approved"
+                reviewed_by = event.get("reviewed_by")
+                review_evidence = list(event.get("review_evidence") or [])
+                approved_at = event.get("approved_at")
+                executed_version_id = event.get("executed_version_id")
+            elif kind == "rollback_rejected":
+                status = "rejected"
+                rejection_reason = event.get("reason")
+                reviewed_by = event.get("reviewed_by")
+                approved_at = event.get("at")
+
+        return {
+            "rollback_id": str(requested["rollback_id"]),
+            "version_id": str(requested.get("version_id") or ""),
+            "requested_by": str(requested.get("requested_by") or ""),
+            "reason": str(requested.get("reason") or ""),
+            "created_at": str(requested.get("created_at") or ""),
+            "status": status,
+            "reviewed_by": reviewed_by,
+            "review_evidence": review_evidence,
+            "approved_at": approved_at,
+            "executed_version_id": executed_version_id,
+            "rejection_reason": rejection_reason,
+        }
+
+    def list_pending_rollbacks(self) -> list[dict[str, Any]]:
+        """所有待审批的回滚请求（按创建顺序）。"""
+        ids: list[str] = []
+        for event in self.load_all():
+            rid = event.get("rollback_id")
+            if isinstance(rid, str) and rid not in ids:
+                ids.append(rid)
+        out = [r for r in (self.get_rollback_request(i) for i in ids) if r is not None]
+        return [r for r in out if r["status"] == "pending"]
+
     def activation_version(self, proposal_id: str) -> str | None:
         """最后一次 activated 事件里的 version_id（没有则 None）。"""
         version = None

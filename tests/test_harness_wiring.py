@@ -48,7 +48,7 @@ def harness(monkeypatch):
     """把 resolve_harness 换成可控替身（不依赖 apps/RSI 是否启用）。"""
     state = {"cfg": _FakeHarness()}
 
-    def fake_resolve(task_signature):
+    def fake_resolve(task_signature, *, workspace=None):
         return state["cfg"]
 
     monkeypatch.setattr(harness_resolver, "resolve_harness", fake_resolve)
@@ -218,7 +218,7 @@ class TestAssemble:
 
     def test_never_raises(self, monkeypatch):
         """resolve 抛异常时装配照常进行（RSI 是增强不是前置）。"""
-        def boom(sig):
+        def boom(sig, *, workspace=None):
             raise RuntimeError("rsi down")
 
         monkeypatch.setattr(harness_resolver, "resolve_harness", boom)

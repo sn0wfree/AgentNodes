@@ -47,11 +47,16 @@ class _EmptyHarness:
 _EMPTY = _EmptyHarness()
 
 
-def resolve_harness(task_signature: str) -> HarnessConfig:
+def resolve_harness(
+    task_signature: str, *, workspace: Any | None = None
+) -> HarnessConfig:
     """Return the effective harness config for ``task_signature``.
 
     永不抛出：任何失败都降级为空配置（= 不启用 RSI 的默认行为）。
     这是刻意的——装配期抛错会让整个框架起不来，而 RSI 只是增强。
+
+    :param workspace: 读哪个 workspace 的生效配置；``None`` = 默认槽
+        （单 workspace 进程的既有行为；多 workspace 进程必须显式传）。
 
     **2026-11-05 批次 8**：``evolution`` 已从 apps/（L2）迁到
     kernel/evolution/（L3），与本模块同层。因此这里**直接 import**，
@@ -63,21 +68,21 @@ def resolve_harness(task_signature: str) -> HarnessConfig:
     try:
         from agentnodes.kernel.evolution.skill_memory import resolve
 
-        return resolve(task_signature)
+        return resolve(task_signature, workspace=workspace)
     except Exception as exc:  # noqa: BLE001 —— 降级而非崩溃
         logger.debug("harness resolve skipped for %r: %s", task_signature, exc)
         return _EMPTY
 
 
 def apply_tool_set(
-    available: list[str], task_signature: str
+    available: list[str], task_signature: str, *, workspace: Any | None = None
 ) -> list[str]:
     """装配期按生效的 tool_set 收敛工具白名单。
 
     ``tool_set`` 为 None（未启用 RSI）时原样返回；否则取交集——
     **只做减法**：RSI 不能凭空启用未注册的工具，否则等于绕过权限闸。
     """
-    cfg = resolve_harness(task_signature)
+    cfg = resolve_harness(task_signature, workspace=workspace)
     if cfg.tool_set is None:
         return available
     allowed = set(cfg.tool_set)
@@ -90,7 +95,9 @@ def apply_tool_set(
     return filtered
 
 
-def apply_compaction_overrides(compact_config: Any, task_signature: str) -> Any:
+def apply_compaction_overrides(
+    compact_config: Any, task_signature: str, *, workspace: Any | None = None
+) -> Any:
     """按生效配置对 ``CompactConfig`` 做 ``dataclasses.replace``。
 
     **在 kernel 侧调用**（不在 ``foundation.compact_config`` 内部）：
@@ -100,7 +107,7 @@ def apply_compaction_overrides(compact_config: Any, task_signature: str) -> Any:
 
     未启用 RSI 或无可应用字段时原样返回同一个对象（零开销、零语义变化）。
     """
-    cfg = resolve_harness(task_signature)
+    cfg = resolve_harness(task_signature, workspace=workspace)
     overrides = dict(getattr(cfg, "compaction_config", {}) or {})
     if not overrides:
         return compact_config
@@ -118,7 +125,10 @@ def apply_compaction_overrides(compact_config: Any, task_signature: str) -> Any:
 
 
 def apply_skill_set(
-    system_prompt: str | None, task_signature: str
+    system_prompt: str | None,
+    task_signature: str,
+    *,
+    workspace: Any | None = None,
 ) -> str | None:
     """把生效的 skill 文档附加到 system prompt 末尾（装配期，只加不改）。
 
@@ -136,7 +146,7 @@ def apply_skill_set(
     if not task_signature:
         return system_prompt
 
-    cfg = resolve_harness(task_signature)
+    cfg = resolve_harness(task_signature, workspace=workspace)
     names = getattr(cfg, "skill_set", None)
     if not names:
         return system_prompt
@@ -225,6 +235,7 @@ def assemble(
     role: str = "",
     compact_config: Any = None,
     task_signature: str = "",
+    workspace: Any | None = None,
 ) -> AssembledHarness:
     """装配期一次解析：prompt 覆盖 / tool_set / compaction 覆盖 / skill 集。
 
@@ -233,18 +244,21 @@ def assemble(
 
     :param role: 若给出，提取该 role 的 prompt 覆盖项
     :param compact_config: 若给出，按覆盖项做 ``replace``
+    :param workspace: 读哪个 workspace 的生效配置；``None`` = 默认槽
     """
     if not task_signature:
         return AssembledHarness("", {}, None, compact_config, None)
 
     try:
-        cfg = resolve_harness(task_signature)
+        cfg = resolve_harness(task_signature, workspace=workspace)
         prompt_all = dict(getattr(cfg, "prompt_version", {}) or {})
         prompt_override = dict(prompt_all.get(role, {}) or {}) if role else {}
         tool_set = getattr(cfg, "tool_set", None)
         skill_set = getattr(cfg, "skill_set", None)
         compact = (
-            apply_compaction_overrides(compact_config, task_signature)
+            apply_compaction_overrides(
+                compact_config, task_signature, workspace=workspace
+            )
             if compact_config is not None
             else None
         )

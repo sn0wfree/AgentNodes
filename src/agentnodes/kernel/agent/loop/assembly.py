@@ -73,7 +73,7 @@ def assemble_loop_parts(
                 ctx["tool_list"] = ""
         # 空 signature 时 get_for_signature 与 get 完全等价（见其文档）。
         system_prompt = PromptBuilderFactory.get_for_signature(
-            role, task_signature or ""
+            role, task_signature or "", workspace=workspace
         ).build_system_prompt(role, ctx)
 
     resolved_strategy: Any = None

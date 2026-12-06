@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import uuid
 from typing import Any, Iterable
 
 from agentnodes.kernel.evolution.genome_proposals import (
@@ -31,6 +32,17 @@ from agentnodes.kernel.evolution.genome_proposals import (
     ProposalStatus,
 )
 from agentnodes.kernel.evolution.proposal_store import ProposalStore
+
+
+def _now_iso() -> str:
+    import datetime as _dt
+
+    return (
+        _dt.datetime.now(_dt.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
 
 
 class ProposalService:
@@ -241,6 +253,121 @@ class ProposalService:
         return self.reject(
             self.get(proposal_id), reason=reason, reviewed_by=reviewed_by
         )
+
+    # ── 回滚请求（用户裁决：回滚与批准同级，也走审批态）──────────────
+    #
+    # **为什么人工回滚也要审批**：回滚是「换掉当前生效的基因组」，
+    # 与激活同样改变生产行为。裁决「回滚与批准同级」意味着它不能是
+    # 一条绕过审批的捷径——必须有提出人、理由、批准人和留痕。
+    #
+    # **与自动降级回滚的区别**（两者不是一回事，不要混）：
+    # - 自动降级回滚（``validation_gate._rollback``）是**安全机制**：连续 3 次
+    #   验证失败时把基因组退回到本轮锚点。它必须保持自动——若也停到审批，
+    #   退化中的基因组会一直跑在生产上。
+    # - 本节是**人工发起**的回滚：走提出 → 审批 → 执行。
+
+    def request_rollback(
+        self,
+        version_id: str,
+        *,
+        requested_by: str,
+        reason: str,
+    ) -> str:
+        """登记一个待审批的回滚请求，返回 ``rollback_id``。
+
+        **只登记，不执行**：回滚的真正执行在 ``approve_rollback()``。
+
+        :param version_id: 要回滚到的目标版本（批准时校验必须在链上）
+        :param requested_by: 提出人（必填——回滚必须可追溯到人）
+        :param reason: 回滚理由（必填）
+        """
+        if not str(version_id or "").strip():
+            raise ValueError("rollback request requires a target version_id")
+        if not str(requested_by or "").strip():
+            raise ValueError("rollback request requires requested_by")
+        if not str(reason or "").strip():
+            raise ValueError("rollback request requires a reason")
+
+        rollback_id = f"rbk-{uuid.uuid4().hex[:8]}"
+        self._append({
+            "type": "rollback_requested",
+            "rollback_id": rollback_id,
+            "version_id": str(version_id).strip(),
+            "requested_by": str(requested_by).strip(),
+            "reason": str(reason).strip(),
+            "created_at": _now_iso(),
+        })
+        return rollback_id
+
+    def list_pending_rollbacks(self) -> list[dict[str, Any]]:
+        """所有待审批的回滚请求。"""
+        store = self._store
+        return [] if store is None else store.list_pending_rollbacks()
+
+    def approve_rollback(
+        self,
+        rollback_id: str,
+        *,
+        reviewed_by: str,
+        evidence: Iterable[str] | None = None,
+    ) -> str:
+        """批准并执行回滚，返回回滚后的 ``version_id``。
+
+        与 ``activate()`` 同一套授权纪律：必须有非空 ``reviewed_by``，
+        否则就是「谁都能把基因组换掉」。
+        """
+        if not str(reviewed_by or "").strip():
+            raise ValueError("rollback approval requires reviewed_by")
+        request = self._require_store().get_rollback_request(rollback_id)
+        if request is None:
+            raise KeyError(f"unknown rollback request: {rollback_id!r}")
+        if request["status"] != "pending":
+            raise ValueError(
+                f"rollback request {rollback_id!r} is {request['status']}, not pending"
+            )
+
+        version_id = str(request["version_id"])
+        rollback_to = getattr(self._genome, "rollback_to", None)
+        if not callable(rollback_to):
+            raise RuntimeError("genome does not support rollback_to")
+        current = rollback_to(version_id)
+
+        self._append({
+            "type": "rollback_approved",
+            "rollback_id": rollback_id,
+            "version_id": version_id,
+            "reviewed_by": str(reviewed_by).strip(),
+            "review_evidence": list(evidence or []),
+            "approved_at": _now_iso(),
+            "executed_version_id": current,
+        })
+        return current
+
+    def reject_rollback(
+        self,
+        rollback_id: str,
+        *,
+        reason: str,
+        reviewed_by: str | None = None,
+    ) -> dict[str, Any]:
+        """拒绝一个待审批的回滚请求。"""
+        if not str(reason or "").strip():
+            raise ValueError("rollback rejection requires a reason")
+        request = self._require_store().get_rollback_request(rollback_id)
+        if request is None:
+            raise KeyError(f"unknown rollback request: {rollback_id!r}")
+        if request["status"] != "pending":
+            raise ValueError(
+                f"rollback request {rollback_id!r} is {request['status']}, not pending"
+            )
+        self._append({
+            "type": "rollback_rejected",
+            "rollback_id": rollback_id,
+            "reason": str(reason).strip(),
+            "reviewed_by": reviewed_by,
+            "at": _now_iso(),
+        })
+        return self._require_store().get_rollback_request(rollback_id) or {}
 
     # ── 内部 ────────────────────────────────────────────────────────
 

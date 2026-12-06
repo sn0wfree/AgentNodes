@@ -917,12 +917,16 @@ class ToolRegistry:
         """All registered tools (stable order)."""
         return list(self._tools.values())
 
-    def resolve_harness_for(self, task_signature: str) -> List[str]:
+    def resolve_harness_for(
+        self, task_signature: str, *, workspace: Any | None = None
+    ) -> List[str]:
         """装配期问一次：该 task_signature 下允许的工具名（施工方案 §4.7）。
 
         **只做减法**：返回已注册工具与生效 tool_set 的交集。RSI 不能凭空
         启用未注册的工具，否则等于绕过权限闸。未启用 RSI 时返回全部工具，
         行为与改动前完全一致。
+
+        :param workspace: 读哪个 workspace 的生效配置；``None`` = 默认槽。
         """
         names = list(self._tools)
         try:
@@ -930,7 +934,7 @@ class ToolRegistry:
                 resolve_harness,
             )
 
-            cfg = resolve_harness(task_signature)
+            cfg = resolve_harness(task_signature, workspace=workspace)
             if cfg.tool_set is None:
                 return names
             allowed = set(cfg.tool_set)
@@ -942,15 +946,21 @@ class ToolRegistry:
         """Return all tools in OpenAI function calling format."""
         return [t.to_openai_schema() for t in self._tools.values()]
 
-    def get_definitions_for(self, task_signature: str) -> List[Dict[str, Any]]:
+    def get_definitions_for(
+        self, task_signature: str, *, workspace: Any | None = None
+    ) -> List[Dict[str, Any]]:
         """`get_definitions()` + 装配期 tier-1 tool_set 过滤（§4.7 消费点）。
 
         ``task_signature`` 为空时与 ``get_definitions()`` 完全等价。
         tool_set 只做减法，不会引入未注册的工具。
+
+        :param workspace: 读哪个 workspace 的生效配置；``None`` = 默认槽。
         """
         if not task_signature:
             return self.get_definitions()
-        allowed = set(self.resolve_harness_for(task_signature))
+        allowed = set(
+            self.resolve_harness_for(task_signature, workspace=workspace)
+        )
         return [
             t.to_openai_schema()
             for name, t in self._tools.items()

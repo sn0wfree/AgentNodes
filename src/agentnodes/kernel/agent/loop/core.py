@@ -1063,7 +1063,9 @@ class AgentLoop(
         if self._force_final_text and self._is_final_iteration(iteration):
             return None
         if self._task_signature:
-            return self.registry.get_definitions_for(self._task_signature) or None
+            return self.registry.get_definitions_for(
+                self._task_signature, workspace=self.workspace
+            ) or None
         return self.registry.get_definitions() or None
 
     async def _with_iteration_timeout(

@@ -162,6 +162,57 @@ def _cmd_reject(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_rollback(args: argparse.Namespace) -> int:
+    """登记一个待审批的回滚请求（**不执行**）。
+
+    回滚与批准同级：执行在 ``rollback-approve``，需带 ``--reviewer``。
+    目标版本最终必须在链上；批准时由 genome 校验。
+    """
+    version_id = str(getattr(args, "version_id", None) or "").strip()
+    requester = (getattr(args, "requester", None) or "").strip()
+    reason = str(getattr(args, "reason", None) or "").strip()
+    if not version_id or not requester or not reason:
+        print(
+            "usage: agentnodes rsi rollback --version-id <version_id> "
+            "--requester <name> --reason \"...\""
+        )
+        return 2
+    try:
+        rollback_id = _proposal_service(args).request_rollback(
+            version_id, requested_by=requester, reason=reason,
+        )
+    except Exception as exc:  # noqa: BLE001 —— 运维命令要打印原因，不抛栈
+        print(f"rsi rollback failed: {exc}")
+        return 1
+    print(json.dumps({"rollback_id": rollback_id, "version_id": version_id,
+                      "status": "pending"},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_rollback_approve(args: argparse.Namespace) -> int:
+    """批准并执行一个待审批的回滚请求。"""
+    rollback_id = getattr(args, "rollback_id", None)
+    reviewer = (getattr(args, "reviewer", None) or "").strip()
+    if not rollback_id or not reviewer:
+        print(
+            "usage: agentnodes rsi rollback-approve "
+            "--rollback-id <rollback_id> --reviewer <name>"
+        )
+        return 2
+    try:
+        current = _proposal_service(args).approve_rollback(
+            rollback_id, reviewed_by=reviewer,
+            evidence=list(getattr(args, "evidence", None) or []),
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"rsi rollback-approve failed: {exc}")
+        return 1
+    print(json.dumps({"rollback_id": rollback_id, "version_id": current},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def _dispatch_rsi(args: argparse.Namespace) -> int:
     sub = getattr(args, "rsi_command", None)
     if sub == "run":
@@ -176,7 +227,14 @@ def _dispatch_rsi(args: argparse.Namespace) -> int:
         return _cmd_activate(args)
     if sub == "reject":
         return _cmd_reject(args)
-    print("usage: agentnodes rsi {run,status,pending,approve,activate,reject} [options]")
+    if sub == "rollback":
+        return _cmd_rollback(args)
+    if sub == "rollback-approve":
+        return _cmd_rollback_approve(args)
+    print(
+        "usage: agentnodes rsi "
+        "{run,status,pending,approve,activate,reject,rollback,rollback-approve} [options]"
+    )
     return 0
 
 
@@ -192,11 +250,20 @@ def _dispatch_rsi(args: argparse.Namespace) -> int:
     add=lambda p: (
         p.add_argument(
             "rsi_command", nargs="?",
-            choices=("run", "status", "pending", "approve", "activate", "reject"),
+            choices=(
+                "run", "status", "pending", "approve", "activate", "reject",
+                "rollback", "rollback-approve",
+            ),
             default="status", help="子命令（默认 status）",
         ),
         p.add_argument("proposal_id", nargs="?", default=None,
                        help="提案 id（approve / activate / reject 用）"),
+        p.add_argument("--version-id", default=None,
+                       help="回滚目标版本 id（rollback 用）"),
+        p.add_argument("--rollback-id", default=None,
+                       help="回滚请求 id（rollback-approve 用）"),
+        p.add_argument("--requester", default=None,
+                       help="回滚请求提出人（rollback 必填）"),
         p.add_argument(
             "--seed", type=int, default=0,
             help="holdout / golden eval 抽样种子（附录 C：显式给，禁止隐式随机）",

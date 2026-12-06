@@ -193,18 +193,23 @@ def wire_gateway(gw: Any, *, emit: Callable[[str, dict], None] | None = None) ->
 
     # ── 3. GenomeVersion ────────────────────────────────────────
     # workspace 取自 Gateway（构造时已知）；没有则纯内存。
-    genome = build_genome_store(getattr(gw, "_workspace", None))
+    workspace = getattr(gw, "_workspace", None)
+    genome = build_genome_store(workspace)
     if genome is not None:
         try:
             # 登记到 kernel 的运行期位——**这是装配期 resolver 的唯一入口**。
             # 只挂到 Gateway 上不够：``skill_memory.resolve()`` 在 PromptBuilder
             # / ToolRegistry / CompactConfig 三个装配点被调用，它们手里没有
-            # Gateway，只有这个进程级登记位能到达。
+            # Gateway，只有这个运行期登记位能到达。
+            #
+            # **按 workspace 登记**（2026-12-06）：store 本来就是按 workspace
+            # 建的，持有位也必须按 workspace 分槽——同进程注册第二个 workspace
+            # 不再把第一个挤出全局槽（A 工作区不会读到 B 工作区的配置）。
             from agentnodes.kernel.orchestration.genome_runtime import (
                 set_active_genome,
             )
 
-            set_active_genome(genome)
+            set_active_genome(genome, workspace=workspace)
             attach_genome = getattr(gw, "attach_genome_store", None)
             if attach_genome is not None:
                 attach_genome(genome)

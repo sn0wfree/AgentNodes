@@ -145,6 +145,27 @@
 
 # ── 组装根 ───────────────────────────────────────────────────────────
 
+- name: 基因位点坐标系
+  semantic: G
+  files:
+    - src/agentnodes/kernel/evolution/locus_registry.py
+  allowed_layers: [L3]
+  evidence: 基因仪表①（gene-instruments-design-20261206.md §2）
+
+- name: 规则观测绑定
+  semantic: P
+  files:
+    - src/agentnodes/kernel/evolution/rule_check.py
+  allowed_layers: [L3]
+  evidence: 基因仪表②（gene-instruments-design-20261206.md §3）
+
+- name: 归因 join
+  semantic: P
+  files:
+    - src/agentnodes/kernel/evolution/attribution.py
+  allowed_layers: [L3]
+  evidence: 基因仪表③（gene-instruments-design-20261206.md §4）
+
 - name: 循环驱动
   semantic: E
   files:

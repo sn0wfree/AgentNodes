@@ -56,11 +56,17 @@ def supports_effect_check(component: str) -> bool:
     return component in _EFFECT_COMPONENTS
 
 
-def snapshot(role: str, task_signature: str) -> ExpressionSnapshot:
+def snapshot(
+    role: str, task_signature: str, *, workspace: Any | None = None
+) -> ExpressionSnapshot:
     """按当前 active genome 计算装配指纹。
 
     prompt 用 ``assemble_loop_parts`` 的真实渲染结果；skill/tool/compaction
     用 ``resolve_harness`` 的生效配置。失败向上抛，由调用方判无效。
+
+    :param workspace: 读哪个 workspace 的生效配置。多 workspace 进程中
+        必须传——否则无归属读取是歧义的，基线与候选都会读到空配置，
+        效果检查会把所有提案误判为 no-op。
     """
     from agentnodes.kernel.agent.factory.harness_resolver import resolve_harness
     from agentnodes.kernel.agent.loop.assembly import assemble_loop_parts
@@ -68,10 +74,10 @@ def snapshot(role: str, task_signature: str) -> ExpressionSnapshot:
     assembly = assemble_loop_parts(
         role=role,
         registry=None,
-        workspace=None,
+        workspace=workspace,
         task_signature=task_signature,
     )
-    cfg = resolve_harness(task_signature)
+    cfg = resolve_harness(task_signature, workspace=workspace)
     skills = None if cfg.skill_set is None else sorted(cfg.skill_set)
     tools = None if cfg.tool_set is None else sorted(cfg.tool_set)
     return ExpressionSnapshot(

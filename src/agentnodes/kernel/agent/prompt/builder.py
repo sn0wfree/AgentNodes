@@ -407,7 +407,13 @@ class PromptBuilderFactory:
         return builder
 
     @classmethod
-    def get_for_signature(cls, role: str, task_signature: str) -> PromptBuilder:
+    def get_for_signature(
+        cls,
+        role: str,
+        task_signature: str,
+        *,
+        workspace: Any | None = None,
+    ) -> PromptBuilder:
         """`get()` + 装配期 tier-1 覆盖（施工方案 §4.7 的实际消费点）。
 
         ``task_signature`` 为空时与 ``get()`` 完全等价——这是默认路径，
@@ -416,6 +422,8 @@ class PromptBuilderFactory:
         有覆盖时，在返回的 builder 上装入 override（若它是
         ``StaticFilePromptBuilder``；其它 builder 类型没有正文可替换，
         记录一条 debug 后原样返回）。
+
+        :param workspace: 读哪个 workspace 的生效配置；``None`` = 默认槽。
         """
         if role in cls._BUILDERS:
             builder = cls._BUILDERS[role]
@@ -437,10 +445,12 @@ class PromptBuilderFactory:
         # 任一为空都要清掉残留（同一 builder 实例跨调用复用）。
         if isinstance(builder, StaticFilePromptBuilder):
             builder.apply_skill_block(
-                cls._resolve_skill_block(task_signature)
+                cls._resolve_skill_block(task_signature, workspace=workspace)
             )
 
-        override = cls.resolve_harness_for(role, task_signature)
+        override = cls.resolve_harness_for(
+            role, task_signature, workspace=workspace
+        )
         if not override:
             # 同一个 builder 例会被多次 get 到（_BUILDERS / _discovered 是
             # 进程级缓存）。前一次装入的覆盖必须清掉，否则「这次没覆盖」
@@ -458,7 +468,13 @@ class PromptBuilderFactory:
         return builder
 
     @classmethod
-    def resolve_harness_for(cls, role: str, task_signature: str) -> dict[str, Any]:
+    def resolve_harness_for(
+        cls,
+        role: str,
+        task_signature: str,
+        *,
+        workspace: Any | None = None,
+    ) -> dict[str, Any]:
         """装配期问一次：该 task_signature 下这个 role 的 prompt 覆盖项。
 
         施工方案 §4.7：**只加调用，不改内部逻辑**。返回的 dict 由调用方
@@ -470,13 +486,15 @@ class PromptBuilderFactory:
                 resolve_harness,
             )
 
-            cfg = resolve_harness(task_signature)
+            cfg = resolve_harness(task_signature, workspace=workspace)
             return dict(getattr(cfg, "prompt_version", {}) or {}).get(role, {}) or {}
         except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
             return {}
 
     @classmethod
-    def _resolve_skill_block(cls, task_signature: str) -> str | None:
+    def _resolve_skill_block(
+        cls, task_signature: str, *, workspace: Any | None = None
+    ) -> str | None:
         """装配期问一次：该 task_signature 下的 skill 方法论块。
 
         返回 ``None`` = 不注入（未启用 RSI、skill_set 为 None、或全部
@@ -490,7 +508,7 @@ class PromptBuilderFactory:
                 resolve_harness,
             )
 
-            cfg = resolve_harness(task_signature)
+            cfg = resolve_harness(task_signature, workspace=workspace)
             names = getattr(cfg, "skill_set", None)
             if not names:
                 return None

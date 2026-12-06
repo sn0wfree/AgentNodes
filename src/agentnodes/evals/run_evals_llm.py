@@ -133,7 +133,9 @@ def _run_one(task: GoldenTask, *, workspace: Path, max_iterations: int = 6) -> R
     except Exception:  # noqa: BLE001 —— 装配失败不废整轮，回退旧行为
         system_prompt = _DEFAULT_SYSTEM_PROMPT
     try:
-        compact_config = apply_compaction_overrides(CompactConfig(), sig)
+        compact_config = apply_compaction_overrides(
+            CompactConfig(), sig, workspace=workspace
+        )
     except Exception:  # noqa: BLE001
         compact_config = CompactConfig()
 

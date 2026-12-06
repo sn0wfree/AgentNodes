@@ -48,6 +48,7 @@ class RsiLoop:
         limit: int = 20,
         emit: Callable[[str, dict], None] | None = None,
         proposal_service: Any | None = None,
+        workspace: Any | None = None,
     ) -> None:
         self._agent = agent
         self._gate = gate
@@ -58,6 +59,9 @@ class RsiLoop:
         self._limit = limit
         self._emit = emit or (lambda kind, data: None)
         self._proposal_service = proposal_service
+        # workspace 归属：候选 overlay 盖在**同一个 workspace 的槽**上，
+        # 否则装配期读到的是别的 workspace 的配置（跨 workspace 串用）。
+        self._workspace = workspace
 
     # ── 一轮 ────────────────────────────────────────────────────────
 
@@ -82,13 +86,18 @@ class RsiLoop:
         if not supports_effect_check(component):
             return None
 
-        baseline = snapshot(role, task_signature)
-        previous = get_active_genome()
-        set_active_genome(_CandidateGenome(self._genome, proposal))
+        # 候选 overlay 必须盖在**同一个 workspace 的槽**上，否则装配期读到的
+        # 仍是别的 workspace 的配置（跨 workspace 串用）。
+        workspace = self._workspace
+        baseline = snapshot(role, task_signature, workspace=workspace)
+        previous = get_active_genome(workspace)
+        set_active_genome(
+            _CandidateGenome(self._genome, proposal), workspace=workspace
+        )
         try:
-            candidate = snapshot(role, task_signature)
+            candidate = snapshot(role, task_signature, workspace=workspace)
         finally:
-            set_active_genome(previous)
+            set_active_genome(previous, workspace=workspace)
 
         if candidate.changed_from(baseline, component):
             return None
@@ -381,6 +390,7 @@ def build_rsi_loop(
             seed=seed,
             emit=emit,
             proposal_service=proposal_service,
+            workspace=workspace,
         )
     except Exception as exc:  # noqa: BLE001 —— 装配失败不得影响 chat
         logger.warning("rsi loop assembly failed: %s", exc)
@@ -554,6 +564,8 @@ def _make_applier(gw: Any) -> Callable[[Any], Any]:
     ``GenomeStore.chain.jsonl`` 逐字节不变。
     """
     genome = getattr(gw, "genome", None)
+    # overlay 盖在**同一个 workspace 的槽**上（与 store 的归属一致）。
+    workspace = getattr(gw, "_workspace", None)
 
     def _apply(proposal: Any) -> Any:
         if genome is None:
@@ -564,11 +576,13 @@ def _make_applier(gw: Any) -> Callable[[Any], Any]:
                 set_active_genome,
             )
 
-            previous = get_active_genome()
-            set_active_genome(_CandidateGenome(genome, proposal))
+            previous = get_active_genome(workspace)
+            set_active_genome(
+                _CandidateGenome(genome, proposal), workspace=workspace
+            )
 
             def _undo() -> None:
-                set_active_genome(previous)
+                set_active_genome(previous, workspace=workspace)
 
             return _undo
         except Exception as exc:  # noqa: BLE001 —— 应用失败按"无法验证"处理
