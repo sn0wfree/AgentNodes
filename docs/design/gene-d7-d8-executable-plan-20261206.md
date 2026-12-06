@@ -417,9 +417,11 @@ gate 不得判「无退化」。
 > gate pending → approve/activate → snapshot）已由
 > `tests/test_a1_prime_flow.py` 2 例做**离线全链**覆盖（含未批准前不可见、
 > 批准后 resolve 读到候选、store 事件顺序）。**真实 10 条 baseline/candidate
-> 读数未跑**；本机 `LLMConfig.load()` 已读到 provider 配置，但 A1' 还要求
-> 选定 role 条款、固定 seed 的任务集与真实工具/网关环境。它是实验，
-> 不是单元测试可替代的 go/no-go 读数。
+> 读数未跑**：本机 `LLMConfig.load()` 能读到 provider 配置，但 2026-12-06
+> 09:41 的冒烟请求连续 8 次收到 **HTTP 429**（额度/速率耗尽，客户端退避至
+> 8 次后被杀），因此真实实验继续阻塞在 provider 额度。A1' 还要求选定 role
+> 条款、固定 seed 的任务集与真实工具/网关环境。它是实验，不是单元测试可
+> 替代的 go/no-go 读数。
 
 ---
 
@@ -686,8 +688,8 @@ class ExpressionSnapshot:
   A 92.9（锚 93.0）/ B 88.6 / C 92.8 / H 86.0 / 合计 89.3%（锚 89.4%），
   未跌破方向性锚；B/H 未达 90% 仍是已知缺口）。
 - **D8-4**：A1' 离线全链已由 `test_a1_prime_flow.py` 覆盖；真实 10 条
-  baseline/candidate 读数**未跑**（本机已有 provider 配置，但还需选定
-  role 条款与固定任务集），不冒充 go/no-go 结论。
+  baseline/candidate 读数**未跑**。2026-12-06 09:41 冒烟实测 provider
+  连续 **HTTP 429**（额度/速率耗尽），实验阻塞；不冒充 go/no-go 结论。
 - 版本链修复来自并行会话，已随 `b8077b93` 入库。
 - **D7-3 是进程内 overlay，不是计划首选的显式 candidate 注入**；全局单槽的
   并发隔离风险仍在，后续可切换显式 `harness_source`。
