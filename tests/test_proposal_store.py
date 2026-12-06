@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.evolution.genome_proposals import ProposalStatus
+from agentnodes.kernel.evolution.genome_proposals import (
+    GenomeProposal,
+    ProposalStatus,
+)
 from agentnodes.kernel.evolution.proposal_service import ProposalService
 from agentnodes.kernel.evolution.proposal_store import (
     ProposalStore,
@@ -76,6 +80,69 @@ class TestProposalStore:
     def test_get_without_created_returns_none(self, store: ProposalStore):
         store.append_event({"type": "validated", "proposal_id": "gpr-x"})
         assert store.get("gpr-x") is None
+
+    def test_load_all_skips_blank_lines(self, store: ProposalStore):
+        store.append_event({
+            "type": "created", "proposal_id": "gpr-1",
+            "target_component": "prompt", "change": {}, "created_at": "t",
+        })
+        with store.path.open("a", encoding="utf-8") as f:
+            f.write("\n   \n")
+
+        assert [e["proposal_id"] for e in store.load_all()] == ["gpr-1"]
+
+    def test_replay_rolled_back_status(self, store: ProposalStore):
+        store.append_event({
+            "type": "created", "proposal_id": "gpr-1",
+            "target_component": "prompt", "change": {}, "created_at": "t",
+        })
+        store.append_event({
+            "type": "rolled_back", "proposal_id": "gpr-1",
+            "reason": "rolled back after 3 consecutive failures",
+        })
+
+        got = store.get("gpr-1")
+        assert got.status is ProposalStatus.ROLLED_BACK
+        assert got.rejection_reason == "rolled back after 3 consecutive failures"
+
+    def test_clear_is_idempotent(self, store: ProposalStore):
+        store.append_event({
+            "type": "created", "proposal_id": "gpr-1",
+            "target_component": "prompt", "change": {}, "created_at": "t",
+        })
+        store.clear()
+        store.clear()  # 第二次：路径已不存在，不得抛
+        assert store.load_all() == []
+
+
+class TestProposalStoreValidation:
+    @pytest.mark.parametrize("event", [None, [], {}, {"type": ""}])
+    def test_append_rejects_malformed_event(self, store: ProposalStore, event):
+        with pytest.raises(ValueError, match="'type'"):
+            store.append_event(event)
+
+    def test_load_all_skips_non_dict_json_line(self, store: ProposalStore):
+        store.append_event({
+            "type": "created", "proposal_id": "gpr-1",
+            "target_component": "prompt", "change": {}, "created_at": "t",
+        })
+        with store.path.open("a", encoding="utf-8") as f:
+            f.write("[1, 2]\n")
+
+        events = store.load_all()
+        assert [e["proposal_id"] for e in events] == ["gpr-1"]
+
+    def test_invalid_status_falls_back_to_pending(self, store: ProposalStore):
+        store.append_event({
+            "type": "created", "proposal_id": "gpr-1",
+            "target_component": "prompt", "change": {}, "created_at": "t",
+        })
+        store.append_event({
+            "type": "validated", "proposal_id": "gpr-1", "status": "bogus",
+        })
+
+        got = store.get("gpr-1")
+        assert got.status is ProposalStatus.PENDING_REVIEW
 
 
 class TestProposalServiceStore:
@@ -144,3 +211,92 @@ class TestProposalServiceStore:
         lines = store.path.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 4
         assert all(json.loads(line)["type"] for line in lines)
+
+
+class TestProposalServiceObjectMode:
+    """对象形态 / 适配器回退：不依赖 GenomeVersionStore 的完整实现。"""
+
+    def test_get_unknown_raises(self, service):
+        with pytest.raises(KeyError, match="unknown proposal"):
+            service.get("gpr-missing")
+
+    def test_record_created_rejects_non_draft(self, service):
+        proposal = service.create("prompt", {"researcher": {"text": "v2"}})
+        with pytest.raises(ValueError, match="expects draft"):
+            service.record_created(proposal.to_validating())
+
+    def test_record_created_persists_external_draft(self, service):
+        """RSI 驱动在别处建好 draft，落库后必须能按 ID 读回。"""
+        proposal = GenomeProposal.new(
+            "prompt",
+            {"researcher": {"text": "v2"}},
+            evidence_refs=["trace:run-1"],
+        )
+
+        service.record_created(proposal)
+
+        got = service.get(proposal.proposal_id)
+        assert got.status is ProposalStatus.DRAFT
+        assert got.evidence_refs == ["trace:run-1"]
+
+    def test_record_validation_rejects_approved(self, service):
+        proposal = _pending(service)
+        approved = service.approve(proposal, reviewed_by="maintainer")
+        with pytest.raises(ValueError, match="expects pending_review"):
+            service.record_validation(approved)
+
+    def test_activate_rejects_approved_without_reviewer(self, service):
+        proposal = _pending(service)
+        approved = service.approve(proposal, reviewed_by="maintainer")
+        forged = replace(approved, reviewed_by=None)
+        with pytest.raises(ValueError, match="no reviewed_by"):
+            service.activate(forged)
+
+    def test_activate_falls_back_without_activate_approved(self, store):
+        class _PlainGenome:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, dict]] = []
+
+            def activate(self, proposal_id, tier1):
+                self.calls.append((proposal_id, tier1))
+                return "gv-plain"
+
+        genome = _PlainGenome()
+        service = ProposalService(genome, store)
+        proposal = _pending(service)
+        approved = service.approve(proposal, reviewed_by="maintainer")
+
+        version = service.activate(approved)
+
+        assert version == "gv-plain"
+        assert genome.calls == [
+            (
+                proposal.proposal_id,
+                {"prompt": {"researcher": {"text": "v2"}}},
+            )
+        ]
+
+    def test_object_mode_activate_uses_genome(self):
+        class _PlainGenome:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, dict]] = []
+
+            def activate(self, proposal_id, tier1):
+                self.calls.append((proposal_id, tier1))
+                return "gv-object"
+
+        genome = _PlainGenome()
+        service = ProposalService(genome)
+        proposal = service.create("prompt", {"researcher": {"text": "v2"}})
+        pending = proposal.to_validating().to_pending_review(
+            validation_summary="ok"
+        )
+        approved = service.approve(pending, reviewed_by="maintainer")
+
+        assert service.activate(approved) == "gv-object"
+        assert genome.calls == [
+            (
+                proposal.proposal_id,
+                {"prompt": {"researcher": {"text": "v2"}}},
+            )
+        ]
