@@ -150,11 +150,13 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
 2. 裁决 §7 的四项（尤其第 2 项“引用用 ID 还是快照”——它决定中枢的数据结构）。
 3. 解决 §8 第 6 项：代码 Tier 0 只有四项，与“30 locus 全稳定”的原则缺口如何对齐。
 4. 之后才谈 W0–W5 与施工顺序（裁决⑥）。
-5. **D7-1/2/3 已实现（2026-12-06，工作树）**：`pending_review` +
-   `ProposalService` + `ProposalStore` + CLI + replay overlay；gate 不再自动
-   activate，replay 不再写生产版本链；D8-1 已让 eval runner 走生产装配核。
-   剩余 D7-4 守门、D8-2/3（change schema/effect check）与 D8-4；
-   施工级步骤、验收和字段级契约见
+5. **D7-1/2/3/4 + D8-1/2/3 已实现并提交（2026-12-06）**：
+   `pending_review` + `ProposalService` + `ProposalStore` + CLI + replay
+   overlay + `activate_approved` 守门；gate 不再自动 activate，replay 不再
+   写生产版本链；eval runner 走生产装配核，`validate_change` 拒绝 no-op，
+   `ExpressionSnapshot` 在 gate 前拒绝无效果候选。D8-4 基线已跑
+   （held-in 0.965 / held-out 0.820），候选 gate 因 10/10 条 HTTP 429 被拒，
+   真实 A1' 读数仍未完成。施工级步骤、验收和字段级契约见
    [`gene-d7-d8-executable-plan-20261206.md`](./gene-d7-d8-executable-plan-20261206.md)。
 
 ---

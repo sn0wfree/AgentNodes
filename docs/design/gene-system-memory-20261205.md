@@ -251,6 +251,9 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
   `gene-d7-d8-executable-plan-20261206.md`）。
   最终验证：全量 **9,349 passed / 0 failed / 185 skipped / 15 xfailed**，
   `batch_gate` **ALL GREEN**，总覆盖 89.3%（无方向性回归）。
+  D8-4 基线已跑（held-in 0.965 / held-out 0.820）；候选 gate 的 10/10 条
+  held-in 任务遇 HTTP 429，replay 走 `SlotUnavailable` 被拒，真实读数未完成
+  （见 `gene-a1-prime-reading-20261206.md`）。
 
 **[已确认 · 本轮读码] P0-4 · A1' 的 change 形状与 resolver 契约不匹配（F4）**
 

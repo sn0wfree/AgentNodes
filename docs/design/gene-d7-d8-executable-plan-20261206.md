@@ -398,7 +398,7 @@ gate 不得判「无退化」。
 
 **提交边界**：1 commit（snapshot + effect check + 测试）。
 
-### D8-4 · A1' 最小实验（代码/单测已就绪；真实读数待 provider）
+### D8-4 · A1' 最小实验（基线已跑；候选因 429 未验证）
 
 **前置**：D7-1/2/3 + D8-1/2/3 全绿；A1' 前先做一次冒烟：
 - 选一条 `role=researcher` 的 prompt 条款；
@@ -416,12 +416,19 @@ gate 不得判「无退化」。
 > **当前状态**：A1' 的代码链路（prompt proposal → schema → effect check →
 > gate pending → approve/activate → snapshot）已由
 > `tests/test_a1_prime_flow.py` 2 例做**离线全链**覆盖（含未批准前不可见、
-> 批准后 resolve 读到候选、store 事件顺序）。**真实 10 条 baseline/candidate
-> 读数未跑**：本机 `LLMConfig.load()` 能读到 provider 配置，但 2026-12-06
-> 09:41 的冒烟请求连续 8 次收到 **HTTP 429**（额度/速率耗尽，客户端退避至
-> 8 次后被杀），因此真实实验继续阻塞在 provider 额度。A1' 还要求选定 role
-> 条款、固定 seed 的任务集与真实工具/网关环境。它是实验，不是单元测试可
-> 替代的 go/no-go 读数。
+> 批准后 resolve 读到候选、store 事件顺序）。
+>
+> **真实实测（2026-12-06）**：基线 held-in 10 条 **0.9650**（0 errors），
+> held-out 5 条 **0.8200**（1 次 429，error_rate 0.20）。候选删
+> `researcher.md` 第 13 行 JSON 自检条款，snapshot 确认 system prompt
+> 变化；但候选 gate replay 的 10/10 条 held-in 任务全部 HTTP 429，
+> `SlotUnavailable` → `error rate 10/10 exceeds 20% — escalated`，
+> 提案被拒、**未产生 candidate metric、未批准/未激活**。因此 A1' 仍是
+> **未完成**：不是条款失败，是 provider 配额耗尽。详见
+> [`gene-a1-prime-reading-20261206.md`](gene-a1-prime-reading-20261206.md)。
+>
+> A1' 是实验，不是单元测试可替代的 go/no-go 读数；配额恢复后需重跑
+> `--stage candidate`（基线可在同 provider/model 下复用，否则两批同跑）。
 
 ---
 
@@ -435,7 +442,7 @@ D7-1（已完成）
           └─→ D8-1 评测装配（已完成）
                   ├─→ D8-2 change schema（已完成）
                   └─→ D8-3 effect check（已完成）
-                          └─→ D8-4 A1' 冒烟（代码/单测，真实读数待 provider）
+                          └─→ D8-4 A1' 冒烟（基线已跑；候选因 429 未验证）
 ```
 
 **关键依赖**：
@@ -687,9 +694,11 @@ class ExpressionSnapshot:
 - **`scripts\\batch_gate.cmd`（最终）ALL GREEN**（含新鲜覆盖率日志；
   A 92.9（锚 93.0）/ B 88.6 / C 92.8 / H 86.0 / 合计 89.3%（锚 89.4%），
   未跌破方向性锚；B/H 未达 90% 仍是已知缺口）。
-- **D8-4**：A1' 离线全链已由 `test_a1_prime_flow.py` 覆盖；真实 10 条
-  baseline/candidate 读数**未跑**。2026-12-06 09:41 冒烟实测 provider
-  连续 **HTTP 429**（额度/速率耗尽），实验阻塞；不冒充 go/no-go 结论。
+- **D8-4**：A1' 离线全链已由 `test_a1_prime_flow.py` 覆盖。真实实测：
+  基线 held-in 10 条 **0.9650**、held-out 5 条 **0.8200**（1 次 429）；
+  候选 gate replay 10/10 条 HTTP 429，`SlotUnavailable` → rejected，
+  **无 candidate metric、未批准/未激活**。实验因 provider 配额耗尽而未完成；
+  不冒充 go/no-go 结论。读数见 `gene-a1-prime-reading-20261206.md`。
 - 版本链修复来自并行会话，已随 `b8077b93` 入库。
 - **D7-3 是进程内 overlay，不是计划首选的显式 candidate 注入**；全局单槽的
   并发隔离风险仍在，后续可切换显式 `harness_source`。

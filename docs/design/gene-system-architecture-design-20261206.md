@@ -422,14 +422,14 @@ input: role, task_signature, workspace, available capabilities
 |---|---|---|---|
 | GeneRegistry | `scripts/dev/gene_locus_inventory.py` + manifest | **治理层已有** | 无运行时 registry；prompt/skill/参数未登记 |
 | GeneCatalog | `templates` read_text、`SkillRegistry`、`settings` | 部分 | 无统一 hash/authority；kernel 直接读 L2 |
-| GenomeService | `GenomeVersionStore` + `GenomeStore` | **已有**；版本指针修复在途 | 无内容哈希；需提交 + 全量验证 |
+| GenomeService | `GenomeVersionStore` + `GenomeStore` | **已有**；`active.json` 指针修复已入库 | 无内容哈希；需后续审计硬化 |
 | ProposalService | `GenomeProposal` + `ValidationGate` + `ProposalService` + `ProposalStore`（2026-12-06） | **D7-1/2/3/4 已落地**：`pending_review` / `reviewed_by` / store-backed approve/activate / CLI / replay overlay / `activate_approved` 守门 | replay 仍用进程内 overlay；显式 `harness_source` 可后续硬化 |
 | AssemblyService | `assemble_loop_parts` / `PromptBuilder` / `harness_resolver` | 部分 | 3+1 入口；`task_signature` 不选择 |
 | ExpressionRecorder | 无（`genome_snapshot` 零命中） | **缺** | 字段/落点/保留策略 |
 | ObservationService | trace `iter/call_id` | 部分 | 无 `gene_id` / `rule_check` |
 | AttributionService | 无 | **缺** | join/report |
 | Governor | `TIER0_COMPONENTS` 四项 | 部分 | stable/tendency/parameter 策略 |
-| Eval harness | `golden_eval` + `run_evals_llm` + `assemble_loop_parts` + `expression.py` | **D8-1/2/3 已落地**：role/task_signature + change schema + effect check | 仍用进程内 overlay；D8-4 真实读数待 provider |
+| Eval harness | `golden_eval` + `run_evals_llm` + `assemble_loop_parts` + `expression.py` | **D8-1/2/3 已落地**：role/task_signature + change schema + effect check；D8-4 基线 0.965/0.820 | 仍用进程内 overlay；候选 gate 因 429 未验证 |
 | RSI Driver | `apps/evolution/cycle_driver` + `interfaces/rsi_wiring` | 有 | 自动批准；replay 落盘 |
 
 ---
@@ -442,7 +442,7 @@ input: role, task_signature, workspace, available capabilities
 | **1. 只读注册** | 30 locus 已有；扩展 role prompt / skill / 参数槽位 | 清单 `--check` 可重复；无内容改写 | 0 |
 | **2. 版本与审批** | 提交 active.json 修复；D7-1/2/3/4 已有 `pending_review` / `ProposalService` / `ProposalStore` / CLI / overlay / `activate_approved` | 回滚→重启→激活测试；未批准不可生效 | 0/1 |
 | **3. 装配收口** | 3+1 入口收口；`assemble()` 成为生产入口或明确多入口；快照落点 | 一处装配；快照可反查 | 2 |
-| **4. 评测接线** | D8-1/2/3 已让 eval runner 走生产装配核、校验 change 形状并在 gate 前拒绝 no-op；D8-4 真实读数待 provider | 改变 prompt 的提案确实改变候选；no-op 被拒 | 3 |
+| **4. 评测接线** | D8-1/2/3 已让 eval runner 走生产装配核、校验 change 形状并在 gate 前拒绝 no-op；D8-4 基线已跑，候选因 429 未验证 | 改变 prompt 的提案确实改变候选；no-op 被拒 | 3 |
 | **5. A1'** | 1 提案 + 1 次 gate；触发场景集 | 第一份真实 Δeffect；假 null 可识别 | 4 |
 | **6. 观测归因** | `rule_check` + join + 健康度 | gene→行为点→分数可回查 | 3/5 |
 | **7. 治理/退役** | 审批 UI/CLI；零表达退役；held-out CI | 回滚演练；审计链完整 | 2/6 |

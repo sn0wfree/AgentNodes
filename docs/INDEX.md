@@ -228,6 +228,7 @@
 | [`gene-system-consolidated-20261206.md`](design/gene-system-consolidated-20261206.md) | **基因系统整理版基线**：六项裁决、六条原则、定义源/变异靶面、30 locus、冲突与待决的单一入口 |
 | [`gene-system-architecture-design-20261206.md`](design/gene-system-architecture-design-20261206.md) | **基因系统架构设计**：Locus/GeneVersion/Genome/Expression 对象模型、分层组件、权威矩阵、流程、失败语义、D1–D10 与阶段表 |
 | [`gene-d7-d8-executable-plan-20261206.md`](design/gene-d7-d8-executable-plan-20261206.md) | **D7 + D8 可执行修复计划**：审批三段分离（D7）与评测消费 genome（D8）的批次、文件、验收、回滚与接口字段级契约 |
+| [`gene-a1-prime-reading-20261206.md`](design/gene-a1-prime-reading-20261206.md) | **A1' 最小实验读数**：researcher prompt 删自检条款；基线 held-in 0.965 / held-out 0.820；候选 gate 因 10/10 条 429 被拒，真实读数未完成 |
 | [`gene-locus-manifest-20261206.md`](design/gene-locus-manifest-20261206.md) | 30 个原则级 locus 的只读清单（ID/标题/行段/内容哈希/清单指纹；生成器 `scripts/dev/gene_locus_inventory.py`） |
 | [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
 | [`goal-completion-deep-operation-r014-20261120.md`](archive/2026-11/r014/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |
