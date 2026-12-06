@@ -94,17 +94,23 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
 | LoopSpec | 六组参数；154 构造点仅 20 用 `spec=`（13%）| 参数化未完成 |
 | 提示词 | 23 个 md（17 role + common + rules）| Tier 1 变异靶面，未切 locus |
 | 治理规则 | 10 原则 + 20 R-规则 | 已切 30 locus |
-| trace | `OPTIONAL_IRR_TRACE_FIELDS` 6 项 + iter/call_id | 无 gene_id 字段 |
-| RSI | 11 个 evolution 模块 + genome_store/runtime/version | 生产在跑，缺三件仪表 |
+| trace | `OPTIONAL_IRR_TRACE_FIELDS` 6 项 + iter/call_id | 仍无 gene_id 字段；实测生产 trace 的迭代键是 `iteration`（非 `iter`） |
+| RSI | 14 个 evolution 模块 + genome_store/runtime/version | 生产在跑；三件仪表已落地（见下） |
 
 > **时点更正（2026-12-06）**：`ENV_TABLE` 实测 **70** 项（含 governance 两项）；
 > 表中 64 为 12-05 口径，引用时以 70 为准。版本链 `active.json` 修复已在工作树，
 > 目标测试 19 passed（待提交 + 全量门禁）。
 
-**三件仪表仍缺**（12-02 检索结论，本轮未重跑全库）：
-① locus 坐标系（`gene_id` / text_sha256）；② 观测绑定（`rule_check` ↔ iter/call_id）；
-③ 归因 join（rule → 行为点 → 分数 → 提案）。
-没有这三件，系统只能说“某提案过了没过”，说不出“哪条规则起了作用”。
+**三件仪表已落地**（2026-12-06，本轮实现；此前为 12-02 检索结论的「仍缺」）：
+① locus 坐标系（`gene_id` / text_sha256）→ `kernel/evolution/locus_registry.py`；
+② 观测绑定（`rule_check` ↔ iter/call_id）→ `kernel/evolution/rule_check.py`；
+③ 归因 join（rule → 行为点 → 分数 → 提案）→ `kernel/evolution/attribution.py`。
+设计见 [`gene-instruments-design-20261206.md`](./gene-instruments-design-20261206.md)。
+
+**诚实边界**：机制已建 ≠ 已有真实观测数据。rule_check 尚未接入生产 loop，
+归因报告目前只在构造样本上跑通——**还不能说「哪条规则起了作用」已被实测证明**。
+本轮同时纠正两处旧稿假设：生产 trace **没有** `tool_call` 条目（请求侧在 event_log），
+且工具名是 `shell`/`edit`/`write`（M2 草案里的 `Bash`/`Edit` 在本仓不存在，照抄会 0 命中）。
 
 ---
 
@@ -147,6 +153,8 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
 1. ~~按裁决③做**登记现状**的只读盘点~~ **已完成（2026-12-06）**：
    30 个 locus 已编号、算哈希、记行段，产出 `gene-locus-manifest-20261206.{json,md}`；
    `--check` 注入验证通过。AGENTS.md / rules.md 未改一个字符。
+   **同批（2026-12-06）**：三件仪表已落地（`locus_registry` / `rule_check` / `attribution`），
+   30 locus 已登记进坐标系并可寻址（`locus_registry.py` 载入清单，50 条新测试全绿）。
 2. 裁决 §7 的四项（尤其第 2 项“引用用 ID 还是快照”——它决定中枢的数据结构）。
 3. 解决 §8 第 6 项：代码 Tier 0 只有四项，与“30 locus 全稳定”的原则缺口如何对齐。
 4. 之后才谈 W0–W5 与施工顺序（裁决⑥）。
@@ -166,5 +174,5 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
 - 本文是**整理**，不是新设计；没有引入新概念，只做去重、排序与冲突标注。
 - 数字（64 / 23 / 10 / 20 / 30 / 5 / 6）来自 12-05 工作树实测；
   并行会话仍在改动，引用时须带时点。
-- “三件仪表零命中”采信 12-02 检索结论，本轮未重跑。
+- “三件仪表零命中”采信 12-02 检索结论；**2026-12-06 已重跑并推翻**（三件仪表已落地，见 §6）。
 - 未修改 AGENTS.md / rules.md 任何字符，未提交。

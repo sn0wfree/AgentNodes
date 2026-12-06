@@ -234,7 +234,7 @@
 | **F13** | **`governance_overhead_ms` 只有声明，没有写入** | `kernel/agent/telemetry/trace.py:42-49`；全仓 `git grep governance_overhead_ms` 仅此一处 | **P2**：AGENTS.md 注入的耗时/成本没有观测；设计说“trace 可核对”目前只对哈希成立 |
 | **F14** | **AGENTS.md 实测 6,862 字节；上限 32,768；默认关闭** | 本轮 `sha256`/字节实测；`settings.py:171`；`governance.py:92-108` | **P2**：每请求注入约 6.8 KB；token 数取决于分词器，未做本轮成本实测 |
 | **F15** | **样本量口径**：`DEFAULT_SAMPLE_SIZE = 10` 定义在 `kernel/evolution/golden_eval.py:40`（不是 `evals/golden_sets.py:40`）；本机 held-in 47 / held-out 23；代码只要求 held-out ≥5 | `kernel/evolution/golden_eval.py:40`；`evals/golden_sets.py:76`；本轮 `load_heldin_tasks()` / `load_heldout()` 实测 | **P2**：23 是本机数据，不是代码保证；CI/他机可能不同 |
-| **F16** | **多 workspace 共享进程级单槽**：`genome_runtime._active` 是全局单槽；`gateway_wiring` 按 workspace 建 store；`skill_memory` 读全局槽 | `kernel/orchestration/genome_runtime.py:22-41`；`interfaces/gateway_wiring.py:93-110、196`；`kernel/evolution/skill_memory.py:110-124` | **P2**：同进程多 workspace 时“最后注册者赢”；未做并发实测 |
+| **F16** | ~~**多 workspace 共享进程级单槽**~~ **已修（2026-12-06 工作树）**：`genome_runtime._active` 原为全局单槽；`gateway_wiring` 按 workspace 建 store；`skill_memory` 读全局槽 | `kernel/orchestration/genome_runtime.py`（按 workspace 分槽）；`interfaces/gateway_wiring.py`（按 workspace 登记）；`kernel/evolution/skill_memory.py`（按 workspace 读取） | **P2 → 已修**：持有位改为按 workspace 键分槽，各读各的；未注册的 workspace 读不到（=「未启用 RSI」默认路径），**不回落命中别的工作区**；RSI/评测主链路已显式传 workspace（本批修复）。回归测试见 `tests/test_genome_persistence.py::TestWorkspaceIsolation` 与 `tests/test_expression_snapshot.py` |
 | **F17** | **30 个 locus 是人工逻辑切分，不是可解析注册表**：`AGENTS.md` 有 11 个 `###`（10 原则 + 1 晋升细则）、`rules.md` 有 20 个 R-ID；无 locus parser/schema | `gene-locus-cut-20261205.md` §2–§4；`AGENTS.md:10-94`；`.rules/rules.md` | **P1**：标题解析会因格式漂移产生不同计数；ID 稳定性未落地 |
 | **F18** | **“定义源”与“变异靶面”不是同一件事**：12-02 的 AGENTS.md 不可测结论仍适用于**条款级测量**；12-05 只是把它定为定义源，并把日常变异靶面留在 Tier 1 | `docs/prompt-genome/重规划 · 20261202...` §3；`gene-system-principles-20261205.md` §3.1/§3.1.1；`gene-system-memory-20261205.md` §0（“换主战场”表述需修正） | **P1**：文档口径不统一会把“登记现状”误读成“RSI 改治理层” |
 
@@ -287,7 +287,7 @@ C = gv-2f5103a8
 - **解析成本**：30 个 locus 的哈希/比对在毫秒级可忽略；上百/上千 locus 时需分层哈希（按作用域/文件分组）。
 - **装配调用**：生产 3 个直接 `resolve_harness()` + 1 个间接；`assemble()` 未被生产使用（F6）。每次调用都会读全局 `tier1_active()`，但无缓存/指纹；目前规模小，未 profile。
 - **评测成本**：A1' 的设计是 1 提案 + 1 次 gate（baseline + candidate 各 10 条 ≈ 20 次 LLM 调用），但这不是完整 gate 的上限；held-out 23 条、重试、模型迭代、report 成本另计。若 F1 不修，20 次调用测的是同一配置。
-- **扩展瓶颈**：`genome_runtime` 进程级单槽 + workspace 级 store（F16）；多 workspace/多租户并发时需要按 workspace 隔离。trace 无 GC/保留策略（可行性研究 D8/E18），快照与 rule_check 会无界增长。
+- **扩展瓶颈**：`genome_runtime` 已按 workspace 分槽（2026-12-06 工作树修 F16），多 workspace/多租户并发不再串配置；RSI/评测主链路已显式传 workspace，其余未传调用方在多 workspace 下返回 None（宁可不生效也不串用）。trace 无 GC/保留策略（可行性研究 D8/E18），快照与 rule_check 会无界增长。
 - **held-out**：本机 23 条、仓外 `~/.agentnodes/eval_heldout/`；代码只要求 ≥5（F15）。CI 没有该目录时 gate 走 `reject_escalate`，无法做完整验证。
 
 #### 9.3.4 维护成本：中，主要来自“双份真相”
@@ -317,7 +317,7 @@ C = gv-2f5103a8
 | **P2** | 版本 ID 无内容哈希（F11） | `genome_version.py:39-48` | 跨库复现/比对困难；加 `content_hash` |
 | **P2** | `_version_of` 取错属性（F12） | `rsi_wiring.py:154-158` | RSI 结果版本回执恒空；修为 `version_id` 并加测试 |
 | **P2** | `governance_overhead_ms` 未写入（F13） | `trace.py:42-49` | 注入成本不可观测；补埋点或删字段 |
-| **P2** | 多 workspace 全局单槽（F16） | `genome_runtime.py:22-41` | 同进程串 workspace；按 workspace 隔离或加锁 |
+| **P2 → 已修** | 多 workspace 全局单槽（F16） | `genome_runtime.py`（按 workspace 分槽） | 已按 workspace 隔离：各读各的，未注册 workspace 返回 None |
 | **P2** | 30 locus 仅人工切分（F17） | `gene-locus-cut`；`AGENTS.md` / `rules.md` | 解析漂移；先做只读 registry + ID 规则 |
 | **P2** | 70 项 env 的“全入”与敏感值 | `settings.py` `ENV_TABLE` 实测 70；原则文档 §7 问题 6 | 密钥/敏感值不能入基因文本；先定排除清单 |
 

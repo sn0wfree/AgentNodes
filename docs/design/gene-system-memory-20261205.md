@@ -65,19 +65,21 @@
 
 | 概念层 | 仓内既有对应 | 状态（本轮实测）|
 |---|---|---|
-| 基因身份（gene_id + 内容哈希） | **无** | **[已确认]** `git grep gene_id -- src tests` 零命中 |
+| 基因身份（gene_id + 内容哈希） | `kernel/evolution/locus_registry.py` | **[已确认 · 2026-12-06]** 已落地：载入 30 locus 清单；gene_id 沿用 `L0-Pxx`/`R-0xx`，文本哈希沿用清单 `content_sha256`（同一份事实、一个名字）；引用形态 `gene_id@sha8` |
 | 版本链 | `GenomeVersionStore`（`genome_version.py`） | **[已确认]** 已有；`activate()` 强制 `proposal_id`（:159-160, :177）|
 | 回滚锚 | `validation_gate._rollback` + `rollback()/rollback_to()` | **[已确认]** 已有 |
 | 变异面 | `GenomeProposal` + `ValidationGate` 双集双门 | **[已确认]** 已有；Tier 0 构造期拒（:82-90）、Tier 1 仅 5 类组件（:41-51）|
 | 表达装配 | `skill_memory.resolve()` → `harness_resolver` → `prompt/builder._compose` | **[已确认]** 已有 |
-| 运行期持有 | `genome_runtime._active`（:23-41） | **[已确认]** 已有 |
-| 表达证据（trace） | `OPTIONAL_IRR_TRACE_FIELDS` 6 项 + iter/call_id | **[已确认]** 存在，但**无 gene_id 外键** |
-| 规则绑定（rule_check） | **无** | **[已确认]** 零命中 |
-| 归因 join（rule → 行为点 → 分数） | **无** | **[已确认]** 零命中 |
+| 运行期持有 | `genome_runtime` 持有位 | **[已确认 · 2026-12-06]** 已有；工作树（并行会话）改为**按 workspace 分槽**，不再是进程级单槽 |
+| 表达证据（trace） | `OPTIONAL_IRR_TRACE_FIELDS` 6 项 + iter/call_id | **[已确认 · 2026-12-06]** 存在，仍**无 gene_id 外键**（观测条目由 `rule_check.py` 按需产出，尚未接入生产 loop） |
+| 规则绑定（rule_check） | `kernel/evolution/rule_check.py` | **[已确认 · 2026-12-06]** 已落地：出 `rule_check` 条目（verdict / channel / evidence），按 call_id join 请求侧与结果侧；**实测生产 trace 的迭代键是 `iteration`（不是 `iter`）**，读侧已归一 |
+| 归因 join（rule → 行为点 → 分数） | `kernel/evolution/attribution.py` | **[已确认 · 2026-12-06]** 已落地：规则 → 行为点 → 提案 → 分数的只读 join；两级置信分开计数，零表达规则单列 |
 | 治理层接入（AGENTS.md 注入） | `kernel/agent/prompt/governance.py`（151 行）+ 接线点 | **[已确认] 已落地但仅部分路径**，见 §2.6（基线 `6cb65aae`，23:18 合入）|
 
-⇒ **「三件仪表零命中」属实**（gene_id / rule_check / join）。四个判据里「可 diff」与「可归因」两项
-当前**不满足**（→ 设计讨论 §1 判据表）。
+⇒ **「三件仪表零命中」曾属实**（12-02 检索结论）；**2026-12-06 三件仪表已落地**
+（见上三行 + [`gene-instruments-design-20261206.md`](./gene-instruments-design-20261206.md)）。
+四个判据里「可 diff」与「可归因」两项**从「不满足」转为「有机制」**——
+但**机制 ≠ 已有真实观测数据**：rule_check 尚未接入生产 loop，归因报告目前只在构造样本上跑通。
 ### 2.3 关键流程
 
 ```
@@ -233,7 +235,9 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
 - **2026-12-06 工作树已修**：`GenomeStore` 新增 `active.json`（`version_id` 权威指针），
   `GenomeVersionStore._resolve_active_index()` 按 ID 恢复；旧库整数游标一次性迁移；
   指针损坏/越界显式失败（`gateway_wiring` 不再退化成纯内存）。`tests/test_genome_persistence.py`
-  **19 passed**（目标测试，未跑全量）。状态：**已修待提交 + 全量门禁**；复现保留为回归证据。
+  **19 passed**（目标测试，未跑全量）。
+  **2026-12-06 收口**：已随并行会话的 D7 批次入库（`b8077b93` 等），本轮复核确认改动完整保留于 HEAD；
+  全量 **9,360 passed / 0 failed**、`batch_gate` **ALL GREEN**。复现保留为回归证据。
 
 **[已确认 · 本轮读码] P0-3 · 审批与生效未分离（F3）**
 
@@ -263,6 +267,18 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
 - ⇒ 与 P0-1 叠加：A1' 既不改变候选、也可能被静默通过。
 - **2026-12-06 D8-2/3 已修（工作树）**：`validate_change` 拒绝顶层 `text`；
   `ExpressionSnapshot` 在 gate 前拒绝无变化候选。
+
+**[已确认 · 2026-12-06 本轮补齐] 用户裁决「回滚与批准同级」此前**未落地**：
+`ProposalService` 当时只有 create / approve / activate / reject，CLI 也没有 rollback 入口
+（`gene-d7-d8-executable-plan-20261206.md` §8.2 画了 `rollback(version_id)` 的 API 草图但未实现）。
+本轮补齐：`ProposalService.request_rollback()` / `approve_rollback()` / `reject_rollback()`
++ `ProposalStore` 的 `rollback_id` 事件回放 + CLI `rsi rollback` / `rsi rollback-approve`。
+测试见 `tests/test_rollback_approval.py`（8 项）、`tests/test_rsi_rollback_cli.py`（4 项）与并行会话追加的
+`tests/test_rollback_approval_guards.py`（42 项，全部通过）。
+**与自动降级回滚的区分**（两者不是一回事）：`validation_gate._rollback`（连续 3 次验证失败退锚）是
+**安全机制，保持自动**——若也停到审批，退化中的基因组会一直跑在生产上；本轮新增的只是
+**人工发起**的回滚（提出 → 审批 → 执行）。测试见 `tests/test_rollback_approval.py`（8 项）与
+`tests/test_rsi_rollback_cli.py`（4 项）。
 
 **这四条对本文既有结论的影响**：
 

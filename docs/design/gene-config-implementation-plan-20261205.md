@@ -22,7 +22,7 @@
 | 环 | 既有实现 | 位置 |
 |---|---|---|
 | 装配期读取 | `SkillMemoryResolver.resolve()` 只读 `tier1_active`，Tier 0 键一律丢弃 | `kernel/evolution/skill_memory.py:127`、:148-155 |
-| 运行期持有 | `genome_runtime._active` + `set_active_genome/get_active_genome` | `kernel/orchestration/genome_runtime.py:23-41` |
+| 运行期持有 | `genome_runtime` **按 workspace 分槽**（原为进程级单槽 `_active`）+ `set_active_genome/get_active_genome` | `kernel/orchestration/genome_runtime.py` |
 | 注册期封闭 | `CapabilityRegistry.register(requires=...)`，依赖不全则整组不注册 + emit `capability.skipped` | `kernel/agent/capability/registry.py:96-97、:133、:237-247` |
 | 提案验证 | 双集双门（held-in ±20% / held-out ±20%）、成本退化 >30% 硬拒、连续失败回滚 3 次 | `kernel/evolution/validation_gate.py:78、:84、:97、:103` |
 | 版本链 | `activate(proposal_id=...)` 强制挂提案；`rollback()` / `rollback_to()` | `kernel/orchestration/genome_version.py:159-160、:177` |

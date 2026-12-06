@@ -224,12 +224,14 @@
 | [`gene-config-agent-architecture-design-20261205.md`](design/gene-config-agent-architecture-design-20261205.md) | 基础能力与规则基因配置架构（讨论稿；首批 Agent 行为与维护者评审） |
 | [`gene-config-agent-architecture-discussion-20261205.md`](design/gene-config-agent-architecture-discussion-20261205.md) | 基因配置架构讨论记录（已确认、建议与待决事项） |
 | [`gene-foundation-design-memory-20261205.md`](design/gene-foundation-design-memory-20261205.md) | 底层 gene 设计资料、代码关联、可行性及待决冲突的项目文档记忆（含第二轮代码级复核 §9） |
+| [`gene-progress-reassessment-20261206.md`](design/gene-progress-reassessment-20261206.md) | Gene 进展增量复核：已提交与在途区分、实验边界、版本回滚和观测风险 |
 | [`gene-system-memory-20261205.md`](design/gene-system-memory-20261205.md) | 基因系统首轮文档记忆（原则/设计/六维评估/来源；第二轮代码级更正见上一行 §9） |
 | [`gene-system-consolidated-20261206.md`](design/gene-system-consolidated-20261206.md) | **基因系统整理版基线**：六项裁决、六条原则、定义源/变异靶面、30 locus、冲突与待决的单一入口 |
 | [`gene-system-architecture-design-20261206.md`](design/gene-system-architecture-design-20261206.md) | **基因系统架构设计**：Locus/GeneVersion/Genome/Expression 对象模型、分层组件、权威矩阵、流程、失败语义、D1–D10 与阶段表 |
 | [`gene-d7-d8-executable-plan-20261206.md`](design/gene-d7-d8-executable-plan-20261206.md) | **D7 + D8 可执行修复计划**：审批三段分离（D7）与评测消费 genome（D8）的批次、文件、验收、回滚与接口字段级契约 |
-| [`gene-a1-prime-reading-20261206.md`](design/gene-a1-prime-reading-20261206.md) | **A1' 最小实验读数**：researcher prompt 删自检条款；基线 held-in 0.965 / held-out 0.820；候选 gate 因 10/10 条 429 被拒，真实读数未完成 |
+| [`gene-a1-prime-reading-20261206.md`](design/gene-a1-prime-reading-20261206.md) | **A1' 最小实验读数**：researcher prompt 删自检条款；**已完成（go）**——基线 held-in 0.915 / held-out 0.840（0 错误），候选 0.965 / 0.860 双门全过并已激活；含 run-to-run 方差边界 |
 | [`gene-locus-manifest-20261206.md`](design/gene-locus-manifest-20261206.md) | 30 个原则级 locus 的只读清单（ID/标题/行段/内容哈希/清单指纹；生成器 `scripts/dev/gene_locus_inventory.py`） |
+| [`gene-instruments-design-20261206.md`](design/gene-instruments-design-20261206.md) | **基因系统三件仪表设计**：locus 坐标系 / `rule_check` 观测绑定 / 归因 join 的契约与实测纠偏（trace 无 `tool_call`、迭代键为 `iteration`、真实工具名 `shell`/`edit`） |
 | [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
 | [`goal-completion-deep-operation-r014-20261120.md`](archive/2026-11/r014/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |
 | [`goal-hook-runner-interface-r014-20261120.md`](archive/2026-11/r014/goal-hook-runner-interface-r014-20261120.md) | hook/runner 公开面 + from_snapshot |
