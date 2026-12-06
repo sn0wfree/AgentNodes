@@ -249,7 +249,7 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
   `reviewed_by`；replay 改为进程内 overlay，不再写生产版本链。
   D8-1/2/3 已让 eval runner 走生产装配核、拒绝 no-op（见
   `gene-d7-d8-executable-plan-20261206.md`）。
-  最终验证：全量 **9,347 passed / 0 failed / 185 skipped / 15 xfailed**，
+  最终验证：全量 **9,349 passed / 0 failed / 185 skipped / 15 xfailed**，
   `batch_gate` **ALL GREEN**，总覆盖 89.3%（无方向性回归）。
 
 **[已确认 · 本轮读码] P0-4 · A1' 的 change 形状与 resolver 契约不匹配（F4）**

@@ -414,8 +414,11 @@ gate 不得判「无退化」。
 **产出**：1 份 A1' 读数文档 + 1 个 `pending_review` 提案记录；**不提交生产代码**。
 
 > **当前状态**：A1' 的代码链路（prompt proposal → schema → effect check →
-> gate pending → approve/activate → snapshot）已由单测覆盖；**真实 10 条
-> baseline/candidate 读数未跑**，需要 provider 凭据与外部环境。它是实验，
+> gate pending → approve/activate → snapshot）已由
+> `tests/test_a1_prime_flow.py` 2 例做**离线全链**覆盖（含未批准前不可见、
+> 批准后 resolve 读到候选、store 事件顺序）。**真实 10 条 baseline/candidate
+> 读数未跑**；本机 `LLMConfig.load()` 已读到 provider 配置，但 A1' 还要求
+> 选定 role 条款、固定 seed 的任务集与真实工具/网关环境。它是实验，
 > 不是单元测试可替代的 go/no-go 读数。
 
 ---
@@ -453,7 +456,7 @@ D7-1（已完成）
 | D8-1 | `run_evals_llm.py`、`scorecard.py`、测试 | `test_eval_runner_assembly.py`、`test_eval_runner_entry.py`、`test_golden_eval.py` | 全量 + batch_gate |
 | D8-2 | `genome_proposals.py`、`proposal_service.py`、测试 | `test_evolution_gate.py`、新 no-op 用例 | 全量 + batch_gate |
 | D8-3 | `rsi_wiring.py`、新 `expression.py`、测试 | `test_expression_snapshot.py`、`test_evolution_cycle_driver.py` | 全量 + batch_gate |
-| D8-4 | 仅文档/实验记录 | A1' 脚本 | 不提交生产代码 |
+| D8-4 | 仅文档/实验记录（离线链路测试 `test_a1_prime_flow.py`） | A1' 脚本 + 离线全链 2 例 | 不提交生产代码 |
 
 **每批提交前**：
 
@@ -670,27 +673,26 @@ class ExpressionSnapshot:
 
 ## 11. 诚实边界
 
-- **D7-1/2/3/4 + D8-1/2/3** 已改代码；定向套件 **327 passed**
-  （含 `test_proposal_store.py` 11、`test_rsi_proposal_cli.py` 6、
-  `test_replay_overlay.py` 3、`test_expression_snapshot.py` 6、
-  `test_eval_runner_assembly.py` 2）。
-- **全量（最终）**（`cov_gate --run`，`-n 12`）实测 **9,347 passed /
+- **D7-1/2/3/4 + D8-1/2/3** 已改代码并提交：
+  `b8077b93`（D7 三段分离 + D8-1）、`6985f75e`（并行文档/门禁收口）、
+  `af9236d2`（D7-4 + D8-2/3）；工作树 clean。
+- **定向套件 329 passed**（含 `test_proposal_store.py` 11、
+  `test_rsi_proposal_cli.py` 6、`test_replay_overlay.py` 3、
+  `test_expression_snapshot.py` 6、`test_eval_runner_assembly.py` 2、
+  `test_a1_prime_flow.py` 2）。
+- **全量（最终）**（`cov_gate --run`，`-n 12`）实测 **9,349 passed /
   185 skipped / 15 xfailed / 0 failed**。
 - **`scripts\\batch_gate.cmd`（最终）ALL GREEN**（含新鲜覆盖率日志；
-  A 93.0 / B 88.6 / C 92.8 / H 86.0 / 合计 89.3%，未跌破方向性锚；
-  B/H 未达 90% 仍是已知缺口）。
-- **D8-4**：A1' 代码链路已被单测覆盖；真实 10 条 baseline/candidate 读数
-  **未跑**（需 provider 凭据与外部环境），不冒充 go/no-go 结论。
-- **未提交**：工作树混有并行会话的版本链/文档改动，不能在不吞并他人工作的
-  前提下一个 commit 干净收口；提交边界见 §11.1。
-- 版本链修复来自并行会话，工作树生效；本计划不重复实现。
+  A 92.9（锚 93.0）/ B 88.6 / C 92.8 / H 86.0 / 合计 89.3%（锚 89.4%），
+  未跌破方向性锚；B/H 未达 90% 仍是已知缺口）。
+- **D8-4**：A1' 离线全链已由 `test_a1_prime_flow.py` 覆盖；真实 10 条
+  baseline/candidate 读数**未跑**（本机已有 provider 配置，但还需选定
+  role 条款与固定任务集），不冒充 go/no-go 结论。
+- 版本链修复来自并行会话，已随 `b8077b93` 入库。
 - **D7-3 是进程内 overlay，不是计划首选的显式 candidate 注入**；全局单槽的
-  并发隔离风险仍在，D8-1 应优先切换显式 `harness_source`。
-- **D7-4（activate_approved 守门）与 D8 尚未实现**；本文是施工计划，不是
-  全部完成的声明。
-- `run_evals_llm.py` 已有并行路径修复；D8-1 只改 `_run_one`，提交时需逐行核对。
+  并发隔离风险仍在，后续可切换显式 `harness_source`。
 - A1' 成本数字（1 提案 + 1 次 gate ≈ 20 次 LLM 调用）是设计推算，不是本轮实测；
-  D8-4 开工前须先跑冒烟。
+  真实实验开工前须先跑冒烟。
 
 ### 11.1 提交边界（待维护者确认）
 
