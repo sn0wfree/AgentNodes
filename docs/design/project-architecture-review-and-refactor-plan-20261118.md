@@ -677,7 +677,7 @@ flowchart LR
 - API 两条聊天路径：[`routers/chat.py`](../../src/agentnodes/interfaces/api/routers/chat.py)、[TUI session adapter](../../src/agentnodes/interfaces/cli/tui/session.py)
 - Gateway / SessionController：[`gateway/gateway.py`](../../src/agentnodes/kernel/gateway/gateway.py)、[`gateway/session_controller.py`](../../src/agentnodes/kernel/gateway/session_controller.py)、[`gateway/entry_adapters.py`](../../src/agentnodes/kernel/gateway/entry_adapters.py)
 - Graph / workflow / swarm：[`runtimes/graph_engine.py`](../../src/agentnodes/kernel/runtimes/graph_engine.py)、[`runtimes/__init__.py`](../../src/agentnodes/kernel/runtimes/__init__.py)、[`workflow/executor.py`](../../src/agentnodes/kernel/workflow/executor.py)、[`workflow/node_types.py`](../../src/agentnodes/kernel/workflow/node_types.py)、[`swarm/runtime.py`](../../src/agentnodes/kernel/swarm/runtime.py)、[`swarm/__init__.py`](../../src/agentnodes/kernel/swarm/__init__.py)
-- Ticket 与记忆依赖：[`orchestration/ticket_store.py`](../../src/agentnodes/kernel/orchestration/ticket_store.py)、[`memory/persistent.py`](../../src/agentnodes/kernel/memory/persistent.py)、[`agent/factory/frontmatter.py`](../../src/agentnodes/kernel/agent/factory/frontmatter.py)
+- Ticket 与记忆依赖：[`orchestration/ticket_store.py`](../../src/agentnodes/kernel/orchestration/ticket_store.py)、[`memory/persistent.py`](../../src/agentnodes/kernel/memory/persistent.py)、[`memory/frontmatter.py`](../../src/agentnodes/kernel/memory/frontmatter.py)
 - Kernel 根工具：[`seq_generator.py`](../../src/agentnodes/kernel/seq_generator.py)
 
 ## 12. 当前架构优化总路线

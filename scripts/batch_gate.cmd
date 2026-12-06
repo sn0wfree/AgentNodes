@@ -123,6 +123,10 @@ echo [13/13] token hygiene ^(bare hex / off-scale font / bad gradient^)
 call :step_token_hygiene
 if errorlevel 1 set "FAILED=1"
 
+echo [14/14] doc links reachable ^(relative paths in docs/^)
+call :step_doc_links
+if errorlevel 1 set "FAILED=1"
+
 REM --- step 10/10: graphify symbolic audit (optional, second dimension) ------
 echo.
 echo [opt] graphify symbolic audit ^(optional^)
@@ -475,6 +479,25 @@ if errorlevel 1 (
     exit /b 1
 )
 echo   [OK] token hygiene: violations within baseline
+exit /b 0
+
+
+:step_doc_links
+REM Why this step: docs/ files get relocated in batches (design/ -> archive/,
+REM new topic folders). Relative links break silently, and nothing else in the
+REM repo detects a dead link. Governance plan G5 asks for exactly this gate.
+if not exist "scripts\arch\check_doc_links.py" (
+    echo   [SKIP] check_doc_links.py not present
+    exit /b 0
+)
+set "LOG=%TEMP%\batch_gate_step14.log"
+"%PROBE_PI%" scripts\arch\check_doc_links.py > "%LOG%" 2>&1
+if errorlevel 1 (
+    echo   [X] check_doc_links.py: dead relative links found
+    call :tail "%LOG%" 30
+    exit /b 1
+)
+echo   [OK] doc links: all reachable
 exit /b 0
 
 

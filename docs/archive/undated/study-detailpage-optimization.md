@@ -3,6 +3,15 @@
 > 日期: 2026-08-18
 > 状态: 待执行
 
+> **归档说明**（2026-12-04 迁入）：本文是 2026-08-18 的**早期实施计划**，
+> 原位于 `.opencode/plans/`（opencode 工具的本地计划目录，未纳入版本治理）。
+> **本文所述改动已随同一提交 `30f494ef` 落地**（AgentFlowCanvas / AgentNodeCard /
+> AgentNodeDetail / StudyFlowTab 四个组件当时一并新增），但这些 ReactFlow 系组件
+> **已于 2026-08-25 由 `00fc6a24`（P2 dead code cleanup）删除**，`StudyDetailPage.tsx`
+> 现位于 `webui/frontend/src/components/study/`。后端 `apps/study` 亦已于 2026-11-05
+> 随批次 3 移除（见 [`archive/2026-11/batch3-study-removal-design-20261105.md`](../2026-11/batch3-study-removal-design-20261105.md)）。
+> **本文中的代码片段与文件路径反映 2026-08 的状态，不要按它操作。**
+
 ## 目标
 
 1. 合并"Agent 活动"和"任务"标签页为"研究流程"

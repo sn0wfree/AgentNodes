@@ -2,6 +2,14 @@
 
 > 量化研究系统的长程任务执行框架哲学。
 
+> **归档说明**（2026-12-04 迁入）：本文是 2026-08-04 的**早期设计稿**，
+> 原位于 `.opencode/plans/`（opencode 工具的本地计划目录，未纳入版本治理）。
+> **已被取代**：现行框架文档是 [`design/framework-and-principles-v1.2.md`](../../design/framework-and-principles-v1.2.md)
+> （可读版 [`框架与理念 · v1.2.html`](../../框架与理念 · v1.2.html)），历史谱系为 v1.0（2026-11-05）→ v1.1（2026-11-06）→ v1.2（2026-11-16）。
+> 本文描述的 **Study 子系统已于 2026-11-05 移除**（批次 3，见
+> [`archive/2026-11/batch3-study-removal-design-20261105.md`](../2026-11/batch3-study-removal-design-20261105.md)），
+> 其「Goal / Study 特化关系」一节不再对应现有代码。**仅供追溯早期设计动机，不要按它操作。**
+
 ## 1. 核心概念
 
 ### Session（会话）

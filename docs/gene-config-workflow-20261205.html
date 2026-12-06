@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentNodes · 基础功能 + 基因配置 全流程工作图</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#ffffff; --fg:#1f2937; --muted:#64748b; --line:#cbd5e1;
+  --blue:#2563eb; --teal:#0d9488; --amber:#d97706; --red:#dc2626; --purple:#7c3aed;
+  --blue-bg:rgba(37,99,235,.07); --teal-bg:rgba(13,148,136,.07);
+  --amber-bg:rgba(217,119,6,.07); --red-bg:rgba(220,38,38,.06);
+  --purple-bg:rgba(124,58,237,.07);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f172a; --card:#16203a; --fg:#e2e8f0; --muted:#94a3b8; --line:#475569;
+    --blue:#60a5fa; --teal:#2dd4bf; --amber:#fbbf24; --red:#f87171; --purple:#a78bfa;
+    --blue-bg:rgba(96,165,250,.09); --teal-bg:rgba(45,212,191,.09);
+    --amber-bg:rgba(251,191,36,.09); --red-bg:rgba(248,113,113,.08);
+    --purple-bg:rgba(167,139,250,.09);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 22px 70px;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6}
+.page{max-width:1560px;margin:0 auto}
+h1{font-size:22px;font-weight:600;margin:0 0 6px}
+h2{font-size:16px;font-weight:600;margin:34px 0 14px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 18px;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+.canvas{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;overflow-x:auto}
+svg{display:block;width:100%;min-width:1180px;height:auto}
+.band{fill:var(--bg);stroke:var(--line);stroke-width:1}
+.node{fill:var(--card);stroke:var(--line);stroke-width:1}
+.n-blue{fill:var(--blue-bg);stroke:var(--blue)}
+.n-teal{fill:var(--teal-bg);stroke:var(--teal)}
+.n-amber{fill:var(--amber-bg);stroke:var(--amber)}
+.n-red{fill:var(--red-bg);stroke:var(--red)}
+.n-purple{fill:var(--purple-bg);stroke:var(--purple)}
+.gate{fill:var(--amber-bg);stroke:var(--amber);stroke-width:1.5}
+.t{font-size:13px;fill:var(--fg)}
+.ts{font-size:11.5px;fill:var(--muted)}
+.th{font-size:13.5px;font-weight:600;fill:var(--fg)}
+.band-t{font-size:13px;font-weight:600;fill:var(--muted)}
+.id{font-size:10.5px;fill:var(--muted);font-family:Consolas,monospace}
+.mono{font-family:Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:12.5px;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{border-bottom:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:var(--bg);font-weight:600}
+td:first-child{white-space:nowrap;font-family:Consolas,monospace;color:var(--muted)}
+.note{margin-top:22px;padding:14px 18px;border:1px dashed var(--line);border-radius:12px;
+  font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>AgentNodes ·“基础功能 + 基因配置”全流程工作图</h1>
+  <div class="sub">2026-12-05 · 依据 GEP-RSI 架构说明图 v1.1、R-002 单规则生命周期走查、prompt-genome 重规划（2026-12-02）与仓内实测代码事实绘制。图中“缺失仪表”为当前未实现项，以虚线标注。</div>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--red)"></i>治理 / 种系屏障（不可自评）</span>
+    <span><i class="dot" style="background:var(--blue)"></i>基础能力与组合机制</span>
+    <span><i class="dot" style="background:var(--purple)"></i>基因配置与表达编译</span>
+    <span><i class="dot" style="background:var(--teal)"></i>执行、观测与归因</span>
+    <span><i class="dot" style="background:var(--amber)"></i>评价裁决与反馈</span>
+    <span>虚线 = 反馈回路 / 当前缺失的仪表</span>
+  </div>
+
+  <div class="canvas">
+  <svg viewBox="0 0 1560 2020" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="基础功能加基因配置的完整工作流程图">
+    <defs>
+      <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M2 1L8 5L2 9" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </marker>
+    </defs>
+
+    <text class="th" x="40" y="34">全流程：治理屏障 → 基础供给 → 基因表达 → 执行观测 → 评价裁决 → 反馈遗传</text>
+    <text class="ts" x="40" y="58">角色：治理平面（种系屏障）· foundation（L4）· kernel（L3）· apps（L2）· 进程外 verifier · 维护者</text>
+
+    <!-- ============ 带 1 治理 ============ -->
+    <rect class="band" x="40" y="86" width="1480" height="168" rx="16"/>
+    <text class="band-t" x="60" y="112">① 治理平面 · 种系屏障：不可变，不参与自我评分</text>
+    <g class="n-red">
+      <rect class="node" x="60" y="126" width="300" height="104" rx="10"/>
+      <text class="id" x="72" y="145">G1</text><text class="th" x="72" y="166">Tier 0 冻结</text>
+      <text class="ts" x="72" y="188">budget / stop_policy /</text><text class="ts" x="72" y="205">state_machine / methodology</text>
+      <text class="ts" x="72" y="222">输出：拒绝信号（构造时）</text>
+    </g>
+    <g class="n-red">
+      <rect class="node" x="420" y="126" width="300" height="104" rx="10"/>
+      <text class="id" x="432" y="145">G2</text><text class="th" x="432" y="166">进程外 verifier</text>
+      <text class="ts" x="432" y="188">check_env_access.py 类</text><text class="ts" x="432" y="205">输入：代码 / 执行事实</text>
+      <text class="ts" x="432" y="222">输出：complied / violated</text>
+    </g>
+    <g class="n-red">
+      <rect class="node" x="780" y="126" width="300" height="104" rx="10"/>
+      <text class="id" x="792" y="145">G3</text><text class="th" x="792" y="166">append-only 审计账本</text>
+      <text class="ts" x="792" y="188">输入：verdict + 表达谱</text><text class="ts" x="792" y="205">输出：健康度 / 零表达</text>
+      <text class="ts" x="792" y="222">（表达率 · 遵守率 · 退役候选）</text>
+    </g>
+    <g class="n-red">
+      <rect class="node" x="1140" y="126" width="360" height="104" rx="10"/>
+      <text class="id" x="1152" y="145">G4</text><text class="th" x="1152" y="166">维护者裁决</text>
+      <text class="ts" x="1152" y="188">输入：gate 结论 + 成本 + 风险</text><text class="ts" x="1152" y="205">输出：批准 / 驳回 / 裁决白名单</text>
+      <text class="ts" x="1152" y="222">（决定“通用概念”边界）</text>
+    </g>
+
+    <!-- ============ 带 2 供给 ============ -->
+    <rect class="band" x="40" y="270" width="1480" height="190" rx="16"/>
+    <text class="band-t" x="60" y="296">② 供给轨道 · foundation 能力原语 → kernel 组合机制 → apps 领域实现</text>
+    <g class="n-blue">
+      <rect class="node" x="60" y="312" width="390" height="124" rx="10"/>
+      <text class="id" x="72" y="331">N01</text><text class="th" x="72" y="352">foundation · 基础设定</text>
+      <text class="ts" x="72" y="374">输入：配置源 / 环境 / 凭据</text>
+      <text class="ts" x="72" y="392">LLM client · storage · event</text>
+      <text class="ts" x="72" y="410">tool 原语 · settings</text>
+      <text class="ts" x="72" y="428">输出：可复用能力原语</text>
+    </g>
+    <line class="arr" x1="452" y1="374" x2="492" y2="374" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-blue">
+      <rect class="node" x="496" y="312" width="390" height="124" rx="10"/>
+      <text class="id" x="508" y="331">N02</text><text class="th" x="508" y="352">kernel · 组合机制</text>
+      <text class="ts" x="508" y="374">输入：N01 原语 + 基因配置</text>
+      <text class="ts" x="508" y="392">LoopSpec 六组 · harness resolver</text>
+      <text class="ts" x="508" y="410">CapabilityRegistry · 图执行</text>
+      <text class="ts" x="508" y="428">输出：可执行组合 / 参数面</text>
+    </g>
+    <line class="arr" x1="888" y1="374" x2="928" y2="374" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-blue">
+      <rect class="node" x="932" y="312" width="360" height="124" rx="10"/>
+      <text class="id" x="944" y="331">N03</text><text class="th" x="944" y="352">apps · 领域实现</text>
+      <text class="ts" x="944" y="374">输入：N02 参数面</text>
+      <text class="ts" x="944" y="392">goal 6.3k · chat 1.3k 行</text>
+      <text class="ts" x="944" y="410">scheduled_research · 插件</text>
+      <text class="ts" x="944" y="428">输出：领域行为（非配置可生成）</text>
+    </g>
+    <g class="n-amber">
+      <rect class="node" x="1310" y="312" width="190" height="124" rx="10"/>
+      <text class="id" x="1322" y="331">N04</text><text class="th" x="1322" y="352">层归属门禁</text>
+      <text class="ts" x="1322" y="376">layer_matrix</text>
+      <text class="ts" x="1322" y="394">上行违规 = 0</text>
+      <text class="ts" x="1322" y="418">盲区：read_text()</text>
+    </g>
+
+    <!-- ============ 带 3 基因 ============ -->
+    <rect class="band" x="40" y="476" width="1480" height="250" rx="16"/>
+    <text class="band-t" x="60" y="502">③ 基因轨道 · 配置源 → Tier 0 检查 → 位点锚定（仪表①）→ 表达编译</text>
+    <g class="n-purple">
+      <rect class="node" x="60" y="518" width="300" height="118" rx="10"/>
+      <text class="id" x="72" y="537">N05</text><text class="th" x="72" y="558">基因源（L2 资源）</text>
+      <text class="ts" x="72" y="580">templates/.prompts/*.md</text>
+      <text class="ts" x="72" y="598">role prompt 17 · skills</text>
+      <text class="ts" x="72" y="616">输出：Tier 1 候选文本</text>
+    </g>
+    <line class="arr" x1="362" y1="577" x2="398" y2="577" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="gate">
+      <polygon points="566,518 704,577 566,636 428,577" />
+      <text class="id" x="500" y="568">N06 ◆</text><text class="th" x="500" y="590">Tier 0 ?</text>
+    </g>
+    <line class="arr" x1="706" y1="577" x2="742" y2="577" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-purple">
+      <rect class="node" x="746" y="518" width="330" height="118" rx="10" stroke-dasharray="6 4"/>
+      <text class="id" x="758" y="537">N07</text><text class="th" x="758" y="558">位点 / ID 锚定（缺失①）</text>
+      <text class="ts" x="758" y="580">locus · text_sha256 · 版本链</text>
+      <text class="ts" x="758" y="598">当前全库零命中</text>
+      <text class="ts" x="758" y="616">输出：可 diff / 可回滚的基因</text>
+    </g>
+    <line class="arr" x1="1078" y1="577" x2="1114" y2="577" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-purple">
+      <rect class="node" x="1118" y="518" width="382" height="118" rx="10"/>
+      <text class="id" x="1130" y="537">N08</text><text class="th" x="1130" y="558">E 层 · 选择性转录 / 编译</text>
+      <text class="ts" x="1130" y="580">_compose + resolve_harness_for</text>
+      <text class="ts" x="1130" y="598">输入：任务签名 + 激活基因</text>
+      <text class="ts" x="1130" y="616">输出：转录本 · 控制流 · 回滚锚</text>
+    </g>
+    <line x1="566" y1="636" x2="566" y2="672" stroke="var(--red)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-red">
+      <rect class="node" x="428" y="674" width="276" height="38" rx="8"/>
+      <text class="ts" x="442" y="699">拒绝 → TierViolation（构造时）</text>
+    </g>
+    <text class="ts" x="746" y="704">输入：候选基因 + 任务特征　｜　输出：任务特定可执行程序</text>
+
+    <!-- ============ 带 4 执行 ============ -->
+    <rect class="band" x="40" y="742" width="1480" height="190" rx="16"/>
+    <text class="band-t" x="60" y="768">④ 执行轨道 · 实例化 → 行为 → 进程外判定 → trace 绑定（仪表②）</text>
+    <g class="n-teal">
+      <rect class="node" x="60" y="784" width="330" height="124" rx="10"/>
+      <text class="id" x="72" y="803">N09</text><text class="th" x="72" y="824">实例化 AgentLoop</text>
+      <text class="ts" x="72" y="846">输入：N08 编译产物</text>
+      <text class="ts" x="72" y="864">spec= 20 / 154 构造点</text>
+      <text class="ts" x="72" y="882">输出：本轮执行上下文</text>
+    </g>
+    <line class="arr" x1="392" y1="846" x2="430" y2="846" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-teal">
+      <rect class="node" x="434" y="784" width="330" height="124" rx="10"/>
+      <text class="id" x="446" y="803">N10</text><text class="th" x="446" y="824">运行时行为</text>
+      <text class="ts" x="446" y="846">LLM 调用 + tool 执行</text>
+      <text class="ts" x="446" y="864">规则在岔路“左右”行为</text>
+      <text class="ts" x="446" y="882">输出：执行轨迹</text>
+    </g>
+    <line class="arr" x1="766" y1="846" x2="804" y2="846" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-red">
+      <rect class="node" x="808" y="784" width="330" height="124" rx="10"/>
+      <text class="id" x="820" y="803">N11</text><text class="th" x="820" y="824">进程外 verifier</text>
+      <text class="ts" x="820" y="846">输入：N10 轨迹 / 代码</text>
+      <text class="ts" x="820" y="864">G2 落地：complied / violated</text>
+      <text class="ts" x="820" y="882">输出：规则遵守判定</text>
+    </g>
+    <line class="arr" x1="1140" y1="846" x2="1178" y2="846" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-teal">
+      <rect class="node" x="1182" y="784" width="318" height="124" rx="10" stroke-dasharray="6 4"/>
+      <text class="id" x="1194" y="803">N12</text><text class="th" x="1194" y="824">trace 绑定（缺失②）</text>
+      <text class="ts" x="1194" y="846">rule_id ↔ iter / call_id</text>
+      <text class="ts" x="1194" y="864">rule_check 落 trace</text>
+      <text class="ts" x="1194" y="882">输出：可归因的行为点</text>
+    </g>
+
+    <!-- ============ 带 5 评价 ============ -->
+    <rect class="band" x="40" y="948" width="1480" height="290" rx="16"/>
+    <text class="band-t" x="60" y="974">⑤ 评价轨道 · P 层表型 → 归因 join（仪表③）→ golden 双集 → ValidationGate → 裁决</text>
+    <g class="n-teal">
+      <rect class="node" x="60" y="990" width="300" height="118" rx="10" stroke-dasharray="6 4"/>
+      <text class="id" x="72" y="1009">N13</text><text class="th" x="72" y="1030">归因 join（缺失③）</text>
+      <text class="ts" x="72" y="1052">rule → 行为点 → 分数</text>
+      <text class="ts" x="72" y="1070">→ 提案 的只读连接</text>
+      <text class="ts" x="72" y="1088">输出：条款级 Δeffect</text>
+    </g>
+    <line class="arr" x1="362" y1="1049" x2="398" y2="1049" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-amber">
+      <rect class="node" x="402" y="990" width="300" height="118" rx="10"/>
+      <text class="id" x="414" y="1009">N14</text><text class="th" x="414" y="1030">golden 双集</text>
+      <text class="ts" x="414" y="1052">47 held-in（一般基线）</text>
+      <text class="ts" x="414" y="1070">23 held-out（包外 · 只判回归）</text>
+      <text class="ts" x="414" y="1088">输出：任务完成率 / 成本</text>
+    </g>
+    <line class="arr" x1="704" y1="1049" x2="740" y2="1049" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="n-amber">
+      <rect class="node" x="744" y="990" width="330" height="118" rx="10"/>
+      <text class="id" x="756" y="1009">N15</text><text class="th" x="756" y="1030">ValidationGate</text>
+      <text class="ts" x="756" y="1052">paired 基线/候选 + 双边判定</text>
+      <text class="ts" x="756" y="1070">heldout 门 + cost 门 + rollback</text>
+      <text class="ts" x="756" y="1088">输出：pass / escalate / reject</text>
+    </g>
+    <line class="arr" x1="1076" y1="1049" x2="1112" y2="1049" stroke="var(--line)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+    <g class="gate">
+      <polygon points="1346,990 1484,1049 1346,1108 1208,1049" />
+      <text class="id" x="1240" y="1040">N16 ◆</text><text class="th" x="1240" y="1062">三问裁决</text>
+    </g>
+    <g class="n-teal">
+      <rect class="node" x="402" y="1138" width="300" height="74" rx="8"/>
+      <text class="ts" x="414" y="1163">pass → 新 version_id（可回滚）</text>
+      <text class="ts" x="414" y="1188">输入：N15 pass；输出：版本游标前移</text>
+    </g>
+    <g class="n-red">
+      <rect class="node" x="744" y="1138" width="330" height="74" rx="8"/>
+      <text class="ts" x="756" y="1163">held-out 退化 / 超成本 → rollback</text>
+      <text class="ts" x="756" y="1188">分歧触发 kill-switch（G4 知会）</text>
+    </g>
+    <g class="n-amber">
+      <rect class="node" x="1116" y="1138" width="368" height="74" rx="8"/>
+      <text class="ts" x="1128" y="1163">变好也 escalate：“变好 = 规则有害”</text>
+      <text class="ts" x="1128" y="1188">输入：显著改进；输出：删除候选</text>
+    </g>
+    <text class="ts" x="60" y="1218">禁止用 47/23 的分数差直接当条款效应量（统计功效不足）；主表型应为触发场景集（≥3 / 规则）。</text>
+
+    <!-- ============ 带 6 反馈 ============ -->
+    <rect class="band" x="40" y="1254" width="1480" height="300" rx="16"/>
+    <text class="band-t" x="60" y="1280">⑥ 反馈轨道 · 三回路 → 只有写回 G 层的变异才能遗传</text>
+    <g class="n-amber">
+      <rect class="node" x="60" y="1296" width="450" height="126" rx="10"/>
+      <text class="id" x="72" y="1315">N17</text><text class="th" x="72" y="1336">回路 A · 记账（被动）</text>
+      <text class="ts" x="72" y="1358">输入：N11 verdict + 表达谱</text>
+      <text class="ts" x="72" y="1376">complied / violated / uncertain</text>
+      <text class="ts" x="72" y="1394">输出：健康度报表 / 退役候选</text>
+    </g>
+    <g class="n-purple">
+      <rect class="node" x="550" y="1296" width="450" height="126" rx="10"/>
+      <text class="id" x="562" y="1315">N18</text><text class="th" x="562" y="1336">回路 B · 变异 + 选择（主动）</text>
+      <text class="ts" x="562" y="1358">GenomeProposal → 隔离 slot</text>
+      <text class="ts" x="562" y="1376">N15 gate 验证 → 新 version_id</text>
+      <text class="ts" x="562" y="1394">输出：可继承的 G 层变异</text>
+    </g>
+    <g class="n-amber">
+      <rect class="node" x="1040" y="1296" width="460" height="126" rx="10"/>
+      <text class="id" x="1052" y="1315">N19</text><text class="th" x="1052" y="1336">回路 C · 沉淀晋升（事故驱动）</text>
+      <text class="ts" x="1052" y="1358">新坑 → lessons.md（L2 台账）</text>
+      <text class="ts" x="1052" y="1376">复发 ≥2 → 升 L1 成新规则</text>
+      <text class="ts" x="1052" y="1394">输出：新基因条目（含 provenance）</text>
+    </g>
+    <line x1="285" y1="1422" x2="285" y2="1462" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowhead)"/>
+    <line x1="775" y1="1422" x2="775" y2="1462" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowhead)"/>
+    <line x1="1270" y1="1422" x2="1270" y2="1462" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowhead)"/>
+    <g class="n-purple">
+      <rect class="node" x="350" y="1466" width="860" height="66" rx="10"/>
+      <text class="th" x="370" y="1490">N20 · 写回 G 层：只有写入的变异才被继承</text>
+      <text class="ts" x="370" y="1514">表达产物（运行时编译结果）只可被选择，不可被遗传 —— Weismann 闸</text>
+    </g>
+    <path d="M1210 1499 L1500 1499 L1500 600 L1484 600" fill="none" stroke="var(--purple)" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#arrowhead)"/>
+    <text class="ts" x="1260" y="1538">回到 N05 基因源：下一轮携带更新后的基因组</text>
+  </svg>
+  </div>
+
+  <h2>节点索引 · 输入 / 输出 / 参与角色</h2>
+  <table>
+    <tr><th>节点</th><th>阶段 / 角色</th><th>目标</th><th>输入</th><th>输出</th><th>分支 / 备注</th></tr>
+    <tr><td>G1–G4</td><td>治理平面 / 种系屏障</td><td>冻结、验证、记账、裁决</td><td>规则文本、执行事实、gate 结论</td><td>拒绝信号、verdict、健康度、批准</td><td>不参与自我评分</td></tr>
+    <tr><td>N01</td><td>② foundation (L4)</td><td>提供通用能力原语</td><td>配置源、环境、凭据</td><td>LLM / 存储 / 事件 / 工具原语</td><td>最小基础功能集合待澄清</td></tr>
+    <tr><td>N02</td><td>② kernel (L3)</td><td>组合与参数化</td><td>N01 + 基因配置</td><td>LoopSpec、harness、能力组合</td><td>154 构造点仅 20 用 spec=</td></tr>
+    <tr><td>N03</td><td>② apps (L2)</td><td>提供领域实现</td><td>N02 参数面</td><td>领域行为</td><td>不能由配置生成的代码</td></tr>
+    <tr><td>N04</td><td>② 层归属门禁</td><td>阻止上行依赖</td><td>源码 import</td><td>违规数 = 0</td><td>盲区：read_text() 读 L2 资源</td></tr>
+    <tr><td>N05</td><td>③ 基因源 (L2 资源)</td><td>提供 Tier 1 候选</td><td>templates/.prompts、skills</td><td>候选文本</td><td>物理层归属与设想冲突</td></tr>
+    <tr><td>N06 ◆</td><td>③ 判断分支</td><td>阻止 Tier 0 被提案</td><td>候选基因</td><td>拒绝 / 放行</td><td>TierViolation 构造时拒绝</td></tr>
+    <tr><td>N07</td><td>③ 仪表①（缺失）</td><td>给每条基因稳定 ID</td><td>候选文本</td><td>locus + sha256 + 版本链</td><td>当前全库零命中</td></tr>
+    <tr><td>N08</td><td>③ E 层编译</td><td>选择性转录</td><td>任务签名 + 激活基因</td><td>转录本、控制流、回滚锚</td><td>已有实现，可复用</td></tr>
+    <tr><td>N09–N10</td><td>④ kernel + apps</td><td>执行并产生轨迹</td><td>N08 产物</td><td>执行轨迹</td><td>规则在岔路左右行为</td></tr>
+    <tr><td>N11</td><td>④ 进程外 verifier</td><td>判定是否遵守</td><td>轨迹 / 代码</td><td>complied / violated</td><td>必须在进程外</td></tr>
+    <tr><td>N12</td><td>④ 仪表②（缺失）</td><td>绑定规则与行为点</td><td>verdict + trace</td><td>rule_check(iter/call_id)</td><td>粗粒度记账无法归因</td></tr>
+    <tr><td>N13</td><td>⑤ 仪表③（缺失）</td><td>连接规则与分数</td><td>N12 + N14</td><td>条款级 Δeffect</td><td>禁止用 47/23 直接当效应量</td></tr>
+    <tr><td>N14</td><td>⑤ P 层表型</td><td>提供完成率与成本</td><td>执行结果</td><td>held-in / held-out 分数</td><td>held-out 只判回归</td></tr>
+    <tr><td>N15</td><td>⑤ ValidationGate</td><td>统计裁决</td><td>基线 + 候选</td><td>pass / escalate / reject</td><td>已生产在跑</td></tr>
+    <tr><td>N16 ◆</td><td>⑤ 判断分支</td><td>三问裁决</td><td>N15 结论</td><td>版本 / 回滚 / 删除候选</td><td>变好也 escalate</td></tr>
+    <tr><td>N17–N19</td><td>⑥ 三回路</td><td>记账 / 变异选择 / 沉淀</td><td>verdict、gate、事故</td><td>账本、新版本、新规则</td><td>零表达退役；复发≥2 晋升</td></tr>
+    <tr><td>N20</td><td>⑥ 遗传闸</td><td>保证可继承性</td><td>三回路产物</td><td>写回 G 层</td><td>表达产物不可遗传</td></tr>
+  </table>
+
+  <div class="note">
+    诚实边界：图中 G1–G4、N01–N04、N06、N08–N11、N14–N16、N17–N20 为仓内已有实现或治理事实；
+    N07 / N12 / N13 三处“缺失仪表”依据 2026-12-02 prompt-genome 重规划的检索结论（全库零命中），
+    本轮未重跑全库检索。R-002 走查中的 Δeffect 数字为示意，图中一律未引用为真值。
+  </div>
+</div>
+</body>
+</html>

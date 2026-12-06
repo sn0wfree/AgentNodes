@@ -1,5 +1,16 @@
 # Phase 1 实施计划：增强 Goal Workflow（Study 特性沉淀）
 
+> **归档说明**（2026-12-04 迁入）：本文是 2026-08-04 的**早期实施计划**，
+> 原位于 `.opencode/plans/`（opencode 工具的本地计划目录，未纳入版本治理）。
+> **本文所列 5 项特性均已落地**（路径按当时的 `core/` 布局写，现已分层）：
+> Session 互斥 → `kernel/session/service.py` + `kernel/gateway/session_lease.py`；
+> Budget → `kernel/runtimes/run_budget.py` + `kernel/orchestration/budget_gate.py`；
+> Metric targets → `apps/goal/workflow_hook.py` + `apps/goal/workflow_config.py`；
+> Directive → `apps/goal/workflow_hook.py` + `apps/goal/workflow.py`；
+> Monitor → `apps/goal/workflow.py`（`monitor` 相关 29 处）。
+> 计划中「为替换 Study 执行引擎做准备」的目标已随 Study 移除而作废（2026-11-05，批次 3）。
+> **仅供追溯实施动机，不要按它操作。**
+
 ## 总览
 
 将 Study 的5个关键功能迁移到 Goal Workflow 中，为后续替换 Study 执行引擎做准备。

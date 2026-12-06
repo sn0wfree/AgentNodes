@@ -45,7 +45,7 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（194 份，2026-12-04 刷新）
+## 2. design/ — 仍生效的设计与契约（195 份，2026-12-04 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
@@ -221,6 +221,14 @@
 
 | 文档 | 内容 |
 |---|---|
+| [`gene-config-agent-architecture-design-20261205.md`](design/gene-config-agent-architecture-design-20261205.md) | 基础能力与规则基因配置架构（讨论稿；首批 Agent 行为与维护者评审） |
+| [`gene-config-agent-architecture-discussion-20261205.md`](design/gene-config-agent-architecture-discussion-20261205.md) | 基因配置架构讨论记录（已确认、建议与待决事项） |
+| [`gene-foundation-design-memory-20261205.md`](design/gene-foundation-design-memory-20261205.md) | 底层 gene 设计资料、代码关联、可行性及待决冲突的项目文档记忆（含第二轮代码级复核 §9） |
+| [`gene-system-memory-20261205.md`](design/gene-system-memory-20261205.md) | 基因系统首轮文档记忆（原则/设计/六维评估/来源；第二轮代码级更正见上一行 §9） |
+| [`gene-system-consolidated-20261206.md`](design/gene-system-consolidated-20261206.md) | **基因系统整理版基线**：六项裁决、六条原则、定义源/变异靶面、30 locus、冲突与待决的单一入口 |
+| [`gene-system-architecture-design-20261206.md`](design/gene-system-architecture-design-20261206.md) | **基因系统架构设计**：Locus/GeneVersion/Genome/Expression 对象模型、分层组件、权威矩阵、流程、失败语义、D1–D10 与阶段表 |
+| [`gene-d7-d8-executable-plan-20261206.md`](design/gene-d7-d8-executable-plan-20261206.md) | **D7 + D8 可执行修复计划**：审批三段分离（D7）与评测消费 genome（D8）的批次、文件、验收、回滚与接口字段级契约 |
+| [`gene-locus-manifest-20261206.md`](design/gene-locus-manifest-20261206.md) | 30 个原则级 locus 的只读清单（ID/标题/行段/内容哈希/清单指纹；生成器 `scripts/dev/gene_locus_inventory.py`） |
 | [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
 | [`goal-completion-deep-operation-r014-20261120.md`](archive/2026-11/r014/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |
 | [`goal-hook-runner-interface-r014-20261120.md`](archive/2026-11/r014/goal-hook-runner-interface-r014-20261120.md) | hook/runner 公开面 + from_snapshot |
@@ -340,6 +348,7 @@
 | [`agent-stage3-tool-surface-plan-20261204.md`](design/agent-stage3-tool-surface-plan-20261204.md) | **阶段 3 执行计划（工具面：检索 + 按需装载）**：基线实测（21 工具 / 每请求 2,449 tokens）+ 三种形态的 token 对照（阶段装载 40–60% / 工具卡+检索 28%）+ 用现成 eval 通道量「成功率不下降」 |
 | [`agent-next-round-plan-20261204.md`](design/agent-next-round-plan-20261204.md) | **全项目梳理与下一轮规划**：旧计划族 × 现状逐条对照（收官/在途/未启动/被取代）+ 需进一步分析清单（阶段 4-6 无计划、参数共现分析、shell 绕过集、减法批次证据）+ **优化/复用/删除三线**（删除候选逐个经核验：7 个零入边模块只有 1 个是真候选）+ 每步可执行细节 |
 | [`docs-governance-plan-20261204.md`](design/docs-governance-plan-20261204.md) | **文档治理方案**（只规划）：各目录实测份数与 INDEX 自述的差异 + 可合并（r014 同轮族 22 份）/ 可归档（批次编号族 13 份）/ 已逐份反证**不能动**的三类 + G1–G5 执行批次 |
+| [`docs-consolidation-plan-20261204.md`](design/docs-consolidation-plan-20261204.md) | **归并与架构文件夹方案**（只规划）：实测 design md **精确重复 0 组** ⇒ 不是去重而是**缺族级入口**；7 个散落族（m3 / composer / p5-1 / phase1 / framework / unified / tui）逐族核验（p5-1 族按 git 提交判定，与文档自述相反）+ 3 份可归档（逐份确认取代关系且已跟踪）+ 根级 20 份散落处置 + **架构文件夹三方案**（推荐全量迁入 `docs/architecture/`，须改 **5 脚本 + 1 测试**路径常量，其中 **2 脚本 + 1 测试在 CI 链路上**，另有 3 调试脚本 + 4 处注释同步）+ G6–G9 执行批次 + 4 个未决裁决点 |
 | [`agent-next-round-plan-20261204.html`](design/agent-next-round-plan-20261204.html) | 上一条的可视化版（单文件 HTML，离线可开）：计划族 × 现状对照 · 下一轮 7 步流程轨 · 优化/复用/删除三线 · 文档治理概览 |
 | [`tool-surface-baseline-20261204.md`](design/tool-surface-baseline-20261204.md) | 工具面基线快照（数字）：21 工具 / 2,449 tokens 每请求 · 最贵工具榜 · 三形态对照 · tier-1 裁剪面现状（未配 harness 时不裁剪） |
 | [`project-structure-map-20261202.md`](design/project-structure-map-20261202.md) | 项目结构测绘（两套口径先说清：官方层归属按 `layer_matrix`） |
@@ -399,7 +408,7 @@
 
 ---
 
-## 4. archive/ — 历史施工记录（301 份）
+## 4. archive/ — 历史施工记录（304 份）
 
 **判据**：已完成批次的执行记录、被取代的设计、一次性调研。**不维护，仅备查**——
 里面的数字与路径反映的是当时状态，不要按它操作。
@@ -424,6 +433,7 @@ archive/
 | 调研报告（industry / deepseek / vibe-trading / openclaw） | `archive/undated/` 与 `archive/2026-10/` |
 | 过去的架构图（v6-v8 各版 svg/html） | `docs/` 根目录（保留原文件名） |
 | 业务侧设计（study / goal / alpha_zoo / backtest） | `archive/2026-11/` |
+| 早期设计稿（2026-08 自 `.opencode/plans/` 迁入：framework-philosophy / phase1-workflow-enhancement / study-detailpage-optimization） | `archive/undated/` |
 | 减法批次族（batch3–batch13 + p0-bugfix-batch，13 份） | `archive/2026-11/` |
 | R-014 架构收敛族（22 份，2026-11-20/21/24） | `archive/2026-11/r014/`（入口：`design/r014-architecture-convergence-overview-20261204.md`） |
 

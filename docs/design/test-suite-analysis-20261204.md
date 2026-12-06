@@ -19,7 +19,7 @@
 | 5 | **采集脚本本身有 bug**：pytest ≥9 的 `--durations=0` 仍会隐藏 <5ms 的时长 ⇒「全是快用例」的文件在基线里**整条消失**（实测 **217/599 = 36%**） | §6.2.1；已修 `scripts/collect_shard_timings.py`（补 `--durations-min=0` + 覆盖率自检） |
 | 6 | 三份 lane 白名单里有 **21 个幽灵条目**（文件已删、条目还在） | `tests/conftest.py`：e2e 16 项中 7 项已删、slow 21 项中 14 项已删 |
 | 7 | 重建后 **CI 分片均衡度从 max/mean 1.35 回到 1.00**；PR 门墙钟 **57.0s → 50.4s**，主干全量 **155.1s → 115.1s** | §6.3（用真实耗时回测两套成本模型） |
-| 8 | 本地并行加速依赖**未声明的依赖** `pytest-xdist` | `pyproject.toml` 的 dev 依赖里没有 xdist，但本地全量靠 `-n 12`；`docs/guides/test-marker-lanes-design.md` §9 还写着「xdist 已卸载」——三方不一致（见 §8 待裁决项） |
+| 8 | 本地并行加速依赖 `pytest-xdist` **已声明（已解）** | 落地提交 `4f5c0c8e`：`pyproject.toml` 的 dev extra 现含 `"pytest-xdist>=3.0"`（构建出的 wheel METADATA 已确认 `Requires-Dist: pytest-xdist>=3.0; extra == "dev"`）；`docs/guides/test-marker-lanes-design.md` §9 的「xdist 已卸载」已改为带「更正（2026-12-04）」标注的过期结论 ⇒ 三方口径已一致（见 §8 已结案项） |
 
 ---
 
@@ -362,9 +362,14 @@ PR lane 因此少了 2 个重文件（合计约 15.6s），且新增排除 19 �
 
 ## 8. 建议与未做（待裁决）
 
+> **已结案（原第 1 项）**：`pytest-xdist` 的依赖口径——`pyproject.toml` 的 dev extra 现含
+> `"pytest-xdist>=3.0"`（构建出的 wheel METADATA 已确认 `Requires-Dist: pytest-xdist>=3.0; extra == "dev"`），
+> 本地默认全量命令依赖它；`docs/guides/test-marker-lanes-design.md` §9 的「xdist 已卸载」也在同一提交中
+> 改为带「更正（2026-12-04）」标注的过期结论。**依赖声明 + 文档更正一并结案，该项不再待裁决**。
+> 落地提交：`4f5c0c8e`——*fix(deps): dev extra 声明 pytest-xdist（默认全量命令依赖）+ 修正文档过期结论*。
+
 | # | 项 | 建议 | 为什么没在本批做 |
 |---|---|---|---|
-| 1 | `pytest-xdist` **未声明**在 `pyproject.toml` 的 dev 依赖里，但本地全量靠 `-n 12 --dist loadgroup`（实测 113.61s vs 串行 ~8min） | 把 xdist 写进 dev 依赖，并更新 `docs/guides/test-marker-lanes-design.md` §9「xdist 已卸载」这句**已过期**的结论 | 改依赖会影响所有人的安装行为；且三处文档/配置互相矛盾，需要先定「以谁为准」 |
 | 2 | conftest 的 **11 个 autouse fixture** 是每 case 的固定底噪 | 量一次「空测试」的 fixture 成本，再决定是否合并/降级 | 本仓已知的顺序敏感性来源（`known-test-defects-20261104.md`），动它风险高于收益 |
 | 3 | 「按开销档位」这条轴目前只在**文档**里 | 考虑把 heavy/monster 做成机器可读清单（类似 `slow` 但更细） | 新造一套机制会和既有 lane 重复；先看 §7 刷新后的车道够不够用 |
 | 4 | CI 的 PR lane 用**同一份 shard 列表**跑全量与过滤版（成本模型不知道 `-m` 过滤） | PR lane 应在装箱前就排除车道文件（`pytest_shard.py` 已有 `--exclude`，但 CI 没用） | **优先级已下降**：新基线把 PR lane 的均衡度做到 max/mean **1.03**（旧模型 1.17），收益不大；而改 CI 矩阵属于工作流变更，需要单独批次 + 验证 |

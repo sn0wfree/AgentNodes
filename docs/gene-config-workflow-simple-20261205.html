@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>基础功能 + 基因配置 · 极简流程图</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--fg:#1f2937;--muted:#64748b;--line:#cbd5e1;--blue:#2563eb;--amber:#d97706}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#16203a;--fg:#e2e8f0;--muted:#94a3b8;--line:#475569;--blue:#60a5fa;--amber:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;padding:28px 20px 50px;background:var(--bg);color:var(--fg);font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.page{max-width:1100px;margin:0 auto}
+h1{font-size:20px;font-weight:600;margin:0 0 6px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:22px}
+.canvas{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+svg{display:block;width:100%;height:auto}
+.th{font-size:16px;font-weight:600;fill:var(--fg)}
+.ts{font-size:12px;fill:var(--muted)}
+.lbl{font-size:12.5px;fill:var(--muted)}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>基础功能 + 基因配置：一件事的四个阶段</h1>
+  <div class="sub">foundation 提供能力 · kernel 用配置组合 · 执行产生行为 · 评价后决定写回还是回滚</div>
+  <div class="canvas">
+  <svg viewBox="0 0 1000 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="四阶段极简流程图">
+    <defs>
+      <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M2 1L8 5L2 9" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </marker>
+    </defs>
+
+    <g>
+      <rect x="30" y="60" width="200" height="90" rx="12" fill="var(--card)" stroke="var(--blue)" stroke-width="1.5"/>
+      <text class="th" x="130" y="98" text-anchor="middle">1 · 基础功能</text>
+      <text class="ts" x="130" y="124" text-anchor="middle">foundation 提供原语</text>
+    </g>
+    <line x1="232" y1="105" x2="268" y2="105" stroke="var(--line)" stroke-width="1.6" marker-end="url(#arrowhead)"/>
+
+    <g>
+      <rect x="270" y="60" width="200" height="90" rx="12" fill="var(--card)" stroke="var(--blue)" stroke-width="1.5"/>
+      <text class="th" x="370" y="98" text-anchor="middle">2 · 基因配置</text>
+      <text class="ts" x="370" y="124" text-anchor="middle">kernel 组合出行为</text>
+    </g>
+    <line x1="472" y1="105" x2="508" y2="105" stroke="var(--line)" stroke-width="1.6" marker-end="url(#arrowhead)"/>
+
+    <g>
+      <rect x="510" y="60" width="200" height="90" rx="12" fill="var(--card)" stroke="var(--blue)" stroke-width="1.5"/>
+      <text class="th" x="610" y="98" text-anchor="middle">3 · 执行观测</text>
+      <text class="ts" x="610" y="124" text-anchor="middle">留下行为与证据</text>
+    </g>
+    <line x1="712" y1="105" x2="748" y2="105" stroke="var(--line)" stroke-width="1.6" marker-end="url(#arrowhead)"/>
+
+    <g>
+      <rect x="750" y="60" width="200" height="90" rx="12" fill="var(--card)" stroke="var(--blue)" stroke-width="1.5"/>
+      <text class="th" x="850" y="98" text-anchor="middle">4 · 评价裁决</text>
+      <text class="ts" x="850" y="124" text-anchor="middle">用证据判定好坏</text>
+    </g>
+
+    <line x1="850" y1="152" x2="850" y2="202" stroke="var(--line)" stroke-width="1.6" marker-end="url(#arrowhead)"/>
+
+    <g>
+      <polygon points="850,204 948,250 850,296 752,250" fill="var(--card)" stroke="var(--amber)" stroke-width="1.5"/>
+      <text class="th" x="850" y="256" text-anchor="middle">通过？</text>
+    </g>
+
+    <line x1="752" y1="250" x2="612" y2="250" stroke="var(--line)" stroke-width="1.6" marker-end="url(#arrowhead)"/>
+    <text class="lbl" x="680" y="240">是</text>
+    <g>
+      <rect x="382" y="214" width="228" height="72" rx="12" fill="var(--card)" stroke="var(--blue)" stroke-width="1.5"/>
+      <text class="th" x="496" y="244" text-anchor="middle">写回基因配置</text>
+      <text class="ts" x="496" y="268" text-anchor="middle">下一轮生效</text>
+    </g>
+
+    <line x1="850" y1="298" x2="850" y2="346" stroke="var(--line)" stroke-width="1.6" marker-end="url(#arrowhead)"/>
+    <text class="lbl" x="864" y="326">否</text>
+    <g>
+      <rect x="736" y="348" width="228" height="72" rx="12" fill="var(--card)" stroke="var(--amber)" stroke-width="1.5"/>
+      <text class="th" x="850" y="378" text-anchor="middle">回滚 / 淘汰</text>
+      <text class="ts" x="850" y="402" text-anchor="middle">不进入下一轮</text>
+    </g>
+
+    <path d="M382 250 L180 250 L180 152" fill="none" stroke="var(--blue)" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#arrowhead)"/>
+    <text class="lbl" x="196" y="238">回到阶段 2</text>
+  </svg>
+  </div>
+</div>
+</body>
+</html>
