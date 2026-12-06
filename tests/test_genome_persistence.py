@@ -17,6 +17,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentnodes.foundation.storage.genome_store import GenomeStore
+from agentnodes.kernel.evolution.skill_memory import resolve
+from agentnodes.kernel.orchestration.genome_runtime import (
+    get_active_genome,
+    reset_active_genome,
+    set_active_genome,
+)
 from agentnodes.kernel.orchestration.genome_version import (
     GenomeVersion,
     GenomeVersionStore,
@@ -245,3 +251,120 @@ class TestStoreAPI:
         assert store.exists()
         store.clear()
         assert not store.exists()
+
+
+class TestWorkspaceIsolation:
+    """genome_runtime 按 workspace 隔离（F16）。
+
+    **背景**：持有位曾是**进程级单槽**，而 genome store 是**按 workspace** 建的
+    （`interfaces/gateway_wiring.py` 按 `<workspace>/<profile-home>/genome` 建）。
+    同进程注册第二个 workspace 会把第一个挤出全局槽，读侧于是可能串用别的
+    工作区的生效配置——A 工作区的会话读到 B 工作区的配置。
+
+    这些用例把"按 workspace 隔离"钉死：**各读各的**，未注册的 workspace
+    读不到（=「未启用 RSI」的默认路径），绝不回落命中别的工作区的槽。
+    """
+
+    @pytest.fixture(autouse=True)
+    def _clean_slots(self):
+        reset_active_genome()
+        yield
+        reset_active_genome()
+
+    @staticmethod
+    def _genome(root):
+        """每个 workspace 一个独立 store（模拟按 workspace 建的基因组）。"""
+        g = GenomeVersionStore(store=GenomeStore(root / "genome"))
+        g.activate("p1", {"prompt": {"researcher": {"text": root.name}}})
+        return g
+
+    def test_two_workspaces_do_not_overwrite_each_other(self, tmp_path):
+        """注册第二个 workspace **不得**挤掉第一个（"最后注册者赢"是缺陷）。"""
+        ws_a = tmp_path / "ws-a"
+        ws_b = tmp_path / "ws-b"
+        genome_a = self._genome(ws_a)
+        genome_b = self._genome(ws_b)
+
+        set_active_genome(genome_a, workspace=ws_a)
+        set_active_genome(genome_b, workspace=ws_b)
+
+        assert get_active_genome(ws_a) is genome_a, "A 的槽被 B 覆盖了"
+        assert get_active_genome(ws_b) is genome_b
+
+    def test_each_workspace_reads_its_own_effective_config(self, tmp_path):
+        """A 工作区解析出的生效配置必须来自 A 的 store，不是 B 的。"""
+        ws_a = tmp_path / "ws-a"
+        ws_b = tmp_path / "ws-b"
+        set_active_genome(self._genome(ws_a), workspace=ws_a)
+        set_active_genome(self._genome(ws_b), workspace=ws_b)
+
+        cfg_a = resolve("sig", workspace=ws_a)
+        cfg_b = resolve("sig", workspace=ws_b)
+
+        assert cfg_a.prompt_version == {"researcher": {"text": "ws-a"}}
+        assert cfg_b.prompt_version == {"researcher": {"text": "ws-b"}}
+        assert cfg_a.prompt_version != cfg_b.prompt_version, (
+            "两个 workspace 的生效配置串用了"
+        )
+
+    def test_unregistered_workspace_reads_none(self, tmp_path):
+        """未注册的 workspace → None（未启用 RSI 的默认路径），不回落。"""
+        ws_a = tmp_path / "ws-a"
+        set_active_genome(self._genome(ws_a), workspace=ws_a)
+
+        assert get_active_genome(tmp_path / "never-registered") is None
+        assert resolve("sig", workspace=tmp_path / "never-registered").is_empty()
+
+    def test_ambiguous_unscoped_read_is_none_not_another_workspace(self, tmp_path):
+        """两个 workspace 在册时，**无归属**的读取返回 None——不猜一个。"""
+        ws_a = tmp_path / "ws-a"
+        ws_b = tmp_path / "ws-b"
+        set_active_genome(self._genome(ws_a), workspace=ws_a)
+        set_active_genome(self._genome(ws_b), workspace=ws_b)
+
+        assert get_active_genome() is None, (
+            "多 workspace 时无归属的读取不得命中任意一个工作区的槽"
+        )
+
+    def test_single_workspace_unscoped_read_keeps_legacy_behavior(self, tmp_path):
+        """单 workspace 进程：无归属读取仍读到它（既有单 workspace 行为不变）。"""
+        ws_a = tmp_path / "ws-a"
+        genome_a = self._genome(ws_a)
+        set_active_genome(genome_a, workspace=ws_a)
+
+        assert get_active_genome() is genome_a
+
+    def test_default_slot_still_works_for_legacy_callers(self):
+        """默认槽（workspace=None）保留：既有单 workspace 调用方行为不变。"""
+        genome = GenomeVersionStore()
+        set_active_genome(genome)
+        try:
+            assert get_active_genome() is genome
+            assert resolve("sig").is_empty()  # 默认槽是空基因组
+        finally:
+            reset_active_genome()
+
+    def test_workspace_key_normalization_is_stable(self, tmp_path, monkeypatch):
+        """同一 workspace 的不同写法必须落进**同一个**槽。"""
+        ws_a = tmp_path / "ws-a"
+        genome_a = self._genome(ws_a)
+        set_active_genome(genome_a, workspace=str(ws_a))
+
+        # 同一目录的另一种写法（Path 对象）必须命中同一槽
+        assert get_active_genome(ws_a) is genome_a
+        # 相对路径写法：先切 cwd，使相对路径指向同一目录
+        monkeypatch.chdir(tmp_path)
+        assert get_active_genome("ws-a") is genome_a
+
+    def test_reset_clears_all_slots(self, tmp_path):
+        """reset 是测试用的全清：多个 workspace 的槽一起清掉。"""
+        ws_a = tmp_path / "ws-a"
+        ws_b = tmp_path / "ws-b"
+        set_active_genome(self._genome(ws_a), workspace=ws_a)
+        set_active_genome(self._genome(ws_b), workspace=ws_b)
+
+        reset_active_genome()
+
+        assert get_active_genome(ws_a) is None
+        assert get_active_genome(ws_b) is None
+        assert get_active_genome() is None

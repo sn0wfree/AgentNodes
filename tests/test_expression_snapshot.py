@@ -88,6 +88,27 @@ def test_effect_check_scope():
     assert supports_effect_check("graph_shape") is False
 
 
+def test_snapshot_reads_the_right_workspace_when_multiple_registered(tmp_path):
+    """多 workspace 进程：snapshot 必须按 workspace 读，不能无归属读空。"""
+    ws_a = tmp_path / "ws-a"
+    ws_b = tmp_path / "ws-b"
+    base_a = _Tier1({"tool_set": ["read"]})
+    base_b = _Tier1({"tool_set": ["write"]})
+    set_active_genome(base_a, workspace=ws_a)
+    set_active_genome(base_b, workspace=ws_b)
+    try:
+        before = snapshot("researcher", "sig", workspace=ws_a)
+        candidate = _CandidateGenome(
+            base_a, _proposal("tool_set", {"tools": ["read", "write"]})
+        )
+        set_active_genome(candidate, workspace=ws_a)
+        after = snapshot("researcher", "sig", workspace=ws_a)
+    finally:
+        reset_active_genome()
+
+    assert after.changed_from(before, "tool_set") is True
+
+
 class _Agent:
     def propose(self, **kwargs):
         return _proposal("prompt", {"researcher": {"text": "SAME"}})
@@ -158,3 +179,31 @@ def test_rsi_loop_effect_rejection_returns_rejected_for_noop():
     assert rejected.status.value == "rejected"
     assert "no observable effect" in rejected.rejection_reason
     assert changed is None
+
+
+def test_effect_rejection_uses_rsi_loop_workspace(tmp_path):
+    """多 workspace 下，effect check 必须读 loop 自己的 workspace。
+
+    回归：``snapshot()`` 曾无归属读取；注册两个 workspace 后返回空配置，
+    候选与基线相同 → 所有提案被误判为 no-op。
+    """
+    ws = tmp_path / "ws-a"
+    base = _Tier1({"tool_set": ["read"]})
+    set_active_genome(base, workspace=ws)
+    set_active_genome(
+        _Tier1({"tool_set": ["write"]}), workspace=tmp_path / "ws-b"
+    )
+    loop = RsiLoop(
+        agent=None, gate=None, holdout_source=None, genome=base,
+        workspace=ws,
+    )
+    try:
+        changed = loop._effect_rejection(
+            _proposal("tool_set", {"tools": ["read", "write"]}),
+            role="researcher",
+            task_signature="sig",
+        )
+    finally:
+        reset_active_genome()
+
+    assert changed is None, "tool_set 真的变了，不得判 no-effect"
