@@ -223,6 +223,70 @@ class TestLLMExec:
         assert not r.success
         assert r.status == "error"
 
+    def test_llm_metrics_record_absolute_token_and_cost_usage(self, workspace, executor):
+        """插件执行路径的 metrics 必须带**绝对值**的用量/成本。
+
+        不只断言键存在——先造出已知的预算消耗，再断言四个具体数值：
+
+        - 一次 LLM 调用返回 usage{prompt 120, completion 45, total 165}
+        - 单价 input 3.0 / output 15.0 USD per MTok
+        → cost = 120/1e6*3.0 + 45/1e6*15.0 = 0.001035 USD
+
+        记账口径与 fanout.py:153-157 一致（读 loop 的四个预算字段）。
+        """
+        plugin = PLUGINS["researcher"]
+        calls = {"n": 0}
+
+        def fake_chat(messages, **kwargs):
+            calls["n"] += 1
+            return LLMResponse(
+                content='{"hypothesis": "h1"}',
+                tool_calls=[],
+                finish_reason="stop",
+                usage={
+                    "prompt_tokens": 120,
+                    "completion_tokens": 45,
+                    "total_tokens": 165,
+                },
+            )
+
+        import agentnodes.kernel.agent.loop.core as loop_mod
+        orig_init = loop_mod.AgentLoop.__init__
+        saved: dict = {}
+
+        def patched_init(self, *a, **kw):
+            orig_init(self, *a, **kw)
+            self._stream_mode = False
+            self.stream_mode = False
+            self.client.chat = fake_chat
+            # 统一引擎 U5：run() 走 async 路径 → 需 async 入口
+            patch_client_achat(self.client, fake_chat)
+            # 单价写进 strategy config → loop 的成本记账算出确定值
+            cfg = self._strategy.config
+            saved["cfg"] = cfg
+            saved["price_in"] = cfg.price_per_mtok_input
+            saved["price_out"] = cfg.price_per_mtok_output
+            cfg.price_per_mtok_input = 3.0
+            cfg.price_per_mtok_output = 15.0
+
+        loop_mod.AgentLoop.__init__ = patched_init
+        try:
+            r = executor.execute(plugin, "研究动量因子", workspace)
+        finally:
+            loop_mod.AgentLoop.__init__ = orig_init
+            cfg = saved.get("cfg")
+            if cfg is not None:
+                cfg.price_per_mtok_input = saved.get("price_in")
+                cfg.price_per_mtok_output = saved.get("price_out")
+
+        assert r.success
+        # 一轮一次 LLM 调用 → 一份 usage（否则下面的绝对值会翻倍）
+        assert calls["n"] == 1
+        assert r.metrics["tokens"] == 165
+        assert r.metrics["prompt_tokens"] == 120
+        assert r.metrics["completion_tokens"] == 45
+        assert r.metrics["cost_usd"] == pytest.approx(0.001035)
+
     def test_node_overrides_tools_and_iterations(self, workspace, executor):
         plugin = PLUGINS["researcher"]
         captured: dict = {}

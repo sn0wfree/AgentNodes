@@ -4,7 +4,8 @@
 
     holdout.py             只读的验证轨迹集（H5）+ 确定性抽样
     genome_proposals.py    GenomeProposal / Tier 划分 / 状态机
-    validation_gate.py     验证、±20% 阈值、连续 3 次失败回滚
+    validation_gate.py     验证、±20% 阈值、连续 3 次失败回滚（通过→pending_review）
+    proposal_service.py    审批/生效三段式（D7：approve 必须带 reviewed_by）
     skill_memory.py        装配期解析生效的 Tier 1 配置
     evolution_agent.py     只读证据 → 单个提案
 
@@ -35,6 +36,8 @@ from agentnodes.kernel.evolution.holdout import (
     sample,
 )
 from agentnodes.kernel.evolution.isolated_replay import IsolatedSlotReplay, SlotUnavailable
+from agentnodes.kernel.evolution.proposal_service import ProposalService
+from agentnodes.kernel.evolution.proposal_store import ProposalStore
 from agentnodes.kernel.evolution.skill_memory import EffectiveHarnessConfig
 from agentnodes.kernel.evolution.skill_memory import resolve as resolve_harness
 from agentnodes.kernel.evolution.validation_gate import (
@@ -61,6 +64,8 @@ __all__ = [
     "HoldoutSet",
     "IsolatedSlotReplay",
     "MIN_COST_SAMPLES",
+    "ProposalService",
+    "ProposalStore",
     "ProposalStatus",
     "ROLLBACK_AFTER_FAILURES",
     "ReplayOutcome",

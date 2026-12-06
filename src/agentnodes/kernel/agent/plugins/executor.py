@@ -439,6 +439,19 @@ class AgentExecutor:
                 "iterations": result.iterations,
                 "tool_calls_made": result.tool_calls_made,
                 "finished_reason": result.finished_reason,
+                # A1 预算记账——读法与 fanout.py:153-157 一致：
+                # loop 上累积的四个预算字段 → 插件执行结果的用量/成本口径。
+                # getattr 兜底：无预算字段的替身取 0，不抛异常。
+                "tokens": int(getattr(loop, "_budget_tokens", 0) or 0),
+                "prompt_tokens": int(
+                    getattr(loop, "_budget_prompt_tokens", 0) or 0
+                ),
+                "completion_tokens": int(
+                    getattr(loop, "_budget_completion_tokens", 0) or 0
+                ),
+                "cost_usd": float(
+                    getattr(loop, "_budget_cost_usd", 0.0) or 0.0
+                ),
             },
         )
 

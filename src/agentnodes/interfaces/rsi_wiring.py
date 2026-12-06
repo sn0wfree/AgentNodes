@@ -47,6 +47,7 @@ class RsiLoop:
         seed: int = 0,
         limit: int = 20,
         emit: Callable[[str, dict], None] | None = None,
+        proposal_service: Any | None = None,
     ) -> None:
         self._agent = agent
         self._gate = gate
@@ -56,6 +57,7 @@ class RsiLoop:
         self._seed = seed
         self._limit = limit
         self._emit = emit or (lambda kind, data: None)
+        self._proposal_service = proposal_service
 
     # ── 一轮 ────────────────────────────────────────────────────────
 
@@ -133,6 +135,16 @@ class RsiLoop:
             "proposal_id": proposal.proposal_id,
             "target_component": proposal.target_component,
         })
+        if self._proposal_service is not None:
+            try:
+                self._proposal_service.record_created(proposal)
+            except Exception as exc:  # noqa: BLE001 —— 持久化失败必须可见，但不崩
+                logger.warning("proposal store create failed: %s", exc)
+                self._emit("rsi.proposal_store_failed", {
+                    "proposal_id": proposal.proposal_id,
+                    "phase": "created",
+                    "error": str(exc),
+                })
 
         verdict = self._gate.validate(proposal, holdout)
         status = getattr(getattr(verdict, "status", None), "value", None)
@@ -141,8 +153,24 @@ class RsiLoop:
             "status": status,
             "task_signature": task_signature,
         })
+        if self._proposal_service is not None:
+            try:
+                self._proposal_service.record_validation(verdict)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("proposal store validation failed: %s", exc)
+                self._emit("rsi.proposal_store_failed", {
+                    "proposal_id": getattr(verdict, "proposal_id", ""),
+                    "phase": "validated",
+                    "status": status,
+                    "error": str(exc),
+                })
+        # D7：校验通过 = 进入维护者评审，不等于已经生效。
+        # ``ok`` 表示「本轮校验完成且提案可评审」；真正生效需由维护者
+        # 经 ProposalService 批准后 activate。
+        pending_review = status == "pending_review"
         return {
-            "ok": status == "approved",
+            "ok": pending_review,
+            "requires_review": pending_review,
             "reason": status or "unknown",
             "proposal_id": getattr(verdict, "proposal_id", ""),
             "target_component": getattr(verdict, "target_component", ""),
@@ -153,7 +181,10 @@ class RsiLoop:
 
 def _version_of(genome: Any) -> str:
     try:
-        return str(genome.current().version)
+        getter = getattr(genome, "current_version_id", None)
+        if callable(getter):
+            return str(getter())
+        return str(getattr(genome.current(), "version_id", ""))
     except Exception:  # noqa: BLE001
         return ""
 
@@ -241,6 +272,34 @@ def build_rsi_loop(
             baseline_metric=_baseline_metric(gw, golden_tasks, seed),
             **_heldout_kwargs(seed=seed, emit=emit),
         )
+
+        # D7：提案必须跨进程可查/可批。store 与 genome 同目录；
+        # workspace 不可知（测试替身/纯内存）时不落盘，显式告知。
+        proposal_service = None
+        workspace = getattr(gw, "_workspace", None)
+        if workspace is not None:
+            try:
+                from agentnodes.kernel.evolution.proposal_service import (
+                    ProposalService,
+                )
+                from agentnodes.kernel.evolution.proposal_store import (
+                    ProposalStore,
+                    default_proposal_store_path,
+                )
+
+                proposal_service = ProposalService(
+                    genome,
+                    ProposalStore(default_proposal_store_path(workspace)),
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("proposal store wiring failed: %s", exc)
+                emit("rsi.proposal_store_skipped", {"error": str(exc)})
+        else:
+            emit(
+                "rsi.proposal_store_skipped",
+                {"reason": "gateway workspace unavailable"},
+            )
+
         return RsiLoop(
             agent=agent,
             gate=gate,
@@ -249,6 +308,7 @@ def build_rsi_loop(
             replay=replay,
             seed=seed,
             emit=emit,
+            proposal_service=proposal_service,
         )
     except Exception as exc:  # noqa: BLE001 —— 装配失败不得影响 chat
         logger.warning("rsi loop assembly failed: %s", exc)
@@ -388,17 +448,38 @@ def _build_replay(
         return make_replay(), []
 
 
+class _CandidateGenome:
+    """评测期间的候选基因组视图（只读 overlay，不写生产版本链）。
+
+    ``skill_memory.resolve()`` 只需要 ``tier1_active()``；这里在 base 的
+    当前配置上叠加一条 proposal change，评测结束即丢弃。
+    """
+
+    def __init__(self, base: Any, proposal: Any) -> None:
+        self._base = base
+        self._proposal = proposal
+
+    def tier1_active(self) -> dict[str, Any]:
+        getter = getattr(self._base, "tier1_active", None)
+        data = dict(getter() or {}) if callable(getter) else {}
+        component = str(getattr(self._proposal, "target_component", ""))
+        if component:
+            data[component] = getattr(self._proposal, "change", {})
+        return data
+
+
 def _make_applier(gw: Any) -> Callable[[Any], Any]:
-    """把提案临时应用到基因组，返回复原函数。
+    """把提案临时挂成**候选 genome**，返回复原函数。
 
     **这是"验证"与"自证"的分界线**：不应用提案，候选评测跑的是当前配置，
     分数必然与基线相同，验证闸会算出 0% 退化并判为通过——激活一个从未
     被真正验证过的提案。
 
-    实现：``genome.activate(proposal_id, {component: change})`` 临时升版
-    （这会持久化，但紧接着的 undo 会回滚到原版本），评测结束后
-    ``rollback_to(原版本)`` 精确复原。若验证通过，``ValidationGate`` 自己
-    会再调一次 ``activate``——那时才是真正的生效。
+    **D7-3（2026-12-06）**：不再调用 ``genome.activate("replay:...")``。
+    临时 activate 会持久化一行 ``replay:`` 版本，污染生产链，并与
+    回滚后重启的 active 指针交互出噪声。现在只在进程内注册一个
+    ``_CandidateGenome`` overlay，评测结束恢复原 active genome；
+    ``GenomeStore.chain.jsonl`` 逐字节不变。
     """
     genome = getattr(gw, "genome", None)
 
@@ -406,17 +487,16 @@ def _make_applier(gw: Any) -> Callable[[Any], Any]:
         if genome is None:
             return None
         try:
-            before = genome.current_version_id()
-            genome.activate(
-                f"replay:{getattr(proposal, 'proposal_id', '')}",
-                {getattr(proposal, "target_component", ""): getattr(proposal, "change", {})},
+            from agentnodes.kernel.orchestration.genome_runtime import (
+                get_active_genome,
+                set_active_genome,
             )
 
+            previous = get_active_genome()
+            set_active_genome(_CandidateGenome(genome, proposal))
+
             def _undo() -> None:
-                try:
-                    genome.rollback_to(before)
-                except Exception:  # noqa: BLE001
-                    logger.warning("replay undo failed", exc_info=True)
+                set_active_genome(previous)
 
             return _undo
         except Exception as exc:  # noqa: BLE001 —— 应用失败按"无法验证"处理

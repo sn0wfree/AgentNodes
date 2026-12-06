@@ -32,6 +32,13 @@ MAX_RESULTS = 5
 METADATA_WEIGHT = 2.0
 MEMORY_TYPES = ("user", "feedback", "project", "reference")
 
+#: Minimum cosine similarity for a semantic hit to be admitted. An entry at
+#: or below this bound is treated as unrelated to the query and is never
+#: recalled. The recency boost is a positive multiplier, so bounding the
+#: similarity also bounds the final score (``score = sim * recency``): a
+#: negatively correlated entry stays negative however fresh it is.
+SEMANTIC_MIN_SIMILARITY = 0.0
+
 # Script ranges tokenized and slugged at char level (no word-boundary
 # whitespace). Arabic/Hebrew narrowed to letter blocks to exclude bidi
 # controls and combining marks from on-disk slugs.
@@ -403,6 +410,11 @@ class PersistentMemory:
         Tries embedding-based semantic search first (if sentence-transformers
         is installed). Falls back to token-overlap keyword matching.
 
+        Semantic hits must clear ``SEMANTIC_MIN_SIMILARITY``; unrelated
+        entries are dropped rather than ranked last. When that gate empties
+        the semantic result set, the keyword path is used — a semantic path
+        that finds nothing relevant must not shadow the keyword hits.
+
         Scoring (keyword): metadata_hits * 2.0 + body_hits * 1.0, with recency boost.
         Scoring (semantic): cosine similarity * recency boost.
 
@@ -418,7 +430,10 @@ class PersistentMemory:
         if not entries:
             return []
 
-        # Try semantic search first
+        # Try semantic search first. Entries below SEMANTIC_MIN_SIMILARITY are
+        # dropped inside _find_semantic, so an empty result here means
+        # "nothing semantically relevant" — not "semantic search
+        # unavailable". Either way the keyword path below takes over.
         semantic_results = self._find_semantic(query, entries, max_results)
         if semantic_results:
             return semantic_results
@@ -429,7 +444,16 @@ class PersistentMemory:
     def _find_semantic(
         self, query: str, entries: List[MemoryEntry], max_results: int,
     ) -> List[MemoryEntry]:
-        """Embedding-based semantic search. Returns [] if unavailable."""
+        """Embedding-based semantic search. Returns [] if unavailable.
+
+        Entries whose cosine similarity does not clear
+        ``SEMANTIC_MIN_SIMILARITY`` are dropped: an unrelated entry must not
+        be recalled just because it was written recently, and must not take
+        up a result slot that a keyword-path hit needs.
+
+        Returns [] when the search is unavailable *or* when nothing clears
+        the similarity gate — the caller then falls back to keyword search.
+        """
         try:
             import numpy as np
             from sentence_transformers import SentenceTransformer
@@ -440,7 +464,7 @@ class PersistentMemory:
             # Lazy-load model (cached across calls)
             if not hasattr(self, "_embedding_model"):
                 self._embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
-                self._embedding_cache: dict[str, list[float]] = {}
+                self._embedding_cache: dict[tuple[str, str], list[float]] = {}
 
             model = self._embedding_model
 
@@ -453,9 +477,25 @@ class PersistentMemory:
             scored: list[tuple[float, MemoryEntry]] = []
 
             for entry in entries:
-                cache_key = str(entry.path)
+                # Cache key = (path, content fingerprint). The path alone is
+                # not enough: add() rewrites the same file when an entry is
+                # updated, so a path-only key keeps serving the vector of the
+                # previous body and ranks the entry by content it no longer
+                # has. The fingerprint is a hash of the exact text handed to
+                # encode(), so it changes precisely when the cached vector
+                # would no longer match its input.
+                text = f"{entry.title} {entry.description} {entry.body[:500]}"
+                fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+                path_key = str(entry.path)
+                cache_key = (path_key, fingerprint)
+                # Drop vectors cached for a previous revision of this entry,
+                # so rewriting an entry cannot grow the cache without bound.
+                for stale_key in [
+                    key for key in self._embedding_cache
+                    if key[0] == path_key and key[1] != fingerprint
+                ]:
+                    del self._embedding_cache[stale_key]
                 if cache_key not in self._embedding_cache:
-                    text = f"{entry.title} {entry.description} {entry.body[:500]}"
                     vec = model.encode(text, normalize_embeddings=True)
                     self._embedding_cache[cache_key] = vec.tolist()
                 else:
@@ -463,6 +503,14 @@ class PersistentMemory:
 
                 # Cosine similarity (already normalized → dot product)
                 sim = float(np.dot(query_vec, vec))
+
+                # Minimum similarity gate: a non-positive similarity means the
+                # entry is unrelated to the query. The recency boost below is
+                # a positive multiplier, so such an entry could never
+                # outrank a related one anyway — it is dropped instead of
+                # taking up a result slot.
+                if sim <= SEMANTIC_MIN_SIMILARITY:
+                    continue
 
                 # Recency boost
                 days_since = (now - entry.modified_at) / 86400

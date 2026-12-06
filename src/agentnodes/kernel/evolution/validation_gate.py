@@ -1,7 +1,8 @@
 """ValidationGate — 提案的验证与回滚闸（施工方案 §4.5 / §4.8）。
 
-**职责**：在隔离 slot 中用**只读** holdout 回放提案，比较指标，决定生效
-或拒绝。它是 Tier 1 变更的唯一入口——没有任何路径能绕过它直接改配置。
+**职责**：在隔离 slot 中用**只读** holdout 回放提案，比较指标，决定
+**进入待评审（pending_review）或拒绝**。它是 Tier 1 变更的**校验**唯一入口；
+批准与生效由 ``ProposalService`` 在维护者评审后执行（D7，2026-12-06）。
 
 **三条硬规则**：
 1. **Tier 0 拒绝**（H3）：``target_component ∈ TIER0_COMPONENTS`` 直接拒。
@@ -338,8 +339,8 @@ class ValidationGate:
     _history: list[ValidationResult] = field(default_factory=list, init=False)
     #: 本轮验证开始时的基因组版本 id（F2 / 评审 C13 · anchor 式回滚）。
     #:
-    #: **为什么必须记锚**：``activate()`` 只在验证通过时调用，所以历史链上
-    #: **从来没有「候选的临时版本」**。三连败时 ``genome.rollback()`` 的
+    #: **为什么必须记锚**：``activate()`` 只在维护者批准后由
+    #: ``ProposalService`` 调用，所以历史链上**从来没有「候选的临时版本」**。三连败时 ``genome.rollback()`` 的
     #: ``cursor−1`` 退掉的是**上一个已批准的合法版本**——「候选失败 ⇒ 当前
     #: 基因组退化」这个推断根本不成立。anchor 记下「进入验证前的版本」，
     #: 回滚只回这里：候选本来就没生效，回锚上等于原地不动（幂等且安全）。
@@ -364,15 +365,19 @@ class ValidationGate:
     ) -> GenomeProposal:
         """验证提案并推进其状态。
 
-        返回推进后的提案（approved / rejected / rolled_back）。
+        返回推进后的提案（pending_review / rejected / rolled_back）。
+
+        **D7（2026-12-06）**：校验通过只进入 ``pending_review``，**不再**
+        自动批准或激活。批准与生效由 ``ProposalService`` 在维护者给出
+        ``reviewed_by`` 后执行；gate 只回答「有没有退化」。
 
         **anchor 式回滚（F2 / C13）**：入口先记下「当前生效版本」。
         失败回滚只回到这个锚，绝不 ``cursor−1``——原因见
         ``_anchor_version`` 的字段注释。
         """
         # 记锚：本提案验证开始前的生效版本。候选无论成败都不会留下
-        # 临时版本（activate 只在通过时调），所以这个锚就是唯一正确的
-        # 回滚落点。
+        # 临时版本（activate 只在审批通过后由 ProposalService 调），所以
+        # 这个锚就是唯一正确的回滚落点。
         self._anchor_version = self._current_version_id()
 
         # 规则 1：Tier 0 一律拒绝（H3）。即便提案对象绕过了 new()，
@@ -396,11 +401,11 @@ class ValidationGate:
 
         if result.ok:
             self._consecutive_failures = 0
-            approved = working.to_approved()
-            self.genome.activate(
-                approved.proposal_id, {approved.target_component: approved.change}
+            # D7：校验通过 ≠ 批准。这里只推进到 pending_review，
+            # 把 reviewed_by / activate 留给 ProposalService。
+            return working.to_pending_review(
+                validation_summary=self._validation_summary(result)
             )
-            return approved
 
         # 基础设施级失败（如 slot 拿不到）只 escalate，不计入回滚计数——
         # 回滚语义是"模型退化"，而资源不足是运维问题。混在一起会让一次
@@ -1020,6 +1025,25 @@ class ValidationGate:
     # ── 状态推进 ────────────────────────────────────────────────────
 
     @staticmethod
+    def _validation_summary(result: ValidationResult) -> str:
+        """给维护者看的校验读数摘要（D7；不是证据本体）。"""
+        def _num(value: float | None) -> str:
+            return "n/a" if value is None else f"{value:.4f}"
+
+        parts = [
+            f"metric {_num(result.baseline_metric)} -> {_num(result.candidate_metric)}",
+        ]
+        if result.degradation is not None:
+            parts.append(f"degradation={result.degradation:.2%}")
+        if result.cost_degradation is not None:
+            parts.append(f"cost={result.cost_degradation:.2%}")
+        if result.heldout_degradation is not None:
+            parts.append(f"heldout={result.heldout_degradation:.2%}")
+        parts.append(f"cost_checked={result.cost_checked}")
+        parts.append(f"heldout_checked={result.heldout_checked}")
+        return "; ".join(parts)
+
+    @staticmethod
     def _reject(
         proposal: GenomeProposal, reason: str, *, escalated: bool
     ) -> GenomeProposal:
@@ -1037,7 +1061,7 @@ class ValidationGate:
         """回滚到**本轮验证的锚**，不是 ``cursor−1``（F2 / C13）。
 
         **修复的病**：旧实现调 ``genome.rollback()`` = 盲目游标减一。
-        由于 ``activate()`` 只在通过时调用，历史链上不存在候选的临时版本，
+        由于 ``activate()`` 只在维护者批准后调用，历史链上不存在候选的临时版本，
         ``cursor−1`` 退掉的是**上一个已批准的合法版本**——候选失败反而
         让当前基因组退化，且回退到的好版本无法自动找回。
 

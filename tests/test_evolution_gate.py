@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ from agentnodes.kernel.evolution import (
     EvolutionAgent,
     GenomeProposal,
     HoldoutSet,
+    ProposalService,
     ProposalStatus,
     ReplayOutcome,
     TierViolation,
@@ -88,6 +90,13 @@ def _gate(genome, emit, metric_fn, baseline=1.0):
     )
 
 
+def _approve_and_activate(genome, proposal, *, reviewed_by="test-maintainer"):
+    """D7 辅助：校验通过后显式批准并生效。"""
+    return ProposalService(genome).approve_and_activate(
+        proposal, reviewed_by=reviewed_by, evidence=["test:e2e"]
+    )
+
+
 # ── Tier 划分 ────────────────────────────────────────────────────────
 
 
@@ -142,9 +151,15 @@ class TestValidationFlow:
         gate = _gate(genome, emit, lambda: 1.0)
         p = GenomeProposal.new("prompt", {"researcher": "v2"})
         out = gate.validate(p, _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
         assert out.validated_at is not None
-        assert genome.current_version_id() != "gv-0"
+        assert out.validation_summary, "审批必须能拿到校验读数摘要"
+        assert genome.current_version_id() == "gv-0", "校验通过不得自动生效"
+
+        approved, version = _approve_and_activate(genome, out)
+        assert approved.status is ProposalStatus.APPROVED
+        assert approved.reviewed_by == "test-maintainer"
+        assert genome.current_version_id() == version != "gv-0"
         assert genome.current().activated_by_proposal == p.proposal_id
         assert genome.tier1_active()["prompt"] == {"researcher": "v2"}
 
@@ -152,7 +167,7 @@ class TestValidationFlow:
         genome = GenomeVersionStore()
         gate = _gate(genome, _Emitter(), lambda: 1.0 - DEGRADATION_THRESHOLD / 2)
         out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_degradation_over_threshold_rejected(self):
         genome = GenomeVersionStore()
@@ -176,6 +191,57 @@ class TestValidationFlow:
         out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "no baseline" in out.rejection_reason
+
+
+class TestApprovalSeparation:
+    """D7：校验通过 ≠ 批准；未批准不得 activate。"""
+
+    def _pending(self):
+        genome = GenomeVersionStore()
+        gate = _gate(genome, _Emitter(), lambda: 1.0)
+        return genome, gate.validate(
+            GenomeProposal.new("prompt", {"a": 1}), _holdout()
+        )
+
+    def test_pending_review_cannot_activate(self):
+        genome, pending = self._pending()
+        assert pending.status is ProposalStatus.PENDING_REVIEW
+        with pytest.raises(ValueError, match="approved before activation"):
+            ProposalService(genome).activate(pending)
+        assert genome.current_version_id() == "gv-0"
+
+    def test_approval_requires_reviewer(self):
+        genome, pending = self._pending()
+        with pytest.raises(ValueError, match="reviewed_by"):
+            pending.to_approved(reviewed_by="")
+        with pytest.raises(ValueError, match="reviewed_by"):
+            ProposalService(genome).approve(pending, reviewed_by="  ")
+
+    def test_approved_proposal_activates(self):
+        genome, pending = self._pending()
+        service = ProposalService(genome)
+        approved = service.approve(
+            pending, reviewed_by="maintainer", evidence=["eval:run-1"]
+        )
+        assert approved.status is ProposalStatus.APPROVED
+        assert approved.reviewed_by == "maintainer"
+        assert approved.approved_at is not None
+        version = service.activate(approved)
+        assert genome.current_version_id() == version != "gv-0"
+        assert genome.current().activated_by_proposal == pending.proposal_id
+
+    def test_manually_approved_without_reviewer_cannot_activate(self):
+        """即便手工把 status 改成 approved，缺 reviewed_by 也不得生效。"""
+        genome, pending = self._pending()
+        forged = replace(
+            pending,
+            status=ProposalStatus.APPROVED,
+            reviewed_by=None,
+            approved_at="2026-12-06T00:00:00Z",
+        )
+        with pytest.raises(ValueError, match="no reviewed_by"):
+            ProposalService(genome).activate(forged)
+        assert genome.current_version_id() == "gv-0"
 
 
 # ── 回滚 ─────────────────────────────────────────────────────────────
@@ -376,7 +442,7 @@ class TestReplayOutcomeCompat:
         out = _gate(GenomeVersionStore(), _Emitter(), lambda: 1.0).validate(
             GenomeProposal.new("prompt", {"a": 1}), _holdout()
         )
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_float_means_no_cost_samples(self):
         genome = GenomeVersionStore()
@@ -394,7 +460,7 @@ class TestReplayOutcomeCompat:
             cand=ReplayOutcome(metric=1.0, cost=0.9, cost_samples=5),
             base=ReplayOutcome(metric=1.0, cost=0.9, cost_samples=5),
         ).validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
 
 class TestCostGate:
@@ -423,7 +489,7 @@ class TestCostGate:
             cand=ReplayOutcome(metric=1.0, cost=0.9, cost_samples=6),
             base=ReplayOutcome(metric=1.0, cost=1.0, cost_samples=6),
         ).validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_ability_improves_but_cost_spikes_escalates(self):
         """能力升 + 成本涨超 tradeshold → escalate（不静默通过、不计回滚）。"""
@@ -452,7 +518,7 @@ class TestCostGate:
             cand=ReplayOutcome(metric=1.0, cost=1.0, cost_samples=6),
             base=ReplayOutcome(metric=1.0, cost=0.5, cost_samples=6),
         ).validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
 
 class TestNoMixedMean:
@@ -508,7 +574,7 @@ class TestNoMixedMean:
             base=ReplayOutcome(metric=1.0, cost=None),
         )
         out, verdict = _validate(gate)
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
         assert verdict.cost_checked is False
         ev = emit.of("genome.cost_gate")
         assert ev and ev[0]["verdict"] == "skipped"
@@ -610,7 +676,9 @@ class TestSkillMemoryResolver:
             ),
             _holdout(),
         )
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        _, version = _approve_and_activate(g, out)
+        assert version != "gv-0"
 
         cfg = resolve_harness("sig", source=g)
         assert cfg.tool_set == frozenset({"read", "list", "write"})

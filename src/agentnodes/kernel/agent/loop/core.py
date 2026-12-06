@@ -503,9 +503,7 @@ class AgentLoop(
         # 批次 12 S2：把旧式参数折叠进 LoopSpec（单一事实源
         # ``loop_spec._LEGACY_MAP``）。显式传 spec 时以其为准，
         # 旧参数作为**覆盖层**（便于渐进迁移：先传 spec，再逐项删旧参）。
-        from agentnodes.kernel.agent.loop.spec import LoopSpec as _LoopSpec
-
-        _folded = _LoopSpec.fold_legacy_kwargs({
+        legacy = {
             # Scope（**workspace 曾漏传 → 工具拿不到 ctx.workspace，
             # 全部报 "missing workspace context"；批次 12 S2 自测抓出**）
             "workspace": workspace,
@@ -550,56 +548,74 @@ class AgentLoop(
             "iteration_timeout_s": iteration_timeout_s,
             "wrap_up_nudge": wrap_up_nudge,
             "force_final_text": force_final_text,
-        })
+        }
+
+        folded = self._fold_spec(legacy, spec)
+        self._init_core_state(folded, config)
+        self._init_strategy_and_context(folded, config)
+        self._init_tools_and_controls(folded, config, registry)
+        self._init_runtime_tail(folded)
+
+    def _fold_spec(self, legacy: dict[str, Any], spec: Any | None) -> Any:
+        """Fold legacy kwargs into LoopSpec, then layer an explicit spec on top."""
+        from agentnodes.kernel.agent.loop.spec import LoopSpec as _LoopSpec
+
+        folded = _LoopSpec.fold_legacy_kwargs(legacy)
         if spec is not None:
             # 显式 spec 优先；旧参数作为覆盖层（非默认值才覆盖）
-            _folded = _merge_spec(spec, _folded)
-        self._spec = _folded
+            folded = _merge_spec(spec, folded)
+        self._spec = folded
+        return folded
 
+    def _init_core_state(self, folded: Any, config: LLMConfig) -> None:
+        """Copy spec fields onto self (post-fold mirror of the old kwargs)."""
         # ── 以下赋值全部改从 spec 读（旧参数已在上面折叠）──────────
         self.config = config
-        self.memory = _folded.capability.memory
-        self.workspace = _folded.scope.workspace
-        self.max_iterations = _folded.budget.max_iterations
-        self.no_progress_window = _folded.budget.no_progress_window
-        self.threshold_tokens = _folded.budget.threshold_tokens
-        self.heartbeat_interval = _folded.runtime.heartbeat_interval
-        self.auto_git_commit = _folded.runtime.auto_git_commit
-        self.session_id = _folded.scope.session_id
-        self.strategy_name = _folded.context.strategy_name
-        self.strategy_dir = _folded.scope.strategy_dir
-        self.runs_dir = _folded.scope.runs_dir
-        self.results_tsv = _folded.scope.results_tsv
-        self.write_roots = _folded.scope.write_roots
-        self.read_roots = _folded.scope.read_roots
-        self.enable_goal_injection = _folded.context.enable_goal_injection
-        self.enable_memory_injection = _folded.context.enable_memory_injection
-        self._task_signature = _folded.context.task_signature
+        self.memory = folded.capability.memory
+        self.workspace = folded.scope.workspace
+        self.max_iterations = folded.budget.max_iterations
+        self.no_progress_window = folded.budget.no_progress_window
+        self.threshold_tokens = folded.budget.threshold_tokens
+        self.heartbeat_interval = folded.runtime.heartbeat_interval
+        self.auto_git_commit = folded.runtime.auto_git_commit
+        self.session_id = folded.scope.session_id
+        self.strategy_name = folded.context.strategy_name
+        self.strategy_dir = folded.scope.strategy_dir
+        self.runs_dir = folded.scope.runs_dir
+        self.results_tsv = folded.scope.results_tsv
+        self.write_roots = folded.scope.write_roots
+        self.read_roots = folded.scope.read_roots
+        self.enable_goal_injection = folded.context.enable_goal_injection
+        self.enable_memory_injection = folded.context.enable_memory_injection
+        self._task_signature = folded.context.task_signature
         self.enable_hypothesis_auto_create = (
-            _folded.context.enable_hypothesis_auto_create
+            folded.context.enable_hypothesis_auto_create
         )
-        self._hooks = _folded.capability.hooks
-        self._session_manager = _folded.capability.session_manager
-        self._on_event = _folded.on_event
-        self._stream_mode = _folded.runtime.stream_mode
-        self._event_bus = _folded.capability.event_bus
-        self._circuit_breaker = _folded.capability.circuit_breaker
-        self._retry_policy = _folded.capability.retry_policy or RetryPolicy()
+        self._hooks = folded.capability.hooks
+        self._session_manager = folded.capability.session_manager
+        self._on_event = folded.on_event
+        self._stream_mode = folded.runtime.stream_mode
+        self._event_bus = folded.capability.event_bus
+        self._circuit_breaker = folded.capability.circuit_breaker
+        self._retry_policy = folded.capability.retry_policy or RetryPolicy()
         # 批次 13 附录 §3：旧实现只赋值不读——现在 loop_tools 会消费它，
         # 但**仅当调用方显式传入**（默认 RetryPolicy() 的 3 次不应悄悄
         # 覆盖既有的 2 次重试行为）。
-        self._retry_policy_explicit = _folded.capability.retry_policy is not None
+        self._retry_policy_explicit = folded.capability.retry_policy is not None
+
+    def _init_strategy_and_context(self, folded: Any, config: LLMConfig) -> None:
+        """Resolve strategy, injectors, ContextHub and timeout bookkeeping."""
         # P1-5: build / resolve the LoopStrategy from the spec.
         # v0.1 stores it on self；统一引擎已 consult 它
         # （``engine_adapters`` 的 5 个 handler 都读 strategy 槽位）。
         from agentnodes.kernel.agent.strategy.profile_resolver import resolve_loop_strategy
-        self._strategy = resolve_loop_strategy(_folded.context.strategy)
+        self._strategy = resolve_loop_strategy(folded.context.strategy)
         # L7 v0.2: when the caller passed an explicit strategy, its
         # config drives the loop (max_iterations etc.); otherwise we
         # fall back to the constructor kwargs. This keeps existing
         # ``AgentLoop(max_iterations=2)`` tests working while letting
         # an explicit profile/strategy override the cap.
-        self._strategy_explicit = _folded.context.strategy is not None
+        self._strategy_explicit = folded.context.strategy is not None
         if self._strategy_explicit:
             cfg = self._strategy.config
             self.no_progress_window = getattr(cfg, "no_progress_window", self.no_progress_window)
@@ -608,22 +624,22 @@ class AgentLoop(
         # in (currently DefaultPreRunStep + DefaultLLMCallStep) can
         # call AgentLoop methods. Custom steps ignore the binding.
         _inject_agent_loop(self._strategy, self)
-        self._enable_claim_validation = _folded.context.enable_claim_validation
-        self._strict_claim_validation = _folded.context.strict_claim_validation
+        self._enable_claim_validation = folded.context.enable_claim_validation
+        self._strict_claim_validation = folded.context.strict_claim_validation
         self.cc = (
-            _folded.capability.compact_config
+            folded.capability.compact_config
             or config.compact_config or CompactConfig()
         )
         self._previous_summary: str | None = None
         # M3 阶段 1 B1：最小形态旁路位（bare）——见 LoopSpec.minimal。
-        self._minimal = _folded.minimal
+        self._minimal = folded.minimal
         # DSH-inspired: pluggable context injectors (sorted by order).
         if self._minimal:
             # bare：无注入器、无 ContextHub provider——hub 仍存在
             # （_prepare_run:727 无条件 build），空 hub → 空 bundle → 零前缀。
             self._injectors = []
         else:
-            _injectors = _folded.capability.injectors
+            _injectors = folded.capability.injectors
             if _injectors is not None:
                 self._injectors = sorted(_injectors, key=lambda i: getattr(i, "order", 0))
             else:
@@ -659,30 +675,33 @@ class AgentLoop(
         # attempt_timeout 终态事件中透出。
         self._timeout_tool_outcomes: list[dict[str, str]] = []
 
+    def _init_tools_and_controls(self, folded: Any, config: LLMConfig,
+                                 registry: ToolRegistry) -> None:
+        """Resolve the registry, build client/history/approval/permission state."""
         # Tool filtering: allowed_tools > toolset > readonly > all
         # （批次 12 S2：读 spec 而非旧局部变量；阶段 3 批 1 增 toolset 一档）
         self.registry = _resolve_tool_registry(
             registry,
-            allowed_tools=_folded.context.allowed_tools,
-            toolset=_folded.context.toolset,
-            readonly=_folded.runtime.readonly,
+            allowed_tools=folded.context.allowed_tools,
+            toolset=folded.context.toolset,
+            readonly=folded.runtime.readonly,
         )
 
         self.context_builder = ContextBuilder(
             config=config, registry=self.registry,
-            memory=_folded.capability.memory, workspace=_folded.scope.workspace,
-            system_prompt=_folded.context.system_prompt,
+            memory=folded.capability.memory, workspace=folded.scope.workspace,
+            system_prompt=folded.context.system_prompt,
         )
         self.client = OpenAICompatClient(config)
         # Track tool_calls per iteration for no_progress detection
         self._recent_hashes: list[str] = []
         # ── Approval gate state (no-progress interruption) ───────
-        self._approval_timeout = _folded.budget.approval_timeout
-        self._approval_on_timeout = _folded.budget.approval_on_timeout
-        self._role = _folded.context.role
-        self._iteration_timeout_s = _folded.budget.iteration_timeout_s
-        self._wrap_up_nudge = _folded.budget.wrap_up_nudge
-        self._force_final_text = _folded.budget.force_final_text
+        self._approval_timeout = folded.budget.approval_timeout
+        self._approval_on_timeout = folded.budget.approval_on_timeout
+        self._role = folded.context.role
+        self._iteration_timeout_s = folded.budget.iteration_timeout_s
+        self._wrap_up_nudge = folded.budget.wrap_up_nudge
+        self._force_final_text = folded.budget.force_final_text
         self._approval_event = threading.Event()
         self._approval_response: str | None = None
         self._approval_thread: threading.Thread | None = None
@@ -703,9 +722,12 @@ class AgentLoop(
         #   - 否则保持 None -> 由 `chat_loop` / 未来其它工厂 setattr 挂载
         # 生产安全由 `chat_loop` 的默认接线 + `AGENTNODES_PERMISSION_MODE` 保证；
         # 直接构造 AgentLoop 的场景（评测/脚本）需要调用方显式传 permission spec。
-        _perm = _folded.permission
+        _perm = folded.permission
         self._permission_evaluator = _perm.permission_evaluator
         self._permission_gateway = _perm.permission_gateway
+
+    def _init_runtime_tail(self, folded: Any) -> None:
+        """Counters, trace writer and the minimal-mode event short-circuit."""
         # Subagent delegation counter (reset per arun())
         self._subagent_count: list[int] = [0]  # mutable ref for SubAgentTool
         # Trace writer (optional)
@@ -714,8 +736,8 @@ class AgentLoop(
             # bare：即使调用方传了 trace_dir 也不建 writer——"无 trace"是
             # bare 的"没发生"断言之一（LoopResult.trace_path is None）。
             pass
-        elif _folded.runtime.trace_dir is not None:
-            self._trace_writer = TraceWriter(_folded.runtime.trace_dir)
+        elif folded.runtime.trace_dir is not None:
+            self._trace_writer = TraceWriter(folded.runtime.trace_dir)
         # bare：事件外发强制短路（on_event/event_bus 置 None——emit/trace
         # 出口本就是「无订阅者即静默」形状，置 None 即零外发零开销）。
         if self._minimal:

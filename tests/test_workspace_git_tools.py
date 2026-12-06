@@ -65,7 +65,7 @@ class TestFoundationGit:
         ) is True
         msg = subprocess.run(
             ["git", "log", "-1", "--pretty=%B"], cwd=str(repo),
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8",
         ).stdout
         assert "accepted: momentum/run3" in msg
         assert "Calmar=1.50 Sharpe=2.00 MaxDD=12.0%" in msg

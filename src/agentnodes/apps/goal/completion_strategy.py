@@ -104,6 +104,10 @@ class ManualCompleteStrategy:
 
 # ── 深操作（hook 与 CLI 共用的唯一派发点）────────────────────
 
+#: 2026-12-04：持有 fire-and-forget 任务引用，防止被 GC 中断。
+#: asyncio 只持有弱引用，无强引用的运行中 task 可能被提前回收。
+_BACKGROUND_TASKS: set = set()
+
 
 def complete_goal(context: CompletionContext) -> bool | None:
     """目标完成深操作（第三轮复审候选 G2）。
@@ -119,7 +123,9 @@ def complete_goal(context: CompletionContext) -> bool | None:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(strategy.complete(context))
-    loop.create_task(strategy.complete(context))
+    task = loop.create_task(strategy.complete(context))
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
     return None
 
 

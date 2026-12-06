@@ -8,6 +8,7 @@ Covers:
 - _exec_python() non-dict return path
 - _exec_evaluator() metrics extraction + context-key filtering
 - _exec_llm() missing-prompt-file and empty-prompt error paths
+- _exec_llm() budget accounting: no loop budget fields → metrics zero-filled
 - Top-level execute() exception → AgentExecutionResult(error=...) fallback
 - AgentExecutor.__init__ with explicit registry injection
 """
@@ -449,6 +450,46 @@ class TestExecLLMErrors:
         assert not r.success
         assert "no prompt_file" in (r.error or "")
 
+
+# ── LLM path: budget accounting fallback ────────────────────────────
+
+
+class TestLLMBudgetMetrics:
+    def test_metrics_zero_when_loop_lacks_budget_fields(
+        self, tmp_path: Path, monkeypatch
+    ):
+        """无预算字段的 loop 替身 → 四个键取 0，且不抛异常。
+
+        记账读法与 fanout.py:153-157 同款 getattr 兜底：字段缺失不炸，
+        成本恒为 0 而不是缺键。
+        """
+        import agentnodes.kernel.agent.loop.core as loop_mod
+        from agentnodes.kernel.agent.loop.core import LoopResult
+
+        def fake_run(self, task, *, context=None, history=None, **kw):
+            # 替身不持有任何 _budget_* 字段
+            for attr in (
+                "_budget_tokens", "_budget_prompt_tokens",
+                "_budget_completion_tokens", "_budget_cost_usd",
+            ):
+                if hasattr(self, attr):
+                    delattr(self, attr)
+            return LoopResult(
+                answer="ok", iterations=1, finished_reason="stop",
+            )
+
+        monkeypatch.setattr(loop_mod.AgentLoop, "run", fake_run)
+        plugin = AgentPlugin(
+            id="researcher", name="Researcher", category="research",
+            description="", prompt_file=".prompts/researcher.md",
+        )
+        e = AgentExecutor(llm_config=MagicMock(api_key="sk-test"))
+        r = e.execute(plugin, "t", tmp_path)
+        assert r.success
+        assert r.metrics["tokens"] == 0
+        assert r.metrics["prompt_tokens"] == 0
+        assert r.metrics["completion_tokens"] == 0
+        assert r.metrics["cost_usd"] == 0.0
 
 # ── Top-level exception safety ───────────────────────────────────────
 

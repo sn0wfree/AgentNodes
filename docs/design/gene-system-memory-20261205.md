@@ -6,14 +6,22 @@
 > **核验基线**：`refactor/session-lifecycle-kernel` @ `89b5aa57`（工作树含并行会话在途改动）。
 > **标注**：**[已确认]** = 本轮实测或读码确认；**[推断]** = 由已确认事实推导；**[未确认]** = 需进一步验证。
 > **来源标记**：每条结论后括注来源（`→` 后为出处），§8 为完整来源索引。
+> **后续（2026-12-05 深夜）**：代码级复核、P0 版本恢复/验证链断点与更正见
+> [`gene-foundation-design-memory-20261205.md`](./gene-foundation-design-memory-20261205.md) §9；
+> 两文冲突时以该节为准（尤其本文 §0 的“换主战场”表述）。
 
 ## 0. 一句话
 
-基因系统的**方向成立且仓内已有大半条链路**，但 2026-12-05 的新裁决（治理层为核心、原则级粒度）
-与 2026-12-02 重规划（靶子换 Tier 1）**方向相反**，因此需要新一轮前提核对——不是补仪表，
-而是**换主战场**。换战场的前置条件已部分就位：2026-12-05 23:18-23:22 两个提交把 AGENTS.md
-接入 agentnodes 提示词（整文件 + sha256 + 稳定标记），**搬运层已通**；剩余缺口下沉为
-**条款级编译**（不解析条款、不按 task_signature 选规则子集、插件与纯 LLM 节点两条路径未覆盖）。
+基因系统的**方向成立且仓内已有大半条链路**；2026-12-05 的裁决把 AGENTS.md 定为**基因组的定义源**
+（登记 30 个 locus 的稳定层），**日常 RSI 变异靶面仍在 Tier 1**（`templates/.prompts` / `.skills`）——
+**定义源在 L0/L1，变异靶面在 Tier 1**（据 `gene-system-principles-20261205.md` §3.1、
+`gene-locus-cut-20261205.md` §4.1，23:09 补记）。
+
+**但仓内现有四处 P0 事实缺陷，使「可追溯进化」「可回滚」目前只是口径**：① 默认 golden eval 不消费被激活的
+基因组（候选与基线跑同一配置）；② 版本链回滚后重启恢复错版；③ 验证通过即自动批准并生效，无维护者评审态；
+④ 提案 `change` 形状与 resolver 契约不匹配，会静默 no-op 并被 gate 判为「无退化」。
+⇒ 当前最紧急的不是「建基因系统」，而是先修这三处 + 收口装配口。详见
+`gene-foundation-design-memory-20261205.md` §9（该文 §9 为代码级复核，与本文冲突时以 §9 为准）。
 
 ## 1. 资料地图（读了什么）
 
@@ -24,6 +32,9 @@
 | `docs/design/gene-locus-cut-20261205.md` | 只读实测 · 原则级位点切分（30 个 locus） | 未跟踪 · 同批 |
 | `docs/design/gene-config-agent-architecture-design-20261205.md` | 概念设计 · 规则基因概念模型与治理闸 | 已入库 `221e0d78` |
 | `docs/design/gene-config-agent-architecture-review-20261205.md` | 独立评审 · 逐条核对与缺口清单 | 已入库 `221e0d78` / `89b5aa57` |
+| `docs/design/gene-foundation-design-memory-20261205.md` | **底层 Gene 设计记忆**（另一 agent）· §9 为 18 条代码级复核 F1–F18；**冲突时以其 §9 为准** | 未跟踪 · **本轮 §2.9 的来源** |
+| `docs/gene-config-workflow-20261205.html` | 全流程工作图（另一 agent） | 未跟踪 · **与 `docs/design/` 那份非重复**：本图=全流程视角，`docs/design/` 那份=规则生命周期视角（8 阶段 + 4 闸门）|
+| `docs/gene-config-workflow-simple-20261205.html` | 极简流程图（另一 agent） | 未跟踪 · 同上，非重复 |
 | `docs/design/gene-config-implementation-plan-20261205.md` | 六阶段实施计划 · 与 W 波次对表 | 未跟踪 · 本会话产出 |
 | `docs/prompt-genome/` 20 份（含 INDEX、R-002 走查、重规划 20261202、可行性研究 20261120） | 研究线族 | 已跟踪 |
 | `docs/GEP-RSI 架构说明图 · v1.1 校准版.html` | 架构说明图 · G/E/P 三层 + 种系屏障 | 已跟踪 |
@@ -93,8 +104,8 @@
 该事实**在 2026-12-05 23:18（`6cb65aae`）已改变**——现在有加载器且已接线到 `ContextBuilder`。
 但断层并未消失，只是**下沉了一层**：已接上的是「整份文件 → 提示词」的搬运，
 缺的仍是「条款级解析 + 条款级哈希 + 按 task_signature 选规则」这层**编译契约**。
-覆盖范围：`ContextBuilder`（AgentLoop 最终提示词）与 `SessionController` 两个早退分支已注入；
-**插件直调**与**纯 LLM 节点**两条仍未覆盖（逐条依据见 §2.6 覆盖表）。
+覆盖范围：`ContextBuilder`（AgentLoop 最终提示词）、`SessionController` 两个早退分支、
+**插件执行器路径**均已注入；**`_registry is None` 的纯 LLM 节点**不覆盖（设计上不构造提示词）。
 
 **[已确认] 一处易混淆点**：`prompt/builder.py:61` 的 `_PRINCIPLES_FILE` = 
 `templates/.prompts/_common/principles.md`（**Tier 1 的 common 层**），**不是**仓库根 `AGENTS.md`。
@@ -159,8 +170,8 @@
 |---|---|---|
 | AgentLoop 最终提示词（`ContextBuilder.get_system_prompt`）| **是** | `context/core.py:127`，占位符展开后、缓存前 |
 | SessionController 早退分支 `_turn_system_prompt` / `_system` | **是** | `session_controller.py:961/965`（设计稿 §1.4 绕过路径 ② 已补齐）|
-| 插件直调 `PromptBuilderFactory.get(...)` | **否** | `git grep governance -- plugins/` 零命中（设计稿 §1.4 路径 ③）|
-| `_registry is None` 的纯 LLM 节点 | **否** | 该分支 `return None`，不构造提示词（路径 ④）|
+| 插件执行器路径 | **是** | `plugins/executor.py:367` 构造 `AgentLoop(system_prompt=)` → `ContextBuilder.build_system_prompt()` 在两个分支**之后统一追加**治理块（`context/core.py:127`）；测试见 `tests/test_governance_loader.py:110-153` |
+| `_registry is None` 的纯 LLM 节点 | **否** | 该分支 `return None`，不构造提示词——**设计上不覆盖** |
 
 **对本记录三处结论的影响**：
 
@@ -173,6 +184,89 @@
 **[推断] 一处值得注意的一致性**：加载器把**整份文件 sha256** 写进治理块，这恰好是实现 P2/P3 所需的
 「可编号、可哈希、可版本化」前置的**第一层**（文件级）。条款级哈希仍需另做，但方向与既有实现一致，
 不需要推翻重来。
+
+
+### 2.9 2026-12-06 复核：四处 P0 事实缺陷（本轮实测复核，非转述）
+
+> 另一 agent 的 `gene-foundation-design-memory-20261205.md` §9 提出 F1–F18 共 18 条代码级结论。
+> 本轮复核了其中影响本文结论的 8 条，**按证据来源分列**（不混为一谈）：
+>
+> - **[本轮实测]** F1、F3、F4、F5、F6、F8、F15 —— 本轮 grep / 读码 / 常量枚举直接确认；
+> - **[本轮实测复现]** F2 —— 本轮在临时目录跑出确定复现（见下）；
+> - **[本轮 grep 确认调用链]** F6 中「1 处经 `apply_compaction_overrides()` 间接调用」：本轮 grep 得
+>   `session_controller.py:840` → `harness_resolver.py:103` → `resolve_harness()`，链路成立；
+>   该行号最初引自 §9 的 F6，本轮已独立核对。
+>
+> 其中 F1–F4 是 P0，直接使本文 §3.3 的 A1' 读数前提失效，故在此单列。
+
+**[已确认 · 本轮实测复现] P0-1 · 默认 golden eval 不消费被激活的基因组（F1）**
+
+- `evals/run_evals_llm.py:114` 用**硬编码中文 system prompt** 构造 `AgentLoop`，不调用
+  `PromptBuilderFactory`，也不传 `task_signature`。
+- 而 `ValidationGate` 的 replay 会临时 `activate` 提案（`interfaces/rsi_wiring.py:391-426`）。
+- ⇒ **候选与基线跑的是同一配置**；`prompt` / `skill` / `tool_set` / `compaction` 四类 Tier 1 提案
+  在默认评测路径中**不改变候选行为**，读数只反映噪声与采样。
+- ⇒ **A1' 会产出假 null，或凭噪声通过**。§3.3 的「20 次 LLM 调用」在修好前**测不到条款效应**。
+- **2026-12-06 D8-1 已修（工作树）**：`_run_one` 改走 `assemble_loop_parts`
+  + `task_signature` + compaction 覆盖；`GoldenTask` 增可选 `role` /
+  `task_signature`；`test_eval_runner_assembly.py` 2 passed。剩余 change schema
+  （D8-2）与 effect check（D8-3）。
+
+**[已确认 · 本轮实测复现] P0-2 · 版本链回滚后重启恢复错版（F2）**
+
+本轮在临时目录复现（构造签名 `GenomeVersionStore(store=store, tier0={})`）：
+
+```
+activated A = gv-6aed8dcb   |  activated B = gv-913fe593
+after rollback_to(A): current = gv-6aed8dcb
+activated C = gv-e2e91d21
+in-memory current  = gv-e2e91d21   tier1 = {...text: C}
+after reload       = gv-913fe593   tier1 = {...text: B}    <- 期望 C
+MATCH = False   |  disk chain rows = 4   disk cursor = 2
+```
+
+- 成因：`activate()` 在**内存**裁剪 cursor 之后的分支（`genome_version.py:179-183`），
+  而 `GenomeStore` **只追加**（`genome_store.py:55-64`）；`load_chain()` 读回全部行，
+  `load_cursor()` 读整数 2，`__init__` 用这个整数索引**含被弃分支的磁盘链**，于是指向 B。
+- ⇒ **`GenomeStore` 不能作为可信回滚/审计锚**；「基因组活过进程」当前不成立。
+- **2026-12-06 工作树已修**：`GenomeStore` 新增 `active.json`（`version_id` 权威指针），
+  `GenomeVersionStore._resolve_active_index()` 按 ID 恢复；旧库整数游标一次性迁移；
+  指针损坏/越界显式失败（`gateway_wiring` 不再退化成纯内存）。`tests/test_genome_persistence.py`
+  **19 passed**（目标测试，未跑全量）。状态：**已修待提交 + 全量门禁**；复现保留为回归证据。
+
+**[已确认 · 本轮读码] P0-3 · 审批与生效未分离（F3）**
+
+- `validation_gate.py:397-403`：`result.ok` 后**直接** `working.to_approved()` + `self.genome.activate(...)`。
+- `ProposalStatus`（`genome_proposals.py:22-27`）只有 DRAFT / VALIDATING / APPROVED / REJECTED /
+  ROLLED_BACK ——**无 `pending_review`**。
+- `activate(proposal_id)` 只收一个字符串，**不反查提案是否存在或已批准**。
+- ⇒ 与「初期不得由 Agent 自行修改或生效、须维护者评审后处理」的裁决直接冲突；
+  `proposal_id` 只是标签，不是授权凭证。
+- **2026-12-06 D7-1/2/3 已修（工作树）**：`ProposalStatus.PENDING_REVIEW` +
+  `ProposalService` + `ProposalStore` + CLI；`ValidationGate` 通过只进
+  `pending_review`，不再自动 activate；批准必须带 `reviewed_by`；replay 改为
+  进程内 overlay，不再写生产版本链。D8-1 已让 eval runner 走
+  `assemble_loop_parts` + `task_signature`（2 个新测试）。D7 定向 285 passed；
+  D8-1 后全量 9,334 passed / 0 failed / 185 skipped / 15 xfailed，
+  `batch_gate` ALL GREEN（总覆盖 89.3%，无方向性回归）。
+  剩余 D7-4（`activate_approved` 守门）与 D8-2/3（见
+  `gene-d7-d8-executable-plan-20261206.md`）。
+
+**[已确认 · 本轮读码] P0-4 · A1' 的 change 形状与 resolver 契约不匹配（F4）**
+
+- 文档写 `change={"text": ...}`；但 `PromptBuilder.resolve_harness_for()`（`builder.py:461-474`）
+  期望的是 `prompt_version[role] = {"text": ...}` —— 前者取到的角色块是 `{}`。
+- ⇒ 按文档写法构造的提案是**静默 no-op**；gate 可能把 no-op 判为「无退化」并**激活**。
+- ⇒ 与 P0-1 叠加：A1' 既不改变候选、也可能被静默通过。
+
+**这四条对本文既有结论的影响**：
+
+| 本文原结论 | 修正后 |
+|---|---|
+| §3.3「A1' = 1 提案 + 1 次 gate 调用，成本已坍缩」| 成本数字仍成立，但**读数在 P0-1/P0-4 修好前无效** |
+| §4.1 第 6 步「表达快照 + A1' 读数（真正的 go/no-go）」| 顺序需前移：**先修 P0-1–P0-4**，否则 go/no-go 判据本身失真 |
+| §4.1 第 5 步「中枢四唯一 + 治理层编译契约」| 治理层定位已由 23:09 补记定为**定义源**（§0 已改） |
+| §3.1「方向契合（高），落地条件已改善」| 补充：**四处 P0 使「可追溯进化 / 可回滚」目前只是口径** |
 
 ## 3. 评估结果
 
@@ -206,24 +300,32 @@
 | 条款级可寻址（locus） | **中** | 需新增 locus 概念；现行 `change` 是自由 dict、`target_component` 只到组件级 |
 | 治理层编译契约 | **高** | 取决于三条走向；同源化需改 harness 边界 |
 | 中枢（四个「唯一」） | **中高** | 需防「两个可写入口」（-> 原则文档 §5.3）|
-| 触发场景库（每规则 >=3 场景） | **中高** | 要测 N 条规则需先建 3N 个场景；是 A1 读数的真实成本大头 |
+| 触发场景库（每规则 >=3 场景） | **中高** | 要测 N 条规则需先建 3N 个场景；是 A1' 读数的真实成本大头 |
 
-**[已确认] 一处需更正的既有表述**：设计讨论 §3 称 E 层「经 `resolve_harness_for(task_signature)`
-选择性转录」，但本轮实测 `assemble()` **仅被测试调用**（`git grep "assemble("` 含 tests），
-生产代码走 **6 处直接 `resolve_harness()`**（`loop/core.py:933`、`chat_loop.py:443/473/493`、
-`plugins/executor.py:920` 等）。
-=> 「选择性转录」的**语义**成立（`skill_memory.resolve()` 按 `tier1_active` 解析），
-但**「统一入口」不成立**——这直接影响表达快照的落点设计（收口处天然是落点，见 §4.2 建议 6）。
+**[已确认] 两处需更正的既有表述**：
+
+1. **装配口**：`assemble()` 在 `src/` 内**无生产调用**（仅定义 + 测试调用）；生产侧**外部直调 `resolve_harness()` 3 处**
+   （`kernel/agent/prompt/builder.py:473`、`:493`、`kernel/agent/tools/core.py:933`；本轮 grep 直接确认）；
+   另有 **1 处经 `apply_compaction_overrides()` 间接调用**（`gateway/session_controller.py:840` →
+   `harness_resolver.py:103` → `resolve_harness()`；本轮 grep 确认调用链，行号引自 §9 的 F6）；
+   `harness_resolver.py:80/103/139/241` 是其**自身内部调用**，不计入外部直调。
+2. **`task_signature` 不参与选择**：`skill_memory.resolve()` 只把签名放进返回值，读的是**全局** `tier1_active()`，
+   无按签名分支。=> 「同一 task_signature ⇒ 同一套配置」成立（同一份全局配置），但「**按签名选择性转录**」
+   **名不副实**。
+
+=> 两者共同影响表达快照的落点设计（收口处天然是落点，见 §4.2 建议 6），也使 §3.3 的 A1' 读数前提受损（见下）。
 
 ### 3.3 性能与扩展性 —— 可接受，有两条硬约束
 
 - **[已确认] 表达期开销**：Tier 1 覆盖是整段替换，原则级粒度下每次编辑需「其余逐字不变」校验，
   即 N 条原则 -> 每次编辑需重算 N-1 个哈希。30 个 locus 规模下**成本可忽略**；若未来上百，
   需改为分层哈希（按作用域分组）。
-- **[已确认] 归因成本**：A1 读数 = 1 提案 + 1 次 gate 调用（baseline + candidate 各 10 条任务
-  = 约 20 次 LLM 调用，可重复 3 次取稳健）。本轮**已实测**：`DEFAULT_SAMPLE_SIZE = 10`
-  （`evals/golden_sets.py:40`）、`load_heldin_tasks()` = **47** 条、`load_heldout()` = **23** 条
-  （仓外 `~/.agentnodes/eval_heldout/`）。
+- **[已确认] 归因成本（但读数前提已失效）**：A1' 读数 = 1 提案 + 1 次 gate 调用（baseline + candidate 各 10 条任务
+  = 约 20 次 LLM 调用，可重复 3 次取稳健）。**但见 §2.9 P0-1/P0-4**：默认 eval runner 不消费被激活的
+  基因组、提案 change 形状不匹配会静默 no-op —— 此成本数字成立，但**读数在两处修好前无效**。
+  本轮**已实测**：`DEFAULT_SAMPLE_SIZE = 10`
+  （定义在 `kernel/evolution/golden_eval.py:40`）、`load_heldin_tasks()` = **47** 条、`load_heldout()` = **23** 条
+  （仓外 `~/.agentnodes/eval_heldout/`；代码只要求 held-out ≥5，故 23 是本机数据而非代码保证）。
 - **扩展性瓶颈 [已确认]**：held-out 集在**仓外**，换机器或 CI 环境不可用 -> `ValidationGate` 的
   held-out 门会 escalate（只允许不 activate）。即跨环境的提案验证能力**天然受限**，
   这是架构性约束而非配置问题。
@@ -276,6 +378,13 @@
 ### 4.1 建议的推进顺序（先解依赖，再谈实现）
 
 ```
+第 -1 步 · 修四处 P0 事实缺陷（**本轮新增，最优先**）
+   |-- P0-1 让 golden eval 消费被激活的基因组 + 加「候选必须变化」断言
+   |-- P0-2 修版本链恢复（游标存 version_id 或磁盘截断）+ 故障注入测试
+   |-- P0-3 审批与生效分离（新增 pending_review 态 + activate 反查授权）
+   |-- P0-4 提案 change 的 schema 校验（按组件形状，no-op 必须被拒）
+   |   理由：这三处不修，「可追溯进化」「可回滚」只是口径，A1' 的 go/no-go 判据本身失真。
+
 第 0 步 · 前提再核对（文档级，不写码）
    |-- 裁决③ vs 12-02 重规划的矛盾：重做「靶子在哪」
    "-- 产出：新一轮前提核对表（哪些结论仍成立、哪些被推翻）
@@ -295,7 +404,7 @@
         |
 第 5 步 · 中枢四唯一 + 治理层编译契约（按走向 A/B/C 展开）
         |
-第 6 步 · 表达快照 + A1 读数（真正的 go/no-go）
+第 6 步 · 表达快照 + A1' 读数（真正的 go/no-go；须在第 -1 步之后）
 ```
 
 **排序理由 [推断]**：第 1 步（条款可编号可哈希）在原则文档里被明确为**走向无关**的前置，
@@ -312,7 +421,7 @@
 | 3 | **locus ID 用「稳定序号 + 内容哈希」双轨**：序号给身份、哈希给版本，**内容变更不改 ID** | P2 要求稳定 ID + 内容哈希；纯哈希作 ID 在内容变更时会漂移 |
 | 4 | **中枢按「逻辑统一」起步**：各资产留原位，只由中枢分配 ID 与版本 | 避免又一次物理搬家与双份漂移（§3.4）|
 | 5 | **把 P4 双层结构登记进代码**（当前 Tier 0 只冻结 4 项组件） | §3.1 实测：P4 在代码里没有对应物 |
-| 6 | **收口装配口**（6 处直调 -> 单一入口）：收口处天然是表达快照落点 | §3.2 实测「唯一入口」不成立 |
+| 6 | **收口装配口**（外部 3 处直调 + 1 处间接 -> 单一入口）：收口处天然是表达快照落点 | §3.2 实测「唯一入口」不成立 |
 | 7 | **held-out 的 CI 可用性单独裁决**：复制进 CI 制品，或明确「提案验证只在有 held-out 的环境跑」 | §3.3 实测 held-out 仓外 |
 | 8 | **trace 保留策略在加 gene_id 之前定** | 观测无界增长（§3.5）|
 | 9 | **敏感值显式排除清单**（密钥类不入基因文本） | 原则文档 §7 问题 6 未答 |

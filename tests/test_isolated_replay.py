@@ -215,7 +215,8 @@ class TestGateWithIsolatedReplay:
     def test_approve_releases_slot(self):
         gate, capacity, emit, genome, replay = _wired_gate(metric=1.0)
         out = gate.validate(GenomeProposal.new("prompt", {"r": "v2"}), _holdout())
-        assert out.status.value == "approved"
+        # D7：校验通过只进入待评审；slot 在评审前已经归还。
+        assert out.status.value == "pending_review"
         assert capacity.usage("study")["used"] == 0
         assert replay.replays == 1
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-__all__ = ["RsiHost", "build_rsi_host"]
+__all__ = ["RsiHost", "build_proposal_service", "build_rsi_host"]
 
 
 class RsiHost:
@@ -59,3 +59,39 @@ def build_rsi_host() -> RsiHost:
         halt_check=_halt_check,
         loop_builder=make_loop_builder(build_rsi_loop),
     )
+
+
+def build_proposal_service(
+    *,
+    workspace: str | None = None,
+    store_path: str | None = None,
+) -> Any:
+    """构造 CLI 用的 ProposalService（与 RSI cycle 使用同一 store 路径）。
+
+    :param workspace: 工作区根；None = ``AGENTNODES_WORKSPACE`` 或 cwd
+    :param store_path: 显式提案库路径（测试/多实例）；None = genome 同目录
+    """
+    from pathlib import Path
+
+    from agentnodes.foundation.config import settings
+    from agentnodes.interfaces.gateway_wiring import build_genome_store
+    from agentnodes.kernel.evolution.proposal_service import ProposalService
+    from agentnodes.kernel.evolution.proposal_store import (
+        ProposalStore,
+        default_proposal_store_path,
+    )
+
+    if workspace is None:
+        raw = settings.get_str("AGENTNODES_WORKSPACE")
+        workspace = raw if raw else str(Path.cwd())
+    ws = Path(workspace)
+
+    genome = build_genome_store(ws)
+    if genome is None:
+        raise RuntimeError("genome store unavailable; cannot approve/activate proposals")
+
+    if store_path is not None:
+        path = Path(store_path)
+    else:
+        path = default_proposal_store_path(ws)
+    return ProposalService(genome, ProposalStore(path))

@@ -116,6 +116,9 @@ class EventStore:
         # composition root bypass（container.py 早已做过这个决策）。
         # 端口定义见 kernel/session/state/projection_port.py。
         self._projector: "ProjectionSink | None" = projection_sink
+        # 2026-12-04：投影失败计数——此前只有一条 warning，失败多少次、
+        # 是否持续失败都无法从进程内查询（R-009 的正向前提缺失）。
+        self._projection_failures = 0
         cache_config = cache_config or CacheConfig.from_env()
 
         # 1. SQLite backend with auto-repair fallback
@@ -284,10 +287,16 @@ class EventStore:
         try:
             sink.apply_projection(session_id)
         except Exception as exc:  # noqa: BLE001
+            self._projection_failures += 1
             logger.warning(
-                "Projection flush failed for session %s: %s",
-                session_id, exc,
+                "Projection flush failed for session %s (failures=%d): %s",
+                session_id, self._projection_failures, exc,
             )
+
+    @property
+    def projection_failure_count(self) -> int:
+        """投影 flush 累计失败数（只读；供健康检查与测试断言使用）。"""
+        return self._projection_failures
 
     def emit(
         self,

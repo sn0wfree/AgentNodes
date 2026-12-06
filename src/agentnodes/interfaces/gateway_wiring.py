@@ -108,6 +108,17 @@ def build_genome_store(workspace: Any | None = None) -> Any | None:
                 logger.warning("genome persistence unavailable: %s", exc)
                 store = None
         return GenomeVersionStore(store=store, tier0=tier0)
+    except ValueError as exc:
+        # **指针损坏/越界**：磁盘上的"当前生效版本"无法确定。这种情况
+        # **不能退化成纯内存或 None**——那等于静默丢弃全部进化成果，
+        # 而用户看到的是"系统照常跑，只是进化没了"。必须显式失败，
+        # 让维护者知道磁盘状态需要人工处理。
+        logger.error(
+            "genome store pointer is inconsistent; refusing to start a "
+            "different genome: %s",
+            exc,
+        )
+        raise
     except Exception as exc:  # noqa: BLE001
         logger.debug("genome store unavailable: %s", exc)
         return None

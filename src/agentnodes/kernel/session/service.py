@@ -1023,12 +1023,21 @@ class SessionService:
                      cfg.provider if cfg else "N/A",
                      cfg.max_tokens if cfg else "N/A")
         if cfg is None:
+            # 2026-12-04：与其它终态出口一致——补 agent_done 与等待者信号。
+            # 否则 wait=true 的请求会一直等到 _CHAT_ATTEMPT_TIMEOUT。
             attempt.mark_failed(error="LLM config unavailable")
             self.store.update_attempt(attempt)
             self.event_bus.emit(
                 session_id, EventType.ATTEMPT_FAILED,
                 {"attempt_id": attempt.attempt_id, "error": "LLM config unavailable"},
             )
+            self.event_bus.emit(
+                session_id, "agent_done",
+                {"message_id": attempt.message_id, "status": "error"},
+            )
+            self._signal_attempt_done(attempt.attempt_id, {
+                "status": "error", "summary": "", "error": "LLM config unavailable",
+            })
             return
         self.store.update_attempt(attempt)
         # attempt.started carries message_id so the frontend can switch its

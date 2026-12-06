@@ -230,6 +230,7 @@ class TestDirectConstruction:
             emitted = store.emit("s1", "assistant_message", {})
             assert [event.id for event in store.replay("s1")] == [emitted.id]
             assert "Projection flush failed" in caplog.text
+            assert store.projection_failure_count == 1
         finally:
             store.close()
 

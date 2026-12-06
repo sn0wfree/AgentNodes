@@ -71,9 +71,14 @@ class GenomeVersionStore:
         :param tier0: Tier 0 冻结值快照（由 L1 组装根采集，见
             ``interfaces/tier0_snapshot.py``）。None = 空快照。
 
-        **恢复语义**：``store`` 有内容时，链与游标都从磁盘读回——
+        **恢复语义**：``store`` 有内容时，链与**当前指针**都从磁盘读回——
         进程重启后继续基于上次生效的版本运行，而不是退回 ``gv-0``。
         这正是"基因组必须活过进程"的实现。
+
+        **当前指针按 ``version_id`` 解析**（不是整数索引）：``activate()`` 会线性化
+        内存链（丢弃游标之后的分支），而磁盘链 append-only、保留被弃分支；整数索引
+        在两条链上含义不同，重启后会恢复到另一个版本。详见 ``GenomeStore`` 的说明。
+        旧库（只有整数游标）按一次迁移读出并**立即回写**新格式。
 
         **``tier0`` 只在新建 ``gv-0`` 时使用**：恢复路径下 Tier 0 来自
         磁盘上最后一个版本（它记录了当时的真实快照），而不是当前进程
@@ -96,11 +101,11 @@ class GenomeVersionStore:
                 restored = []
             if restored:
                 self._chain = [_from_dict(d) for d in restored]
-                self._cursor = min(store.load_cursor(), len(self._chain) - 1)
+                self._cursor = self._resolve_active_index(store)
                 self._backfill_tier0(tier0)
                 logger.info(
-                    "genome restored: %d versions, cursor=%d",
-                    len(self._chain), self._cursor,
+                    "genome restored: %d versions, active=%s (index=%d)",
+                    len(self._chain), self.current().version_id, self._cursor,
                 )
                 return
 
@@ -291,6 +296,44 @@ class GenomeVersionStore:
 
     # ── 持久化（内部） ──────────────────────────────────────────────
 
+    def _resolve_active_index(self, store: Any) -> int:
+        """解析磁盘上的「当前生效版本」在内存链中的下标。
+
+        优先读权威指针 ``active.json``（``version_id``）；旧库只有整数游标时，
+        按该下标取出当时的 ``version_id`` **并立即回写**新格式（一次性迁移）。
+
+        **为什么不能用整数索引直接定位**：``activate()`` 线性化内存链（丢弃游标之后的
+        分支），而磁盘链 append-only、保留被弃分支；同一个索引在两条链上指向不同版本，
+        重启后就会恢复到错误的那一版。
+
+        **失败即抛错**：指针指向链上不存在的版本、或旧库游标越界时，**不静默改指**——
+        静默指向链上另一版与「恢复错版」是同一类缺陷。
+        """
+        active = store.load_active()
+        if active:
+            for idx, ver in enumerate(self._chain):
+                if ver.version_id == active:
+                    return idx
+            raise ValueError(
+                f"genome active pointer {active!r} not found in chain "
+                f"({len(self._chain)} versions); refusing to restore a different one"
+            )
+
+        # 旧库迁移：整数游标 → version_id
+        legacy = store.load_cursor()
+        if legacy >= len(self._chain):
+            raise ValueError(
+                f"genome legacy cursor {legacy} out of range "
+                f"({len(self._chain)} versions); refusing to guess"
+            )
+        version_id = self._chain[legacy].version_id
+        store.set_active(version_id)
+        logger.info(
+            "genome active pointer migrated from legacy cursor: %s", version_id
+        )
+        return legacy
+
+
     def _backfill_tier0(self, tier0: dict[str, Any] | None) -> None:
         """旧磁盘数据缺 Tier 0 时补一次（只在为空时补，绝不覆盖）。
 
@@ -334,13 +377,21 @@ class GenomeVersionStore:
             logger.warning("genome persist append failed", exc_info=True)
 
     def _persist_cursor(self) -> None:
-        """记录当前游标。无 store 时 no-op。"""
+        """记录当前指针：无 store 时 no-op。
+
+        同时写两处：``active.json``（权威，``version_id``）与 ``cursor.json``
+        （历史格式，整数索引，仅供迁移与诊断）。
+        """
         if self._store is None:
             return
         try:
             self._store.set_cursor(self._cursor)
         except Exception:  # noqa: BLE001
             logger.warning("genome persist cursor failed", exc_info=True)
+        try:
+            self._store.set_active(self.current().version_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("genome persist active pointer failed", exc_info=True)
 
 
 # ── 序列化（dict ↔ GenomeVersion） ──────────────────────────────────

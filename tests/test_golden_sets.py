@@ -31,6 +31,7 @@ from agentnodes.kernel.evolution.genome_proposals import (  # noqa: E402
     ProposalStatus,
 )
 from agentnodes.kernel.evolution.holdout import HoldoutSet  # noqa: E402
+from agentnodes.kernel.evolution.proposal_service import ProposalService  # noqa: E402
 from agentnodes.kernel.evolution.validation_gate import (  # noqa: E402
     DEGRADATION_THRESHOLD,
     HELDOUT_DEGRADATION_THRESHOLD,
@@ -321,10 +322,16 @@ class TestDualGate:
     def test_both_pass_activates(self):
         gate, emit, genome = _gate()
         out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
-        assert genome.current_version_id() != "gv-0"
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        assert genome.current_version_id() == "gv-0", "校验通过不得自动生效"
         assert emit.of("genome.heldout_gate")[0]["verdict"] == "passed"
         assert gate.history[-1].heldout_checked is True
+
+        approved, version = ProposalService(genome).approve_and_activate(
+            out, reviewed_by="test-maintainer", evidence=["test:dual-gate"]
+        )
+        assert approved.status is ProposalStatus.APPROVED
+        assert genome.current_version_id() == version != "gv-0"
 
     def test_heldout_degradation_rejects(self):
         """held-in 正常但 held-out 退化超阈值 → 拒（不得 activate）。"""
@@ -357,7 +364,7 @@ class TestDualGate:
             heldout_candidate=1.0 - DEGRADATION_THRESHOLD / 2,
         )
         out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_unwired_heldout_never_activates(self):
         """**核心**：held-out 未接线时，凭 held-in 单集**不得**通过。"""

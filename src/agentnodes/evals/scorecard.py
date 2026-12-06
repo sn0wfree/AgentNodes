@@ -27,6 +27,10 @@ class GoldenTask:
     evaluated: bool = True
     #: 不评的原因（写进 scorecard，便于复核「哪些没评、为什么」）。
     not_evaluated_reason: str = ""
+    #: 评测角色（D8-1）；None = runner 默认 ``researcher``。
+    role: str | None = None
+    #: 评测签名（D8-1）；None = runner 用 task.toolset / ``eval`` 兜底。
+    task_signature: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "GoldenTask":
@@ -41,6 +45,10 @@ class GoldenTask:
             must_contain=list(d.get("must_contain") or []),
             evaluated=bool(d.get("evaluated", True)),
             not_evaluated_reason=str(d.get("not_evaluated_reason") or ""),
+            role=(str(d["role"]) if d.get("role") else None),
+            task_signature=(
+                str(d["task_signature"]) if d.get("task_signature") else None
+            ),
         )
 
 

@@ -2,7 +2,8 @@
 
 **为什么提案与实践分离**：EvolutionAgent 只能"提"，不能"改"。
 提案先落库（status=draft），再由 validation_gate 在隔离 slot 里用
-只读 holdout 验证，通过才生效。这条链路是 RSI 防奖励黑客的结构性保证——
+只读 holdout 验证；通过只进入 ``pending_review``，须维护者显式批准后
+由 ``ProposalService`` 激活。这条链路是 RSI 防奖励黑客的结构性保证——
 如果 Agent 能直接改配置，它总能把指标调好看而学不到东西。
 
 **Tier 划分（H3）**：
@@ -22,6 +23,7 @@ from typing import Any
 class ProposalStatus(str, Enum):
     DRAFT = "draft"
     VALIDATING = "validating"
+    PENDING_REVIEW = "pending_review"
     APPROVED = "approved"
     REJECTED = "rejected"
     ROLLED_BACK = "rolled_back"
@@ -63,6 +65,13 @@ class GenomeProposal:
     created_at: str = ""
     validated_at: str | None = None
     rejection_reason: str | None = None
+    #: 审批留痕（2026-12-06 新增）：校验通过**不等于**批准，
+    #: 必须由维护者显式批准后才允许生效。
+    reviewed_by: str | None = None
+    review_evidence: list[str] = field(default_factory=list)
+    approved_at: str | None = None
+    #: 校验结果摘要（审批时提交给维护者的读数依据）。
+    validation_summary: str | None = None
 
     @classmethod
     def new(
@@ -107,11 +116,48 @@ class GenomeProposal:
             raise ValueError(f"cannot validate from {self.status.value}")
         return replace(self, status=ProposalStatus.VALIDATING)
 
-    def to_approved(self, *, now: str = "") -> "GenomeProposal":
+    def to_pending_review(
+        self, *, validation_summary: str = "", now: str = ""
+    ) -> "GenomeProposal":
+        """校验通过 -> **待维护者评审**（2026-12-06 新增）。
+
+        **为什么校验通过不直接批准**：用户裁决「初期所有选项可由 RSI 提案，
+        但不能由 Agent 自行修改或生效，须维护者评审后再处理」。校验只证明
+        「没退化」，不证明「该生效」——两者是不同的事实，必须分开留痕。
+
+        :param validation_summary: 校验结果摘要，作为审批时提交给维护者的读数依据
+        """
         if self.status is not ProposalStatus.VALIDATING:
-            raise ValueError(f"cannot approve from {self.status.value}")
+            raise ValueError(f"cannot move to pending_review from {self.status.value}")
         return replace(
-            self, status=ProposalStatus.APPROVED, validated_at=now or _now_iso()
+            self,
+            status=ProposalStatus.PENDING_REVIEW,
+            validated_at=now or _now_iso(),
+            validation_summary=validation_summary or None,
+        )
+
+    def to_approved(
+        self,
+        *,
+        reviewed_by: str,
+        review_evidence: list[str] | None = None,
+        now: str = "",
+    ) -> "GenomeProposal":
+        """待评审 -> **已批准**。必须由维护者显式调用，且必须留下批准人与证据。
+
+        :param reviewed_by: 批准人标识（必填——没有批准人的批准等于自批）
+        :param review_evidence: 审批依据（提案 ID + 校验结果摘要等引用）
+        """
+        if self.status is not ProposalStatus.PENDING_REVIEW:
+            raise ValueError(f"cannot approve from {self.status.value}")
+        if not str(reviewed_by or "").strip():
+            raise ValueError("approval requires reviewed_by (no anonymous approval)")
+        return replace(
+            self,
+            status=ProposalStatus.APPROVED,
+            reviewed_by=str(reviewed_by).strip(),
+            review_evidence=list(review_evidence or []),
+            approved_at=now or _now_iso(),
         )
 
     def to_rejected(self, reason: str, *, now: str = "") -> "GenomeProposal":

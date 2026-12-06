@@ -5,6 +5,10 @@ Usage::
     agentnodes rsi run --seed 0        # 跑一轮（过 halt / 预算 / 证据门）
     agentnodes rsi run --seed 0 --force  # 跳过预算闸（仍过 halt 与证据门）
     agentnodes rsi status              # 打印预算/证据/halt 状态
+    agentnodes rsi pending             # 列出待维护者评审的提案（D7）
+    agentnodes rsi approve <id> --reviewer <name>
+    agentnodes rsi activate <id>
+    agentnodes rsi reject <id> --reason "..."
 
 **为什么是薄命令**：真正的驱动逻辑在 ``apps/evolution/cycle_driver.py``
 （L2 领域用例，WP-8 批 3b.2 下沉）。这里只做参数解析、打印与**宿主
@@ -73,29 +77,126 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _proposal_dict(proposal) -> dict:
+    """提案的最小可打印形态（不泄露 carrier 正文）。"""
+    status = getattr(getattr(proposal, "status", None), "value", None)
+    return {
+        "proposal_id": getattr(proposal, "proposal_id", ""),
+        "target_component": getattr(proposal, "target_component", ""),
+        "status": status,
+        "created_at": getattr(proposal, "created_at", ""),
+        "validated_at": getattr(proposal, "validated_at", None),
+        "validation_summary": getattr(proposal, "validation_summary", None),
+        "reviewed_by": getattr(proposal, "reviewed_by", None),
+        "approved_at": getattr(proposal, "approved_at", None),
+    }
+
+
+def _proposal_service(args: argparse.Namespace):
+    from agentnodes.interfaces.rsi_host import build_proposal_service
+
+    return build_proposal_service(store_path=getattr(args, "store", None))
+
+
+def _cmd_pending(args: argparse.Namespace) -> int:
+    try:
+        proposals = _proposal_service(args).list_pending()
+    except Exception as exc:  # noqa: BLE001 —— 运维命令要打印原因，不抛栈
+        print(f"rsi pending failed: {exc}")
+        return 1
+    print(json.dumps([_proposal_dict(p) for p in proposals],
+                     ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
+def _cmd_approve(args: argparse.Namespace) -> int:
+    pid = getattr(args, "proposal_id", None)
+    reviewer = (getattr(args, "reviewer", None) or "").strip()
+    if not pid or not reviewer:
+        print("usage: agentnodes rsi approve <proposal_id> --reviewer <name>")
+        return 2
+    try:
+        proposal = _proposal_service(args).approve_by_id(
+            pid, reviewed_by=reviewer,
+            evidence=list(getattr(args, "evidence", None) or []),
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"rsi approve failed: {exc}")
+        return 1
+    print(json.dumps(_proposal_dict(proposal),
+                     ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
+def _cmd_activate(args: argparse.Namespace) -> int:
+    pid = getattr(args, "proposal_id", None)
+    if not pid:
+        print("usage: agentnodes rsi activate <proposal_id>")
+        return 2
+    try:
+        version = _proposal_service(args).activate_by_id(pid)
+    except Exception as exc:  # noqa: BLE001
+        print(f"rsi activate failed: {exc}")
+        return 1
+    print(json.dumps({"proposal_id": pid, "version_id": version},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_reject(args: argparse.Namespace) -> int:
+    pid = getattr(args, "proposal_id", None)
+    reason = getattr(args, "reason", None)
+    if not pid or not reason:
+        print("usage: agentnodes rsi reject <proposal_id> --reason \"...\"")
+        return 2
+    try:
+        proposal = _proposal_service(args).reject_by_id(
+            pid, reason=reason,
+            reviewed_by=(getattr(args, "reviewer", None) or None),
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"rsi reject failed: {exc}")
+        return 1
+    print(json.dumps(_proposal_dict(proposal),
+                     ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
 def _dispatch_rsi(args: argparse.Namespace) -> int:
     sub = getattr(args, "rsi_command", None)
     if sub == "run":
         return _cmd_run(args)
     if sub == "status":
         return _cmd_status(args)
-    print("usage: agentnodes rsi {run,status} [options]")
+    if sub == "pending":
+        return _cmd_pending(args)
+    if sub == "approve":
+        return _cmd_approve(args)
+    if sub == "activate":
+        return _cmd_activate(args)
+    if sub == "reject":
+        return _cmd_reject(args)
+    print("usage: agentnodes rsi {run,status,pending,approve,activate,reject} [options]")
     return 0
 
 
 @cli_command(
     "rsi",
-    help="RSI 闭环驱动（run / status）",
+    help="RSI 闭环驱动（run / status / 审批）",
     description=(
-        "手动驱动一次 RSI Tier 1 cycle，或查看预算/证据/halt 状态。\n"
+        "手动驱动一次 RSI Tier 1 cycle，或查看预算/证据/halt 状态；\n"
+        "D7 审批命令：pending / approve / activate / reject。\n"
         "run 会先过三道门：halt → 预算（每 session 1 次 / 每日 3 次）"
         "→ 证据增量。跳过是正常路径，不是错误。"
     ),
     add=lambda p: (
         p.add_argument(
-            "rsi_command", nargs="?", choices=("run", "status"),
+            "rsi_command", nargs="?",
+            choices=("run", "status", "pending", "approve", "activate", "reject"),
             default="status", help="子命令（默认 status）",
         ),
+        p.add_argument("proposal_id", nargs="?", default=None,
+                       help="提案 id（approve / activate / reject 用）"),
         p.add_argument(
             "--seed", type=int, default=0,
             help="holdout / golden eval 抽样种子（附录 C：显式给，禁止隐式随机）",
@@ -108,10 +209,18 @@ def _dispatch_rsi(args: argparse.Namespace) -> int:
             "--force", action="store_true",
             help="跳过预算闸（不跳 halt 与证据门）",
         ),
+        p.add_argument("--reviewer", default=None,
+                       help="审批人（approve 必填；reject 可选）"),
+        p.add_argument("--evidence", action="append", default=None,
+                       help="审批证据引用（可多次；approve 用）"),
+        p.add_argument("--reason", default=None,
+                       help="拒绝原因（reject 必填）"),
+        p.add_argument("--store", default=None,
+                       help="提案库路径覆盖（缺省与 genome 同目录）"),
     ),
 )
 def cmd_rsi(args: argparse.Namespace) -> int:
-    """RSI: run a cycle or print status."""
+    """RSI: run a cycle, print status, or review proposals."""
     return _dispatch_rsi(args)
 
 
