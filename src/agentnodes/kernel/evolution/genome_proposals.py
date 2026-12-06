@@ -55,6 +55,71 @@ class TierViolation(ValueError):
     """Raised when a proposal targets a Tier 0 component."""
 
 
+class ChangeShapeError(ValueError):
+    """Raised when ``change`` cannot affect the target component (D8-2)."""
+
+
+def validate_change(target_component: str, change: dict[str, Any]) -> None:
+    """校验 ``change`` 是否是目标组件能消费的形状（D8-2）。
+
+    **最重要的拒绝**：``prompt`` 的顶层 ``{"text": ...}``。resolver 期望
+    ``{role: {"text": ...}}``；前者会被 ``prompt_version.get(role)`` 取成
+    ``{}``，候选静默 no-op，gate 却可能判「无退化」。
+    """
+    if target_component in {"skill", "tool_set"} and isinstance(change, list):
+        pass
+    elif not isinstance(change, dict):
+        raise ChangeShapeError(f"{target_component} change must be a dict")
+    if not change:
+        raise ChangeShapeError(f"{target_component} change must not be empty")
+
+    if target_component == "prompt":
+        _validate_prompt_change(change)
+    elif target_component == "skill":
+        _validate_skill_change(change)
+    elif target_component == "tool_set":
+        _validate_tool_set_change(change)
+    # compaction / graph_shape 的字段由消费方校验；这里只要求非空 dict。
+
+
+def _validate_prompt_change(change: Any) -> None:
+    if "text" in change:
+        raise ChangeShapeError(
+            "prompt change must be role-keyed: {role: {'text': ...}}; "
+            "top-level 'text' is a no-op for the resolver"
+        )
+    for role, value in change.items():
+        if not isinstance(value, dict) or not isinstance(value.get("text"), str):
+            raise ChangeShapeError(
+                f"prompt change for role {role!r} must be {{'text': str}}"
+            )
+        if not value["text"].strip():
+            raise ChangeShapeError(f"prompt change for role {role!r} has empty text")
+
+
+def _validate_skill_change(change: Any) -> None:
+    if isinstance(change, dict):
+        if "skills" not in change or not isinstance(change["skills"], list):
+            raise ChangeShapeError("skill change must be a list or {'skills': list}")
+    elif not isinstance(change, list):
+        raise ChangeShapeError("skill change must be a list or {'skills': list}")
+
+
+def _validate_tool_set_change(change: Any) -> None:
+    if isinstance(change, dict):
+        if "tools" not in change:
+            raise ChangeShapeError(
+                "tool_set change must be a list or {'tools': list|None}"
+            )
+        tools = change["tools"]
+        if tools is not None and not isinstance(tools, list):
+            raise ChangeShapeError("tool_set 'tools' must be a list or None")
+    elif not isinstance(change, list):
+        raise ChangeShapeError(
+            "tool_set change must be a list or {'tools': list|None}"
+        )
+
+
 @dataclass(frozen=True)
 class GenomeProposal:
     proposal_id: str
@@ -98,6 +163,12 @@ class GenomeProposal:
                 f"unknown target_component {target_component!r} "
                 f"(allowed Tier 1: {sorted(TIER1_COMPONENTS)})"
             )
+        if isinstance(change, list):
+            if target_component == "skill":
+                change = {"skills": change}
+            elif target_component == "tool_set":
+                change = {"tools": change}
+        validate_change(target_component, change)
         return cls(
             proposal_id=proposal_id or f"gpr-{uuid.uuid4()}",
             target_component=target_component,
@@ -193,9 +264,11 @@ def _now_iso() -> str:
 
 
 __all__ = [
+    "ChangeShapeError",
     "GenomeProposal",
     "ProposalStatus",
     "TIER0_COMPONENTS",
     "TIER1_COMPONENTS",
     "TierViolation",
+    "validate_change",
 ]

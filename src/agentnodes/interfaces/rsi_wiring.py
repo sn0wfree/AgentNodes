@@ -61,6 +61,41 @@ class RsiLoop:
 
     # ── 一轮 ────────────────────────────────────────────────────────
 
+    def _effect_rejection(
+        self, proposal: Any, *, role: str, task_signature: str
+    ) -> Any | None:
+        """D8-3：候选装配指纹与基线相同 → 返回 rejected 提案。
+
+        只对 prompt/skill/tool_set/compaction 生效；graph_shape 等暂不检查。
+        检查在 LLM 之前，失败/无变化都不进入 gate replay。
+        """
+        from agentnodes.kernel.evolution.expression import (
+            snapshot,
+            supports_effect_check,
+        )
+        from agentnodes.kernel.orchestration.genome_runtime import (
+            get_active_genome,
+            set_active_genome,
+        )
+
+        component = str(getattr(proposal, "target_component", ""))
+        if not supports_effect_check(component):
+            return None
+
+        baseline = snapshot(role, task_signature)
+        previous = get_active_genome()
+        set_active_genome(_CandidateGenome(self._genome, proposal))
+        try:
+            candidate = snapshot(role, task_signature)
+        finally:
+            set_active_genome(previous)
+
+        if candidate.changed_from(baseline, component):
+            return None
+        return proposal.to_validating().to_rejected(
+            f"proposal has no observable effect on {component}"
+        )
+
     def run_once(
         self,
         task_signature: str,
@@ -135,6 +170,43 @@ class RsiLoop:
             "proposal_id": proposal.proposal_id,
             "target_component": proposal.target_component,
         })
+
+        # D8-3：先做“候选是否改变装配”的廉价检查，再决定是否花 LLM 调用。
+        no_effect = None
+        try:
+            no_effect = self._effect_rejection(
+                proposal, role=role, task_signature=task_signature
+            )
+        except Exception as exc:  # noqa: BLE001 —— 检查失败按“无法验证”拒
+            logger.warning("proposal effect check failed: %s", exc)
+            self._emit("rsi.effect_check_failed", {
+                "proposal_id": proposal.proposal_id,
+                "error": str(exc),
+            })
+            no_effect = proposal.to_validating().to_rejected(
+                f"effect check failed: {exc}"
+            )
+        if no_effect is not None:
+            self._emit("rsi.proposal_no_effect", {
+                "proposal_id": no_effect.proposal_id,
+                "target_component": no_effect.target_component,
+                "reason": no_effect.rejection_reason,
+            })
+            if self._proposal_service is not None:
+                try:
+                    self._proposal_service.record_validation(no_effect)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("proposal store validation failed: %s", exc)
+            return {
+                "ok": False,
+                "requires_review": False,
+                "reason": no_effect.rejection_reason or "proposal_no_effect",
+                "proposal_id": no_effect.proposal_id,
+                "target_component": no_effect.target_component,
+                "holdout_size": len(holdout),
+                "genome_version": _version_of(self._genome),
+            }
+
         if self._proposal_service is not None:
             try:
                 self._proposal_service.record_created(proposal)

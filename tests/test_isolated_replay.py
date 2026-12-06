@@ -44,6 +44,10 @@ def _holdout(n: int = 2) -> HoldoutSet:
     )
 
 
+def _prompt_change(text="v"):
+    return {"researcher": {"text": str(text)}}
+
+
 def _gate(*, study: int = 1) -> CapacityGate:
     return CapacityGate(CapacityConfig(chat=8, study=study, cron=2))
 
@@ -58,7 +62,7 @@ class TestSlotLifecycle:
             gate=gate, replay_fn=lambda p, h: 1.0, wait_timeout=0.1
         )
         assert gate.usage("study")["used"] == 0
-        replay(GenomeProposal.new("prompt", {}), _holdout())
+        replay(GenomeProposal.new("prompt", _prompt_change("x")), _holdout())
         assert gate.usage("study")["used"] == 0, "回放结束必须归还 slot"
         assert replay.replays == 1
 
@@ -72,7 +76,7 @@ class TestSlotLifecycle:
             return 1.0
 
         IsolatedSlotReplay(gate=gate, replay_fn=fn, wait_timeout=0.1)(
-            GenomeProposal.new("prompt", {}), _holdout()
+            GenomeProposal.new("prompt", _prompt_change("x")), _holdout()
         )
         assert observed["used_during"] == 1
 
@@ -85,13 +89,13 @@ class TestSlotLifecycle:
 
         replay = IsolatedSlotReplay(gate=gate, replay_fn=boom, wait_timeout=0.1)
         with pytest.raises(RuntimeError):
-            replay(GenomeProposal.new("prompt", {}), _holdout())
+            replay(GenomeProposal.new("prompt", _prompt_change("x")), _holdout())
         assert gate.usage("study")["used"] == 0
 
     def test_no_gate_means_no_isolation(self):
         """gate=None 时不占位（测试路径），仍正常回放。"""
         replay = IsolatedSlotReplay(gate=None, replay_fn=lambda p, h: 2.0)
-        assert replay(GenomeProposal.new("prompt", {}), _holdout()) == 2.0
+        assert replay(GenomeProposal.new("prompt", _prompt_change("x")), _holdout()) == 2.0
         assert replay.stats()["pool_usage"] is None
 
 
@@ -126,7 +130,7 @@ class TestPoolFullQueues:
         t = threading.Thread(target=free_later)
         t.start()
         try:
-            out = replay(GenomeProposal.new("prompt", {}), _holdout())
+            out = replay(GenomeProposal.new("prompt", _prompt_change("x")), _holdout())
         finally:
             t.join()
 
@@ -142,7 +146,7 @@ class TestPoolFullQueues:
             wait_timeout=0.1, _poll_interval=0.01,
         )
         with pytest.raises(SlotUnavailable):
-            replay(GenomeProposal.new("prompt", {}), _holdout())
+            replay(GenomeProposal.new("prompt", _prompt_change("x")), _holdout())
         gate.release(blocker)
         assert replay.slot_unavailable == 1
 
@@ -161,7 +165,7 @@ class TestPoolIsolation:
             return 1.0
 
         IsolatedSlotReplay(gate=gate, replay_fn=fn, wait_timeout=0.1)(
-            GenomeProposal.new("prompt", {}), _holdout()
+            GenomeProposal.new("prompt", _prompt_change("x")), _holdout()
         )
         assert observed["study"] == 1
         assert observed["chat"] == 0, "回放不得占用 chat 池"
@@ -174,7 +178,7 @@ class TestPoolIsolation:
         replay = IsolatedSlotReplay(
             gate=gate, replay_fn=lambda p, h: 1.0, wait_timeout=0.5
         )
-        assert replay(GenomeProposal.new("prompt", {}), _holdout()) == 1.0
+        assert replay(GenomeProposal.new("prompt", _prompt_change("x")), _holdout()) == 1.0
 
 
 # ── 与 ValidationGate 集成 ───────────────────────────────────────────
@@ -214,7 +218,7 @@ def _wired_gate(*, study=2, metric=1.0, wait_timeout=1.0):
 class TestGateWithIsolatedReplay:
     def test_approve_releases_slot(self):
         gate, capacity, emit, genome, replay = _wired_gate(metric=1.0)
-        out = gate.validate(GenomeProposal.new("prompt", {"r": "v2"}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("v2")), _holdout())
         # D7：校验通过只进入待评审；slot 在评审前已经归还。
         assert out.status.value == "pending_review"
         assert capacity.usage("study")["used"] == 0
@@ -222,14 +226,14 @@ class TestGateWithIsolatedReplay:
 
     def test_reject_releases_slot(self):
         gate, capacity, _, _, _ = _wired_gate(metric=0.1)
-        out = gate.validate(GenomeProposal.new("prompt", {"r": "v2"}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("v2")), _holdout())
         assert out.status.value == "rejected"
         assert capacity.usage("study")["used"] == 0
 
     def test_rollback_releases_slot(self):
         gate, capacity, emit, genome, _ = _wired_gate(metric=0.1)
         for i in range(3):
-            gate.validate(GenomeProposal.new("prompt", {"v": i}), _holdout())
+            gate.validate(GenomeProposal.new("prompt", _prompt_change(f"v{i}")), _holdout())
         assert emit.of("genome.rollback"), "3 次失败应回滚"
         assert capacity.usage("study")["used"] == 0, "全部 slot 必须归还"
 
@@ -241,7 +245,7 @@ class TestGateWithIsolatedReplay:
         blocker = capacity.acquire("study")
         try:
             results = [
-                gate.validate(GenomeProposal.new("prompt", {"v": i}), _holdout())
+                gate.validate(GenomeProposal.new("prompt", _prompt_change(f"v{i}")), _holdout())
                 for i in range(3)
             ]
         finally:
@@ -268,7 +272,7 @@ class TestReadOnlyContract:
             return 1.0
 
         IsolatedSlotReplay(gate=_gate(), replay_fn=fn, wait_timeout=0.1)(
-            GenomeProposal.new("prompt", {}), _holdout()
+            GenomeProposal.new("prompt", _prompt_change("x")), _holdout()
         )
         # HoldoutSet 是 frozen
         with pytest.raises(Exception):

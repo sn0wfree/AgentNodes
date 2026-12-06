@@ -67,9 +67,11 @@ from typing import Any, Callable, Protocol
 
 from agentnodes.kernel.evolution.genome_proposals import (
     TIER0_COMPONENTS,
+    ChangeShapeError,
     GenomeProposal,
     ProposalStatus,
     TierViolation,
+    validate_change,
 )
 from agentnodes.kernel.evolution.holdout import HoldoutSet
 
@@ -388,6 +390,12 @@ class ValidationGate:
                 f"Tier 0 component is frozen: {proposal.target_component!r}",
                 escalated=False,
             )
+
+        # D8-2：野生对象（绕过 new）也要过 change 形状校验；no-op 在入口拒。
+        try:
+            validate_change(proposal.target_component, proposal.change)
+        except ChangeShapeError as exc:
+            return self._reject(proposal, str(exc), escalated=False)
 
         result = self._evaluate(proposal, holdout)
         self._history.append(result)

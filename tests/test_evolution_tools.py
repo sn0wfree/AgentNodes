@@ -154,7 +154,7 @@ class TestToolImpls:
 
     def test_propose_genome_update_builds_draft(self):
         p = TOOL_IMPLS["propose_genome_update"](
-            "prompt", {"r": "v2"}, evidence_refs=["j1"]
+            "prompt", {"researcher": {"text": "v2"}}, evidence_refs=["j1"]
         )
         assert isinstance(p, GenomeProposal)
         assert p.status.value == "draft"
@@ -184,7 +184,9 @@ class TestProposeUsesTools:
             return real(source, limit=limit)
 
         agent.resolved_tools["read_journal"] = spy_journal
-        agent.policy = lambda ctx: GenomeProposal.new("prompt", {"r": "v2"})
+        agent.policy = lambda ctx: GenomeProposal.new(
+            "prompt", {"researcher": {"text": "v2"}}
+        )
         agent.propose(objective="o", role="r", tool_set=frozenset({"a"}), seed=1)
 
         assert calls == ["read_journal"], "propose 必须经工具取证据"

@@ -186,10 +186,14 @@ class ProposalService:
                 raise ValueError(
                     f"proposal already activated as {existing}; refusing duplicate"
                 )
-        version = self._genome.activate(
-            proposal.proposal_id,
-            {proposal.target_component: proposal.change},
-        )
+        activator = getattr(self._genome, "activate_approved", None)
+        if callable(activator):
+            version = activator(proposal)
+        else:
+            version = self._genome.activate(
+                proposal.proposal_id,
+                {proposal.target_component: proposal.change},
+            )
         self._append({
             "type": "activated",
             "proposal_id": proposal.proposal_id,

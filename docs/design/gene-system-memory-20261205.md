@@ -207,10 +207,11 @@
 - ⇒ **候选与基线跑的是同一配置**；`prompt` / `skill` / `tool_set` / `compaction` 四类 Tier 1 提案
   在默认评测路径中**不改变候选行为**，读数只反映噪声与采样。
 - ⇒ **A1' 会产出假 null，或凭噪声通过**。§3.3 的「20 次 LLM 调用」在修好前**测不到条款效应**。
-- **2026-12-06 D8-1 已修（工作树）**：`_run_one` 改走 `assemble_loop_parts`
-  + `task_signature` + compaction 覆盖；`GoldenTask` 增可选 `role` /
-  `task_signature`；`test_eval_runner_assembly.py` 2 passed。剩余 change schema
-  （D8-2）与 effect check（D8-3）。
+- **2026-12-06 D8-1/2/3 已修（工作树）**：`_run_one` 改走
+  `assemble_loop_parts` + `task_signature` + compaction；`GoldenTask` 增可选
+  `role` / `task_signature`；`validate_change` 拒绝 no-op；`ExpressionSnapshot`
+  在 gate 前拒绝无变化候选。`test_eval_runner_assembly.py` 2 passed、
+  `test_expression_snapshot.py` 6 passed。
 
 **[已确认 · 本轮实测复现] P0-2 · 版本链回滚后重启恢复错版（F2）**
 
@@ -242,15 +243,14 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
 - `activate(proposal_id)` 只收一个字符串，**不反查提案是否存在或已批准**。
 - ⇒ 与「初期不得由 Agent 自行修改或生效、须维护者评审后处理」的裁决直接冲突；
   `proposal_id` 只是标签，不是授权凭证。
-- **2026-12-06 D7-1/2/3 已修（工作树）**：`ProposalStatus.PENDING_REVIEW` +
-  `ProposalService` + `ProposalStore` + CLI；`ValidationGate` 通过只进
-  `pending_review`，不再自动 activate；批准必须带 `reviewed_by`；replay 改为
-  进程内 overlay，不再写生产版本链。D8-1 已让 eval runner 走
-  `assemble_loop_parts` + `task_signature`（2 个新测试）。D7 定向 285 passed；
-  D8-1 后全量 9,334 passed / 0 failed / 185 skipped / 15 xfailed，
-  `batch_gate` ALL GREEN（总覆盖 89.3%，无方向性回归）。
-  剩余 D7-4（`activate_approved` 守门）与 D8-2/3（见
+- **2026-12-06 D7-1/2/3/4 已修（工作树）**：`ProposalStatus.PENDING_REVIEW` +
+  `ProposalService` + `ProposalStore` + CLI + `activate_approved` 守门；
+  `ValidationGate` 通过只进 `pending_review`，不再自动 activate；批准必须带
+  `reviewed_by`；replay 改为进程内 overlay，不再写生产版本链。
+  D8-1/2/3 已让 eval runner 走生产装配核、拒绝 no-op（见
   `gene-d7-d8-executable-plan-20261206.md`）。
+  最终验证：全量 **9,347 passed / 0 failed / 185 skipped / 15 xfailed**，
+  `batch_gate` **ALL GREEN**，总覆盖 89.3%（无方向性回归）。
 
 **[已确认 · 本轮读码] P0-4 · A1' 的 change 形状与 resolver 契约不匹配（F4）**
 
@@ -258,6 +258,8 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
   期望的是 `prompt_version[role] = {"text": ...}` —— 前者取到的角色块是 `{}`。
 - ⇒ 按文档写法构造的提案是**静默 no-op**；gate 可能把 no-op 判为「无退化」并**激活**。
 - ⇒ 与 P0-1 叠加：A1' 既不改变候选、也可能被静默通过。
+- **2026-12-06 D8-2/3 已修（工作树）**：`validate_change` 拒绝顶层 `text`；
+  `ExpressionSnapshot` 在 gate 前拒绝无变化候选。
 
 **这四条对本文既有结论的影响**：
 

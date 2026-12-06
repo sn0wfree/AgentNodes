@@ -225,7 +225,12 @@ CLI 1 commit）。**不做 UI**。
 
 **提交边界**：1 个 commit；D8-1 在其后。
 
-### D7-4 · 激活守门（待做）
+### D7-4 · 激活守门（已完成，待提交）
+
+> **状态（2026-12-06，工作树）**：`GenomeVersionStore.activate_approved()`
+> 校验 approved + reviewed_by；`ProposalService.activate` 优先走它。
+> 测试 `TestApprovalSeparation.test_store_activate_approved_guards` 覆盖
+> pending / 无 reviewed_by / 正常三条路径。
 
 **目标**：production 路径只能经 `ProposalService.activate` 写 genome。
 
@@ -320,7 +325,13 @@ Tier 1 `tool_set`；不再只依赖 `task.toolset`。
 
 **提交边界**：1 commit（runner + `GoldenTask.role` + 测试）。
 
-### D8-2 · change schema 校验（待做）
+### D8-2 · change schema 校验（已完成，待提交）
+
+> **状态（2026-12-06，工作树）**：`genome_proposals.validate_change()` 已落地，
+> `GenomeProposal.new()` 与 `ValidationGate.validate()` 双重调用；
+> prompt 顶层 `{"text": ...}` 明确拒绝；skill/tool_set 的 list 形状在 `new()`
+> 归一为 `{"skills": [...]}` / `{"tools": [...]}`。测试
+> `TestChangeSchema` 6 例 + 既有 gate 测试更新。
 
 **文件**：`kernel/evolution/genome_proposals.py`（新增 `validate_change`）。
 
@@ -350,7 +361,12 @@ Tier 1 `tool_set`；不再只依赖 `task.toolset`。
 
 **提交边界**：1 commit（校验 + 测试）。
 
-### D8-3 · 候选必须变化（effect check）（待做）
+### D8-3 · 候选必须变化（effect check）（已完成，待提交）
+
+> **状态（2026-12-06，工作树）**：新增 `kernel/evolution/expression.py` 的
+> `ExpressionSnapshot` / `snapshot()`；`RsiLoop.run_once` 在 gate 前比较
+> 基线/候选的 prompt/skill/tool_set/compaction 指纹；无变化 → rejected，
+> **不进入 LLM replay**。测试 `test_expression_snapshot.py` 6 例。
 
 **目标**：即使 schema 合法，也要证明提案**真的改变了候选装配**；否则
 gate 不得判「无退化」。
@@ -382,7 +398,7 @@ gate 不得判「无退化」。
 
 **提交边界**：1 commit（snapshot + effect check + 测试）。
 
-### D8-4 · A1' 最小实验（待做，代码之外）
+### D8-4 · A1' 最小实验（代码/单测已就绪；真实读数待 provider）
 
 **前置**：D7-1/2/3 + D8-1/2/3 全绿；A1' 前先做一次冒烟：
 - 选一条 `role=researcher` 的 prompt 条款；
@@ -397,19 +413,24 @@ gate 不得判「无退化」。
 
 **产出**：1 份 A1' 读数文档 + 1 个 `pending_review` 提案记录；**不提交生产代码**。
 
+> **当前状态**：A1' 的代码链路（prompt proposal → schema → effect check →
+> gate pending → approve/activate → snapshot）已由单测覆盖；**真实 10 条
+> baseline/candidate 读数未跑**，需要 provider 凭据与外部环境。它是实验，
+> 不是单元测试可替代的 go/no-go 读数。
+
 ---
 
 ## 4. 顺序与依赖
 
 ```text
-D7-1（已完成，待提交）
-  ├─→ D7-2 ProposalStore + CLI
-  │       └─→ D7-4 激活守门
-  └─→ D7-3 replay overlay（显式 candidate genome）
-          └─→ D8-1 评测装配（需要 candidate genome 来源）
-                  ├─→ D8-2 change schema
-                  └─→ D8-3 effect check
-                          └─→ D8-4 A1' 冒烟与读数
+D7-1（已完成）
+  ├─→ D7-2 ProposalStore + CLI（已完成）
+  │       └─→ D7-4 激活守门（已完成）
+  └─→ D7-3 replay overlay（已完成）
+          └─→ D8-1 评测装配（已完成）
+                  ├─→ D8-2 change schema（已完成）
+                  └─→ D8-3 effect check（已完成）
+                          └─→ D8-4 A1' 冒烟（代码/单测，真实读数待 provider）
 ```
 
 **关键依赖**：
@@ -649,15 +670,17 @@ class ExpressionSnapshot:
 
 ## 11. 诚实边界
 
-- **D7-1 + D7-2 + D7-3（overlay 版）** 已改代码；定向套件
-  **285 passed**（含 `test_proposal_store.py` 11、`test_rsi_proposal_cli.py` 6、
-  `test_replay_overlay.py` 3）。
-- **D8-1** 新增 `test_eval_runner_assembly.py` **2 passed**；D7+D8 相关
-  定向套件合计 **327 passed**。
-- **全量（D8-1 后）**（`cov_gate --run`，`-n 12`）实测 **9,334 passed /
+- **D7-1/2/3/4 + D8-1/2/3** 已改代码；定向套件 **327 passed**
+  （含 `test_proposal_store.py` 11、`test_rsi_proposal_cli.py` 6、
+  `test_replay_overlay.py` 3、`test_expression_snapshot.py` 6、
+  `test_eval_runner_assembly.py` 2）。
+- **全量（最终）**（`cov_gate --run`，`-n 12`）实测 **9,347 passed /
   185 skipped / 15 xfailed / 0 failed**。
-- **`scripts\\batch_gate.cmd`（D8-1 后）ALL GREEN**（含新鲜覆盖率日志；
-  总覆盖 89.3%，未跌破方向性锚；B/H 未达 90% 仍是已知缺口）。
+- **`scripts\\batch_gate.cmd`（最终）ALL GREEN**（含新鲜覆盖率日志；
+  A 93.0 / B 88.6 / C 92.8 / H 86.0 / 合计 89.3%，未跌破方向性锚；
+  B/H 未达 90% 仍是已知缺口）。
+- **D8-4**：A1' 代码链路已被单测覆盖；真实 10 条 baseline/candidate 读数
+  **未跑**（需 provider 凭据与外部环境），不冒充 go/no-go 结论。
 - **未提交**：工作树混有并行会话的版本链/文档改动，不能在不吞并他人工作的
   前提下一个 commit 干净收口；提交边界见 §11.1。
 - 版本链修复来自并行会话，工作树生效；本计划不重复实现。

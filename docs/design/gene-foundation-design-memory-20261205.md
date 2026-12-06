@@ -126,15 +126,15 @@
 
 ### 9.0 结论先行
 
-1. **方向仍成立，但当前 RSI 验证链有一个 P0 断点**：`ValidationGate` 会临时激活提案，但 golden eval 的默认 runner 使用的是**硬编码 system prompt**，既不读 role prompt，也不传 `task_signature`。因此 `prompt` / `skill` / `tool_set` / `compaction` 四类 Tier 1 提案在默认评测路径中**不会改变候选行为**；候选与基线跑的是同一配置，读数只反映噪声/采样，gate 可能凭噪声放行或拒绝。**2026-12-06 D8-1 已修（工作树）**：`_run_one` 改走 `assemble_loop_parts` + `task_signature` + compaction 覆盖；剩余 change schema / effect check（D8-2/3）。
+1. **方向仍成立，但当前 RSI 验证链有一个 P0 断点**：`ValidationGate` 会临时激活提案，但 golden eval 的默认 runner 使用的是**硬编码 system prompt**，既不读 role prompt，也不传 `task_signature`。因此 `prompt` / `skill` / `tool_set` / `compaction` 四类 Tier 1 提案在默认评测路径中**不会改变候选行为**；候选与基线跑的是同一配置，读数只反映噪声/采样，gate 可能凭噪声放行或拒绝。**2026-12-06 D8-1/2/3 已修（工作树）**：`_run_one` 改走 `assemble_loop_parts` + `task_signature` + compaction；`validate_change` 拒绝 no-op；`ExpressionSnapshot` 在 gate 前拒绝无变化候选。
 2. **第二个 P0：版本链回滚后重启恢复错版**。实测 `A → B → rollback → C → reload` 恢复出的是 `B` 而不是 `C`；现有 `GenomeStore` 的“只追加 + 整数游标”与 `GenomeVersionStore` 的“内存裁剪后激活”不一致。**2026-12-06 工作树已修**：`active.json` 按 `version_id` 恢复，目标测试 19 passed；待提交 + 全量门禁（见 §9.2.1 修复记录）。
-3. **第三个 P0：审批与生效未分离**。`ValidationGate.validate()` 通过后直接 `to_approved()` + `activate()`；`ProposalStatus` 没有 `pending_review`，`activate(proposal_id)` 也不反查提案是否存在/已批准。这与“初期所有选项可由 RSI 提案、但不得自行修改或生效，须维护者评审”的裁决不一致。**2026-12-06 D7-1/2/3 已修（工作树）**：gate 通过只进 `pending_review`；`ProposalService.approve/activate` + `ProposalStore` + CLI + replay overlay；批准必须带 `reviewed_by`。剩余 D7-4（`activate_approved` 守门）与 D8-2/3；D8-1 已做（见施工计划）。
+3. **第三个 P0：审批与生效未分离**。`ValidationGate.validate()` 通过后直接 `to_approved()` + `activate()`；`ProposalStatus` 没有 `pending_review`，`activate(proposal_id)` 也不反查提案是否存在/已批准。这与“初期所有选项可由 RSI 提案、但不得自行修改或生效，须维护者评审”的裁决不一致。**2026-12-06 D7-1/2/3/4 已修（工作树）**：gate 通过只进 `pending_review`；`ProposalService` + `ProposalStore` + CLI + replay overlay + `activate_approved` 守门；批准必须带 `reviewed_by`。D8-1/2/3 也已落地（见施工计划）。
 4. **因此，当前最紧急的不是“建基因系统”，而是先修这三处事实缺陷 + 收口装配口**；否则“可追溯进化”“可回滚”只是口号，且 A1' 会产出假 null 或假通过。
 5. **“定义源 vs 变异靶面”需要重新表述**：2026-12-05 的裁决把 AGENTS.md 定为**基因组定义源**，不是把 RSI 的变异/测量靶面搬到治理层；日常变异/测量靶面仍在 Tier 1。`gene-system-memory-20261205.md` §0 的“换主战场”表述容易被读成后者，本文不采纳该表述。
-6. **2026-12-06 深夜实施状态**：D7-1/2/3 + D8-1 已落地（工作树，未提交）；
-   全量 **9,334 passed / 0 failed / 185 skipped / 15 xfailed**；
-   `batch_gate` **ALL GREEN**；总覆盖 89.3%（无方向性回归）。剩余 D7-4
-   （`activate_approved` 守门）与 D8-2/3（change schema / effect check）。
+6. **2026-12-06 深夜实施状态**：D7-1/2/3/4 + D8-1/2/3 已落地；
+   全量 **9,347 passed / 0 failed / 185 skipped / 15 xfailed**，
+   `batch_gate` **ALL GREEN**；总覆盖 89.3%（无方向性回归）。剩余 D8-4
+   真实 A1' 读数（需 provider）。
 
 ### 9.1 设计梳理
 
@@ -218,10 +218,10 @@
 
 | # | 结论 | 证据 | 影响 |
 |---|---|---|---|
-| **F1** | **默认 golden eval 不消费被激活的基因组**：`ValidationGate` 的 replay 会临时 `activate` 提案，但 `run_evals_llm._run_one()` 用硬编码 system prompt 构造 `AgentLoop`，不调用 `PromptBuilderFactory`，也不传 `task_signature` | `interfaces/rsi_wiring.py:391-426`；`kernel/evolution/golden_eval.py:284-291`；`evals/run_evals_llm.py:109-123`；`kernel/agent/loop/core.py:1058-1066` | **P0 → D8-1 已修（2026-12-06 工作树）**：`_run_one` 走 `assemble_loop_parts` + `task_signature` + compaction；剩余 change schema/effect check（D8-2/3） |
+| **F1** | **默认 golden eval 不消费被激活的基因组**：`ValidationGate` 的 replay 会临时 `activate` 提案，但 `run_evals_llm._run_one()` 用硬编码 system prompt 构造 `AgentLoop`，不调用 `PromptBuilderFactory`，也不传 `task_signature` | `interfaces/rsi_wiring.py:391-426`；`kernel/evolution/golden_eval.py:284-291`；`evals/run_evals_llm.py:109-123`；`kernel/agent/loop/core.py:1058-1066` | **P0 → D8-1/2/3 已修（2026-12-06 工作树）**：`_run_one` 走生产装配核；change no-op 与无效果候选在 gate 前拒绝 |
 | **F2** | **版本链回滚后重启恢复错版**：`A → B → rollback → C → reload` 恢复出 `B` | `kernel/orchestration/genome_version.py:179-183`（内存裁剪）· `:91-105`（按磁盘行重建）· `foundation/storage/genome_store.py:76-103`（全量读 + 整数游标）；临时目录复现见 §9.2.1 | **P0 → 工作树已修（2026-12-06）**：改为 `active.json` 的 `version_id` 权威指针；目标测试 19 passed；待提交 + 全量门禁 |
-| **F3** | **审批与生效未分离**：`validate()` 在 `result.ok` 后直接 `to_approved()` + `activate()`；`ProposalStatus` 无 `pending_review`；`activate(proposal_id)` 不反查提案 | `kernel/evolution/validation_gate.py:397-403`；`kernel/evolution/genome_proposals.py:22-27`、`:110-115`；`kernel/orchestration/genome_version.py:159-187` | **P0 → D7-1/2/3 已修（2026-12-06 工作树）**：`pending_review` + `ProposalService` + `ProposalStore` + CLI + replay overlay；批准必须带 `reviewed_by`；剩余 D7-4 守门 |
-| **F4** | **A1' 的 `change` 形状与 resolver 契约不匹配**：文档写 `change={"text": ...}`，但 `PromptBuilder.resolve_harness_for()` 期望 `prompt_version[role] = {"text": ...}`；前者返回 `{}`，候选不会变 | `docs/prompt-genome/重规划 · 20261202...` §4；`kernel/evolution/skill_memory.py:169-174`；`kernel/agent/prompt/builder.py:269、:461-474`；`tests/test_harness_wiring.py:249` | **P0（A1'）**：按文档写法会静默 no-op；gate 可能把 no-op 判为“无退化”并激活 |
+| **F3** | **审批与生效未分离**：`validate()` 在 `result.ok` 后直接 `to_approved()` + `activate()`；`ProposalStatus` 无 `pending_review`；`activate(proposal_id)` 不反查提案 | `kernel/evolution/validation_gate.py:397-403`；`kernel/evolution/genome_proposals.py:22-27`、`:110-115`；`kernel/orchestration/genome_version.py:159-187` | **P0 → D7-1/2/3/4 已修（2026-12-06 工作树）**：pending_review + service/store/CLI/overlay + activate_approved 守门 |
+| **F4** | **A1' 的 `change` 形状与 resolver 契约不匹配**：文档写 `change={"text": ...}`，但 `PromptBuilder.resolve_harness_for()` 期望 `prompt_version[role] = {"text": ...}`；前者返回 `{}`，候选不会变 | `docs/prompt-genome/重规划 · 20261202...` §4；`kernel/evolution/skill_memory.py:169-174`；`kernel/agent/prompt/builder.py:269、:461-474`；`tests/test_harness_wiring.py:249` | **P0 → D8-2 已修（2026-12-06 工作树）**：`validate_change` 拒绝顶层 `text`；D8-3 再拒绝无效果候选 |
 | **F5** | **`task_signature` 不参与选择**：`skill_memory.resolve(task_signature)` 只把签名放进返回值，读的是全局 `tier1_active()`；无按签名分支 | `kernel/evolution/skill_memory.py:127-175`；`kernel/orchestration/genome_version.py:133-135` | **P1**：“同一 task_signature ⇒ 同一套生效配置”不成立；表达快照/选择性转录语义需重定 |
 | **F6** | **`assemble()` 不是生产唯一入口**：`src` 内无生产调用；生产直接调用 `resolve_harness()` 的有 3 处，另有 1 处经 `apply_compaction_overrides()` 间接调用；`apply_tool_set` / `apply_skill_set` 生产未调用，逻辑在 `ToolRegistry.resolve_harness_for` / `PromptBuilder._resolve_skill_block` 内联重复 | `git grep "assemble(" -- src`（仅定义）；`kernel/agent/tools/core.py:933`；`kernel/agent/prompt/builder.py:473、493`；`kernel/gateway/session_controller.py:840`；`kernel/agent/factory/harness_resolver.py:72、120、223` | **P1**：设计稿“6 处直调 / 唯一入口”已过期；表达快照没有天然落点 |
 | **F7** | **AGENTS.md 加载已落地，但默认关闭**：`6cb65aae` 新增加载器；`548a7177` 接入 `ContextBuilder` 与 `SessionController` 早退分支；`AGENTNODES_GOVERNANCE_AGENTS_PATH` 默认空=关闭 | `foundation/config/settings.py:166-172`；`kernel/agent/prompt/governance.py:62-151`；`kernel/agent/context/core.py:100-131`；`kernel/gateway/session_controller.py:955-969` | **P1**：不配置时行为逐字节不变；“已接入”不等于默认可用 |
@@ -300,10 +300,10 @@ C = gv-2f5103a8
 
 | 级 | 风险 | 证据 | 影响 / 建议 |
 |---|---|---|---|
-| **P0 → 部分修复** | 验证链不消费提案（F1） | `run_evals_llm.py:109-123`；`golden_eval.py:284-291`；`rsi_wiring.py:391-426` | D8-1 已让 eval 走生产装配核；剩余 change schema + “候选必须变化”断言（D8-2/3） |
+| **P0 → 已修** | 验证链不消费提案（F1） | `run_evals_llm.py:109-123`；`golden_eval.py:284-291`；`rsi_wiring.py:391-426` | D8-1/2/3 已让 eval 走生产装配核，并在 gate 前拒绝 no-op/无效果候选 |
 | **P0 → 已修（工作树）** | 版本恢复错版（F2） | 临时目录复现；`genome_version.py:179-183`；`genome_store.py:76-103`；修复见 §9.2.1 | 已改为 `active.json` 的 `version_id` 权威指针；待提交 + 全量门禁后关闭 |
-| **P0 → 部分修复** | 审批与生效未分离（F3） | `validation_gate.py:397-403`；`genome_proposals.py:22-27`；`proposal_service.py` | 最小闭环已落地（pending_review + approve/activate）；剩余 store/CLI/replay overlay |
-| **P0** | A1' `change` 形状 no-op（F4） | `builder.py:269、:461-474`；`test_harness_wiring.py:249` | 实验读数无效；改为 role-keyed schema 并校验 |
+| **P0 → 已修** | 审批与生效未分离（F3） | `validation_gate.py:397-403`；`genome_proposals.py:22-27`；`proposal_service.py` | D7-1/2/3/4 已落地：pending_review + service/store/CLI/overlay + activate_approved |
+| **P0 → 已修** | A1' `change` 形状 no-op（F4） | `builder.py:269、:461-474`；`test_harness_wiring.py:249` | D8-2 `validate_change` 已拒绝顶层 text；D8-3 再拒绝无效果候选 |
 | **P1** | `task_signature` 语义空转（F5） | `skill_memory.py:127-175` | “选择性转录”名不副实；实现或改名 |
 | **P1** | 装配口多入口 + `assemble()` 仅测试（F6） | `git grep` 实测 | 表达快照无落点；收口或明确改写“唯一入口”文案 |
 | **P1** | AGENTS.md 注入默认关闭 + 覆盖不全（F7/F8） | `settings.py:169`；`session_controller.py:968-969` | 不配置=不生效；纯 LLM 无 system 路径不覆盖 |
@@ -338,10 +338,10 @@ C = gv-2f5103a8
 
 ### 9.4 改进建议（按顺序）
 
-1. **先修 F1（P0，D8-1 已做）**：`run_evals_llm._run_one()` 已走 `assemble_loop_parts(role, task_signature)` + `apply_compaction_overrides` + `AgentLoop(task_signature=..., compact_config=...)`；`GoldenTask` 已有可选 `role` / `task_signature`。剩余：`change` schema（D8-2）与“候选必须变化”断言（D8-3）。
+1. **先修 F1（P0，D8-1/2/3 已做）**：`run_evals_llm._run_one()` 已走 `assemble_loop_parts` + `task_signature` + compaction；`GoldenTask` 有可选 `role` / `task_signature`；`validate_change` 拒绝 no-op；`ExpressionSnapshot` 在 gate 前拒绝无变化候选。
 2. **再修 F2（P0，工作树已修）**：`active.json` + `version_id` 权威指针已落地，目标测试 19 passed；剩余动作是提交、跑全量 + `batch_gate`，并把 `gateway_wiring` 的 fail-closed 行为纳入回归。若后续改持久化协议，仍需保留 `A→B→rollback→C→reload` 与“损坏行”故障注入测试。
-3. **修 F3（P0，D7-1/2/3 已做）**：`pending_review` + `ProposalService` + `ProposalStore` + CLI + replay overlay 已落地，批准必须带 `reviewed_by`；`replay:` 不再写生产版本链。剩余 D7-4（`activate_approved` 守门）与 D8-2/3；D8-1 已做。详见 `gene-d7-d8-executable-plan-20261206.md`。
-4. **修 F4（P0/A1'）**：为 `change` 增加按组件的 schema 校验；prompt 用 `{role: {"text": ...}}`，并在 `ValidationGate` 里拒绝“未知/空/无法生效”的 change。A1' 开工前先用一条已知会改变 system prompt 的提案做冒烟测试。
+3. **修 F3（P0，D7-1/2/3/4 已做）**：`pending_review` + `ProposalService` + `ProposalStore` + CLI + replay overlay + `activate_approved` 已落地，批准必须带 `reviewed_by`；`replay:` 不再写生产版本链。D8-1/2/3 也已落地。详见 `gene-d7-d8-executable-plan-20261206.md`。
+4. **修 F4（P0/A1'，D8-2 已做）**：`validate_change` 已按组件校验；prompt 必须是 `{role: {"text": ...}}`；`GenomeProposal.new` 与 `ValidationGate` 双重调用。A1' 冒烟前仍需真实 provider 跑 10 条 baseline/candidate。
 5. **修 F5/F6（P1）**：二选一——实现按 `task_signature` 选择版本；或明确改名为“全局生效基因组 + 签名标签”，删掉“选择性转录”的承诺。收口装配口：让 `assemble()` 成为生产唯一入口，或明确改写 docstring；表达快照挂在收口点。
 6. **修 F7/F8（P1）**：把 AGENTS.md 注入的覆盖范围写成矩阵；默认关闭；为不可信 workspace 加 allowlist/租户隔离/内容清洗；补 `governance_overhead_ms` 或删字段。
 7. **只读 locus registry 先行（P1）**：为 AGENTS.md 的 10 条原则 + rules.md 的 20 条 R-规则分配稳定 ID、`text_sha256`、`source_span`、`governance_layer`；不改写原文、不做物理搬迁。先证明“解析可重复 + ID 不漂移”，再谈执行。

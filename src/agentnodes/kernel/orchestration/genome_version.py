@@ -191,6 +191,29 @@ class GenomeVersionStore:
             )
             return nxt.version_id
 
+    def activate_approved(self, proposal: Any) -> str:
+        """D7-4：只接受已批准且有批准人的提案（生产激活守门）。
+
+        底层 ``activate()`` 保留给存储层测试；生产路径应经
+        ``ProposalService`` → 本方法，避免“一个字符串就生效”。
+        """
+        status = getattr(getattr(proposal, "status", None), "value", None)
+        if status != "approved":
+            raise ValueError(
+                f"activate_approved requires approved status, got {status!r}"
+            )
+        reviewed_by = str(getattr(proposal, "reviewed_by", "") or "").strip()
+        if not reviewed_by:
+            raise ValueError("activate_approved requires reviewed_by")
+        return self.activate(
+            str(getattr(proposal, "proposal_id", "")),
+            {
+                str(getattr(proposal, "target_component", "")): getattr(
+                    proposal, "change", {}
+                )
+            },
+        )
+
     def rollback(self) -> str:
         """回退到上一版本。返回回退后的 version_id。
 

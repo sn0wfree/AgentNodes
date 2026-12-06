@@ -371,13 +371,14 @@ input: role, task_signature, workspace, available capabilities
 
 **必须修的三处**（详见 `gene-foundation-design-memory-20261205.md` §9）：
 
-1. **验证链消费 genome**：默认 golden eval 的 runner 用硬编码 system prompt，不读
-   role prompt / task_signature；prompt/skill/tool_set/compaction 提案在评测中不生效。
-2. **change schema**：prompt 必须是 `{role: {"text": ...}}`；`{"text": ...}` 会静默 no-op。
-3. **审批/生效分离**：D7-1/2/3 已落地——`pending_review` + `ProposalService` +
-   `ProposalStore` + CLI；gate 不再自动 activate；replay 用进程内 overlay，
-   `chain.jsonl` 不再写 `replay:` 临时版本。剩余 D7-4（`activate_approved`
-   守门）与 D8-1 的显式 candidate 注入。
+1. **验证链消费 genome**：D8-1 已修——eval runner 走 `assemble_loop_parts` +
+   `task_signature` + compaction，不再用硬编码 prompt。
+2. **change schema**：D8-2 已修——prompt 顶层 `{"text": ...}` 会被
+   `validate_change` 拒绝；role-keyed 形状才合法。
+3. **审批/生效分离**：D7-1/2/3/4 已落地——`pending_review` + `ProposalService` +
+   `ProposalStore` + CLI + `activate_approved`；gate 不再自动 activate；replay
+   用进程内 overlay，`chain.jsonl` 不再写 `replay:` 临时版本。剩余显式
+   `harness_source` 注入（可选硬化）。
 
 **版本链修复（2026-12-06 工作树）**：`GenomeStore` 新增 `active.json`（`version_id`
 权威指针），`GenomeVersionStore._resolve_active_index()` 按 ID 恢复；旧库整数游标一次性
@@ -422,13 +423,13 @@ input: role, task_signature, workspace, available capabilities
 | GeneRegistry | `scripts/dev/gene_locus_inventory.py` + manifest | **治理层已有** | 无运行时 registry；prompt/skill/参数未登记 |
 | GeneCatalog | `templates` read_text、`SkillRegistry`、`settings` | 部分 | 无统一 hash/authority；kernel 直接读 L2 |
 | GenomeService | `GenomeVersionStore` + `GenomeStore` | **已有**；版本指针修复在途 | 无内容哈希；需提交 + 全量验证 |
-| ProposalService | `GenomeProposal` + `ValidationGate` + `ProposalService` + `ProposalStore`（2026-12-06） | **D7-1/2/3 已落地**：`pending_review` / `reviewed_by` / store-backed approve/activate / CLI / replay overlay | D7-4 `activate_approved` 守门未做；replay 显式注入留给 D8-1 |
+| ProposalService | `GenomeProposal` + `ValidationGate` + `ProposalService` + `ProposalStore`（2026-12-06） | **D7-1/2/3/4 已落地**：`pending_review` / `reviewed_by` / store-backed approve/activate / CLI / replay overlay / `activate_approved` 守门 | replay 仍用进程内 overlay；显式 `harness_source` 可后续硬化 |
 | AssemblyService | `assemble_loop_parts` / `PromptBuilder` / `harness_resolver` | 部分 | 3+1 入口；`task_signature` 不选择 |
 | ExpressionRecorder | 无（`genome_snapshot` 零命中） | **缺** | 字段/落点/保留策略 |
 | ObservationService | trace `iter/call_id` | 部分 | 无 `gene_id` / `rule_check` |
 | AttributionService | 无 | **缺** | join/report |
 | Governor | `TIER0_COMPONENTS` 四项 | 部分 | stable/tendency/parameter 策略 |
-| Eval harness | `golden_eval` + `run_evals_llm` + `assemble_loop_parts` | **D8-1 已消费 genome**：role/task_signature + prompt/skill/tool/compaction | 仍用进程内 overlay；effect check / change schema（D8-2/3）未做 |
+| Eval harness | `golden_eval` + `run_evals_llm` + `assemble_loop_parts` + `expression.py` | **D8-1/2/3 已落地**：role/task_signature + change schema + effect check | 仍用进程内 overlay；D8-4 真实读数待 provider |
 | RSI Driver | `apps/evolution/cycle_driver` + `interfaces/rsi_wiring` | 有 | 自动批准；replay 落盘 |
 
 ---
@@ -439,9 +440,9 @@ input: role, task_signature, workspace, available capabilities
 |---|---|---|---|
 | **0. 裁决** | 确认 §5 的 D1–D10；确认 stable 提案是否允许 RSI 创建 | 决策表逐项有结论 | — |
 | **1. 只读注册** | 30 locus 已有；扩展 role prompt / skill / 参数槽位 | 清单 `--check` 可重复；无内容改写 | 0 |
-| **2. 版本与审批** | 提交 active.json 修复；D7-1/2/3 已有 `pending_review` / `ProposalService` / `ProposalStore` / CLI / overlay；剩余 D7-4 守门 | 回滚→重启→激活测试；未批准不可生效 | 0/1 |
+| **2. 版本与审批** | 提交 active.json 修复；D7-1/2/3/4 已有 `pending_review` / `ProposalService` / `ProposalStore` / CLI / overlay / `activate_approved` | 回滚→重启→激活测试；未批准不可生效 | 0/1 |
 | **3. 装配收口** | 3+1 入口收口；`assemble()` 成为生产入口或明确多入口；快照落点 | 一处装配；快照可反查 | 2 |
-| **4. 评测接线** | D8-1 已让 eval runner 走生产装配核并消费 genome；剩余 change schema（D8-2）与「候选必须变化」（D8-3） | 改变 prompt 的提案确实改变候选；no-op 被拒 | 3 |
+| **4. 评测接线** | D8-1/2/3 已让 eval runner 走生产装配核、校验 change 形状并在 gate 前拒绝 no-op；D8-4 真实读数待 provider | 改变 prompt 的提案确实改变候选；no-op 被拒 | 3 |
 | **5. A1'** | 1 提案 + 1 次 gate；触发场景集 | 第一份真实 Δeffect；假 null 可识别 | 4 |
 | **6. 观测归因** | `rule_check` + join + 健康度 | gene→行为点→分数可回查 | 3/5 |
 | **7. 治理/退役** | 审批 UI/CLI；零表达退役；held-out CI | 回滚演练；审计链完整 | 2/6 |
