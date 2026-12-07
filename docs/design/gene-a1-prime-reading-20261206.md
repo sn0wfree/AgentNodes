@@ -144,11 +144,14 @@
 ## 5. 复现
 
 ```bash
-# 源码快照（隔离并行会话的在途改动）
-python tmp/_mk_snapshot.py
 # 全链（baseline 与 candidate 同批）
 python tmp/_a1_run_20261206.py --stage all
 ```
 
 产物（不入库）：`tmp/a1_prime_20261206/baseline.json`、
 `proposal.json`、`result.json`、`proposals.jsonl`。
+
+**复现脚本不入库**（`tmp/` 被 .gitignore 忽略），且它读的是**当时的源码快照**
+`tmp/_a1_src`。本轮快照用于隔离并行会话的在途改动；复现时若工作树已变，
+应把脚本里的 `sys.path.insert(0, str(ROOT / "tmp" / "_a1_src"))` 指向当前源码，
+或重新做一份快照再跑——**否则测的不是本轮记录的代码**。
