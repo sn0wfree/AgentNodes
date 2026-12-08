@@ -28,7 +28,7 @@
   <h1>架构 v10.3 · 四层堆叠 · 功能模块化 · Loop step 化</h1>
   <p class="sub">
     依赖只向下流：<b>L1 interfaces → L2 apps → L3 kernel → L4 foundation</b>。
-    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（479 文件 / 107,148 行，AST 实测；L2/L3 簇内容 2026-12-02 按当日实测刷新）。
+    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（479 文件 / 107,142 行，AST 实测；L2/L3 簇内容 2026-12-02 按当日实测刷新）。
     违规仅剩 0 条（<code>L3→L1</code> 0 · <code>L2→L1</code> 0），<code>L3→L2</code> 已清零。
     <b>2026-11-05 做减法批次 5</b>：移除数据域（data_source · compute_factor · db ·
     tools · data_import · data_readiness · preflight，22 文件 6,822 行），
@@ -245,7 +245,7 @@
   <rect x="630" y="1186" width="392" height="68" rx="6" class="mod"/>
   <text x="642" y="1206" class="st" font-weight="600">evolution · RSI 机制（kernel 侧）</text>
   <text x="642" y="1224" class="sm">validation_gate 1.1k · golden_eval · skill_memory</text>
-  <text x="642" y="1242" class="loc">19 文件 5,951</text>
+  <text x="642" y="1242" class="loc">19 文件 5,945</text>
   <text x="632" y="1268" class="sm">T1 协程 ✅ · T2 进程池 ✅ · T3 沙箱 ⏳</text>
   <text x="632" y="1284" class="sm">取消连坐 · fence 挂根 · 事件带 run_id</text>
   <text x="632" y="1300" class="sm">图 = 纯数据（Preset 注册表）</text>
@@ -597,7 +597,7 @@
 </table>
 
 <footer>
-  数据：AST 实测 2026-12-02（479 文件 / 107,148 行 · L2/L3 簇内容按当日实测刷新，矩阵边数同日复验）· 门禁：<code>check_dangling_imports.py --layers</code> ·
+  数据：AST 实测 2026-12-02（479 文件 / 107,142 行 · L2/L3 簇内容按当日实测刷新，矩阵边数同日复验）· 门禁：<code>check_dangling_imports.py --layers</code> ·
   版本史：<code>docs/architecture-diagram-changelog.md</code> · 设计：<code>docs/layered-skeleton-design-20261103.md</code>
 </footer>
 </div>

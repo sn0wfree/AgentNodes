@@ -155,7 +155,7 @@ wheel 内清单类文件实测：
 |---|---|
 | 全量 pytest | 9752 passed / 185 skipped / 14 xfailed / **0 failed**（2m12s） |
 | `batch_gate.cmd` | 18 步 **ALL GREEN**（覆盖率合计 89.6%，锚 89.4%） |
-| `check_framework_numbers.py` | L3 240 文件 / 58,665 行；合计 479 文件 / 107,148 行（与代码一致） |
+| `check_framework_numbers.py` | L3 240 文件 / 58,659 行；合计 479 文件 / 107,142 行（与代码一致） |
 | `check_cluster_counts.py` | L3 条带与 L4 六桶全部 [OK] |
 | `check_doc_links.py` | 987 条相对链接全部可达 |
 | `check_doc_code_refs.py` | 1785 处 `file:line` 全部解析（0 新增漂移） |

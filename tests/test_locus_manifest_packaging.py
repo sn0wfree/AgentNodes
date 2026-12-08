@@ -189,6 +189,64 @@ def test_packaging_declaration_check_fails_when_removed():
         _assert_packaging_declares(stripped, _manifest_in_text())
 
 
+# ── 装配期 fail loud（开关开着却装不出观察器 ⇒ 拒启，不静默降级） ──
+
+def test_enabled_switch_fails_loud_at_assembly(monkeypatch):
+    """**回归**：开关显式打开、观察器造不出来 ⇒ 装配期抛 RuntimeError。
+
+    静默失效的另一半：用户显式要求观测，系统却装作一切正常。本条钉住
+    「显式失败」——错误消息须带修复指引（清单随包分发 / 重新生成）。
+
+    **注入法（R-019）**：把清单加载打成失败 → 必须报错；
+    不打失败 → 装配必须成功（正向前提，否则本条恒红、测不出东西）。
+    """
+    from agentnodes.kernel.gateway import singleton
+
+    monkeypatch.setenv("AGENTNODES_RULE_OBSERVATION", "1")
+
+    # 正向前提：不注入故障时，装配必须成功（否则下面的红没有意义）
+    gateway = singleton.get_gateway(client=object(), registry=object())
+    try:
+        assert gateway.controller._rule_observer_for_session is not None
+    finally:
+        singleton.reset_gateway()
+
+    # 注入故障：清单不可达 ⇒ 装配期显式失败
+    import agentnodes.kernel.evolution.rule_observer as observer_mod
+
+    def broken_registry():
+        raise FileNotFoundError("locus manifest not found: <simulated>")
+
+    monkeypatch.setattr(observer_mod, "load_registry", broken_registry)
+    singleton.reset_gateway()
+    with pytest.raises(RuntimeError, match="AGENTNODES_RULE_OBSERVATION"):
+        singleton.get_gateway(client=object(), registry=object())
+    singleton.reset_gateway()
+
+
+def test_disabled_switch_does_not_touch_the_manifest(monkeypatch):
+    """开关关闭时**完全不碰**清单（默认路径零变化）。
+
+    装配期探针不得给默认路径带来任何依赖或副作用——否则每次启动都要
+    读一次清单，开着实验开关的人也会被牵连。
+    """
+    import agentnodes.kernel.evolution.rule_observer as observer_mod
+    from agentnodes.kernel.gateway import singleton
+
+    monkeypatch.delenv("AGENTNODES_RULE_OBSERVATION", raising=False)
+
+    def exploding_registry():
+        raise AssertionError("开关关闭时不应加载清单")
+
+    monkeypatch.setattr(observer_mod, "load_registry", exploding_registry)
+    singleton.reset_gateway()
+    try:
+        gateway = singleton.get_gateway(client=object(), registry=object())
+        assert gateway.controller._rule_observer_for_session is None
+    finally:
+        singleton.reset_gateway()
+
+
 # ── 失败必须可诊断（不是静默 warning） ────────────────────────────────
 
 def test_missing_manifest_error_message_is_actionable(tmp_path: Path):
