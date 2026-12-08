@@ -89,7 +89,7 @@
 
 | | 修复前 | 修复后 |
 |---|---|---|
-| wheel 条目总数 | 541 | **591** |
+| wheel 条目总数 | 539 | **589** |
 | `*.yaml` | 0 | **37** |
 | `*.jsonl` | 0 | **2** |
 | `*.toml` | 0 | **8** |
@@ -97,6 +97,14 @@
 
 新增的 50 个条目 = 37 个 swarm preset + 2 个 held-in 评测集 + 1 个拆分清单
 + 8 个策展模型 TOML + 2 个模型目录 json。
+
+> **测量口径（重要）**：两侧都用**干净树**测——修复前用 `git archive effdcb8d`
+> 导出到临时目录再构建（不碰工作树），修复后先删掉陈旧的 `build/` 再构建，
+> 并加 `--no-cache-dir` 避开 pip 缓存。
+> **踩过的坑**：工作树里残留的 `build/`（上一批的旧 `config_hub.py` 等幽灵文件）
+> 会让本地构建多出 2 个条目（591 而非 589），sdist 链路则是 589——
+> 差值就是陈旧残留，**不是**本次改动引入的。已把陈旧 `build/` 清掉并重测。
+> 结论：本批净增 50 个条目，两侧口径一致（539 → 589）。
 
 ### 5.2 装包实测（从真实 wheel 解包后运行）
 
@@ -137,6 +145,7 @@
 从 sdist 构建 wheel（`pip wheel <sdist> --no-deps --no-build-isolation`）后实测：
 
     entries: 589 · yaml 37 · jsonl 2 · toml 8
+    （修复前同口径：entries 539 · yaml 0 · jsonl 0 · toml 0）
     OK   agentnodes/apps/swarm_presets/quant_research_team.yaml
     OK   agentnodes/evals/golden_tasks.jsonl
     OK   agentnodes/evals/golden_tasks_heldin.jsonl
