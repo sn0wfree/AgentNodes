@@ -59,84 +59,89 @@ echo ============================================================
 echo  batch_gate  root: %CD%
 echo ============================================================
 
-REM --- step 1/17: pytest collect directional anchor ------------------------
+REM --- step 1/18: pytest collect directional anchor ------------------------
 echo.
-echo [1/17] pytest collect anchor
+echo [1/18] pytest collect anchor
 call :step_collect
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 2/17: cross-layer import direction -----------------------------
+REM --- step 2/18: cross-layer import direction -----------------------------
 echo.
-echo [2/17] dangling imports + layer direction
+echo [2/18] dangling imports + layer direction
 call :step_dangling
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 3/17: non-import path literals ----------------------------------
+REM --- step 3/18: non-import path literals ----------------------------------
 echo.
-echo [3/17] path literals
+echo [3/18] path literals
 call :step_path_literals
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 4/17: capability requires (W1, optional while landing) ----------
+REM --- step 4/18: capability requires (W1, optional while landing) ----------
 echo.
-echo [4/17] capability requires
+echo [4/18] capability requires
 call :step_capability
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 5/17: semantic placement (W1, optional while landing) -----------
+REM --- step 5/18: semantic placement (W1, optional while landing) -----------
 echo.
-echo [5/17] semantic placement
+echo [5/18] semantic placement
 call :step_semantics
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 6/17: tool name references (batch 4c) --------------------------
+REM --- step 6/18: tool name references (batch 4c) --------------------------
 echo.
-echo [6/17] tool references
+echo [6/18] tool references
 call :step_tool_refs
 if errorlevel 1 set "FAILED=1"
 
-echo [7/17] kernel nouns
+echo [7/18] kernel nouns
 call :step_kernel_nouns
 if errorlevel 1 set "FAILED=1"
 
-echo [8/17] env access ^(settings read layer^)
+echo [8/18] env access ^(settings read layer^)
 call :step_env_access
 if errorlevel 1 set "FAILED=1"
 
-echo [9/17] framework doc numbers ^(v1.2^)
+echo [9/18] framework doc numbers ^(v1.2^)
 call :step_framework_numbers
 if errorlevel 1 set "FAILED=1"
 
-echo [10/17] logging assembly ^(discipline^)
+echo [10/18] logging assembly ^(discipline^)
 call :step_logging_entry
 if errorlevel 1 set "FAILED=1"
 
-echo [11/17] no relative imports
+echo [11/18] no relative imports
 call :step_no_relative_imports
 if errorlevel 1 set "FAILED=1"
 
-echo [12/17] kernel package SCC ^(module-level cycles^)
+echo [12/18] kernel package SCC ^(module-level cycles^)
 call :step_kernel_scc
 if errorlevel 1 set "FAILED=1"
 
-echo [13/17] token hygiene ^(bare hex / off-scale font / bad gradient^)
+echo [13/18] token hygiene ^(bare hex / off-scale font / bad gradient^)
 call :step_token_hygiene
 if errorlevel 1 set "FAILED=1"
 
-echo [14/17] doc links reachable ^(relative paths in docs/^)
+echo [14/18] doc links reachable ^(relative paths in docs/^)
 call :step_doc_links
 if errorlevel 1 set "FAILED=1"
 
-echo [15/17] locus manifest drift ^(AGENTS.md / .rules/rules.md^)
+echo [15/18] locus manifest drift ^(AGENTS.md / .rules/rules.md^)
 call :step_locus_inventory
 if errorlevel 1 set "FAILED=1"
 
-echo [16/17] architecture cluster counts ^(L3 strips / L4 buckets^)
+echo [16/18] architecture cluster counts ^(L3 strips / L4 buckets^)
 call :step_cluster_counts
 if errorlevel 1 set "FAILED=1"
 
-echo [17/17] doc code references ^(file:line drift under docs/^)
+echo [17/18] doc code references ^(file:line drift under docs/^)
 call :step_doc_code_refs
+if errorlevel 1 set "FAILED=1"
+
+REM --- step 18/18: openapi snapshot drift (contract vs live routes) -------------
+echo [18/18] openapi snapshot drift ^(committed snapshot vs live routes^)
+call :step_openapi
 if errorlevel 1 set "FAILED=1"
 
 REM --- graphify symbolic audit (optional, second dimension) ------------------
@@ -581,8 +586,29 @@ echo   [OK] locus manifest: no drift
 exit /b 0
 
 
-:step_graph
-set "LOG=%TEMP%\batch_gate_graphify.log"
+:step_openapi
+REM The committed webui/frontend/openapi.json must match the live API surface.
+REM CI already runs this (tests.yml architecture-gates); wiring it here keeps
+REM the local gate and CI judging by the same standard. 2026-12-08: an endpoint
+REM docstring change left the snapshot stale while the local gate stayed green.
+REM The script imports the app, so the repo src must be importable.
+set "PYTHONPATH=%ROOT%\src"
+if not exist "scripts\export_openapi.py" (
+    echo   [X] export_openapi.py not present
+    exit /b 1
+)
+set "LOG=%TEMP%\batch_gate_step18.log"
+"%PROBE_PI%" scripts\export_openapi.py --check > "%LOG%" 2>&1
+if errorlevel 1 (
+    echo   [X] export_openapi.py --check: openapi snapshot drifted
+    call :tail "%LOG%" 30
+    exit /b 1
+)
+echo   [OK] openapi snapshot: no drift
+exit /b 0
+
+
+:step_graphset "LOG=%TEMP%\batch_gate_graphify.log"
 if exist "%GRAPH_OUT%" rmdir /s /q "%GRAPH_OUT%" >nul 2>&1
 "%PROBE_PI%" -m graphify extract . --code-only --no-cluster --out "%GRAPH_OUT%" > "%LOG%" 2>&1
 if errorlevel 1 (

@@ -226,7 +226,7 @@ python scripts/dev/tool_surface_budget.py --json             # 机器可读
 退出码对齐目录契约。迁移期间的 20+ 个一次性 fix_*.py 补丁未固化。
 
 ## batch_gate.cmd
-`scripts\batch_gate.cmd`: 默认跑 **17 个编号必跑步骤**（collect 锚 / 悬空导入+层向 / 路径字面量 / capability requires / 语义归位 / 工具引用 / kernel 名词 / env 访问 / 框架文档数字 / 日志装配 / 相对 import / kernel SCC / token 卫生 / 文档链接 / 位点清单漂移 / 架构簇计数 / 文档 `file:line` 引用漂移），外加 1 个可选步（graphify 符号审计，需 `--graph`：extract + `graph_layer_audit.py`）与 1 个 coverage 锚点判定。逐步清单与失败含义见 `.rules/rules.md` §2.2；`.cmd` 里 17 个编号步骤的 echo 分母统一为 `/17`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
+`scripts\batch_gate.cmd`: 默认跑 **18 个编号必跑步骤**（collect 锚 / 悬空导入+层向 / 路径字面量 / capability requires / 语义归位 / 工具引用 / kernel 名词 / env 访问 / 框架文档数字 / 日志装配 / 相对 import / kernel SCC / token 卫生 / 文档链接 / 位点清单漂移 / 架构簇计数 / 文档 `file:line` 引用漂移 / OpenAPI 快照漂移），外加 1 个可选步（graphify 符号审计，需 `--graph`：extract + `graph_layer_audit.py`）与 1 个 coverage 锚点判定。逐步清单与失败含义见 `.rules/rules.md` §2.2；`.cmd` 里 18 个编号步骤的 echo 分母统一为 `/18`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
 
 coverage 锚点判定读最近一次 coverage 日志与基线比对：**未达 90% 目标是已知缺口，不判失败**；跌破基线 = 回归，硬失败。没有日志时 SKIP，需重跑用 `scripts\cov_gate.py --run`（约 3–5 分钟）。
 

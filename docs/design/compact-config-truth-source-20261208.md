@@ -243,7 +243,7 @@ R-014 确认后实施；不能以初始化后覆盖 `loop.cc` 掩盖二次错误
 |---|---|
 | 受影响测试（6 个文件：admin 开关 / compact 安全 / keep_all 覆盖 / 接线守卫 / llm.json 接线 / harness 生效配置） | **71 passed** |
 | 全量 pytest（`-n 12 --dist loadgroup`） | **9731 passed / 185 skipped / 14 xfailed / 0 failed** |
-| `scripts/batch_gate.cmd`（17 步） | **ALL GREEN** |
+| `scripts/batch_gate.cmd`（18 步） | **ALL GREEN** |
 
 此前记录的 4 条红（2 条 `test_init_wizard`、2 条体量漂移）在并行会话落定 + 本卡
 同步体量数字后**已全部转绿**，全量 0 failed。

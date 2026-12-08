@@ -198,7 +198,7 @@ C:\Users\1\AppData\Local\Programs\Python\Python313\python.exe -m pytest tests\te
 scripts\batch_gate.cmd
 ```
 
-17 个编号步骤（全部必跑）+ 2 个附加判定（graphify 可选 / coverage 锚点）：
+18 个编号步骤（全部必跑）+ 2 个附加判定（graphify 可选 / coverage 锚点）：
 
 | 步 | 检查 | 失败含义 |
 |---|---|---|
@@ -219,8 +219,9 @@ scripts\batch_gate.cmd
 | 15 | `gene_locus_inventory.py --check` | 位点清单漂移：`AGENTS.md` / `.rules/rules.md` 与 manifest 登记不符 |
 | 16 | `check_cluster_counts.py` | 架构图簇计数与代码漂移（L3 条带 / L4 分桶）|
 | 17 | `check_doc_code_refs.py` | `docs/` 里**新增**的 `file:line` 引用漂移（文件不存在 / 行号越界 / 符号漂移）；既存漂移记在 `tests/baselines/doc_code_refs.json`，只拦新增 |
+| 18 | `scripts/export_openapi.py --check` | 提交的 `webui/frontend/openapi.json` 与实时路由漂移（契约不同步）；CI 的 `architecture-gates` 同口径 |
 
-表里的步号按 `scripts/batch_gate.cmd` 的实际执行顺序；`.cmd` 里 17 个编号步骤的 echo 分母统一为 `/17`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
+表里的步号按 `scripts/batch_gate.cmd` 的实际执行顺序；`.cmd` 里 18 个编号步骤的 echo 分母统一为 `/18`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
 
 **可选步（`--graph`）**：`graph_layer_audit.py` —— 符号级层级泄漏；不带 `--graph` 时该步 SKIP。
 

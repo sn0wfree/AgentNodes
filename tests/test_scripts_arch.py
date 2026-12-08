@@ -11,6 +11,7 @@ monkeypatch 工具模块的 ROOT/PKG_DIR 指向它，隔离且可控；同时各
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -586,3 +587,67 @@ def test_graph_audit_layer_of_boundaries(graph_mod):
     assert f("src/agentnodes/foundation/llm/config.py") == "L4"
     assert f("src/agentnodes/core/anything.py") == "CORE!"
     assert f("docs/x.md") is None
+
+# ── batch_gate 步号分母与 OpenAPI 漂移检查接线 ───────────────────────────
+#
+# 2026-12-08：OpenAPI 漂移检查只在 CI 跑，本地 batch_gate 不含它 ⇒ 本地
+# 全绿时仓里可能已存在契约漂移（实测：改一处端点 docstring 后本地门禁无
+# 提示，CI 才红）。本组用例把步数 / 分母 / 接线钉住。
+
+
+def _batch_gate_text() -> str:
+    return (SCRIPTS / "batch_gate.cmd").read_text(encoding="utf-8")
+
+
+def test_batch_gate_step_numbers_are_contiguous_with_matching_denominator():
+    """编号步骤必须 1..N 连续，且 echo 与 REM 头的分母都等于 N。
+
+    步号与分母分两处书写（REM 头 + echo 行）——改一处忘另一处就会出现
+    "[9/17]" 这种对不上的输出，这里把两者钉在一起。
+    """
+    text = _batch_gate_text()
+    echo = re.findall(r"(?m)^echo \[(\d+)/(\d+)\]", text)
+    assert echo, "batch_gate.cmd 里找不到编号步骤的 echo 行"
+    nums = [int(a) for a, _ in echo]
+    assert nums == list(range(1, len(nums) + 1)), f"步号不连续: {nums}"
+    n = len(nums)
+    assert {b for _, b in echo} == {str(n)}, "echo 分母与步骤数不一致"
+    for a, b in re.findall(r"(?m)^REM --- step (\d+)/(\d+):", text):
+        assert b == str(n), f"REM 头分母 {b} 与步骤数 {n} 不一致"
+        assert 1 <= int(a) <= n
+
+
+def test_batch_gate_wires_openapi_drift_check():
+    """OpenAPI 快照漂移检查必须接进本地门禁。
+
+    CI 跑它（tests.yml 的 architecture-gates）；本地不跑 ⇒ 改一处端点
+    docstring 就能让 webui/frontend/openapi.json 过期而本地门禁全绿。
+    """
+    text = _batch_gate_text()
+    assert "export_openapi.py --check" in text
+    assert ":step_openapi" in text
+
+
+def test_batch_gate_referenced_scripts_exist():
+    """步骤里引用的脚本必须真实存在（路径写错 = 该步静默跳过）。"""
+    root = SCRIPTS.parent
+    missing = []
+    for rel in re.findall(r'"%PROBE_PI%" (scripts[\\/][^\s"]+\.py)', _batch_gate_text()):
+        if not (root / rel.replace("\\", "/")).exists():
+            missing.append(rel)
+    assert not missing, f"batch_gate 引用了不存在的脚本: {missing}"
+
+
+def test_rules_doc_step_table_matches_batch_gate():
+    """rules.md §2.2 的步表必须与 .cmd 的实际步数一致。
+
+    分母改了、表没改 ⇒ 规则文档写的步数与真正跑的步数不符。
+    """
+    text = _batch_gate_text()
+    n = len(re.findall(r"(?m)^echo \[(\d+)/(\d+)\]", text))
+    rules = (SCRIPTS.parent / ".rules" / "rules.md").read_text(encoding="utf-8")
+    section = rules.split("### 2.2 batch_gate", 1)[1].split("### ", 1)[0]
+    rows = re.findall(r"(?m)^\| (\d+) \|", section)
+    assert [int(x) for x in rows] == list(range(1, n + 1)), (
+        f"rules.md 步表与 batch_gate 步数 {n} 不一致"
+    )
