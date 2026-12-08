@@ -4,3 +4,8 @@ recursive-include src/agentnodes/templates *.py *.md *.yaml
 recursive-include src/agentnodes/templates/.prompts *.md
 recursive-include src/agentnodes/templates/.skills *.md
 recursive-include src/agentnodes/kernel/evolution *.json
+recursive-include src/agentnodes/apps/swarm_presets *.yaml
+recursive-include src/agentnodes/foundation/llm/data *.json *.toml
+include src/agentnodes/evals/golden_tasks.jsonl
+include src/agentnodes/evals/golden_tasks_heldin.jsonl
+include src/agentnodes/evals/golden_sets_manifest.json

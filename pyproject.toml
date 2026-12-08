@@ -86,9 +86,25 @@ agentnodes = "agentnodes.interfaces.cli.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-# 运行期数据必须随包分发：清单（位点坐标系）放在包内、与消费方同目录，
-# 装包后仍可被读取（缺了它 RuleObserver 在 site-packages 布局下静默失效）。
-agentnodes = ["templates/**/*", "templates/.prompts/**/*", "kernel/evolution/*.json"]
+# 运行期数据必须随包分发：这些资产被**包内相对路径**读取（Path(__file__).parent 系），
+# 源码树与装包布局下路径同义——缺的不是路径，是文件本身没进包（装包后功能失效）。
+#   · kernel/evolution/*.json          位点清单（RuleObserver 的坐标底座）
+#   · apps/swarm_presets/*.yaml        swarm 编排拓扑（PRESETS_DIR 相对读取）
+#   · evals/*.jsonl + golden_sets_manifest.json  held-in 评测集与拆分清单
+#   · foundation/llm/data/**            模型目录索引 + 策展 TOML（model_catalog 相对读取）
+# 评测三件套用**逐个列举**而非通配：通配会把将来任何落进 evals/ 的 held-out 明文
+# 一并扫进包（held-out 按拆分契约必须留在仓外）。
+agentnodes = [
+    "templates/**/*",
+    "templates/.prompts/**/*",
+    "kernel/evolution/*.json",
+    "apps/swarm_presets/*.yaml",
+    "evals/golden_tasks.jsonl",
+    "evals/golden_tasks_heldin.jsonl",
+    "evals/golden_sets_manifest.json",
+    "foundation/llm/data/*.json",
+    "foundation/llm/data/providers/**/*.toml",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
