@@ -17,13 +17,14 @@ from __future__ import annotations
 
 from typing import Optional
 
+from agentnodes import __version__
 from agentnodes.interfaces.cli.tui.app import ResearchApp
 
 
 def run_tui(
     *,
     model: str = "unknown",
-    version: str = "0.4.2",
+    version: str = __version__,
     session_db_path: Optional[str] = None,
 ) -> int:
     """Mount the TUI and run it.

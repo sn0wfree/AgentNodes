@@ -26,6 +26,7 @@ from typing import Any, Optional
 from textual.app import App
 from textual.containers import Horizontal
 
+from agentnodes import __version__
 from agentnodes.interfaces.cli.interactive.main import InteractiveContext
 from agentnodes.interfaces.cli.tui.keybindings import TUI_BINDINGS
 from agentnodes.interfaces.cli.tui.messages import (
@@ -65,7 +66,7 @@ class ResearchApp(App):
         self,
         *,
         model: str = "unknown",
-        version: str = "0.4.2",
+        version: str = __version__,
         session_db_path: Optional[str] = None,
         skip_resume: bool = False,
         llm_client: Optional[Any] = None,

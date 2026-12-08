@@ -15,6 +15,7 @@ from typing import Optional
 from rich.console import RenderableType
 from textual.widgets import Static
 
+from agentnodes import __version__
 from agentnodes.interfaces.cli.ui.banner import render_banner
 
 # Re-export so we have a single import path into the legacy renderer.
@@ -35,7 +36,7 @@ class Banner(Static):
     }
     """
 
-    def __init__(self, *, model: str = "unknown", version: str = "0.4.2", mode: str = "tui", **kwargs: object) -> None:
+    def __init__(self, *, model: str = "unknown", version: str = __version__, mode: str = "tui", **kwargs: object) -> None:
         super().__init__(**kwargs)
         self._model = model
         self._version = version

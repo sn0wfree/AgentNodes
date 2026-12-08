@@ -16,6 +16,7 @@ from pathlib import Path
 import yaml
 
 # Core commands: imports this side-effect to register them in the dispatcher.
+from agentnodes import __version__
 from agentnodes.interfaces.cli.commands import core_commands  # noqa: F401  (registration side effect)
 from agentnodes.interfaces.cli.commands import llm as _llm_cmd  # noqa: F401  (registration side effect)
 
@@ -351,6 +352,15 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         help="列出所有 LLM profile 后退出 (调试用)",
     )
 
+    # --version: 打印版本号后退出。版本号取自 agentnodes.__version__（单一来源）；
+    # 不用 argparse 内建的 action="version"——它抛 SystemExit 而非返回 int，
+    # 会破坏 main() 的返回码契约。
+    parser.add_argument(
+        "--version",
+        action="store_true",
+        help="显示版本号后退出",
+    )
+
     subparsers = parser.add_subparsers(dest="command", help="命令")
 
     # init/status/reproduce/run/evaluate/preflight/validate/list/import/
@@ -554,6 +564,11 @@ def main() -> int:
     # --llm-list-profiles: print and exit early
     if getattr(args, "llm_list_profiles", False):
         return _cmd_llm_list_profiles()
+
+    # --version: print version and exit early（版本号单一来源 = agentnodes.__version__）
+    if getattr(args, "version", False):
+        print(f"agentnodes {__version__}")
+        return 0
 
     # ── Dispatch to registered handler if present (Phase 2.2) ───
     # Migrated commands (init / status / reproduce / run / evaluate /
