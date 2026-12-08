@@ -297,6 +297,32 @@ def _from_user_config(
     )
 
 
+def user_config_targets(user_config: Any, provider: str, model: str) -> bool:
+    """``user_config`` 里的能力声明是否针对 ``(provider, model)``。
+
+    **用户声明只对它声明时针对的那个模型生效**（与
+    ``docs/design/model-info-refresh-user-config-scope-20261208.md`` 同一判据）。
+
+    判据 = 目录键相同：``models_dev_id(user_config.provider) /
+    user_config.model`` == ``models_dev_id(provider) / model``——``user_config``
+    的 provider/model 是**声明侧**的那一对，不是刷新目标。
+
+    - 同一对 ⇒ 声明适用（用户声明照旧生效）；
+    - 不同对 ⇒ 不适用（声明是给别的模型写的，套上去等于写错模型）；
+    - 拿不到声明侧 ⇒ 不适用（无从判断就不套）。
+    """
+    if user_config is None:
+        return False
+    declared_provider = str(getattr(user_config, "provider", "") or "")
+    declared_model = str(getattr(user_config, "model", "") or "")
+    if not declared_provider or not declared_model:
+        return False
+    return (
+        f"{models_dev_id(declared_provider)}/{declared_model}"
+        == f"{models_dev_id(provider)}/{model}"
+    )
+
+
 def _merge_user_on_fetched(
     user_config: Any,
     fetched: ModelInfo,
@@ -532,8 +558,10 @@ class ModelCatalog:
                     source="fetched",
                     fetched_at=_now_iso(),
                 )
-                # Merge user_config overrides on top of fetched
-                if user_config is not None and getattr(
+                # Merge user_config overrides on top of fetched —— **只对声明侧
+                # 那个模型生效**。刷的是别的模型时套用，等于把 A 的窗口写成 B
+                # 的，还会随下面的落盘长期留在磁盘缓存里。
+                if user_config_targets(user_config, provider, model) and getattr(
                     user_config, "model_context_tokens", None
                 ) is not None:
                     final = _merge_user_on_fetched(
@@ -751,6 +779,7 @@ __all__ = [
     "ModelCatalog",
     "MODELS_DEV_ID",
     "models_dev_id",
+    "user_config_targets",
     "get_model_info",
     "refresh_model_info",
     "get_default_catalog",

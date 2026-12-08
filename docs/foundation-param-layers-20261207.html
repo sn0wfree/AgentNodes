@@ -168,20 +168,17 @@ footer b{color:var(--body);font-weight:600}
         <text x="16" y="52" class="ft3">作用域 ↓</text>
         <text x="16" y="72" class="ft3">时机 →</text>
 
-        <!-- ROW 1: gene 层 / 外部供给 -->
+        <!-- ROW 1: gene 层（RSI 唯一提案面） -->
         <rect x="92" y="26" width="836" height="168" rx="12" class="band-g"/>
         <rect x="106" y="40" width="112" height="22" rx="5" class="badge"/>
         <text x="162" y="56" text-anchor="middle" class="badge-t">L3 + L4</text>
         <text x="232" y="57" class="ft">gene 层（基因域）</text>
         <text x="916" y="57" text-anchor="end" class="ft3">可变 · 版本链</text>
 
-        <text x="118" y="86" class="ft2">外部模型能力事实（外部供给 · 只读不可提案 · 不属任何域）</text>
-        <text x="132" y="105" class="ft3">model_context_tokens · model_max_output_tokens · model_supports_vision · model_supports_reasoning</text>
-        <text x="132" y="122" class="ft3">声明在 foundation/llm/config.py（LLMConfig）· 消费在 kernel · 来源 models.dev / TOML / 磁盘缓存 · 缺失可运行</text>
+        <text x="118" y="86" class="ft2">gene 层内容（RSI 唯一提案面）</text>
+        <text x="132" y="105" class="ft3">prompt · skill · tool_set · compaction（graph_shape 已移出可提案面）　｜　30 locus + 2 结构块</text>
+        <text x="132" y="122" class="ft3">正文资产 23 份 .prompts md + 26 份 .skills md（与代码分层正交）· 装配口 harness_resolver.resolve_harness</text>
 
-        <text x="118" y="149" class="ft2">gene 层内容（RSI 唯一提案面）</text>
-        <text x="132" y="168" class="ft3">prompt · skill · tool_set · compaction · graph_shape　｜　30 locus + 2 结构块</text>
-        <text x="132" y="185" class="ft3">正文资产 23 份 .prompts md + 26 份 .skills md（与代码分层正交）· 装配口 harness_resolver.resolve_harness</text>
 
         <!-- ROW 2: Agent 运行侧 -->
         <rect x="92" y="228" width="836" height="150" rx="12" class="band-m"/>
@@ -190,11 +187,11 @@ footer b{color:var(--body);font-weight:600}
         <text x="232" y="259" class="ft">Agent 运行侧</text>
         <text x="916" y="259" text-anchor="end" class="ft3">装配级 / 请求级</text>
 
-        <text x="118" y="288" class="ft2">58 项</text>
-        <text x="132" y="307" class="ft3">32 环境变量 + 3 LLMConfig 字段 + 23 CompactConfig 字段</text>
+        <text x="118" y="288" class="ft2">62 项</text>
+        <text x="132" y="307" class="ft3">32 环境变量 + 3 LLMConfig 字段 + 23 CompactConfig 字段 + 4 模型能力字段</text>
         <text x="132" y="326" class="ft3">消费：kernel/agent/compact/core.py · kernel/session/state/cache.py · kernel/agent/loop/core.py</text>
         <text x="132" y="345" class="ft3">apps/chat/policy.py · kernel/agent/prompt/governance.py · kernel/permission/rules_io.py</text>
-        <text x="118" y="366" class="ft3">装配期被 3b 覆盖：dataclasses.replace（双写入口，见接缝 ①）</text>
+        <text x="118" y="366" class="ft3">4 模型能力字段随 per-turn 换模型重解析（model_hub.resolve → LLMConfig.load）</text>
 
         <!-- ROW 3: 宿主/平台侧 -->
         <rect x="92" y="430" width="836" height="150" rx="12" class="band-a"/>
@@ -230,12 +227,12 @@ footer b{color:var(--body);font-weight:600}
         <line x1="606" y1="598" x2="636" y2="598" class="arrow-risk"/>
         <text x="644" y="602" class="ft3">外部事实供给（只读）</text>
       </svg>
-      <p class="figcap">图 1 · 三层参数体系。注意第 1 层与第 2 层<b>同在 kernel（L3）</b>，不是跨层；第 1 层消费第 2 层的方式是<b>装配期解析</b>（函数内 lazy import），不是模块级 import。外部模型能力事实 4 项<b>不属任何域</b>，单列为外部供给。</p>
+      <p class="figcap">图 1 · 三层参数体系。注意第 1 层与第 2 层<b>同在 kernel（L3）</b>，不是跨层；第 1 层消费第 2 层的方式是<b>装配期解析</b>（函数内 lazy import），不是模块级 import。模型能力 4 项（上下文窗口 / 输出上限 / vision / reasoning）已归<b>Agent 运行侧</b>——本仓可写、请求级、直接决定 agent 行为。</p>
     </div>
 
     <div class="verdict">
       <p><b>一句话：</b>参数配置层只有<b>两个</b>（宿主/平台侧 + Agent 运行侧）；第三个 <b>gene 层（基因域）</b>不是参数层，而是<b>内容层</b>——它决定 agent 与系统提示词，是 RSI 唯一可提案、可版本化、可回滚的那一层。</p>
-      <p><b>裁决 1（已定）：</b>第三层正式名 <b>gene 层</b>，「模型事实层」这个名字<b>作废</b>——它同时覆盖"外部只读事实"与"gene 可提案内容"，一个词背两个意思，会让 RSI 试图去"修改"一个外部目录的事实，那是提案语义错误。外部的 4 个模型能力字段因此<b>移出层表</b>，改称「外部模型能力事实（外部供给）」，权威在外部目录、不可提案、缺失可运行。</p>
+      <p><b>裁决 1（已定）：</b>第三层正式名 <b>gene 层</b>，「模型事实层」这个名字<b>作废</b>——它同时覆盖"外部只读事实"与"gene 可提案内容"，一个词背两个意思，会让 RSI 试图去"修改"一个外部目录的事实，那是提案语义错误。2026-12-08 补充：模型能力 4 项<b>最终归 Agent 运行侧</b>（本仓可写、请求级、直接决定压缩阈值 / 输出上限 / 图片准入），只是<b>不可提案</b>——它们与模型能力特性深度绑定、确定后不易变，与 gene 层那种<b>自然语言</b>影响模型输出不是一回事。</p>
     </div>
   </section>
 
@@ -253,7 +250,7 @@ footer b{color:var(--body);font-weight:600}
       <div class="miss">—<span class="note">无。平台配置不参与运行期可变</span></div>
 
       <div class="ml">Agent 运行侧</div>
-      <div class="hit"><b>58 项</b><span class="note">缓存、压缩、权限、隔离、引擎、迭代上限、治理注入</span></div>
+      <div class="hit"><b>62 项</b><span class="note">缓存、压缩、权限、隔离、引擎、迭代上限、治理注入 + 4 模型能力字段</span></div>
       <div class="miss">仅覆盖值<span class="note">基线在运行侧，覆盖值来自 gene 层 → 交界面</span></div>
 
       <div class="ml">gene 层（基因域）</div>
@@ -261,7 +258,7 @@ footer b{color:var(--body);font-weight:600}
       <div class="hit"><b>gene 层内容</b><span class="note">5 Tier 1 组件 + 30 locus + 正文资产。RSI 唯一提案面</span></div>
     </div>
 
-    <p class="sub" style="margin-top:12px">这一格正是本次讨论要定的核心：<b>右下格子（gene 层内容）就是 gene 层的落点</b>，也是 RSI 唯一被授权的提案面。左下格子原本塞着"外部只读事实"，裁决后它<b>移出层表</b>——外部模型能力事实 4 项单列为外部供给，不参与三层划分。三词消歧：<b>gene 层</b>＝第三层整体 · <b>locus</b>＝层内可寻址单元（30 + 2）· <b>genome</b>＝某版本上的 gene 集合（版本快照）。</p>
+    <p class="sub" style="margin-top:12px">这一格正是本次讨论要定的核心：<b>右下格子（gene 层内容）就是 gene 层的落点</b>，也是 RSI 唯一被授权的提案面。左下格子原本塞着"模型能力事实"，2026-12-08 裁决后它<b>归入 Agent 运行侧</b>（第二层）——本仓可写、请求级、直接决定 agent 行为，但不可提案。三词消歧：<b>gene 层</b>＝第三层整体 · <b>locus</b>＝层内可寻址单元（30 + 2）· <b>genome</b>＝某版本上的 gene 集合（版本快照）。</p>
   </section>
 
   <section>
@@ -298,7 +295,7 @@ footer b{color:var(--body);font-weight:600}
   </section>
 
   <section>
-    <h2>四、Agent 运行侧（58 项 · kernel L3）</h2>
+    <h2>四、Agent 运行侧（62 项 · kernel L3）</h2>
     <p class="sub">决定「这一次 agent 怎么跑」：缓存策略、压缩阈值、权限模式、隔离开关、引擎选择、迭代上限、治理注入。粒度是<b>装配级</b>（每次 AgentLoop 装配时求值）+ <b>请求级</b>覆盖（per-turn），但语义上属 agent 行为域。</p>
 
     <div class="grid2">
@@ -334,15 +331,16 @@ footer b{color:var(--body);font-weight:600}
 
     <div class="grid2">
       <div class="card">
-        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>外部模型能力事实（外部供给 · 只读）</h4>
+        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>模型能力字段（Agent 运行侧 · 不可提案）</h4>
         <p><b>4 个字段：</b><code>model_context_tokens</code>、<code>model_max_output_tokens</code>、<code>model_supports_vision</code>、<code>model_supports_reasoning</code>。</p>
+        <p><b>2026-12-08 归属修正：归 <b>Agent 运行侧</b>（原「外部供给 · 不属任何域」）。</b>理由 —— 它们<b>本仓可写</b>（<code>llm/config.py:188-191</code> 明写是 override，从 llm.json 读），<b>请求级</b>（per-turn 换模型走 <code>model_hub.resolve</code> 重新解析），且<b>直接决定 agent 行为</b>（压缩阈值 / 输出上限 / 图片准入）。</p>
         <p><b>来源：</b><code>foundation/llm/model_catalog.py</code> — 用户配置 → 内存缓存 → 内置 TOML → 磁盘缓存，四级回退。</p>
         <p><b>缺失可运行</b>（已实测）：压缩阈值回落 <code>fallback_threshold_tokens=8000</code>；输出预算回落 <code>compaction_buffer_tokens=20000</code>；vision / reasoning 回落 <code>False</code>。</p>
-        <p style="color:var(--risk)"><b>不可提案</b>——它们描述的是外部目录的事实，不是我们的行为倾向。</p>
+        <p style="color:var(--risk)"><b>仍不可提案</b>——但理由变了：不是「外部事实」，而是<b>与模型能力特性深度绑定</b>（换模型即换值，确定后不易变），与 gene 层那种<b>自然语言</b>影响模型输出不是一回事。</p>
       </div>
       <div class="card">
         <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l1.913 5.813a2 2 0 0 1 1.275 1.275L12 21l5.813-1.912a2 2 0 0 1 1.275-1.275L21 12l-1.913-5.813a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>gene 层内容（提案面）</h4>
-        <p><b>5 个 Tier 1 组件：</b><code>prompt</code> · <code>skill</code> · <code>tool_set</code> · <code>compaction</code> · <code>graph_shape</code>（<code>genome_proposals.py:43</code>）。</p>
+        <p><b>4 个 Tier 1 可提案组件：</b><code>prompt</code> · <code>skill</code> · <code>tool_set</code> · <code>compaction</code>（<code>genome_proposals.py</code> 的 <code>TIER1_COMPONENTS</code>）—— <code>graph_shape</code> 已于 2026-12-07 <b>移出可提案面</b>（全仓无代码读 <code>tier1["graph_shape"]</code> ⇒ 提案它 = 白改）。</p>
         <p><b>定义源：</b>AGENTS.md 10 原则 + rules.md 20 规则 = <b>30 locus</b> + 2 结构块，带 <code>content_sha256</code>。</p>
         <p><b>正文资产：</b>23 份 <code>.prompts</code> md（17 份 role prompt + <code>_common/principles.md</code> + 5 份 rules）+ 26 份 <code>.skills</code> md —— 裁决 4（复核后更正）：<b>与代码分层正交，不占层编号</b>（层表不登记 `agentnodes.templates`）。</p>
         <p><b>装配口：</b><code>harness_resolver.resolve_harness</code> —— 实测生产侧 <b>6 处各自解析</b>：<code>prompt/builder.py:489</code>、<code>:511</code>、<code>tools/core.py:937</code>、<code>session_controller.py:844</code>、<code>expression.py:80</code>、<code>run_evals_llm.py:145</code>；而自称"唯一入口"的 <code>assemble()</code> <b>只被测试调用</b>（契约第 1 条要成立须先收敛这 6 处）。</p>
@@ -355,7 +353,7 @@ footer b{color:var(--body);font-weight:600}
       <thead><tr><th>层</th><th>组件</th><th>提案权</th><th>验证</th><th>回滚</th></tr></thead>
       <tbody>
         <tr><td><span class="tag">Tier 0</span></td><td class="n">budget · stop_policy · state_machine · methodology</td><td>构造期硬拒</td><td>—</td><td>—</td></tr>
-        <tr><td><span class="tag g">Tier 1</span></td><td class="n">prompt · skill · tool_set · compaction · graph_shape</td><td>可提案</td><td>双集双门（held-in / held-out ±20%）</td><td>版本链 + <code>activate(proposal_id)</code></td></tr>
+        <tr><td><span class="tag g">Tier 1</span></td><td class="n">prompt · skill · tool_set · compaction</td><td>可提案</td><td>双集双门（held-in / held-out ±20%）</td><td>版本链 + <code>activate(proposal_id)</code></td></tr>
       </tbody>
     </table>
     </div>
@@ -376,10 +374,10 @@ footer b{color:var(--body);font-weight:600}
   </section>
 
   <section>
-    <h2>六、70 项环境变量全景</h2>
+    <h2>六、71 项环境变量全景</h2>
     <p class="sub">按 domain 分组，标注归属层与主要消费点。<b>domain 只是展示分组，不等于归属</b>——归属由消费点决定。</p>
     <details>
-      <summary>展开完整清单（70 项）</summary>
+      <summary>展开完整清单（71 项）</summary>
       <div class="scroll" style="margin-top:12px">
       <table class="tbl">
         <thead><tr><th>环境变量</th><th>domain</th><th>层</th><th>主要消费点</th></tr></thead>
@@ -467,7 +465,7 @@ footer b{color:var(--body);font-weight:600}
     <table class="tbl">
     <thead><tr><th style="width:36px">#</th><th style="width:128px">议题</th><th>裁决</th><th style="width:236px">落地形态</th></tr></thead>
     <tbody>
-      <tr><td class="n">1</td><td><b>第三层命名</b></td><td><b>gene 层（基因域）</b>；「模型事实层」这个名字作废</td><td class="dim">外部模型能力事实 4 项移出层表，单列为外部供给；三词消歧：gene 层（第三层整体）/ locus（层内可寻址单元 30+2）/ genome（某版本上的 gene 集合）</td></tr>
+      <tr><td class="n">1</td><td><b>第三层命名</b></td><td><b>gene 层（基因域）</b>；「模型事实层」这个名字作废</td><td class="dim">模型能力 4 项归 <b>Agent 运行侧</b>（不可提案，但本仓可写、请求级）；三词消歧：gene 层（第三层整体）/ locus（层内可寻址单元 30+2）/ genome（某版本上的 gene 集合）</td></tr>
       <tr><td class="n">2</td><td><b>导入契约</b></td><td>装配期解析一次 · 失败降级为空配置 · 函数内 lazy import</td><td class="dim">契约 G-1 <b>六条款</b>（见接缝 ②）：第 6 款「生效边界 = 装配边界」于 2026-12-08 随 3c 补入</td></tr>
       <tr><td class="n">3</td><td><b>CompactConfig 双写入口</b></td><td><b>✅ 2026-12-08 已拍板：分轴</b>——<b>行为轴 4 项</b>（<code>tail_turns</code> / <code>preserve_recent_tokens</code> / <code>quality_decay</code> / <code>summary_template</code>）归 <b>gene 侧唯一真值源</b>；<b>资源 / 预算 / 测量 / 护栏轴 19 项</b>仍归<b>宿主侧</b>（llm.json 直供）；<b>紧急开关</b>（<code>keep_all</code>）留宿主侧</td><td class="dim">行为轴走<b>显式一次性迁移</b>进基因域初始版本，迁移后旧键在 llm.json <b>退役</b>（读到即告警、不参与判定）；不一致<b>显式告警</b>，不得静默失效；详见接缝 ① 与设计文档 <code>compact-config-truth-source-20261208.md</code></td></tr>
       <tr><td class="n">4</td><td><b>正文资产归属</b></td><td><b>与代码分层正交，不占层编号</b>（复核后更正）</td><td class="dim"><code>layer_matrix.py</code> —— <code>"agentnodes.templates"</code> <b>移出层归属表</b>；物理目录与读取点不动</td></tr>
@@ -603,8 +601,8 @@ footer b{color:var(--body);font-weight:600}
   </section>
 
   <footer>
-    <p><b>数据来源：</b>ENV_TABLE 70 项（AST 扫描消费点）、LLMConfig 27 字段、CompactConfig 23 字段、PlatformConfig <b>2 个顶层字段</b>（<code>gateway</code> + <code>mailbox</code>，展开为 <b>9 个叶子字段</b>：gateway 4 + mailbox 5）、locus 清单 30+2、<code>templates/</code> 49 md + 2 json（0 个 .py）。2026-12-07 裁决 4/5 + 3a + 归属四条落地，2026-12-08 两张卡 + 3b 拍板 + H2/H3 落地后的层体量实测：L1 121 文件 / 23075 行 · L2 51 文件 / 11970 行 · L3 240 文件 / 58437 行 · L4 67 文件 / 12894 行 · 合计 479 / 106376。</p>
-    <p><b>配套文档：</b>施工规格见 <a href="design/foundation-param-layers-20261207.md"><code>design/foundation-param-layers-20261207.md</code></a>——含 C1–C6 连带项、验证命令与遗留清单。<b>3b 真值源拍板与 M1–M3 迁移规格</b>见 <a href="design/compact-config-truth-source-20261208.md"><code>design/compact-config-truth-source-20261208.md</code></a>（含两方案对比、分轴推荐、迁移三步与验收）。</p>
+    <p><b>数据来源：</b>ENV_TABLE 71 项（AST 扫描消费点）、LLMConfig 27 字段、CompactConfig 23 字段、PlatformConfig <b>2 个顶层字段</b>（<code>gateway</code> + <code>mailbox</code>，展开为 <b>9 个叶子字段</b>：gateway 4 + mailbox 5）、locus 清单 30+2、<code>templates/</code> 49 md + 2 json（0 个 .py）。2026-12-07 裁决 4/5 + 3a + 归属四条落地，2026-12-08 两张卡 + 3b 拍板 + H2/H3 落地后的层体量实测：L1 121 文件 / 23084 行 · L2 51 文件 / 11970 行 · L3 240 文件 / 58437 行 · L4 67 文件 / 12989 行 · 合计 479 / 106480。</p>
+    <p><b>配套文档：</b>施工规格见 <a href="design/foundation-param-layers-20261207.md"><code>design/foundation-param-layers-20261207.md</code></a>——含 C1–C6 连带项、验证命令与遗留清单。<b>3b 真值源拍板与 M1–M3 迁移规格</b>见 <a href="design/compact-config-truth-source-20261208.md"><code>design/compact-config-truth-source-20261208.md</code></a>（含两方案对比、分轴推荐、迁移三步与验收）。<b>讨论纪要与 10 条裁决台账</b>见 <a href="design/foundation-param-discussion-log-20261208.md"><code>design/foundation-param-discussion-log-20261208.md</code></a>。<b>配置域 class 化规格</b>见 <a href="design/config-domain-classification-20261208.md"><code>design/config-domain-classification-20261208.md</code></a>。<b>per-turn 换模型时模型能力四字段的重解析</b>见 <a href="design/per-turn-model-capability-resolve-20261208.md"><code>design/per-turn-model-capability-resolve-20261208.md</code></a>。</p>
     <p><b>口径声明：</b>「层归属」按<b>实际消费点</b>判定，不按 ENV_TABLE 的 <code>domain</code> 标签（两者有出入，详见上文对照）。「19 / 20 / 24 / 3」这类字段计数以 <code>dataclasses.fields()</code> 为准。</p>
   </footer>
 

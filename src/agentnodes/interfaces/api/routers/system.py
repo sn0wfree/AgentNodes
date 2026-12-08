@@ -324,21 +324,30 @@ async def refresh_model_info(body: ModelInfoRefreshRequest):
 
     Body is optional; if omitted, refreshes the currently configured
     provider/model. User-config overrides (model_context_tokens etc.)
-    are applied on top of fetched values so the user's declared
-    context window always wins.
+    are applied on top of fetched values **for the model they were
+    declared for** — refreshing a different model does not inherit the
+    current config's overrides.
     """
     from agentnodes.foundation.llm.config import LLMConfig
-    from agentnodes.foundation.llm.model_catalog import refresh_model_info
+    from agentnodes.foundation.llm.model_catalog import (
+        refresh_model_info,
+        user_config_targets,
+    )
 
     # Resolve provider/model — explicit body wins, else current LLMConfig
     provider = body.provider
     model = body.model
     user_config: LLMConfig | None = None
     try:
-        user_config = LLMConfig.load()
+        declared = LLMConfig.load()
         if not provider or not model:
-            provider = provider or user_config.provider
-            model = model or user_config.model
+            provider = provider or declared.provider
+            model = model or declared.model
+        # 用户声明的能力覆盖只对它声明时针对的那个 (provider, model) 生效。
+        # body 刷的是别的模型 ⇒ 不把当前配置的声明套上去（否则会被写进模型
+        # 目录的磁盘缓存，长期留在别的模型条目上）。
+        if user_config_targets(declared, provider, model):
+            user_config = declared
     except (OSError, ValueError, KeyError):
         pass
 

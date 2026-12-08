@@ -19,6 +19,8 @@
 | 看三层参数体系的**讨论纪要与裁决台账**（10 条裁决 + 待办清单） | [`design/foundation-param-discussion-log-20261208.md`](design/foundation-param-discussion-log-20261208.md) |
 | 看 CompactConfig **真值源归属与 M1–M3 迁移**（分轴方案 + 两方案对比） | [`design/compact-config-truth-source-20261208.md`](design/compact-config-truth-source-20261208.md) |
 | 看配置域 **class 化**（值对象 + 组合式 ConfigHub） | [`design/config-domain-classification-20261208.md`](design/config-domain-classification-20261208.md) |
+| 看 **per-turn 换模型**时模型能力四字段怎么重解析（请求级归属的落地） | [`design/per-turn-model-capability-resolve-20261208.md`](design/per-turn-model-capability-resolve-20261208.md) |
+| 看**模型元数据刷新**时用户的能力声明怎么只对它声明的那个模型生效 | [`design/model-info-refresh-user-config-scope-20261208.md`](design/model-info-refresh-user-config-scope-20261208.md) |
 | **理解框架理念与当前状态** | [`框架与理念 · v1.2.html`](框架与理念 · v1.2.html)（可读版）· [`design/framework-and-principles-v1.2.md`](design/framework-and-principles-v1.2.md)（md 底稿）|
 | 理解四层引擎为什么这样分 | [`design/layered-skeleton-design-20261103.md`](design/layered-skeleton-design-20261103.md) |
 | 知道现在拆到哪一步、接下来删什么 | [`design/subtraction-roadmap-v2-20261105.md`](design/subtraction-roadmap-v2-20261105.md) |

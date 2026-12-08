@@ -141,6 +141,56 @@ def _mock_fetch(monkeypatch, toml_text: str = _CANNED_GPT4O_MINI_TOML) -> None:
     monkeypatch.setattr(ModelCatalog, "_fetch_toml", fake_fetch)
 
 
+#: 另一个模型的罐头 TOML——窗口值刻意与 gpt-4o-mini 不同（111111 vs 128000），
+#: 一眼能看出「拿到的是不是被刷新模型自己的值」。
+_OTHER_MODEL_TOML = """\
+[limit]
+context = 111111
+output = 22222
+
+[modalities]
+input = ["text"]
+
+tool_call = true
+description = "canned other-model for tests"
+"""
+
+def test_refresh_async_ignores_user_config_declared_for_another_model(tmp_path, monkeypatch):
+    """声明属于别的模型 ⇒ 目录层也不合并、不落盘（兜底防线）。
+
+    2026-12-08 缺陷：``_merge_user_on_fetched`` 把 user_config 的窗口套到被
+    刷新的模型上，并随落盘长期留在模型目录的磁盘缓存里。调用方（API 层）
+    已拦一道，这里是目录层自己的兜底——换个调用方也不会错配。
+    """
+    from agentnodes.foundation.llm.config import LLMConfig
+
+    _mock_fetch(monkeypatch, toml_text=_OTHER_MODEL_TOML)
+    cfg = LLMConfig(
+        provider="openai",
+        model="model-a",
+        model_context_tokens=2_500_000,
+    )
+
+    async def run():
+        catalog = ModelCatalog()
+        return await catalog.refresh_async(
+            "openai", "other-model", user_config=cfg
+        )
+
+    info = asyncio.run(run())
+
+    # 被刷新模型的目录值，不是 model-a 的声明值
+    assert info.context_tokens == 111_111
+    assert info.max_output_tokens == 22_222
+    assert info.source == "fetched"
+
+    # 落盘条目同样不含错配的声明值
+    cache_path = Path(os.environ["HOME"]) / _cache_dir_name() / "model_catalog.json"
+    payload = json.loads(cache_path.read_text())
+    assert payload["openai/other-model"]["context_tokens"] == 111_111
+
+
+
 def test_disk_cache_written_after_refresh(tmp_path, monkeypatch):
     """refresh_async writes ~/.agentnodes/model_catalog.json on success."""
     _mock_fetch(monkeypatch)

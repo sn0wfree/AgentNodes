@@ -14,8 +14,8 @@
 | # | 议题 | 裁决 |
 |---|------|------|
 | 1 | 第三层命名 | **gene 层（基因域）**；「模型事实层」这个名字作废 |
-| 2 | 导入契约 | **装配期解析一次 · 失败降级为空配置 · 函数内 lazy import**（§3 五条款） |
-| 3 | CompactConfig 双写入口 | 收敛为**单一真值源 = 基因组版本链**；llm.json 的 `compact` 段降级为装配期 seed |
+| 2 | 导入契约 | **装配期解析一次 · 失败降级为空配置 · 函数内 lazy import**（§3 六条款，第 6 款「生效边界 = 装配边界」2026-12-08 补入） |
+| 3 | CompactConfig 双写入口 | ✅ 2026-12-08 拍板**分轴**：行为轴 4 项归基因域（走**显式一次性迁移**，旧键迁移后退役）；资源 / 预算 / 测量 / 护栏轴 19 项 + 紧急开关留宿主侧 |
 | 4 | 正文资产归属 | **与代码分层正交，不占层编号**（`agentnodes.templates` 从层表移出） |
 | 5 | 平台侧下沉 | `config_hub.py` + `PlatformConfig` 从 kernel 移到 **foundation/config** |
 | 6 | gene 层热更新 | **装配边界 = 生效边界**（版本链升版后下一个装配点自动生效，见 §11）|
@@ -23,11 +23,11 @@
 一句话的层级语义：
 
 - **宿主/平台域**：**进程级**固定、进程内不变、不可提案（39 env + 20 LLMConfig 调用级字段 + 9 PlatformConfig = **68 项**）
-- **Agent 运行域**：决定"这次 agent 怎么跑"（32 env + 3 LLMConfig 字段 = **58 项**，含 23 CompactConfig 字段）；
+- **Agent 运行域**：决定"这次 agent 怎么跑"（32 env + 3 LLMConfig 字段 + **4 模型能力字段** + 23 CompactConfig 字段 = **62 项**）；
   粒度是**装配级**（每次 AgentLoop 装配时求值）+ **请求级**（per-turn 覆盖），**不是**启动期固定 —— 见 §11.1
 - **基因域**：**运行期可变 · 可版本化 · 可回滚 · 唯一可提案**（30 locus + 2 结构块 + 23 + 26 正文资产 + 版本链 + 提案门 + 装配口）
 
-外部供给（不属于任何域）：模型能力事实 4 字段。
+（模型能力 4 字段已归 Agent 运行域 —— 2026-12-08 修正，见 §1.3。）
 
 ---
 
@@ -45,19 +45,40 @@
 
 ### 1.2 为什么不用别的名字
 
-- **「模型事实层」（作废）**：它同时覆盖"外部模型能力事实（只读、不可提案）"与"gene 内容（提案面）"，一个名字背两个意思 → RSI 会试图去改一个外部目录的事实，那是提案语义错误。
+- **「模型事实层」（作废）**：它同时覆盖"模型能力事实（不可提案）"与"gene 内容（提案面）"，一个名字背两个意思。**2026-12-08 补充**：模型能力 4 字段最终归 **Agent 运行域**（本仓可写、请求级、直接决定 agent 行为），只是不可提案 —— 但「不可提案」与「属 gene 层」是两件事，前者不能推出后者。
 - **「genome 层」**：仓内 `genome` 已专指"某版本上的 gene 集合"（`GenomeVersion.tier1_active`）。用它当层名，会把"层"与"快照"混成一个词 —— 正是我们刚否决"模型事实层"的同一个毛病。
 - **「内容层 / 资产层」**：丢掉了"可版本化、可回滚"这层语义；且"资产层"在仓内已被 `templates/` 占用。
 
 ### 1.3 「模型能力事实」的归属修正
 
-4 个字段（`model_context_tokens` / `model_max_output_tokens` / `model_supports_vision` / `model_supports_reasoning`）：
+4 个字段（`model_context_tokens` / `model_max_output_tokens` / `model_supports_vision` / `model_supports_reasoning`）
 
-- 权威在**外部目录**（models.dev / 内置 TOML / 磁盘缓存四级回退），不是本仓资产 → **移出层表**，改称「外部模型能力事实（外部供给）」。
-- 不可提案（描述的是外部事实，不是我们的行为倾向）。
-- 缺失可运行（实测回落：阈值 `fallback_threshold_tokens=8000`、输出预算 `compaction_buffer_tokens=20000`、vision / reasoning = `False`）。
+**2026-12-08 归属修正：归 Agent 运行域**（原判「外部供给 · 不属任何域」）。
 
-即：**三层 = 68 + 58 + 基因域；外部事实 4 项单列**。合计仍是 130 项参数声明。
+
+- **本仓可写**：`llm/config.py:187-190` 明写这四项是 *override*（`When set, these values
+  override whatever the ModelCatalog would otherwise derive`），且 `:476-481` 从 llm.json 读它们
+  ⇒ 不是「外部只读事实」，是本仓资产。
+- **请求级**：per-turn 换模型走 `model_hub.resolve()` → `LLMConfig.load()` 重新解析
+  （`kernel/gateway/session_controller.py:807-827`）；`vision.py:39` 的
+  `model_supports_images` 也是用**当前** provider/model 查目录 ⇒ 随请求变。
+  **2026-12-08 补**：换模型时这四项必须按**新模型**重解析——沿用旧模型的窗口会让
+  压缩阈值与图片准入按旧模型的数据算（见
+  [per-turn-model-capability-resolve-20261208.md](per-turn-model-capability-resolve-20261208.md)）。
+- **直接决定 agent 行为**：`model_context_tokens` → 压缩阈值（`compact/core.py:430`、
+  `compact/runtime.py:59-62`）；`model_max_output_tokens` → 输出上限（`llm/config.py` 的 `resolve_max_tokens`）；
+  `model_supports_vision` → 图片准入（`vision.py:39`）。
+- **仍不可提案** —— 但理由变了：不是「外部事实」，而是**与模型能力特性深度绑定**
+  （换模型即换值、确定后不易变），与 gene 层那种**自然语言**影响模型输出
+  不是一回事。
+- **缺失可运行**（实测回落：阈值 `fallback_threshold_tokens=8000`、输出预算
+  `compaction_buffer_tokens=20000`、vision / reasoning = `False`）。
+
+
+即：**三层 = 68 + 62 + 基因域**，合计仍是 130 项参数声明（外部供给一栏取消）。
+
+三词消歧仍然成立：**gene 层**（第三层整体）/ **locus**（层内可寻址单元 30+2）/
+**genome**（某版本上的 gene 集合）。
 
 ---
 
@@ -66,7 +87,7 @@
 | 域 | 物理位置 | 项数 | 写入权 | 时机 |
 |----|----------|------|--------|------|
 | 宿主 / 平台 | foundation (L4) | 68 | 部署者（env / 配置文件） | 启动期固定 |
-| Agent 运行 | kernel (L3) | 58 | 部署者 + 运行期覆盖 | 启动期固定 |
+| Agent 运行 | kernel (L3) | 62 | 部署者 + 运行期覆盖 | 装配级 / 请求级 |
 | 基因 | kernel (L3) + 定义源 L0/L1 + 存储 L4 | 30 locus + 2 结构块 + 49 正文文件 | **仅 RSI 提案 → 门 → 版本链** | 运行期可变 |
 
 基因域的机制件（全部已在仓内，无需新建）：
@@ -74,7 +95,7 @@
 - 定义源：`AGENTS.md` 10 原则 + `.rules/rules.md` 20 R-规则（治理层 L0/L1，登记在 `locus_registry`）
 - 正文载体：`templates/.prompts` 23 份 md + `templates/.skills` 26 份 md
 - 版本链：`kernel/orchestration/genome_version.py` + `genome_runtime.py` + `foundation/storage/genome_store.py`
-- 提案门：`kernel/evolution/genome_proposals.py`（Tier 0 拒 / Tier 1 5 组件）+ `validation_gate.py`
+- 提案门：`kernel/evolution/genome_proposals.py`（Tier 0 拒 / Tier 1 **4 组件**——`graph_shape` 已于 2026-12-07 移出可提案面）+ `validation_gate.py`
 - 装配口：`kernel/agent/factory/harness_resolver.py::resolve_harness`
 
 ---
@@ -158,9 +179,9 @@
 |---|------|------|------|
 | C1 | 生效 CompactConfig 的**唯一产出点**：装配期一次施加基因域覆盖 | `kernel/agent/loop/core.py::_effective_compact_config` | **3a ✅** |
 | C2 | 装配期解析收敛：chat 与 gateway 两条路径取**同一份**生效值；builder 一次装配只解析一次 | `kernel/agent/loop/core.py` + `kernel/agent/prompt/builder.py` | **3a ✅** |
-| C3 | `LLMConfig.compact_config` 角色从"生效值"降为"seed 输入" | `foundation/llm/config.py` | 3b |
-| C4 | llm.json `compact` 段 → 装配期 seed（首次导入 tier1 初始值） | `foundation/storage/genome_store.py` 侧 | 3b |
-| C5 | 不一致告警：llm.json 段 ≠ 生效 tier1 ⇒ 告警"已被基因域接管" | 装配期 | 3b |
+| C3 | `LLMConfig.compact_config` 的**行为轴 4 项**角色从「生效值」降为「迁移输入」（资源轴 19 项仍是生效值） | `foundation/llm/config.py` | 3b-M2 |
+| C4 | llm.json `compact` 段行为轴 4 项 → **显式一次性迁移**进 tier1 初始版本（**非装配期 seed**：seed 会把写操作塞进只读装配路径，多 worker 重复建链） | `foundation/storage/genome_store.py` 侧 + 新 `gene` CLI | 3b-M2 |
+| C5 | 不一致告警：llm.json 段 ≠ 生效 tier1 ⇒ 告警「已被基因域接管」；**旧键退役后读到即告警、不参与判定** | 装载层（`foundation/llm/config.py`） | 3b-M1/M3 |
 | C6 | CompactConfig 字段集从 gene 提案侧收紧到真实可生效字段（见 §4.4） | `kernel/evolution/genome_proposals.py` | **3a ✅** |
 
 ### 4.4 已实测的两个"白改"形态（3a 起已被提案层显式拒绝）
@@ -271,7 +292,7 @@ DEPRECATED 且运行期忽略的字段集登记在 `foundation/compact_config.py
 L4 66 / 12,568 · 合计 479 / 106,203。
 
 下沉后（**删壳后的最终形态**：实现唯一副本在 foundation，kernel 侧无壳、门面也不再转出）实测：
-**L1 121 / 23075 · L2 51 / 11970 · L3 240 / 58437 · L4 67 / 12894 · 合计 479 / 106376**。
+**L1 121 / 23084 · L2 51 / 11970 · L3 240 / 58437 · L4 67 / 12989 · 合计 479 / 106480**。
 
 - L3 文件数 241 → 240（删掉 35 行兼容壳），行数 58,624 → 58,399。
 - L4 文件数 66 → 67，行数 12,568 → 12,788（+220 = 原 211 行实现 + 9 行位置说明 docstring）。
@@ -298,8 +319,8 @@ env 语义不变（`QNODES_` 前缀自读，不经 settings），`check_env_acce
 | **1** ✅ | 裁决 4：templates 移出层归属表 + 三处文档同步 | `check_dangling_imports --layers` 边数不变；`check_framework_numbers` 仍 OK；`check_semantics_placement` OK |
 | **2** ✅ | 裁决 5：config_hub 下沉 + **删壳 + 删门面 re-export** + 4 src + 6 tests + 体量/架构图同步 | pytest 相关 5 文件；三个门禁脚本；`sync_architecture_diagram`；数字脚本 OK |
 | **3a** ✅ | 收敛唯一解析点：生效 CompactConfig 单一产出点 + chat/gateway 同值 + 装配期一次解析 + 提案字段白名单（C1/C2/C6） | 新增 `tests/test_harness_effective_compaction.py` 8 项；相关 pytest 全绿 |
-| **3b** ⏸ | 裁决 3 的真值源归属（C3/C4/C5）—— 待真值源拍板 |
-| **3c** ⏸ | gene 层热更新边界落地（H1 装配点显式化 / H2 生效版本可观测 / H3 契约增第 6 款）—— 规格已落 §11，待施工 | 新增测试：seed 只发生一次 / chat 与 gateway 生效值一致 / llm.json 改动告警；compact 与 config_audit 相关测试 |
+| **3b** ⏸ | 裁决 3 的真值源归属 —— ✅ 2026-12-08 已拍板**分轴**；施工拆三步：**M1** 堵宿主侧盲区（未知键告警 + 标注 7 个运行期忽略字段 + `compact show` 标来源）→ **M2** 新建 `gene` CLI 做**显式一次性迁移**（只迁当前 workspace，装配期只读）→ **M3** 旧键退役（装载层拦） | 迁移后 4 项生效值 == 迁移前 llm.json 值 · 重复执行不产生重复版本 · 改行为轴告警且生效值不变、改资源轴生效值变 |
+| **3c** 🔄 | gene 层热更新边界落地 —— **H2 生效版本可观测 ✅ / H3 契约增第 6 款 ✅**（均 2026-12-08 落地）；**H1 装配点显式化 ⏸ 后置**（4 个目标文件在并行会话在途改动中） | H2：新增 6 项测试锁「取版本失败不影响装配」与「`version_id` 不参与 `is_empty()`」· H3：契约第 6 款原文见 §11 |
 | **4** | 清理（末位，R-020） | 根 `templates/.skills` 残留副本（config_hub 兼容壳已在批次 2 删） |
 
 批次 3 之前不动 compact 相关代码 —— `foundation/llm/config.py`、`kernel/agent/loop/core.py`、
@@ -436,7 +457,7 @@ G-1 第 2 条说的「装配期一次」不是「进程一次」，而是「**�
 | 开关/紧急 | `enabled` `keep_all_compactions_in_history` | **运行侧** | 紧急开关语义（后者真值源已在 foundation）|
 | 死字段（无运行期消费点）| `microcompact_ratio` `hard_truncate_ratio` `microcompact_tool_result_chars` `tool_truncate_chars` `collapse_keep_recent` `enable_incremental_summary` `harness_task_signature` | **不进任何提案面** | 3a 已把 `enable_incremental_summary` / `harness_task_signature` 补进 `RUNTIME_IGNORED_FIELDS`；前 5 个原已在其中。`serialize_tool_max_chars` / `goal_evidence_truncate_chars` 2026-12-08 接线后各有运行期消费点 ⇒ **已移出本类**（见上一行） |
 
-⚠ **这与 Tier 0 / Tier 1 的现状冲突**：现状 `compaction` **整包**在 Tier 1 可提案
+⚠ **这与 Tier 0 / Tier 1 的现状冲突**：现状 `compaction` **整包**在 Tier 1 可提案（**3a 已按字段分轴收紧为行为轴 4 项**，此处为原始状况记录）
 （`genome_proposals.py:49`），而 `budget` **整包**在 Tier 0 受保护（`:35`）——
 同一个轴（资源预算）被分到了两侧。这是**要拍板的第一件事**。
 
@@ -477,10 +498,10 @@ G-1 第 2 条说的「装配期一次」不是「进程一次」，而是「**�
 
 ## 10. 证据索引（2026-12-07 实测，分支 `refactor/session-lifecycle-kernel`）
 
-- ENV_TABLE **70** 项 · LLMConfig **27** 字段 · CompactConfig **23** 字段 · PlatformConfig **9** 字段 · locus **30 + 2** 结构块
+- ENV_TABLE **71** 项 · LLMConfig **27** 字段 · CompactConfig **23** 字段 · PlatformConfig **9** 字段 · locus **30 + 2** 结构块
 - `templates/`：49 md + 2 json，**0 个 .py**
 - `config_hub.py`：实现 211 行（+ 位置说明 docstring 后 220 行）现位于 `foundation/config/`；kernel 侧兼容壳已删（2026-12-07）
-- 层体量（裁决 4/5 + 归属四条全部落地后实测，2026-12-07 工作树）：L1 121/23075 · L2 51/11970 · L3 240/58437 · L4 67/12894 · 合计 479/106376
+- 层体量（裁决 4/5 + 归属四条全部落地后实测，2026-12-07 工作树）：L1 121/23084 · L2 51/11970 · L3 240/58437 · L4 67/12989 · 合计 479/106480
 - 装配解析调用点：3a 后 `prompt/builder.py` 一次装配只解析一次；`gateway/session_controller.py` 不再自施加覆盖；生效 CompactConfig 的唯一产出点 = `kernel/agent/loop/core.py::_effective_compact_config`
 - `harness_resolver.py:69` 函数内 lazy import；`KNOWN_LAZY_SCCS` 含 `agent`/`evolution`
 - llm.json 的 `compact` 段：**仓内无任何 CLI/向导写入方**（`cli/commands/llm.py`、`onboard.py`、`quantnodes_bridge.py`、`config_cmd.py` 全 0 命中）

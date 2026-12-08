@@ -321,3 +321,143 @@ def test_yml_suffix_also_parsed_as_yaml(tmp_path):
         encoding="utf-8",
     )
     assert C._load_bridge_dict(p).get("model") == "from-yml"
+
+# ── 7. per-turn 换模型：模型能力四字段按新模型重解析 ──────────────────
+#
+# 2026-12-08 缺陷：llm.json 为 model-a 声明的能力覆盖，在 per-turn 换到
+# model-b 后原样沿用 → 压缩阈值与图片准入按 A 的数据算（实测：ctx 仍 2000000、
+# vision 仍 True）。
+# 判据：生效 (provider, model) 对 ≠ 配置层解析出的对 ⇒ 按新模型重新解析。
+# 设计：docs/design/per-turn-model-capability-resolve-20261208.md
+
+
+@pytest.fixture
+def capability_llm_json(tmp_path):
+    """llm.json：为 model-a 声明四项能力覆盖（值刻意夸张，便于识别串味）。"""
+    from agentnodes.foundation.llm import model_catalog
+
+    path = tmp_path / "llm.json"
+    path.write_text(json.dumps({"llm": {
+        "provider": "openai",
+        "model": "model-a",
+        "model_context_tokens": 2000000,
+        "model_max_output_tokens": 32000,
+        "model_supports_vision": True,
+        "model_supports_reasoning": True,
+    }}), encoding="utf-8")
+    # 目录单例的内存缓存跨用例共享——清掉，避免别的用例污染本次断言。
+    model_catalog.reset_cache_for_tests()
+    yield path
+    model_catalog.reset_cache_for_tests()
+
+
+def _resolve_with(path, **kwargs):
+    """按指定 llm.json 解析 provider/model。"""
+    from agentnodes.foundation.llm import model_hub
+
+    return model_hub.resolve(env={"AGENTNODES_LLM_CONFIG": str(path)}, **kwargs)
+
+
+def test_same_model_keeps_declared_capability_fields(capability_llm_json):
+    """声明针对的就是当前模型 ⇒ 原样保留（不被重解析改写）。
+
+    这是另一半不变量：修复不能变成"一律重解析"——用户为当前模型写的窗口
+    与能力位必须仍然生效。
+    """
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-a"
+    ).config
+
+    assert cfg.model == "model-a"
+    assert cfg.model_context_tokens == 2000000
+    assert cfg.model_max_output_tokens == 32000
+    assert cfg.model_supports_vision is True
+    assert cfg.model_supports_reasoning is True
+
+
+def test_declared_vision_still_applies_to_the_same_model(capability_llm_json):
+    """同模型时，消费侧的图片准入仍认用户的 vision 声明。"""
+    from agentnodes.foundation.llm.model_catalog import get_default_catalog
+    from agentnodes.foundation.llm.vision import model_supports_images
+
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-a"
+    ).config
+
+    assert model_supports_images(cfg, get_default_catalog()) is True
+
+
+def test_switching_model_uses_new_models_catalog_values(capability_llm_json):
+    """换到目录里有数据的模型 ⇒ 四个字段取**新模型**的目录值。
+
+    绝对值断言（R-009）：内置目录 data/providers/openai/gpt-4o-mini.toml
+    写的是 [limit] context=128_000 / output=16_384、modalities.input 含 image、
+    reasoning=false。
+    """
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="gpt-4o-mini"
+    ).config
+
+    assert cfg.model == "gpt-4o-mini"
+    assert cfg.model_context_tokens == 128000
+    assert cfg.model_max_output_tokens == 16384
+    assert cfg.model_supports_vision is True
+    assert cfg.model_supports_reasoning is False
+
+
+def test_switching_to_unknown_model_does_not_keep_old_overrides(capability_llm_json):
+    """目录里没有的新模型 ⇒ 回落既有默认值链，**不沿用** A 的声明。
+
+    回落链与装载层同源（config.py::_apply_provider_defaults →
+    _catalog_window）：上下文窗口取目录的通用 fallback（
+    data/_default_fallback.json 的 context_tokens=200000），输出窗口取不到
+    真实数据 ⇒ None；vision / reasoning 无真实条目 ⇒ None（未知），
+    消费侧 fail-closed 按 False 处理。
+    """
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-b"
+    ).config
+
+    assert cfg.model == "model-b"
+    assert cfg.model_context_tokens == 200000
+    assert cfg.model_context_tokens != 2000000
+    assert cfg.model_max_output_tokens is None
+    assert cfg.model_supports_vision is None
+    assert cfg.model_supports_reasoning is None
+
+
+def test_new_model_rejects_images_though_old_model_declared_vision(capability_llm_json):
+    """消费侧后果：旧模型的 vision=True 不得让新模型放行图片。"""
+    from agentnodes.foundation.llm.model_catalog import get_default_catalog
+    from agentnodes.foundation.llm.vision import model_supports_images
+
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-b"
+    ).config
+
+    assert model_supports_images(cfg, get_default_catalog()) is False
+
+
+def test_switching_back_restores_declared_fields(capability_llm_json):
+    """换走再换回 ⇒ 声明侧的值原样回来（每次 resolve 都重新装载配置）。"""
+    _resolve_with(capability_llm_json, provider="openai", model="model-b")
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-a"
+    ).config
+
+    assert cfg.model_context_tokens == 2000000
+    assert cfg.model_supports_vision is True
+
+
+def test_switching_provider_only_resolves_capabilities_again(capability_llm_json):
+    """provider 换了、模型名没换 ⇒ 目录键已变，能力字段同样要重解析。"""
+    cfg = _resolve_with(
+        capability_llm_json, provider="deepseek", model="model-a"
+    ).config
+
+    assert cfg.provider == "deepseek"
+    assert cfg.model_context_tokens == 200000
+    assert cfg.model_context_tokens != 2000000
+    assert cfg.model_max_output_tokens is None
+    assert cfg.model_supports_vision is None
+
