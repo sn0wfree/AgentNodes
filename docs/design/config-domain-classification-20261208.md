@@ -20,7 +20,7 @@ status: 批次 1 已完成；批次 2 施工中
 |---|---|---|
 | `foundation/config/config_hub.py` | 3 个 frozen dataclass + `load_platform_config()` + `config_fingerprint()` | **2** |
 | `foundation/compact_config.py` | `CompactConfig` dataclass + 4 个模块级 `effective_*` / `set_keep_all_override` | **10** |
-| `foundation/llm/config.py` | `LLMConfig` dataclass（27 字段）+ `LLMConfig.load()` + **15 个模块级函数** | **22** |
+| `foundation/llm/config.py` | `LLMConfig` dataclass（27 字段）+ `LLMConfig.load()` + **17 个模块级函数**（2026-12-09 实测，规格原写 15 漏算 2 个） | **22** |
 | `foundation/config/paths.py` | 纯函数 `data_dir` / `llm_json_path` / `dotenv_path` / … | **15** |
 | `foundation/config/settings.py` | 纯函数 `get_*` + `ENV_TABLE` 全局字典 + 模块级告警去重集 | **48** |
 
@@ -181,14 +181,36 @@ hub.compact.tail_turns
 的 `TestEnvVarKillSwitch` 加 autouse 隔离夹具（前后各复位一次）。**教训**：状态从模块全局
 搬进实例/类状态后，原先靠 reload 隐式复位的那批测试必须补显式隔离。
 
-## 7. 实测回填（批次 1–2）
+### 批次 3 · `llm/config`（✅ 已完成 · 提交 `7a86e025`）
+
+| 项 | 内容 |
+|---|---|
+| 改法 | **17 个模块级函数**（规格原写 15，2026-12-09 实测多出 `_build_provider_defaults` / `_bridge_env_override_fields`）全部归入 `LLMConfig`：**15 个 `@staticmethod`** + **2 个实例方法**（`resolve_max_tokens` / `apply_api_key` —— 本来就把 config 当首参） |
+| 命名 | 去掉下划线前缀（类成员不再需要模块级私有约定）：`_resolve_bridge_path` → `LLMConfig.resolve_bridge_path`、`_build_compact_config` → `LLMConfig.build_compact_config`、… |
+| 内部调用 | 一律 **`LLMConfig.xxx()` 类访问**（不是 `self.xxx()`）——静态方法无 self 绑定，类访问对「测试替身 monkeypatch 成普通函数」也成立 |
+| 模块常量 | `PROVIDER_DEFAULTS` **留在模块级**（数据快照，不是功能）：由 `LLMConfig.provider_defaults()` 在 import 期构建一次，**取值时点与迁移前完全一致**（运行期 `register_provider` 不进快照 —— 行为零变化） |
+| 不搬的 | `ENV_*` / `_DEFAULT_MAX_TOKENS` / `LLM_JSON_RUNTIME_DEFAULTS` 等**常量**留在模块级（配置域常量，与本批次「函数归位」是两件事） |
+| 删除 | 17 个旧模块级函数**彻底删除**（AST 断言：`llm/config.py` 顶层 FunctionDef 数 == 0） |
+| src 消费点 | `model_hub.py`（`_catalog_window`）、`openai_client.py`（`resolve_max_tokens`）、`config_audit.py`（`PROVIDER_DEFAULTS` 常量，不变）、`cli/commands/llm.py`（`_try_load_dotenv`）、`cli/commands/compact_show.py`（`find_llm_config_path`）、`cli/llm_config.py`（`find_llm_config_path`） |
+| 顺带修 | `compact_show.py` 原先 `from ...config import find_llm_config_path, load_config` —— **`load_config` 全仓不存在**，ImportError 被 `except Exception` 吞掉 ⇒ `compact show` 永远显示默认值、读不到用户 llm.json。类化时改为 `LLMConfig.load()`（真读配置） |
+| tests | `conftest.py`（`_try_load_dotenv` 替身改打类属性）、`test_llm_config.py`、`test_llm_config_dual_path.py`、`test_config_migrate_to_yaml.py`、`test_cli_llm_flags.py`、`test_llm_profiles.py`、`test_llm_quantnodes_bridge.py`、`test_system_llm_api.py`、`test_llm_max_tokens_auto.py`（替身对象从 `SimpleNamespace` 换成真 `LLMConfig`） |
+| 零残留断言 | 新增 `tests/test_llm_config_class_migration.py`：AST 断言 `llm/config.py` **顶层无函数** + 17 个类成员齐备 |
+
+## 7. 实测回填（批次 1–3）
 
 | 项 | 实测 |
 |---|---|
-| 全量 pytest | **9729 passed / 185 skipped / 14 xfailed / 0 failed** |
-| 受影响测试 | 批次 1：50 passed；批次 2：67 + 35 passed |
+| 全量 pytest | **9819 passed / 185 skipped / 14 xfailed / 0 failed**（批次 3 落地后复跑） |
+| 受影响测试 | 批次 1：50 passed；批次 2：67 + 35 passed；批次 3：268 passed / 2 skipped（9 个受影响文件）+ 零残留断言 38 passed |
 | ruff | `ruff check src tests` 全过 |
-| 门禁 | `check_framework_numbers` / `sync_architecture_diagram` / `check_cluster_counts` / `check_doc_links`（979 可达）/ `check_doc_code_refs`（1745 引用全解析）/ `check_dangling_imports --layers`（上行 0 / 悬空 0）/ `check_semantics_placement`（20 条）/ `check_env_access` 全绿 |
-| 层体量（同步时实测） | L1 121/23265 · L2 51/11980 · L3 240/58616 · L4 67/13121 · 合计 479/106982 |
+| 门禁 | `batch_gate.cmd` **18 步 ALL GREEN**（含 `check_framework_numbers` / `sync_architecture_diagram` / `check_cluster_counts` / `check_doc_links` / `check_doc_code_refs`（1798 引用全解析）/ `check_dangling_imports --layers`（上行 0）/ `check_semantics_placement` / `check_env_access` 全绿） |
+| 层体量（批次 3 落地后实测） | L1 121/23285 · L2 51/11980 · L3 240/58696 · L4 67/13210 · 合计 479/107171 |
+
+**批次 3 的两处实测偏差（已按实测订正，不迁就旧文档）**：
+1. 规格写「15 个模块级函数」，实测 **17 个**（漏算 `_build_provider_defaults` /
+   `_bridge_env_override_fields`）—— §2 批次表与本节均已改为 17。
+2. 批次 3 改了 `src/` 行数 ⇒ 层体量数字整体漂移（479 文件不变 / 107142 → 107171 行）。
+   按 `check_framework_numbers --write` + `sync_architecture_diagram --write` 回写，
+   簇内计数由 `check_cluster_counts` 复核一致。
 
 

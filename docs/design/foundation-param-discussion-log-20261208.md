@@ -229,9 +229,12 @@ hub.compact.tail_turns
 | 13 | 废弃键告警 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：装载层 **warning** + `compact show` 标注；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85）。实测：客户端只对 `model` / `temperature` / `top_p` / `max_tokens` 支持 per-request 覆盖，其中只有 `model`（+`provider`，经 `model_hub`）有生产调用方。**`max_tokens` 留宿主域（请求预算 ≠ 模型能力）**：换模型后沿用旧模型的派生值，实际请求值由 `resolve_max_tokens` 每请求以重解析后的 `model_max_output_tokens` 为 ceiling 夹取（`openai_client.py:168-169` / `config.py:767`） | `compact-config-truth-source` §4.7 裁决 ④ / §4.8 M1；本纪要 §3 表；**三层文档 §1.3 已补口径说明** |
 | 14 | M2 缓解手段 | 文字警告（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举另立卡 `0678ad01`。实测：无枚举能力（全仓零命中）、进程只绑一个 workspace ⇒ 文档原写的「同一进程内不同 workspace」不成立，真实后果是**不同进程之间** | `compact-config-truth-source` §4.7 / §4.8；存卡表 §8.2 |
 | 15 | H1 的 CompactConfig 产出点 | **A**：装配点单一入口 + 结构化冻结。优劣已对比——A 结构上不可能分叉、`version_id` 与 compact 覆盖同源，但要把 `assemble()` 从「传了才覆盖」改成「总是产出生效值」，并重排 `AgentLoop.__init__` 的时序（3a 的 8 条测试锚点跟着移）；B 零回归面但装配点仍非唯一入口（冻结靠纪律不靠结构）。**用户选 A** | 三层文档 §11.3 H1 行 + §4.3 C1 |
+| 16 | class 化批次 3 的两处实测偏差 + 顺带修的隐藏缺陷 | **① 函数数**：规格写「15 个模块级函数」，实测 **17 个**（漏算 `_build_provider_defaults` / `_bridge_env_override_fields`）⇒ 规格与三层文档均按实测改为 17。**② `PROVIDER_DEFAULTS` 归属**：留在**模块级**（数据快照不是功能），由 `LLMConfig._build_provider_defaults()` 在 import 期构建 ⇒ **取值时点与迁移前完全一致**（运行期 `register_provider` 不进快照，行为零变化）；`ENV_*` / `_DEFAULT_MAX_TOKENS` 等常量同理留模块级。**③ 顺带修**：`interfaces/cli/commands/compact_show.py` 原先 import 的 `load_config` **全仓不存在**（无任何 `def load_config`），ImportError 被同函数 `except Exception` 吞掉 ⇒ `compact show` 永远显示默认值、读不到用户 llm.json；类化时改为 `LLMConfig.load()` | `config-domain-classification` §2 批次表 / §7 实测回填；三层文档 §7 施工顺序 |
 
 **本轮回填的文档**：三层设计文档（§0 速览、§1.3 合计、§2 三域终稿表、§4.1 过期「待拍板」段、§7 施工顺序、§12 标题与导语）、`compact-config-truth-source-20261208.md`（§4.6 顺序、§4.7 裁决 ④ 告警档位、§4.7/§4.8 后果表述）、`config-domain-classification-20261208.md`（§5 顺序）、展示页（图 1 三域项数与构成）。
 
 **本轮实测（2026-12-08 晚）**：全量 pytest **9745 passed / 185 skipped / 14 xfailed / 0 failed**；`ruff check src tests` 全过；batch_gate 18 步 ALL GREEN；层体量 L1 121/23287 · L2 51/11980 · L3 240/58616 · L4 67/13216 · 合计 **479 / 107099**。
+
+**后续一轮实测（2026-12-09 · H1 + class 化批次 3 落地）**：全量 pytest **9819 passed / 185 skipped / 14 xfailed / 0 failed**；`ruff check src tests` 全过；batch_gate 18 步 ALL GREEN；层体量 L1 121/23285 · L2 51/11980 · L3 240/58696 · L4 67/13210 · 合计 **479 / 107171**（批次 3 改了 `src/` 行数 ⇒ 数字按实测回写，未迁就旧值）。
 
 

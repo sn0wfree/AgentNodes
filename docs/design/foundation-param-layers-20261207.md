@@ -329,13 +329,17 @@ env 语义不变（`QNODES_` 前缀自读，不经 settings），`check_env_acce
 | **2** ✅ | 裁决 5：config_hub 下沉 + **删壳 + 删门面 re-export** + 4 src + 6 tests + 体量/架构图同步 | pytest 相关 5 文件；三个门禁脚本；`sync_architecture_diagram`；数字脚本 OK |
 | **3a** ✅ | 收敛唯一解析点：生效 CompactConfig 单一产出点 + chat/gateway 同值 + 装配期一次解析 + 提案字段白名单（C1/C2/C6） | 新增 `tests/test_harness_effective_compaction.py` 8 项；相关 pytest 全绿 |
 | **3b** 🔄 | 裁决 3 的真值源归属 —— ✅ 2026-12-08 已拍板**分轴**；施工拆三步：**M1** 堵宿主侧盲区（未知键告警 ✅ 已落地 + **废弃键装载层 warning** + `compact show` 标来源）→ **M2** 新建 `gene` CLI 做**显式一次性迁移**（只迁当前 workspace，装配期只读；缓解手段 = 文字警告，枚举另立卡 `0678ad01`）→ **M3** 旧键退役（装载层拦） | 迁移后 4 项生效值 == 迁移前 llm.json 值 · 重复执行不产生重复版本 · 改行为轴告警且生效值不变、改资源轴生效值变 |
-| **3c** 🔄 | gene 层热更新边界落地 —— **H2 生效版本可观测 ✅ / H3 契约增第 6 款 ✅**（均 2026-12-08 落地）；**H1 装配点显式化 ✅ 可开工**（原阻塞的 4 个文件 2026-12-08 已全部入库） | H2：新增 6 项测试锁「取版本失败不影响装配」与「`version_id` 不参与 `is_empty()`」· H3：契约第 6 款原文见 §11 |
+| **3c** ✅ | gene 层热更新边界落地 —— **H2 生效版本可观测 ✅ / H3 契约增第 6 款 ✅**（均 2026-12-08 落地）；**H1 装配点显式化 ✅ 已落地**（口径 A：产出点单一入口 + 结构化冻结，2026-12-09 提交） | H2：新增 6 项测试锁「取版本失败不影响装配」与「`version_id` 不参与 `is_empty()`」· H3：契约第 6 款原文见 §11 |
 | **4** | 清理（末位，R-020） | 根 `templates/.skills` 残留副本（config_hub 兼容壳已在批次 2 删） |
 
-**施工顺序（2026-12-08 晚 · 讨论纪要裁决 12）**：**H1 → class 化批次 3 → M1 → M2 → M3 → class 化批次 4/5 → `ConfigHub` facade**。
-冲突点已核实：M1 与 M3 都要改 `foundation/llm/config.py::_build_compact_config`，而 class 化批次 3 正是把
-LLMConfig 的 15 个模块级函数（含该函数）归位类方法 ⇒ 先做批次 3 消掉冲突，M1/M3 直接改类方法、不返工。
+**施工顺序（2026-12-08 晚 · 讨论纪要裁决 12）**：**H1 ✅ → class 化批次 3 ✅ → M1 → M2 → M3 → class 化批次 4/5 → `ConfigHub` facade**。
+冲突点已核实：M1 与 M3 都要改 `foundation/llm/config.py` 的 compact 段构建，而 class 化批次 3 正是把
+LLMConfig 的 **17 个**模块级函数（含该函数）归位类方法 ⇒ 先做批次 3 消掉冲突，M1/M3 直接改类方法、不返工。
 （原「批次 3 之前不动 compact 相关代码」的前置已解除：那 4 个在途文件 2026-12-08 已全部入库。）
+
+**已落地（2026-12-09）**：**H1**（口径 A —— `assemble()` 成为生效 CompactConfig 的唯一产出点，`loop/core.py::_effective_compact_config` 改为消费其结果，`AssembledHarness` 带 `version_id`）与
+**class 化批次 3**（`llm/config.py` 的 17 个模块级函数归入 `LLMConfig`，旧函数彻底删除，AST 断言顶层无函数）均已提交。
+M1/M2/M3 可直接开工。
 
 ### 验证命令（均已实测可用）
 
@@ -411,7 +415,7 @@ G-1 第 2 条说的「装配期一次」不是「进程一次」，而是「**�
 
 | # | 接口位 | 位置 | 状态 |
 |---|---|---|---|
-| H1 | 装配点显式化 | `harness_resolver.assemble()`（当前**只被测试调用**）| ✅ 可开工（原阻塞的 4 个在途文件已全部入库）；**产出点口径已定（2026-12-08 晚 · 讨论纪要裁决 15）**：`_effective_compact_config` 改为消费 `assemble()` 的结果 ⇒ 单一入口 + 结构化冻结，`AssembledHarness` 带 `version_id` |
+| H1 | 装配点显式化 | `harness_resolver.assemble()` | ✅ **已落地（口径 A，2026-12-09）**：`assemble()` 成为生效 CompactConfig 的**唯一产出点**（总是产出生效值），`loop/core.py::_effective_compact_config` 改为**消费**其结果 ⇒ 单一入口 + 结构化冻结；`AssembledHarness` 带 `version_id`（不参与 `is_empty()`） |
 | H2 | 生效版本可观测 | `EffectiveHarnessConfig` 增 `version_id` | ✅ 2026-12-08 落地，规格见 §11.3.1 |
 | H3 | 生效边界声明 | 契约 G-1 增第 6 款 | ✅ 2026-12-08 落地，见 §3 契约原文 |
 
