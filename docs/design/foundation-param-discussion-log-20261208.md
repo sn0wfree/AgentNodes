@@ -226,7 +226,7 @@ hub.compact.tail_turns
 |---|---|---|---|
 | 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**（130 → 129 的差额是 `compact_config` 容器字段的重复计数）；§2 物理位置改标「L4 声明 + L3/L2 消费」 | 三层文档 §0 / §1.3 / §2 + 页面图 1 |
 | 12 | 施工顺序 | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade。冲突点已核实：M1 与 M3 都要改 `llm/config.py::_build_compact_config`，而批次 3 正是把 LLMConfig 的 15 个模块级函数（含该函数）归位类方法 | 三层文档 §7、`compact-config-truth-source` §4.6、`config-domain-classification` §5 |
-| 13 | 废弃键告警 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：装载层 **warning** + `compact show` 标注；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85）。实测：客户端只对 `model` / `temperature` / `top_p` / `max_tokens` 支持 per-request 覆盖，其中只有 `model`（+`provider`，经 `model_hub`）有生产调用方 | `compact-config-truth-source` §4.7 裁决 ④ / §4.8 M1；本纪要 §3 表 |
+| 13 | 废弃键告警 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：装载层 **warning** + `compact show` 标注；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85）。实测：客户端只对 `model` / `temperature` / `top_p` / `max_tokens` 支持 per-request 覆盖，其中只有 `model`（+`provider`，经 `model_hub`）有生产调用方。**`max_tokens` 留宿主域（请求预算 ≠ 模型能力）**：换模型后沿用旧模型的派生值，实际请求值由 `resolve_max_tokens` 每请求以重解析后的 `model_max_output_tokens` 为 ceiling 夹取（`openai_client.py:168-169` / `config.py:767`） | `compact-config-truth-source` §4.7 裁决 ④ / §4.8 M1；本纪要 §3 表；**三层文档 §1.3 已补口径说明** |
 | 14 | M2 缓解手段 | 文字警告（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举另立卡 `0678ad01`。实测：无枚举能力（全仓零命中）、进程只绑一个 workspace ⇒ 文档原写的「同一进程内不同 workspace」不成立，真实后果是**不同进程之间** | `compact-config-truth-source` §4.7 / §4.8；存卡表 §8.2 |
 | 15 | H1 的 CompactConfig 产出点 | **A**：装配点单一入口 + 结构化冻结。优劣已对比——A 结构上不可能分叉、`version_id` 与 compact 覆盖同源，但要把 `assemble()` 从「传了才覆盖」改成「总是产出生效值」，并重排 `AgentLoop.__init__` 的时序（3a 的 8 条测试锚点跟着移）；B 零回归面但装配点仍非唯一入口（冻结靠纪律不靠结构）。**用户选 A** | 三层文档 §11.3 H1 行 + §4.3 C1 |
 

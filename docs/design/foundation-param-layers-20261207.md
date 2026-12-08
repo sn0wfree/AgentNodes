@@ -65,6 +65,10 @@
   **2026-12-08 补**：换模型时这四项必须按**新模型**重解析——沿用旧模型的窗口会让
   压缩阈值与图片准入按旧模型的数据算（见
   [per-turn-model-capability-resolve-20261208.md](per-turn-model-capability-resolve-20261208.md)）。
+  **`max_tokens` 不在这四项里**（2026-12-08 晚 · 讨论纪要裁决 13）：它是**请求预算**，属宿主域 18 个
+  LLMConfig 调用级字段之一；换模型后**沿用旧模型的派生值**，实际请求值由 `resolve_max_tokens` 每请求以
+  **重解析后的** `model_max_output_tokens` 为 ceiling 夹取（`foundation/llm/openai_client.py:168-169`；
+  `foundation/llm/config.py:767`）⇒ 能力天花板按新模型生效，预算本身不随模型重算。
 - **直接决定 agent 行为**：`model_context_tokens` → 压缩阈值（`compact/core.py:430`、
   `compact/runtime.py:59-62`）；`model_max_output_tokens` → 输出上限（`llm/config.py` 的 `resolve_max_tokens`）；
   `model_supports_vision` → 图片准入（`vision.py:39`）。
