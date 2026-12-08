@@ -38,33 +38,28 @@ import os
 import sys
 import tarfile
 import tempfile
-import zipfile
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 DEFAULT_OUT = ROOT / "dist"
-PACKAGE_NAME = "agentnodes"
 
 sys.path.insert(0, str(ROOT / "scripts" / "arch"))
 from check_packaging_hygiene import (  # noqa: E402
     clean_stale_build_residue,
+    find_ghost_entries_in_wheel,
     find_stale_build_residue,
 )
 
 
 def ghost_entries_in_wheel(wheel: Path, src: Path = SRC) -> list[str]:
-    """wheel 内存在、但源码里已不存在的 `agentnodes/**.py`（产物已脏）。"""
-    ghosts: list[str] = []
-    with zipfile.ZipFile(wheel) as zf:
-        for name in zf.namelist():
-            if not name.startswith(PACKAGE_NAME + "/") or not name.endswith(".py"):
-                continue
-            rel = name[len(PACKAGE_NAME) + 1 :]
-            if not (src / PACKAGE_NAME / rel).exists():
-                ghosts.append(name)
-    return ghosts
+    """wheel 内存在、但源码里已不存在的**包内文件**（产物已脏）。
+
+    **不限于 `.py`**：陈旧残留会带进数据文件（实测 `.tcss` 会进 wheel），
+    只查 `.py` 会让数据文件幽灵逃过复核。
+    """
+    return find_ghost_entries_in_wheel(wheel, src)
 
 
 def build(out_dir: Path, builder: Any = None) -> int:

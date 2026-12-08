@@ -142,6 +142,60 @@ def test_hygiene_check_detects_ghost_entries_in_built_wheel(hygiene, tmp_path, m
     assert any("config_hub.py" in item for item in ghosts)
 
 
+def test_hygiene_check_detects_ghost_data_file_in_built_wheel(hygiene, tmp_path, monkeypatch):
+    """**注入法**：wheel 里有源码已不存在的**数据文件**（非 .py）⇒ 必须报出来。
+
+    实测（2026-12-09）：注入 `build/lib/agentnodes/interfaces/cli/tui/ghost_styles.tcss`
+    后，该 `.tcss` 确实会出现在 wheel 里。而初版 ghost 扫描**只查 `.py`**
+    ⇒ 数据文件幽灵逃过检测，脚本报绿（假绿）。
+
+    本仓随包数据文件占比很高（yaml/json/toml/tcss/md），只查 `.py` 是不够的。
+    """
+    tree = tmp_path / "datadist"
+    (tree / "src" / "agentnodes").mkdir(parents=True)
+    (tree / "src" / "agentnodes" / "__init__.py").write_text("# real\n", encoding="utf-8")
+    dist = tree / "dist"
+    dist.mkdir()
+    wheel = dist / "agentnodes-0.7.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as zf:
+        zf.writestr("agentnodes/__init__.py", "# real\n")
+        zf.writestr("agentnodes/interfaces/cli/tui/ghost_styles.tcss", "/* GHOST */\n")
+
+    monkeypatch.setattr(hygiene, "SRC", tree / "src")
+    monkeypatch.setattr(hygiene, "BUILD_LIB", tree / "build" / "lib")
+    monkeypatch.setattr(hygiene, "DIST", dist)
+
+    ghosts = hygiene.find_ghost_entries_in_wheels()
+    assert ghosts, "注入的数据文件幽灵没被检出——检测器失效"
+    assert any("ghost_styles.tcss" in item for item in ghosts)
+
+
+def test_hygiene_check_is_quiet_on_data_files_present_in_source(hygiene, tmp_path, monkeypatch):
+    """**正向前提**：wheel 里的数据文件在源码中存在 ⇒ 不得误报。
+
+    扩展扫描范围到「所有包内文件」后，数据文件必须也在核对范围内，
+    否则要么漏报（假绿）要么误报（恒红）。
+    """
+    tree = tmp_path / "dataclean"
+    src_pkg = tree / "src" / "agentnodes" / "interfaces" / "cli" / "tui"
+    src_pkg.mkdir(parents=True)
+    (src_pkg / "styles.tcss").write_text("/* real */\n", encoding="utf-8")
+    dist = tree / "dist"
+    dist.mkdir()
+    wheel = dist / "agentnodes-0.7.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as zf:
+        zf.writestr("agentnodes/interfaces/cli/tui/styles.tcss", "/* real */\n")
+        zf.writestr("agentnodes/interfaces/cli/tui/__pycache__/x.cpython-312.pyc", "junk")
+
+    monkeypatch.setattr(hygiene, "SRC", tree / "src")
+    monkeypatch.setattr(hygiene, "BUILD_LIB", tree / "build" / "lib")
+    monkeypatch.setattr(hygiene, "DIST", dist)
+
+    assert hygiene.find_ghost_entries_in_wheels() == [], (
+        "源码中存在的 tcss 被误报成幽灵——扩展扫描范围引入了误报"
+    )
+
+
 def test_clean_removes_only_stale_residue(hygiene, tmp_path, monkeypatch):
     """**注入法**：`--clean` 只删幽灵残留，**不碰**仍在源码里的文件。"""
     tree = _make_tree(tmp_path)

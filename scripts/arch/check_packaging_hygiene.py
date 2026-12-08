@@ -91,8 +91,37 @@ def _current_version() -> str:
     return match.group(1) if match else ""
 
 
+def find_ghost_entries_in_wheel(wheel: Path, src: Path | None = None) -> list[str]:
+    """单个 wheel 里存在、但源码里已不存在的**包内文件**（产物已脏）。
+
+    **不限于 `.py`**：陈旧残留同样会带进数据文件——实测注入
+    `build/lib/agentnodes/interfaces/cli/tui/ghost_styles.tcss` 后，
+    该 `.tcss` 确实出现在 wheel 里。只查 `.py` 会让数据文件幽灵
+    逃过检测（假绿），而本仓随包数据文件（yaml/json/toml/tcss/md）占比很高。
+
+    `__pycache__`/ `.pyc` 不算包内文件（构建期产物，非源码资产）。
+    """
+    if src is None:
+        src = SRC
+    ghosts: list[str] = []
+    try:
+        with zipfile.ZipFile(wheel) as zf:
+            names = zf.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return ghosts
+    for name in names:
+        if not name.startswith(PACKAGE_NAME + "/") or name.endswith("/"):
+            continue
+        if "__pycache__/" in name or name.endswith(".pyc"):
+            continue
+        rel = name[len(PACKAGE_NAME) + 1 :]
+        if not (src / PACKAGE_NAME / rel).exists():
+            ghosts.append(name)
+    return ghosts
+
+
 def find_ghost_entries_in_wheels() -> list[str]:
-    """已构建 wheel 里存在、但源码里已不存在的 `agentnodes/**.py`（产物已脏）。
+    """已构建 wheel 里存在、但源码里已不存在的包内文件（产物已脏）。
 
     **只扫当前版本的 wheel**：`dist/` 里可能有**旧版本**的产物，它包含当年
     存在、如今已删除的模块是正常的——那不是污染，是历史。
@@ -105,17 +134,8 @@ def find_ghost_entries_in_wheels() -> list[str]:
     for wheel in sorted(DIST.glob("*.whl")):
         if version and version not in wheel.name:
             continue  # 旧版本产物：不算污染
-        try:
-            with zipfile.ZipFile(wheel) as zf:
-                names = zf.namelist()
-        except (OSError, zipfile.BadZipFile):
-            continue
-        for name in names:
-            if not name.startswith("agentnodes/") or not name.endswith(".py"):
-                continue
-            rel = name[len("agentnodes/") :]
-            if not (SRC / "agentnodes" / rel).exists():
-                ghosts.append(f"{wheel.name}:{name}")
+        for name in find_ghost_entries_in_wheel(wheel):
+            ghosts.append(f"{wheel.name}:{name}")
     return ghosts
 
 
