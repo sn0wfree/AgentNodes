@@ -129,8 +129,58 @@
 | 新增回归钉 `tests/test_package_data_assets.py` | 5 passed（声明覆盖 + 模拟装包布局 + 反向检验 + held-out 闸 + 数量断言） |
 | `check_doc_code_refs.py` | 1795 处 `file:line` 全部解析（0 新增漂移） |
 | `check_doc_links.py` | 相对链接全部可达 |
-| 全量 pytest | 见下方「提交前验证」 |
-| `batch_gate.cmd` | 见下方「提交前验证」 |
+| 全量 pytest | **9759 passed / 185 skipped / 14 xfailed / 0 failed**（1m54s） |
+| `batch_gate.cmd` | 18 步 **ALL GREEN**（覆盖率合计 89.6%，锚 89.4%） |
+
+### 5.3.1 sdist → wheel 链路端到端（评审要求补测）
+
+从 sdist 构建 wheel（`pip wheel <sdist> --no-deps --no-build-isolation`）后实测：
+
+    entries: 589 · yaml 37 · jsonl 2 · toml 8
+    OK   agentnodes/apps/swarm_presets/quant_research_team.yaml
+    OK   agentnodes/evals/golden_tasks.jsonl
+    OK   agentnodes/evals/golden_tasks_heldin.jsonl
+    OK   agentnodes/evals/golden_sets_manifest.json
+    OK   agentnodes/foundation/llm/data/_index.json
+    OK   agentnodes/foundation/llm/data/providers/minimax/MiniMax-M3.1-Flash.toml
+    OK   agentnodes/kernel/evolution/gene-locus-manifest-20261206.json
+    heldout in wheel: []
+    FROM_SDIST_OK 47
+
+⇒ sdist 链路同样成立，且**held-out 明文 0 个**。
+
+### 5.3.2 装包布局断言是「真解析」不是「文件存在」
+
+回归钉的装包布局子进程**真的解析**这些资产（不是只判 `is_file()`）：
+
+- swarm preset：`load_preset(preset_path(...))` 解析出非空 DAG + `find_preset` 命中；
+- held-in 评测集：`gs.load_heldin_tasks()` 解析出 **47** 条（非空表）；
+- 拆分清单：`json.loads` 后 `heldin.count == 47`；
+- 模型目录：`json.loads(_BUNDLED_INDEX)` 有 providers + `tomllib` 解析策展 TOML 非空。
+
+### 5.3.3 held-in / held-out 的口径归属（按拆分脚本权威表格）
+
+`scripts/arch/split_golden_sets.py` 的产物表明确：
+
+| 路径 | 内容 | 是否进仓库 |
+|---|---|---|
+| `src/agentnodes/evals/golden_tasks_heldin.jsonl` | held-in 明文 | **是** |
+| `src/agentnodes/evals/golden_tasks.jsonl` | 同 held-in（兼容旧路径） | **是** |
+| `src/agentnodes/evals/golden_sets_manifest.json` | 计数 + 指纹 | **是** |
+| `~/.agentnodes/eval_heldout/golden_tasks_heldout.jsonl` | held-out 明文 | **否** |
+| `~/.agentnodes/eval_heldout/golden_tasks_union.jsonl` | 并集母本（重跑源） | **否** |
+
+⇒ 本批随包发的是 **held-in**（仓库内资产，按契约进包）与拆分清单；
+**held-out 明文与并集母本按契约留在仓外**，不进包。
+拆分清单只含**计数与聚合指纹**（`build_manifest` 的注释："不放 held-out 明文或 id 明文"），
+拿到包的人**无从还原** held-out 内容 ⇒ 随包发它不破坏「held-out 不外泄」的契约。
+本批的回归钉据此设闸：仓内不得出现任何 `*heldout*.jsonl`、声明不得含 held-out 标记。
+
+> **口径澄清**：本次任务的卡片文字把 `golden_tasks_heldin.jsonl` 一并列进了「不得进入包内」，
+> 与拆分脚本的权威表格（held-in **进仓库=是**）不一致。执行以**拆分脚本**为准
+> （卡片自身也写明「按拆分脚本口径」）：held-in 随包、held-out 不随包。
+> `interfaces/rsi_wiring.py:484` 也优先读 `golden_tasks_heldin.jsonl`（包内相对），
+> 不随包 ⇒ 装包后该门恒降级到兼容副本，装包等于半个功能失效。
 
 ### 5.4 已知边界（按证据判定，不按目录名猜）
 
