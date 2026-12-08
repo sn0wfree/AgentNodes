@@ -1,5 +1,9 @@
 """LLM 配置检测：检查用户数据目录（默认 ~/.agentnodes/）是否已配置。
 
+用户可见提示里的路径**由实际解析结果渲染**（见 :func:`display_data_dir` /
+:func:`display_data_file`）——不硬编码品牌目录名，否则用户会照着提示去一个
+根本没被检查的目录排查。
+
 检测三件事：
 1. `llm.json` 是否存在且包含有效 LLM 段
 2. 用户数据目录的 `.env` 是否存在且包含 LLM_API_KEY
@@ -25,6 +29,37 @@ from agentnodes.foundation.utils import io_utils
 QUANTNODES_DIR = _paths.data_dir()
 LLM_JSON_PATH = _paths.llm_json_path()
 DOTENV_PATH = _paths.dotenv_path()
+
+
+def display_data_dir(path: Path) -> str:
+    """把用户数据目录渲染成提示文案里的形态（默认档 = ``~/.agentnodes``）。
+
+    **实现单源在 foundation**（:mod:`agentnodes.foundation.config.paths`）——
+    渲染规则要在 L1 的 CLI banner 与 L3 的 gateway 报错两处用，而 L3 不能
+    上行引用 L1，所以规则只写一份、放在两层都能向下依赖的 L4。
+
+    规则（见 :func:`paths.display_data_dir`）：点目录 → ``~/`` + 目录名；
+    其它名字（``AGENTNODES_DATA_DIR`` 覆盖等）→ 绝对路径。
+    """
+    return _paths.display_data_dir(path)
+
+
+def display_data_file(path: Path) -> str:
+    """把数据目录下的文件渲染成提示文案里的形态（``~/.agentnodes/llm.json``）。
+
+    实现单源在 foundation（:func:`paths.display_data_file`）——理由同
+    :func:`display_data_dir`。
+    """
+    return _paths.display_data_file(path)
+
+
+def default_llm_json_display() -> str:
+    """当前 profile 下 ``llm.json`` 的默认路径文案（``~/.agentnodes/llm.json``）。
+
+    **运行时求值**：随 ``AGENTNODES_PROFILE`` / ``AGENTNODES_DATA_DIR`` 变化，
+    所以 CLI help 里的默认值不会与实际写入位置漂移。
+    """
+    return _paths.display_llm_json_path()
 
 
 class LLMConfigStatus(TypedDict):
@@ -103,7 +138,7 @@ def _profile_effective(
 
 
 def check_llm_config() -> LLMConfigStatus:
-    """检测 ~/.quantnodes/ 配置状态。
+    """检测用户数据目录（默认 ``~/.agentnodes/``）的配置状态。
 
     Returns:
         LLMConfigStatus: 包含所有检测字段。``configured=True`` 表示
@@ -187,12 +222,12 @@ def get_install_message(status: LLMConfigStatus) -> str:
         lines.append("  → 跳过 LLM 设置步骤")
         return "\n".join(lines)
 
-    # 未配置：提示原因
+    # 未配置：提示原因（路径从实际解析结果渲染，不写死品牌目录名）
     if not status["quantnodes_dir_exists"]:
-        lines.append("✗ ~/.quantnodes/ 目录不存在")
+        lines.append(f"✗ {display_data_dir(QUANTNODES_DIR)}/ 目录不存在")
         lines.append("  → 需要运行 init 配置 LLM")
     elif not status["llm_json_has_llm_section"]:
-        lines.append("✗ ~/.quantnodes/llm.json 缺少 [llm] 段")
+        lines.append(f"✗ {display_data_file(LLM_JSON_PATH)} 缺少 [llm] 段")
         lines.append("  → 需要运行 init 配置 LLM")
     elif not status["env_var_set"] and not status["dotenv_has_api_key"]:
         lines.append("✗ 未找到 API key")

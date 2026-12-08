@@ -59,7 +59,12 @@ def cmd_webui_serve(args) -> int:
     import uvicorn
 
     from agentnodes.interfaces.api.app import configure_from_env, create_app
-    from agentnodes.interfaces.cli.llm_config_check import check_llm_config
+    from agentnodes.interfaces.cli.llm_config_check import (
+        DOTENV_PATH,
+        LLM_JSON_PATH,
+        check_llm_config,
+        display_data_file,
+    )
 
     # Read env config (AGENTNODES_CORS_ORIGINS, AGENTNODES_JWT_SECRET,
     # AGENTNODES_STATIC_DIR)
@@ -85,7 +90,10 @@ def cmd_webui_serve(args) -> int:
             )
         else:
             print("⚠ LLM 配置未完成（聊天 API 会返回 503）：")
-            print("   - 缺少 ~/.quantnodes/llm.json 或 .env")
+            print(
+                f"   - 缺少 {display_data_file(LLM_JSON_PATH)}"
+                f" 或 {display_data_file(DOTENV_PATH)}"
+            )
             print("   - 运行：agentnodes init")
             print("   - 或设置：export OPENAI_API_KEY='sk-...'")
     except Exception as exc:  # noqa: BLE001

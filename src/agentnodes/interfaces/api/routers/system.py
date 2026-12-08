@@ -417,9 +417,11 @@ async def update_llm_config(body: LLMConfigUpdate):
       ``llm.json["llm"]["profiles"]``.
     - Legacy configs (top-level provider/model, no profiles) are
       auto-migrated into the profile structure on first save.
-    - A new API key is stored in ``~/.quantnodes/.env`` under the
-      ``<PROVIDER>_API_KEY`` convention; masked values are never
-      written back.
+    - A new API key is stored in the ``.env`` of the active profile
+      (default profile: ``~/.agentnodes/.env``; resolved by
+      ``foundation.config.paths``, follows ``AGENTNODES_PROFILE``)
+      under the ``<PROVIDER>_API_KEY`` convention; masked values are
+      never written back.
     """
     from agentnodes.interfaces.cli.commands.llm import (
         _atomic_write_llm_json,

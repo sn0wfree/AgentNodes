@@ -528,8 +528,13 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     compact_show_parser = compact_subparsers.add_parser(
         "show", help="显示当前生效的 compact 配置（含派生值）"
     )
+    # 默认值由 paths.llm_json_path() 推导（默认档 = ~/.agentnodes/llm.json），
+    # 不写死品牌目录名——否则 profile 切换后 help 与实际默认值不符。
+    from agentnodes.interfaces.cli.llm_config_check import default_llm_json_display
+
     compact_show_parser.add_argument(
-        "--llm-config", help="llm.json 路径 (默认 ~/.quantnodes/llm.json)"
+        "--llm-config",
+        help=f"llm.json 路径 (默认 {default_llm_json_display()})",
     )
 
     # ── Wire registered commands (Phase 2.2) ──────────────

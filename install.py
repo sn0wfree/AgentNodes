@@ -11,7 +11,7 @@ Usage:
     python install.py --uninstall      # 卸载
     python install.py --help           # 显示帮助
 
-自动检测 ~/.quantnodes/ 配置：
+自动检测当前 profile 的数据目录（默认 ~/.agentnodes/）配置：
     - 已有 llm.json + .env → 跳过 LLM 设置提示
     - 未配置 → 提示运行 init
 
@@ -291,31 +291,63 @@ def check_llm_config_via_module() -> dict:
         }
 
 
+def llm_path_displays() -> tuple[str, str, str]:
+    """返回 (llm.json, .env, 数据目录) 的用户可见路径。
+
+    **为什么在这里渲染**：检测本身走
+    ``agentnodes.interfaces.cli.llm_config_check.check_llm_config()``，
+    它按**当前 profile** 解析路径（默认档 ``~/.agentnodes/``）。提示文案若
+    写死旧品牌目录名，用户会照着去一个根本没被检查的目录排查——白跑一趟。
+
+    渲染规则单源在 ``agentnodes.foundation.config.paths``（L4，stdlib-only，
+    安装早期也能导入）；本函数只做兜底：导入失败时退回到不含品牌名的
+    相对写法，不指向任何具体目录。
+    """
+    try:
+        sys.path.insert(0, str(Path(__file__).parent / "src"))
+        from agentnodes.foundation.config import paths as _paths
+
+        return (
+            _paths.display_llm_json_path(),
+            _paths.display_data_file(_paths.dotenv_path()),
+            _paths.display_data_dir(_paths.data_dir()),
+        )
+    except Exception:
+        # 兜底：连 paths 都导不进来（源码未就位 / 依赖缺失）时，不指向任何
+        # 具体目录，避免给出错误排查路径。
+        return ("llm.json", ".env", ".")
+    finally:
+        _src = str(Path(__file__).parent / "src")
+        if sys.path and sys.path[0] == _src:
+            sys.path.pop(0)
+
+
 def show_usage() -> None:
     """显示使用说明。"""
     header("使用说明")
 
     # 检测 LLM 配置
     status = check_llm_config_via_module()
+    llm_json_display, dotenv_display, data_dir_display = llm_path_displays()
 
     print("✅ 安装完成！\n")
 
     if status["configured"]:
         # 已配置：跳过 init 提示
         print(f"{GREEN}✓ LLM 配置：已检测到{NC}")
-        print(f"   ~/.quantnodes/llm.json  →  provider={status['provider']}, model={status['model']}")
+        print(f"   {llm_json_display}  →  provider={status['provider']}, model={status['model']}")
         print(f"   api_key 来源             →  {status['api_key_source']}")
         print(f"   → 跳过 LLM 设置，直接启动即可\n")
     else:
         # 未配置：提示用户
-        print(f"{YELLOW}⚠ LLM 配置：未检测到 ~/.quantnodes/llm.json 或缺少 API key{NC}\n")
+        print(f"{YELLOW}⚠ LLM 配置：未检测到 {llm_json_display} 或缺少 API key{NC}\n")
         print("   启动 Web UI 之前，请先配置 LLM（任选其一）：")
         print("   1. 交互式向导：")
         print("      agentnodes init")
         print("   2. 手动创建配置文件：")
-        print("      mkdir -p ~/.quantnodes")
-        print('      echo \'LLM_API_KEY=sk-...\' > ~/.quantnodes/.env')
-        print("      chmod 600 ~/.quantnodes/.env")
+        print(f"      mkdir -p {data_dir_display}")
+        print(f"      echo 'LLM_API_KEY=sk-...' > {dotenv_display}")
+        print(f"      chmod 600 {dotenv_display}")
         print("   3. 设置环境变量：")
         print('      export OPENAI_API_KEY="sk-..."\n')
 

@@ -231,7 +231,7 @@ echo "" | agentnodes      → argparse help（无 TTY 不进 TUI）
 ## 9. 架构门禁命令
 
 ```bash
-python scripts/batch_gate.cmd                        # 全量门禁（12 步，提交前必跑）
+python scripts/batch_gate.cmd                        # 全量门禁（提交前必跑；15 个编号必跑步骤，分母统一为 /15；[opt] graphify 与 [cov] coverage 两段在编号之外，不参与计数）
 python scripts/arch/check_dangling_imports.py        # 悬空 import（exit 1 = 有问题）
 python scripts/arch/check_dangling_imports.py --layers   # 附层方向矩阵
 python scripts/arch/check_path_literals.py           # 坏路径拼接

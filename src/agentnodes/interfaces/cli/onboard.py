@@ -1,20 +1,22 @@
 """First-launch onboarding wizard.
 
-Mirrors ``vibe-trading/cli/onboard.py``. Triggered when
-``~/.quantnodes/llm.json`` has no ``"llm"`` top-level key, or when
+Mirrors ``vibe-trading/cli/onboard.py``. Triggered when the **active
+profile's** ``llm.json`` has no ``"llm"`` top-level key, or when
 ``agentnodes init`` is run with no arguments.
 
 Five back-steppable steps (provider → model → key → timeout → optional
 Tushare for China A-share data).
 
-Outputs:
+Outputs (paths resolved by ``foundation.config.paths`` — they follow the
+current profile: 默认档 ``~/.agentnodes/``，``AGENTNODES_PROFILE=quantnodes``
+时 ``~/.quantnodes/``):
 
 * **LLM structured config** (``provider`` / ``model`` / ``api_key`` /
   ``base_url`` / ``timeout`` / ``max_retries`` / ``enabled``) →
-  ``~/.quantnodes/llm.json`` at top-level key ``"llm"``. Other top-level
+  ``llm.json`` at top-level key ``"llm"``. Other top-level
   keys (``"tools"``, ``"agents"``, ``"cron"``, …) are preserved.
 
-* **Tokens** (``LLM_API_KEY``, ``TUSHARE_TOKEN``) → ``~/.quantnodes/.env``
+* **Tokens** (``LLM_API_KEY``, ``TUSHARE_TOKEN``) → ``.env``
   (chmod 0600).
 
 Public API:
@@ -46,17 +48,63 @@ CANCEL = object()
 # init 向导自身改 env）都不再生效，测试夹具与运行时行为错位。
 # __getattr__ 保证每次访问都重新解析；monkeypatch.setattr 补丁创建真实
 # 模块属性、优先于 __getattr__，测试替换仍然有效。
+#
+# **2026-12-08（M6）**：目录名不再硬编码 `.agentnodes`，改走
+# `foundation.config.paths.data_dir()`——随 `AGENTNODES_PROFILE` /
+# `AGENTNODES_DATA_DIR` 变化。此前 quantnodes 档下向导写 ~/.agentnodes/
+# 而运行时读 ~/.quantnodes/（配置写了等于没写）；现在两者同源。
+
+
+#: 动态解析出去的锚点值（**按对象身份**记录，见 :func:`_patched`）。
+#:
+#: **为什么需要**：pytest 的 ``monkeypatch.setattr(module, name, value)`` 在
+#: 替换前用 ``getattr`` 取旧值 —— 本模块的旧值来自 ``__getattr__`` 的动态
+#: 解析；回滚时 pytest 把这个**已解析的旧值**原样 ``setattr`` 回模块 ⇒
+#: 模块 ``__dict__`` 里留下一个陈旧的具体路径，从此 ``__getattr__`` 不再触发
+#: ⇒ 同进程内 profile 切换后仍读到旧路径（实测 tests/test_init_wizard.py 的
+#: profile 断言在同一进程内随机红，落在哪个 worker 看运气）。
+#:
+#: 记下「我们自己解析出去的那个对象」：回滚写回的若是**同一个对象**，即可
+#: 判定为回滚残留 ⇒ 丢弃它、恢复动态解析；真正的 monkeypatch 替换值是另一个
+#: 对象，不受影响（替换优先于动态解析的契约不变）。
+_DYNAMIC_ANCHOR_VALUES: dict[str, Path] = {}
 
 
 def _patched(name: str) -> Path | None:
-    """被 monkeypatch.setattr 替换过的模块属性（存在即优先）。"""
+    """被 monkeypatch.setattr 替换过的模块属性（存在即优先）。
+
+    回滚残留的识别见 :data:`_DYNAMIC_ANCHOR_VALUES`。
+    """
     value = globals().get(name)
-    return Path(value) if value is not None else None
+    if value is None:
+        return None
+    if value is _DYNAMIC_ANCHOR_VALUES.get(name):
+        # pytest 回滚把「我们动态解析出去的旧值」写回了模块 ⇒ 陈旧残留，
+        # 丢掉它，让 __getattr__ 恢复动态解析（否则同进程内 profile 切换
+        # 读到过期路径）。
+        globals().pop(name, None)
+        return None
+    return Path(value)
 
 
 def _quantnodes_dir() -> Path:
+    """当前 profile 的数据目录（向导写入 llm.json / .env 的位置）。
+
+    **跟随 profile**（2026-12-08，M6）：目录名取自
+    ``foundation.config.paths.data_dir()``（随 ``AGENTNODES_PROFILE`` /
+    ``AGENTNODES_DATA_DIR`` 变化），不再硬编码 ``.agentnodes``——否则
+    quantnodes 档下向导写 ~/.agentnodes/ 而运行时读 ~/.quantnodes/，
+    配置写了等于没写。与 ``commands/llm.py`` 的 ``LLM_JSON_PATH`` /
+    ``DOTENV_PATH``（同源于 paths）保持一致。
+
+    ``_patched()`` 优先：monkeypatch 注入的真实模块属性仍然生效。
+    """
     patched = _patched("_QUANTNODES_DIR")
-    return patched if patched is not None else Path.home() / ".agentnodes"
+    if patched is not None:
+        return patched
+    from agentnodes.foundation.config import paths as _paths
+
+    return _paths.data_dir()
 
 
 def _quantnodes_llm_json_path() -> Path:
@@ -76,6 +124,18 @@ def _quantnodes_dotenv_path() -> Path:
     return patched if patched is not None else _quantnodes_dir() / ".env"
 
 
+def _dotenv_display() -> str:
+    """向导写入 .env 的用户可见路径（默认档 ``~/.agentnodes/.env``）。
+
+    **运行时渲染**：随当前 profile 变化——提示文案若写死旧品牌目录名，
+    用户会照着去一个**根本没被写入**的目录找密钥。渲染规则单源在 L4
+    ``foundation.config.paths``（与 CLI banner / gateway 报错同源）。
+    """
+    from agentnodes.foundation.config import paths as _paths
+
+    return _paths.display_data_file(_quantnodes_dotenv_path())
+
+
 def __getattr__(name: str):
     """PEP 562：外部 ``module._QUANTNODES_*`` 访问调用时动态解析。
 
@@ -90,13 +150,18 @@ def __getattr__(name: str):
     }
     fn = mapping.get(name)
     if fn is not None:
-        return fn()
+        value = fn()
+        # 登记「本次动态解析出去的对象」：pytest 回滚时会把替换前的旧值
+        # （正是这个对象）写回模块 __dict__，_patched() 据此识别残留并
+        # 丢弃它 —— 否则模块 __dict__ 里的陈旧值会永久遮蔽 __getattr__。
+        _DYNAMIC_ANCHOR_VALUES[name] = value
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # Field written into llm.json["llm"]["api_key"] so the bridge resolves it
-# via the dotenv file. Real key is stored in ~/.quantnodes/.env as
-# LLM_API_KEY=<key>.
+# via the dotenv file. Real key is stored in the active profile's .env
+# as LLM_API_KEY=<key>.
 _LLM_API_KEY_REF: Final[str] = "env:LLM_API_KEY"
 
 
@@ -269,7 +334,7 @@ def _save_tokens_to_dotenv(
     *,
     dotenv_path: Path | None = None,
 ) -> Path:
-    """Write key=value lines to ``~/.quantnodes/.env`` (chmod 0600).
+    """Write key=value lines to the active profile's ``.env`` (chmod 0600).
 
     Existing keys with non-empty values are preserved; new keys are
     appended. M9-3（批 3c）：读写收敛到 L4 IO 单源 ``io_utils``
@@ -655,7 +720,7 @@ def _step_key(
     while True:
         key = _prompt_secret(
             f"Paste your {provider.label} API key "
-            "(saved to ~/.quantnodes/.env, never logged)"
+            f"(saved to {_dotenv_display()}, never logged)"
         )
         if key in (BACK, CANCEL):
             return key

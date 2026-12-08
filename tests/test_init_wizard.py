@@ -29,6 +29,7 @@ from unittest.mock import patch
 
 import pytest
 
+from agentnodes.interfaces.cli import onboard
 from agentnodes.interfaces.cli._auto_onboard import (
     _first_existing_dotenv_path,
     _maybe_run_onboarding,
@@ -50,6 +51,107 @@ def fresh(tmp_path, monkeypatch):
     llm_path = qn / "llm.json"
     env_path = qn / ".env"
     return llm_path, env_path
+
+
+# ============================================================
+# 路径公式 — 必须跟随 profile（与运行时读写同源）
+# ============================================================
+
+
+@pytest.fixture
+def default_profile(monkeypatch):
+    """强制默认档并清掉数据目录覆盖（宿主可能带着 quantnodes 档）。"""
+    for var in (
+        "AGENTNODES_PROFILE",
+        "AN_DATA_PROFILE",
+        "AGENTNODES_DATA_DIR",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+
+class TestOnboardPathsFollowProfile:
+    """向导写入位置必须与运行时读取位置一致（2026-12-08 M6）。
+
+    **回归锁**：此前 ``_quantnodes_dir()`` 硬编码 ``Path.home() / ".agentnodes"``，
+    不读 profile——quantnodes 档下向导写进 ~/.agentnodes/ 而运行时读
+    ~/.quantnodes/，用户表现为「init 说成功了，但 LLM 还是没配上」。
+    """
+
+    def test_default_profile_targets_data_dir(self, default_profile):
+        from agentnodes.foundation.config import paths
+
+        assert onboard._quantnodes_dir() == paths.data_dir()
+        assert onboard._quantnodes_llm_json_path() == paths.llm_json_path()
+        assert onboard._quantnodes_dotenv_path() == paths.dotenv_path()
+
+    def test_quantnodes_profile_follows_switch(self, default_profile, monkeypatch):
+        """切到 quantnodes 档：向导写入位置跟着切换。"""
+        from agentnodes.foundation.config import paths
+
+        monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
+
+        assert onboard._quantnodes_dir() == paths.data_dir()
+        assert onboard._quantnodes_dir().name == ".quantnodes"
+        assert onboard._quantnodes_llm_json_path() == paths.llm_json_path()
+        assert onboard._quantnodes_dotenv_path() == paths.dotenv_path()
+
+    def test_patched_anchor_still_wins(self, default_profile, monkeypatch, tmp_path):
+        """monkeypatch 注入的模块属性仍然优先（测试锚点语义不能变）。"""
+        monkeypatch.setitem(onboard.__dict__, "_QUANTNODES_DIR", tmp_path)
+
+        assert onboard._quantnodes_dir() == tmp_path
+
+    def test_anchor_rollback_does_not_freeze_stale_path(
+        self, default_profile, monkeypatch
+    ):
+        """monkeypatch 回滚后，锚点必须恢复「动态解析」，不冻结旧路径。
+
+        **回归锁**：pytest 的 ``monkeypatch.setattr`` 在替换前用 getattr 取
+        旧值（这里由 __getattr__ 动态算出），回滚时又把这个**已解析的旧值**
+        setattr 回模块 ⇒ 模块 __dict__ 里留下陈旧具体值，从此 __getattr__ 不再
+        触发 ⇒ 同进程内 profile 切换后仍读到旧路径。
+        """
+        from agentnodes.foundation.config import paths
+
+        # 模拟一次真实的替换 + 回滚（setattr 走 pytest 的取值/回滚路径）
+        with monkeypatch.context() as mp:
+            mp.setattr(onboard, "_QUANTNODES_LLM_JSON_PATH", Path("X") / "x.json")
+            assert onboard._quantnodes_llm_json_path() == Path("X") / "x.json"
+
+        # 回滚之后：profile 切换必须重新被解析，不能读到替换前算出的旧路径
+        monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
+
+        assert onboard._quantnodes_llm_json_path() == paths.llm_json_path()
+        assert onboard._quantnodes_llm_json_path().parent.name == ".quantnodes"
+
+    def test_dotenv_display_follows_profile(self, default_profile, monkeypatch):
+        """提示文案按 profile 渲染，不再出现固定品牌目录名。"""
+        monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
+        assert onboard._dotenv_display() == "~/.quantnodes/.env"
+
+        monkeypatch.setenv("AGENTNODES_PROFILE", "agentnodes")
+        assert onboard._dotenv_display() == "~/.agentnodes/.env"
+
+    def test_key_prompt_shows_actual_dotenv_path(
+        self, default_profile, monkeypatch, tmp_path
+    ):
+        """向导提示的 .env 路径 = 实际写入路径。"""
+        captured: dict[str, str] = {}
+
+        def _fake_prompt_secret(prompt: str) -> str:
+            captured["prompt"] = prompt
+            return "sk-test-123456789"
+
+        monkeypatch.setattr(onboard, "_prompt_secret", _fake_prompt_secret)
+        monkeypatch.setitem(
+            onboard.__dict__, "_QUANTNODES_LLM_JSON_PATH", tmp_path / "llm.json"
+        )
+
+        provider = onboard.PROVIDERS[0]
+        onboard._step_key({}, {"provider": provider}, skip_tushare=False)
+
+        assert "~/.agentnodes/.env" in captured["prompt"]
+        assert "~/.quantnodes/.env" not in captured["prompt"]
 
 
 # ============================================================

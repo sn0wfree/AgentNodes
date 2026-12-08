@@ -181,6 +181,40 @@ class TestWebUIServe:
         out = capsys.readouterr().out
         assert "⚠" in out or "LLM 配置未完成" in out
 
+    def test_banner_points_at_actual_llm_json_path(
+        self, mock_uvicorn, mock_app_factory, capsys, monkeypatch, tmp_path
+    ):
+        """未配置时 banner 指向**实际被检查的** llm.json 路径。
+
+        **回归锁**：此前 banner 硬编码 ``~/.quantnodes/llm.json``，而实际检查
+        的是 ``~/.agentnodes/llm.json``（默认档）——用户照着提示去一个根本没被
+        检查的目录排查。此处断言渲染结果跟着被检查的路径走，且旧品牌路径
+        不再出现。
+        """
+        from agentnodes.interfaces.cli import llm_config_check
+        from agentnodes.interfaces.cli.commands.server import cmd_webui_serve
+
+        create, config, fake_app = mock_app_factory
+        qdir = tmp_path / ".agentnodes"
+        qdir.mkdir()
+        monkeypatch.setattr(llm_config_check, "QUANTNODES_DIR", qdir)
+        monkeypatch.setattr(llm_config_check, "LLM_JSON_PATH", qdir / "llm.json")
+        monkeypatch.setattr(llm_config_check, "DOTENV_PATH", qdir / ".env")
+        for k in ("OPENAI_API_KEY", "LLM_API_KEY"):
+            monkeypatch.delenv(k, raising=False)
+
+        args = argparse.Namespace(
+            host="127.0.0.1", port=8766, reload=False,
+            workspace=".", static_dir=None,
+            goal_db=None, hypotheses_path=None,
+        )
+
+        cmd_webui_serve(args)
+
+        out = capsys.readouterr().out
+        assert "~/.agentnodes/llm.json" in out
+        assert "~/.quantnodes/llm.json" not in out
+
 
 # ────────────────────────── cmd_api_serve ──────────────────────────
 

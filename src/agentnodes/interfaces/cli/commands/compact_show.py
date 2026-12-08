@@ -127,7 +127,12 @@ def _print_config(console: Console, cfg: CompactConfig) -> int:
     table.add_row(
         "microcompact_tool_result_chars",
         f"{cfg.microcompact_tool_result_chars:,}",
-        "opencode TOOL_OUTPUT_MAX_CHARS (chars, not tokens)",
+        "opencode TOOL_OUTPUT_MAX_CHARS (chars, not tokens) [DEPRECATED]",
+    )
+    table.add_row(
+        "serialize_tool_max_chars",
+        f"{cfg.serialize_tool_max_chars:,}",
+        "L4 tool-result truncation (chars) — effective",
     )
     table.add_row(
         "tool_truncate_chars",
@@ -165,6 +170,11 @@ def _print_config(console: Console, cfg: CompactConfig) -> int:
         "enable_incremental_summary",
         str(cfg.enable_incremental_summary),
         "use previous summary as base",
+    )
+    table.add_row(
+        "goal_evidence_truncate_chars",
+        f"{cfg.goal_evidence_truncate_chars:,}",
+        "goal evidence truncation (chars) — effective",
     )
 
     console.print(table)

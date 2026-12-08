@@ -46,8 +46,9 @@ def _profile_home_dir(profile: str) -> str:
     return PROFILES[profile].home_dir_name
 
 
-#: **默认写入目标**（写入方 `cli/commands/llm.py` / `api/routers/system.py`
-#: 都写这里）。批 D 之前它同时是"唯一读取位置"——那是 bug（见 CONFIG_PATHS）。
+#: **默认写入目标** = ``~/.agentnodes/llm.json``（agentnodes 档；写入方
+#: `cli/commands/llm.py` / `api/routers/system.py` 都写这里）。批 D 之前它
+#: 同时是"唯一读取位置"——那是 bug（见 CONFIG_PATHS）。
 CONFIG_PATH: Final[Path] = (
     Path.home() / _profile_home_dir("agentnodes") / "llm.json"
 )
@@ -66,6 +67,7 @@ CONFIG_PATH: Final[Path] = (
 #: 2. `llm.json`（agentnodes 目录）—— 老位置，写入方在这里；
 #: 3. `llm.json`（quantnodes 目录）—— **quantnodes 契约**；属于另一个
 #:    消费方，本进程只做兼容读取，不该压过 agentnodes 自己的配置。
+#:    它是**链中的兜底项，不是默认路径**（默认路径 = 第 2 项 agentnodes 档）。
 def _llm_config_paths() -> tuple[Path, ...]:
     """构造读取链（**运行时求值**，不固化 ``Path.home()``）。"""
     an_dir = Path.home() / _profile_home_dir("agentnodes")
@@ -239,7 +241,8 @@ def load_quantnodes_llm_config(
          used by tests and tooling.
       2. ``CONFIG_PATHS`` 路径链（批 D 起三元素，见常量注释）：
          ``~/.agentnodes/config.yaml`` → ``~/.agentnodes/llm.json``
-         → ``~/.quantnodes/llm.json``。第一个**存在**的赢（判据见
+         → ``~/.quantnodes/llm.json``（**兜底项 / quantnodes 契约**，不是
+         默认路径）。第一个**存在**的赢（判据见
          :func:`_load_any_path`：坏文件算"找到了但为空"，不跳过）。
       3. Returns ``{}`` if not found。
 

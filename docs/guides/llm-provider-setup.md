@@ -1,15 +1,25 @@
 # LLM Provider 接入指南（免费/低成本）
 
-Date: 2026-08-02
-Related: `core/llm/config.py`, `core/llm/provider/`, `cli/commands/llm.py`,
-`api/routers/system.py`, `~/.quantnodes/llm.json`, `~/.quantnodes/.env`
+Date: 2026-08-02（路径与命令名按 2026-12-08 实测更新）
+Related: `src/agentnodes/foundation/llm/config.py`, `src/agentnodes/foundation/llm/provider/`,
+`src/agentnodes/interfaces/cli/commands/llm.py`, `src/agentnodes/interfaces/api/routers/system.py`,
+`src/agentnodes/foundation/config/paths.py`, `~/.agentnodes/llm.json`, `~/.agentnodes/.env`
 
 本文记录如何为本项目接入（或切换）各家 LLM 服务。**免费政策经常变动，
 表中额度为写稿时的观察，接入前请以官网为准。**
 
 ## 配置机制
 
-### 1. `~/.quantnodes/llm.json` — 供应商配置（唯一权威来源）
+> **路径先说清楚**（2026-12-08 实测）：本文所有路径都由
+> `src/agentnodes/foundation/config/paths.py` 按**当前 profile** 解析——
+> **默认档是 `~/.agentnodes/`**（`llm.json` 与 `.env` 都在这里）；
+> 设 `AGENTNODES_PROFILE=quantnodes` 时才切到 `~/.quantnodes/`。
+> `~/.quantnodes/llm.json` 在**读取链里只是最后一项兜底**
+> （quantnodes 契约，属于另一个消费方），不是默认位置——照旧路径手写配置，
+> 默认档下**根本不会被读到**。想确认自己机器上的实际位置：
+> `agentnodes llm --help` 或 `agentnodes llm`（无参）会打印当前解析结果。
+
+### 1. `~/.agentnodes/llm.json` — 供应商配置（写入目标）
 
 ```json
 {
@@ -41,7 +51,7 @@ Related: `core/llm/config.py`, `core/llm/provider/`, `cli/commands/llm.py`,
 | `profiles.<name>.base_url` | OpenAI 兼容端点根（`.../v1`） |
 | `model_context_tokens` / `model_max_output_tokens` | 压缩/上下文预算用，尽量按模型真实窗口填 |
 
-### 2. `~/.quantnodes/.env` — 密钥
+### 2. `~/.agentnodes/.env` — 密钥
 
 ```bash
 # 每行一个，0600 权限
@@ -52,13 +62,13 @@ GEMINI_API_KEY=xxxx
 ### 3. 切换方式（三选一，优先级从低到高）
 
 ```bash
-sr llm --use <name>          # 改 llm.json 的 active_profile（registry 内 provider 可用）
-AGENTNODES_LLM_PROFILE=<name> sr ...    # 环境变量覆盖
-sr llm --use <name>          # 之后可用 --llm-profile 单次覆盖（等价于 AGENTNODES_LLM_PROFILE）
+agentnodes llm --use <name>          # 改 llm.json 的 active_profile（registry 内 provider 可用）
+AGENTNODES_LLM_PROFILE=<name> agentnodes ...    # 环境变量覆盖
+agentnodes llm --use <name>          # 之后可用 --llm-profile 单次覆盖（等价于 AGENTNODES_LLM_PROFILE）
 ```
 
-其它命令：`sr llm --list`（列 provider + 密钥状态）、`sr llm --show`
-（当前生效配置，密钥掩码）、`sr llm --add-key <name>`（交互录入
+其它命令：`agentnodes llm --list`（列 provider + 密钥状态）、`agentnodes llm --show`
+（当前生效配置，密钥掩码）、`agentnodes llm --add-key <name>`（交互录入
 `<NAME>_API_KEY` 到 .env）。
 
 WebUI：SettingsModal 的 LLM 面板（GET/PUT `/api/system/llm`）可切换
@@ -66,7 +76,7 @@ provider/模型，密钥输入留空 = 不修改。
 
 ### 4. Provider registry
 
-内置适配器（`core/llm/provider/*.py`）决定 `--use` 可自动创建哪些
+内置适配器（`src/agentnodes/foundation/llm/provider/*.py`）决定 `--use` 可自动创建哪些
 profile、以及各家的默认 base_url/模型/上下文窗口：
 
 `nvidia` · `minimax` · `openai` · `deepseek` · `qwen` · `kimi` ·
@@ -83,7 +93,7 @@ provider 名回退 OpenAI 兼容行为，所以手动 profile 也可用。
 | 服务 | base_url | 推荐模型 | key 环境变量 | 免费/低价情况（写稿时） |
 |---|---|---|---|---|
 | **智谱 AI** | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-flash`（永久免费档） | `ZHIPU_API_KEY` | GLM-4-Flash 官方免费；GLM-4-Plus 等按量计费 |
-| **硅基流动**（已内置） | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V4-Flash`（默认）等 | `SILICONFLOW_API_KEY` | 注册送体验额度；大量低价模型；`sr llm --use siliconflow` 一键接入 |
+| **硅基流动**（已内置） | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V4-Flash`（默认）等 | `SILICONFLOW_API_KEY` | 注册送体验额度；大量低价模型；`agentnodes llm --use siliconflow` 一键接入 |
 | **阿里云百炼** | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-turbo` / `qwen-flash` | `DASHSCOPE_API_KEY` | 新用户送额度；qwen 轻量档有免费/低价档 |
 | **百度千帆** | `https://qianfan.baidubce.com/v2` | `ernie-speed-128k` | `QIANFAN_API_KEY` | 部分轻量模型免费档 + 新用户额度 |
 | **火山方舟（豆包）** | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-lite-*` | `ARK_API_KEY` | 新用户送 token，lite 档极低价 |
@@ -111,9 +121,9 @@ provider 名回退 OpenAI 兼容行为，所以手动 profile 也可用。
 ### 场景 A：内置 registry 服务（如 DeepSeek / Kimi）
 
 ```bash
-sr llm --add-key deepseek    # 交互录入 DEEPSEEK_API_KEY 到 ~/.quantnodes/.env
-sr llm --use deepseek        # 自动创建 profile + 切换
-sr llm --show                # 验证
+agentnodes llm --add-key deepseek    # 交互录入 DEEPSEEK_API_KEY 到 ~/.agentnodes/.env
+agentnodes llm --use deepseek        # 自动创建 profile + 切换
+agentnodes llm --show                # 验证
 ```
 
 ### 场景 B：registry 外服务（如智谱 GLM-4-Flash）
@@ -121,11 +131,11 @@ sr llm --show                # 验证
 1. 把密钥写入 `.env`：
 
 ```bash
-echo 'ZHIPU_API_KEY=你的key' >> ~/.quantnodes/.env
-chmod 600 ~/.quantnodes/.env
+echo 'ZHIPU_API_KEY=你的key' >> ~/.agentnodes/.env
+chmod 600 ~/.agentnodes/.env
 ```
 
-2. 手动向 `~/.quantnodes/llm.json` 的 `profiles` 加条目：
+2. 手动向 `~/.agentnodes/llm.json` 的 `profiles` 加条目：
 
 ```json
 "zhipu": {
@@ -141,24 +151,24 @@ chmod 600 ~/.quantnodes/.env
 3. 切换 + 验证：
 
 ```bash
-sr llm --use zhipu   # 注：registry 外的名字这里只是改 active_profile；
-                     # 若报"未知 provider"，直接改 llm.json 的
-                     # active_profile 字段为 "zhipu" 同样生效
-sr llm --show
+agentnodes llm --use zhipu   # 注：registry 外的名字这里只是改 active_profile；
+                            # 若报"未知 provider"，直接改 llm.json 的
+                            # active_profile 字段为 "zhipu" 同样生效
+agentnodes llm --show
 ```
 
 4. 快速冒烟（任一方式）：
 
 ```bash
 python3 -c "
-from agentnodes.core.llm import LLMConfig, OpenAICompatClient
+from agentnodes.foundation.llm import LLMConfig, OpenAICompatClient
 cfg = LLMConfig.load()
 c = OpenAICompatClient(cfg)
 print(c.chat([{'role':'user','content':'你好，回复 OK'}]).content)
 "
 ```
 
-> 提示：`sr llm --use <name>` 对 registry 外的名字会报「未知 provider」；
+> 提示：`agentnodes llm --use <name>` 对 registry 外的名字会报「未知 provider」；
 > 这是预期行为——手动编辑 `active_profile` 即可，运行时对未知 provider
 > 名回退 OpenAI 兼容适配。
 
@@ -173,7 +183,7 @@ SettingsModal → LLM 设置：provider 下拉（后端 `provider/` registry 驱
 1. **免费额度会变**：表中政策是写稿时观察，接入前上官网确认；
    免费档经常伴随 RPM/TPM 限制，长会话或工具密集任务会撞限流。
 2. **密钥只进 `.env`**：`llm.json` 用 `env:VAR` 引用；`config_audit`
-   会检查明文 key、占位符、死 key（`sr llm --list` 可预览）。
+   会检查明文 key、占位符、死 key（`agentnodes llm --list` 可预览）。
 3. **NVIDIA 高峰过载**：当前默认 nvidia/glm-5.2 免费 key 在高峰返回
    529/挂起；开发期建议备一个国内免费档（智谱 GLM-4-Flash）做 fallback。
 4. **代理依赖**：本机若无外网，Google/Groq/Cloudflare 等无法连通
@@ -185,7 +195,7 @@ SettingsModal → LLM 设置：provider 下拉（后端 `provider/` registry 驱
 
 ## 验证清单
 
-- [ ] `sr llm --list` 显示新 key 已就绪（无 C1/C3 告警）
-- [ ] `sr llm --show` 显示目标 profile 生效、密钥掩码
+- [ ] `agentnodes llm --list` 显示新 key 已就绪（无 C1/C3 告警）
+- [ ] `agentnodes llm --show` 显示目标 profile 生效、密钥掩码
 - [ ] 冒烟脚本返回模型回复
 - [ ] `python3 -m pytest tests/test_llm_profiles.py tests/test_system_llm_api.py -q` 通过

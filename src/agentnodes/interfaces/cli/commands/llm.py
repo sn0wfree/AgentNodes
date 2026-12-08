@@ -5,10 +5,12 @@ Usage::
     agentnodes llm --list            # show providers + key status
     agentnodes llm --use minimax     # switch active profile
     agentnodes llm --show            # effective config (masked)
-    agentnodes llm --add-key nvidia  # store <NAME>_API_KEY in ~/.quantnodes/.env
+    agentnodes llm --add-key nvidia  # store <NAME>_API_KEY in the profile's .env
 
-Persistent state lives in ``~/.quantnodes/llm.json`` (``profiles`` +
-``active_profile``) and ``~/.quantnodes/.env`` (``<NAME>_API_KEY``).
+Persistent state lives in the **active profile's** ``llm.json`` (``profiles`` +
+``active_profile``) and ``.env`` (``<NAME>_API_KEY``) —— 具体路径由
+``foundation.config.paths`` 按当前 profile 解析（默认档 = ``agentnodes``），
+``agentnodes llm --help`` 与无参运行都会打印**当前解析结果**。
 All writes are atomic (tmp file + os.replace) and preserve other
 top-level keys / dotenv lines.
 """
@@ -153,10 +155,12 @@ def reload_user_dotenv() -> None:
         return
     try:
         # 读「向导实际写盘的文件」：onboard 的 PEP 562 动态访问器（测试
-        # monkeypatch 仍生效）。默认与 paths.dotenv_path() 相同
-        # （~/.agentnodes/.env）；AGENTNODES_DATA_DIR 设置时 onboard 的
-        # 公式仍指向 ~/.agentnodes/.env——重载必须跟向导的写路径一致，
-        # 所以不用 paths.dotenv_path()（M6 收敛 onboard 路径公式时同步）。
+        # monkeypatch 仍生效）。
+        #
+        # M6（2026-12-08）起 onboard 的路径公式已收敛到 paths.data_dir()，
+        # 它与 paths.dotenv_path() 恒等——但这里仍走 onboard 的访问器：
+        # 测试替换的是 onboard._QUANTNODES_DOTENV_PATH（paths 侧不可替换），
+        # 走 paths.dotenv_path() 会让那批测试失去锚点。
         from agentnodes.interfaces.cli.onboard import _QUANTNODES_DOTENV_PATH
         load_dotenv(_QUANTNODES_DOTENV_PATH, override=True)
     except Exception:                          # noqa: BLE001
@@ -296,23 +300,58 @@ def _action_add_key(name: str) -> int:
 # ── Command registration ────────────────────────────────────────────
 
 
+def _llm_json_display() -> str:
+    """当前 profile 下 llm.json 的用户可见路径（默认档 ``~/.agentnodes/llm.json``）。
+
+    **运行时求值**：随 ``AGENTNODES_PROFILE`` / ``AGENTNODES_DATA_DIR`` 变化——
+    帮助文本若在模块导入期冻结路径，切 profile 后就会指向一个根本没被
+    读写的目录（用户照着提示排查会白跑一趟）。渲染规则单源在 L4
+    ``foundation.config.paths``（与 serve banner / gateway 报错同源）。
+    """
+    return _paths.display_llm_json_path()
+
+
+def _dotenv_display() -> str:
+    """当前 profile 下 .env 的用户可见路径（默认档 ``~/.agentnodes/.env``）。
+
+    同 :func:`_llm_json_display`：运行时求值，与本命令真正读写的
+    .env 位置保持一致。
+    """
+    return _paths.display_data_file(_paths.dotenv_path())
+
+
+def _llm_description() -> str:
+    """``llm`` 子命令的描述（**运行时**渲染路径文案）。"""
+    return (
+        f"管理 {_llm_json_display()} 的 provider profiles 与 "
+        f"{_dotenv_display()} 的每供应商密钥。所有写入均为原子操作。"
+    )
+
+
+def _add_llm_args(parser: argparse.ArgumentParser) -> None:
+    """给 ``llm`` 子命令挂参数（路径文案在**建解析器时**渲染）。
+
+    **为什么在这里覆盖 ``description``**：``@cli_command`` 的
+    ``description`` 是**模块导入期**求值的字符串——写死路径会与当前
+    profile 脱节。``add`` 回调在每次建解析器时执行，因此这里把
+    ``parser.description`` 换成按 profile 渲染的文案，让 ``--help``
+    与真实读写位置永不漂移。
+    """
+    parser.description = _llm_description()
+    parser.add_argument("--list", action="store_true",
+                        help="列出所有 provider 及密钥配置状态")
+    parser.add_argument("--use", metavar="NAME",
+                        help="切换到指定 provider（自动创建缺失的 profile）")
+    parser.add_argument("--show", action="store_true",
+                        help="显示当前生效配置（密钥掩码）")
+    parser.add_argument("--add-key", metavar="NAME",
+                        help=f"录入 <NAME>_API_KEY 到 {_dotenv_display()}")
+
+
 @cli_command(
     "llm",
     help="LLM 供应商快速切换（list / use / show / add-key）",
-    description=(
-        "管理 ~/.quantnodes/llm.json 的 provider profiles 与 "
-        "~/.quantnodes/.env 的每供应商密钥。所有写入均为原子操作。"
-    ),
-    add=lambda p: (
-        p.add_argument("--list", action="store_true",
-                       help="列出所有 provider 及密钥配置状态"),
-        p.add_argument("--use", metavar="NAME",
-                       help="切换到指定 provider（自动创建缺失的 profile）"),
-        p.add_argument("--show", action="store_true",
-                       help="显示当前生效配置（密钥掩码）"),
-        p.add_argument("--add-key", metavar="NAME",
-                       help="录入 <NAME>_API_KEY 到 ~/.quantnodes/.env"),
-    ),
+    add=_add_llm_args,
 )
 def cmd_llm(args: argparse.Namespace) -> int:
     """LLM config management: list profiles, switch active profile."""
@@ -325,4 +364,7 @@ def cmd_llm(args: argparse.Namespace) -> int:
     if args.add_key:
         return _action_add_key(args.add_key)
     print((__doc__ or "").strip())
+    print()
+    print(f"llm.json: {_llm_json_display()}")
+    print(f".env:     {_dotenv_display()}")
     return 0

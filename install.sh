@@ -12,7 +12,7 @@
 #   ./install.sh --uninstall          # 卸载
 #   ./install.sh --help               # 显示帮助
 #
-# 自动检测 ~/.quantnodes/ 配置：
+# 自动检测当前 profile 的数据目录（默认 ~/.agentnodes/）配置：
 #   - 已有 llm.json + .env → 跳过 LLM 设置提示
 #   - 未配置 → 提示运行 init
 #
@@ -47,19 +47,43 @@ PIP_BIN="${PIP_BIN:-pip3}"
 # ============================================================
 # LLM 配置检测
 # ============================================================
-QUANTNODES_DIR="$HOME/.quantnodes"
-LLM_JSON_PATH="$QUANTNODES_DIR/llm.json"
-DOTENV_PATH="$QUANTNODES_DIR/.env"
+# 路径文案由 Python 侧渲染（见下方 check_llm_config 的输出字段）——
+# profile 语义只在 foundation.config.paths 一处，shell 不另写一份品牌判断。
 
 check_llm_config() {
-    """检测 ~/.quantnodes/ LLM 配置状态。
+    # 检测当前 profile 数据目录（默认 ~/.agentnodes/）的 LLM 配置状态。
+    #
+    # 输出（全局变量）：
+    #   llm_configured    - "true" / "false"
+    #   llm_provider      - provider 名称（如 minimax/openai）
+    #   llm_model         - model 名称
+    #   llm_api_key_source - env / dotenv / llm.json / none
+    #   llm_json_display  - llm.json 的用户可见路径（按当前 profile 渲染）
+    #   dotenv_display    - .env 的用户可见路径（按当前 profile 渲染）
+    #   data_dir_display  - 数据目录的用户可见路径（按当前 profile 渲染）
+    #
+    # **路径渲染单源**：路径文案由 Python 侧的
+    # agentnodes.foundation.config.paths 渲染（与实际检测同一套 profile
+    # 语义），shell 只消费结果——不在这里另写一份品牌名判断。
+    #
+    # 注：这里用 # 注释而非 """docstring"""——bash 会把后者当命令执行
+    #（command not found），在 set -e 下会中断脚本。
+    # 路径渲染：**独立**的 Python 调用（只依赖 stdlib-only 的
+    # foundation.config.paths）——检测那步会拉起 httpx 等依赖，装依赖前
+    # 可能就绪不过去；两者解耦，路径文案才不会跟着一起回落。
+    local _paths_json
+    _paths_json=$($PYTHON_BIN -c "
+import sys
+sys.path.insert(0, '$PROJECT_ROOT/src')
+from agentnodes.foundation.config import paths
+import json
+print(json.dumps({
+    'llm_json_display': paths.display_llm_json_path(),
+    'dotenv_display': paths.display_data_file(paths.dotenv_path()),
+    'data_dir_display': paths.display_data_dir(paths.data_dir()),
+}, ensure_ascii=False))
+" 2>/dev/null || echo '{"llm_json_display": "llm.json", "dotenv_display": ".env", "data_dir_display": "."}')
 
-    输出（全局变量）：
-      llm_configured    - "true" / "false"
-      llm_provider      - provider 名称（如 minimax/openai）
-      llm_model         - model 名称
-      llm_api_key_source - env / dotenv / llm.json / none
-    """
     # 调用 Python 模块做检测（单一可信源）
     local _result
     _result=$($PYTHON_BIN -c "
@@ -76,6 +100,9 @@ print(json.dumps(status, ensure_ascii=False))
     llm_provider=$(echo "$_result" | $PYTHON_BIN -c "import json,sys; print(json.load(sys.stdin).get('provider', ''))" 2>/dev/null || echo "")
     llm_model=$(echo "$_result" | $PYTHON_BIN -c "import json,sys; print(json.load(sys.stdin).get('model', ''))" 2>/dev/null || echo "")
     llm_api_key_source=$(echo "$_result" | $PYTHON_BIN -c "import json,sys; print(json.load(sys.stdin).get('api_key_source', 'none'))" 2>/dev/null || echo "none")
+    llm_json_display=$(echo "$_paths_json" | $PYTHON_BIN -c "import json,sys; print(json.load(sys.stdin).get('llm_json_display', 'llm.json'))" 2>/dev/null || echo "llm.json")
+    dotenv_display=$(echo "$_paths_json" | $PYTHON_BIN -c "import json,sys; print(json.load(sys.stdin).get('dotenv_display', '.env'))" 2>/dev/null || echo ".env")
+    data_dir_display=$(echo "$_paths_json" | $PYTHON_BIN -c "import json,sys; print(json.load(sys.stdin).get('data_dir_display', '.'))" 2>/dev/null || echo ".")
 }
 
 # ============================================================
@@ -295,22 +322,22 @@ EOF
     if [[ "$llm_configured" == "true" ]]; then
         cat <<EOF
 ✓ LLM 配置：已检测到
-   ~/.quantnodes/llm.json  →  provider=$llm_provider, model=$llm_model
+   $llm_json_display  →  provider=$llm_provider, model=$llm_model
    api_key 来源             →  $llm_api_key_source
    → 跳过 LLM 设置，直接启动即可
 
 EOF
     else
         cat <<EOF
-⚠ LLM 配置：未检测到 ~/.quantnodes/llm.json 或缺少 API key
+⚠ LLM 配置：未检测到 $llm_json_display 或缺少 API key
 
    启动 Web UI 之前，请先配置 LLM（任选其一）：
    1. 交互式向导：
       agentnodes init
    2. 手动创建配置文件：
-      mkdir -p ~/.quantnodes
-      echo 'LLM_API_KEY=sk-...' > ~/.quantnodes/.env
-      chmod 600 ~/.quantnodes/.env
+      mkdir -p $data_dir_display
+      echo 'LLM_API_KEY=sk-...' > $dotenv_display
+      chmod 600 $dotenv_display
    3. 设置环境变量：
       export OPENAI_API_KEY="sk-..."
 

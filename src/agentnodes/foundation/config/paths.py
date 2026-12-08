@@ -39,6 +39,9 @@ __all__ = [
     "active_profile",
     "data_dir",
     "data_subdir",
+    "display_data_dir",
+    "display_data_file",
+    "display_llm_json_path",
     "dotenv_path",
     "env_override",
     "llm_json_path",
@@ -203,3 +206,47 @@ def dotenv_path(profile: DataProfile | str | None = None) -> Path:
     调用方决定——本函数只回答「文件在哪」。
     """
     return data_dir(profile) / ".env"
+
+
+def display_data_dir(path: Path) -> str:
+    """把用户数据目录渲染成用户可见文案里的形态（默认档 = ``~/.agentnodes``）。
+
+    **为什么需要它**：未配置时的提示此前硬编码 ``~/.quantnodes/``，而实际
+    检查的是 :func:`data_dir` 解析出的目录（默认档 ``~/.agentnodes/``）——
+    用户照着提示去 ``~/.quantnodes/`` 排查会白跑一趟。
+
+    **为什么落在 foundation（L4）**：同一段文案要在两处渲染——L1 的 CLI
+    banner 与 L3 的 gateway 错误提示。L3 不能上行引用 L1（会破层门禁
+    H2），所以**渲染规则只有一份、放在两边都能向下依赖的 L4**。
+
+    规则：
+    - 点目录（profile 槽位名，如 ``.agentnodes`` / ``.quantnodes``）
+      → ``~/`` + 目录名，与 profile 命名一致；
+    - 其它名字（``AGENTNODES_DATA_DIR`` 覆盖等）→ 直接给绝对路径，
+      提示里的路径必须能照着走。
+    """
+    name = path.name
+    if name.startswith("."):
+        return "~/" + name
+    return str(path)
+
+
+def display_data_file(path: Path) -> str:
+    """把数据目录下的文件渲染成用户可见文案里的形态（``~/.agentnodes/llm.json``）。
+
+    与 :func:`display_data_dir` 同规则：父目录是点目录时按 home 相对写法，
+    否则给绝对路径。
+    """
+    parent = path.parent
+    if parent.name.startswith("."):
+        return f"~/{parent.name}/{path.name}"
+    return str(path)
+
+
+def display_llm_json_path(profile: DataProfile | str | None = None) -> str:
+    """当前 profile 下 ``llm.json`` 的路径文案（``~/.agentnodes/llm.json``）。
+
+    **运行时求值**：随 ``AGENTNODES_PROFILE`` / ``AGENTNODES_DATA_DIR`` 变化，
+    所以 CLI help 里的默认值与 gateway 的报错文案都不会与实际写入位置漂移。
+    """
+    return display_data_file(llm_json_path(profile))
