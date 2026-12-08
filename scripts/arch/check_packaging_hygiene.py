@@ -35,6 +35,7 @@ wheel-from-tree 的产物里。
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -83,12 +84,27 @@ def find_stale_build_residue() -> list[str]:
     return stale
 
 
+def _current_version() -> str:
+    """pyproject 里的当前版本（用于只扫**当前版本**的 wheel）。"""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+    return match.group(1) if match else ""
+
+
 def find_ghost_entries_in_wheels() -> list[str]:
-    """已构建 wheel 里存在、但源码里已不存在的 `agentnodes/**.py`（产物已脏）。"""
+    """已构建 wheel 里存在、但源码里已不存在的 `agentnodes/**.py`（产物已脏）。
+
+    **只扫当前版本的 wheel**：`dist/` 里可能有**旧版本**的产物，它包含当年
+    存在、如今已删除的模块是正常的——那不是污染，是历史。
+    判据：「当前版本」+「源码里已不存在」同时成立 ⇒ 才是污染。
+    """
     ghosts: list[str] = []
     if not DIST.is_dir():
         return ghosts
+    version = _current_version()
     for wheel in sorted(DIST.glob("*.whl")):
+        if version and version not in wheel.name:
+            continue  # 旧版本产物：不算污染
         try:
             with zipfile.ZipFile(wheel) as zf:
                 names = zf.namelist()
