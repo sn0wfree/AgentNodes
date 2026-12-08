@@ -25,6 +25,16 @@ import { formatTokens } from '../../utils/contextUsage'
 
 /** 稳定空对象：避免 zustand selector 每次返回新引用导致无限重渲染。 */
 const EMPTY_SEGMENTS: Record<string, number> = {}
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const MAX_IMAGES = 4
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
+
+function imageBytes(dataUrl: string): number {
+  const encoded = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0
+  return encoded.length * 3 / 4 - padding
+}
 
 export interface ComposerProps {
   /** Transform the user-typed text before it is sent to the server.
@@ -53,8 +63,12 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   const [pendingAutoSend, setPendingAutoSend] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const imagesRef = useRef<string[]>([])
+  const imageDraftsRef = useRef(new Map<string | null, string[]>())
+  const pendingImagesRef = useRef(new Map<symbol, { size: number; sessionId: string | null }>())
   const currentSessionId = useChatSessionId()
   const activeSessionRef = useRef(currentSessionId)
+  const mountedRef = useRef(false)
   // 设计定稿 2026-11-25：用量环移到卡片右上角（hover 向上弹明细）。
   const usage = useContextUsage(currentSessionId)
   const modelInfo = useSystemStore((s) => s.modelInfo)
@@ -76,8 +90,25 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
 
   const draftKey = currentSessionId ? `sr-draft-${currentSessionId}` : null
 
+  const updateImages = useCallback((update: (previous: string[]) => string[]) => {
+    const next = update(imagesRef.current)
+    imagesRef.current = next
+    imageDraftsRef.current.set(activeSessionRef.current, next)
+    setImages(next)
+  }, [])
+
+  useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   useLayoutEffect(() => {
     activeSessionRef.current = currentSessionId
+    const draft = imageDraftsRef.current.get(currentSessionId) ?? []
+    imagesRef.current = draft
+    setImages(draft)
     return () => {
       activeSessionRef.current = null
     }
@@ -126,15 +157,26 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
 
   const handleSend = useCallback(async () => {
     if (sending) return
-    if (!text.trim() && images.length === 0) return
+    if (Array.from(pendingImagesRef.current.values()).some((image) => image.sessionId === currentSessionId)) {
+      addToast('error', '请等待图片读取完成再发送。')
+      return
+    }
+    if (!text.trim() && imagesRef.current.length === 0) return
     if (!currentSessionId) return
+    if (
+      imagesRef.current.length > MAX_IMAGES ||
+      imagesRef.current.reduce((total, image) => total + imageBytes(image), 0) > MAX_TOTAL_IMAGE_BYTES
+    ) {
+      addToast('error', '图片超出限制：最多 4 张，总计不能超过 20 MiB，请移除部分图片。')
+      return
+    }
 
     const content = (composeMessage ?? ((s) => s))(text.trim())
-    const messageImages = [...images]
+    const messageImages = [...imagesRef.current]
     const persona = currentSessionId ? getSessionPersona(currentSessionId) : undefined
     if (draftKey) localStorage.removeItem(draftKey)
     setText('')
-    setImages([])
+    updateImages(() => [])
     setSending(true)
     setSlashQuery(null)
 
@@ -195,10 +237,20 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
       console.error('Send failed:', err)
       if (activeSessionRef.current === currentSessionId) {
         setText((draft) => [text, draft].filter(Boolean).join('\n\n'))
-        setImages((draft) => [...messageImages, ...draft])
-      } else if (text && draftKey) {
-        const draft = localStorage.getItem(draftKey) ?? ''
-        localStorage.setItem(draftKey, [text, draft].filter(Boolean).join('\n\n'))
+        updateImages((draft) => [...messageImages, ...draft])
+      } else {
+        if (text && draftKey) {
+          const draft = localStorage.getItem(draftKey) ?? ''
+          localStorage.setItem(draftKey, [text, draft].filter(Boolean).join('\n\n'))
+        }
+        if (messageImages.length > 0) {
+          if (!mountedRef.current) {
+            addToast('error', '图片附件未能恢复，请返回原会话重新上传。')
+          } else {
+            const draft = imageDraftsRef.current.get(currentSessionId) ?? []
+            imageDraftsRef.current.set(currentSessionId, [...messageImages, ...draft])
+          }
+        }
       }
       const status = err?.status
       const detail = err?.detail
@@ -216,7 +268,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
     } finally {
       setSending(false)
     }
-  }, [text, images, currentSessionId, draftKey, composeMessage, sending, addMessage, setActiveAttempt, getSessionPersona, addToast, mode, getModelForSession, thinkingMode])
+  }, [text, currentSessionId, draftKey, composeMessage, sending, addMessage, setActiveAttempt, getSessionPersona, addToast, mode, getModelForSession, thinkingMode, updateImages])
 
   const handleCancel = useCallback(() => {
     cancelAttempt()
@@ -374,22 +426,62 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
     void handleSend()
   }, [pendingAutoSend, text, sending, currentSessionId, handleSend])
 
+  const addImage = useCallback((file: File) => {
+    if (!IMAGE_TYPES.includes(file.type)) {
+      addToast('error', '图片类型不支持，请选择 PNG、JPEG、GIF 或 WebP。')
+      return
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      addToast('error', '单张图片不能超过 5 MiB。')
+      return
+    }
+    const sessionId = activeSessionRef.current
+    const pending = Array.from(pendingImagesRef.current.values()).filter((image) => image.sessionId === sessionId)
+    if (imagesRef.current.length + pending.length >= MAX_IMAGES) {
+      addToast('error', '每次最多上传 4 张图片。')
+      return
+    }
+    const total = imagesRef.current.reduce((sum, image) => sum + imageBytes(image), 0)
+      + pending.reduce((sum, image) => sum + image.size, 0)
+    if (total + file.size > MAX_TOTAL_IMAGE_BYTES) {
+      addToast('error', '图片总大小不能超过 20 MiB。')
+      return
+    }
+    const id = Symbol()
+    pendingImagesRef.current.set(id, { size: file.size, sessionId })
+    const reader = new FileReader()
+    reader.onload = () => {
+      pendingImagesRef.current.delete(id)
+      const result = reader.result
+      if (typeof result !== 'string') {
+        addToast('error', '图片读取失败，请重试。')
+        return
+      }
+      if (!mountedRef.current || activeSessionRef.current !== sessionId) {
+        addToast('error', '会话已切换或编辑器已关闭，图片未附加，请重新上传。')
+        return
+      }
+      updateImages((prev) => [...prev, result])
+    }
+    reader.onerror = () => {
+      pendingImagesRef.current.delete(id)
+      addToast('error', '图片读取失败，请重试。')
+    }
+    reader.onabort = reader.onerror
+    reader.readAsDataURL(file)
+  }, [addToast, updateImages])
+
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const items = Array.from(e.clipboardData.items)
     for (const item of items) {
       if (item.type.startsWith('image/')) {
         e.preventDefault()
         const blob = item.getAsFile()
-        if (blob && blob.size <= 5 * 1024 * 1024) {
-          const reader = new FileReader()
-          reader.onload = () => {
-            setImages((prev) => [...prev, reader.result as string])
-          }
-          reader.readAsDataURL(blob)
-        }
+        if (blob) addImage(blob)
+        else addToast('error', '图片读取失败，请重试。')
       }
     }
-  }, [])
+  }, [addImage, addToast])
 
   const handleFileSelect = useCallback(() => {
     fileInputRef.current?.click()
@@ -397,15 +489,9 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
 
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file && file.size <= 5 * 1024 * 1024) {
-      const reader = new FileReader()
-      reader.onload = () => {
-        setImages((prev) => [...prev, reader.result as string])
-      }
-      reader.readAsDataURL(file)
-    }
+    if (file) addImage(file)
     e.target.value = ''
-  }, [])
+  }, [addImage])
 
   return (
     <div className="border-t border-subtle bg-surface-raised p-4">
@@ -414,7 +500,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/gif,image/webp"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -426,7 +512,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
             <div key={i} className="relative h-16 w-16">
               <img src={src} alt="" className="h-full w-full rounded-lg object-cover" />
               <button
-                onClick={() => setImages((prev) => prev.filter((_, j) => j !== i))}
+                onClick={() => updateImages((prev) => prev.filter((_, j) => j !== i))}
                 className="absolute -right-1.5 -top-1.5 rounded-full bg-surface-raised p-0.5 text-secondary hover:text-white"
               >
                 <X className="h-3 w-3" />

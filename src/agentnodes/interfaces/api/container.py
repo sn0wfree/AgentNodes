@@ -76,8 +76,8 @@ def build_container(
     Args:
         workspace_path: Workspace directory (used for project files).
         db_path: SQLite database path. Defaults to
-            ``core.agent.memory_manager.resolve_session_db_path`` (the
-            unified session DB).
+            ``agentnodes.foundation.storage.session_paths.resolve_session_db_path``
+            (the unified session DB).
         *_factory: Optional factory overrides for testing. Each receives
             the standard constructor args and must return a compatible
             instance.

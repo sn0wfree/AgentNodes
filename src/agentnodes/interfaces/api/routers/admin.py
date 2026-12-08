@@ -72,25 +72,6 @@ def _record_audit(action: str, details: dict[str, Any]) -> None:
     logger.info("[ADMIN] %s %s", action, details)
 
 
-# ── 真值源读取（与生产消费点同源）─────────────────────────────────
-
-
-def _effective_keep_all() -> bool:
-    """生产**实际生效值** —— 与三个消费点同一算法、同一配置来源。
-
-    = llm.json 的 ``keep_all_compactions_in_history``（基线判定）
-      ∨ 紧急开关层（env ∨ admin 运行期层）。
-
-    为什么 admin 路由要报这个值而不是「开关层值」：若 llm.json 把基线打开，
-    生产仍保留全部压缩历史，只报开关层就会让接口说「关」而生产在「开」——
-    那正是本卡要消灭的假保证。配置读不到 ⇒ 退回开关层判定（= 无基线）。
-    """
-    from agentnodes.interfaces.api.routers.chat import _build_llm_config
-
-    cfg = _build_llm_config()
-    return CompactConfig.effective_keep_all(getattr(cfg, "compact_config", None))
-
-
 # ── Endpoints ─────────────────────────────────────────────────────────
 
 
@@ -108,7 +89,14 @@ async def toggle_keep_all_compactions(
         confirm: must be 'yes' to prevent accidental toggles.
 
     Returns:
-        Status of the toggle.
+        两个 keep_all 字段语义不同、互不矛盾：
+
+        * keep_all_compactions —— **本次请求值**：admin 运行期层被写成什么；
+        * effective_keep_all —— **实际生效值**：生产三个消费点真正用的值
+          （llm.json 基线 ∨ env ∨ admin 运行期层）。
+
+        两者可以不同（env 仍在强制时，前者 false 而后者 true）—— 这是
+        「本次请求」与「实际生效」的差别，不是矛盾。
     """
     _verify_admin(x_admin_token)
     if confirm.lower() != "yes":
@@ -117,23 +105,28 @@ async def toggle_keep_all_compactions(
             detail="Confirmation required: pass ?confirm=yes",
         )
 
-    from agentnodes.foundation.compact_config import CompactConfig
+    from agentnodes.interfaces.api.routers.chat import _build_llm_config
 
-    previous = CompactConfig.get_keep_all_override()
+    # 同一份配置只读一次：切换前后各算一次生产生效值（切换只改开关层）。
+    cfg = _build_llm_config()
+    compact_cfg = getattr(cfg, "compact_config", None)
+
+    previous = CompactConfig.effective_keep_all(compact_cfg)
     CompactConfig.set_keep_all_override(enabled)
+    effective = CompactConfig.effective_keep_all(compact_cfg)
     _record_audit(
         "compaction.keep_all.toggle",
         {
             "enabled": enabled,
             "previous": previous,
-            "effective": CompactConfig.get_keep_all_override(),
+            "effective": effective,
         },
     )
 
     return {
         "status": "ok",
         "keep_all_compactions": enabled,
-        "effective_keep_all": CompactConfig.get_keep_all_override(),
+        "effective_keep_all": effective,
         "note": "Runtime toggle. Persist by setting in ~/.quantnodes/llm.json or AGENTNODES_COMPACT_KEEP_ALL env var.",
     }
 

@@ -5,7 +5,8 @@
 > 关联：[能力补齐总计划 A0–A11](./agent-capability-gap-closure-plan-20261129.md)（**能力清单**）、
 > [统一 Loop 最终设计](./loop-final-design-20261112.md)（终态架构规范）、
 > [《别把该做架构的事写进 Prompt》调研](./agent-design-arch-not-prompt-research-20261202.md)、
-> [M3-C/M3-D 收口计划](./m3c-m3d-completion-plan-20261201.md)。
+> [M3-C/M3-D 收口计划](./m3c-m3d-completion-plan-20261201.md)、
+> [Reason Network 借鉴落位](./reason-network-design-borrow-20261208.md)（**只借设计、不立项**——2026-12-08 决策）。
 > 提交/部署/清理由用户单独决定；本文不授权实现。
 
 ## 1. 为什么要重做一张规划
@@ -155,6 +156,7 @@ no-progress 审批、pause/resume、trace/指标、事件分发），只保留
 | Loop 最终设计（Decider+Step） | **终态规范不变**；阶段 1 给它补上「可执行语义」，阶段 2 才是它的迁移落地（当前文档明确「不含迁移步骤」） |
 | M3-C/M3-D 收口计划 | M3-D D3（图片端到端）属于**能力清单 A7**，不占新路线的前排；阶段 1 完成后它随时可接 |
 | 文章调研（P1 工具面 / P2 harness / P3 记忆） | 分别落到阶段 3 / 阶段 5 / 阶段 4 |
+| Reason Network 调研与借鉴落位（2026-12-07/08） | **不立项**（2026-12-08 决策：只借设计，不引实现）——跨机寻址层属 **A11「P2/条件立项」**范围，本仓不建。三条可借鉴设计的落位见[借鉴落位文档](./reason-network-design-borrow-20261208.md)：**D1** 活动状态采集随阶段 3 工具面取用、**D2** 投递分档随 A9/A11 触发、**D3** 禁广播在引入寻址类工具时由工具面把关 |
 
 ## 5. 待裁决
 

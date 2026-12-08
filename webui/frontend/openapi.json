@@ -3,7 +3,7 @@
   "info": {
     "title": "Strategy Research API",
     "description": "HTTP API for quantnodes strategy research framework",
-    "version": "0.3.0"
+    "version": "0.7.0"
   },
   "paths": {
     "/api/auth/register": {
@@ -90,13 +90,55 @@
         }
       }
     },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Refresh Token",
+        "description": "M2-D：滑动续期——用当前有效 token 换一枚新 exp 的 token。\n\n旧 token 自然过期（无需显式吊销）；ver 取用户当前 epoch——若期间\n发生改密/登出全部设备，middleware 已拒绝旧 token，到不了这里。",
+        "operationId": "refresh_token_api_auth_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout-all": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Logout All Devices",
+        "description": "M2-D（G8）：登出全部设备——epoch+1，该用户所有已签发 token 立即失效。\n\n返回新 epoch（诊断用）。重新登录才能继续访问。",
+        "operationId": "logout_all_devices_api_auth_logout_all_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/me": {
       "get": {
         "tags": [
           "auth"
         ],
         "summary": "Me",
-        "description": "Get current user info (requires a valid token).",
+        "description": "Get current user info (requires a valid token).\n\nReads the live user row so role/is_active changes take effect without\na token refresh (e.g. an admin manually disables the account).",
         "operationId": "me_api_auth_me_get",
         "responses": {
           "200": {
@@ -156,7 +198,7 @@
           "chat"
         ],
         "summary": "Send Async",
-        "description": "Send a message asynchronously. Enqueues into per-session FIFO queue.\n\nReturns message_id + event_id for confirmation.\nFrontend should listen to /events SSE stream for real-time response.\n\nUses the unified SessionService (also shared with TUI). New messages\nare appended to a per-session queue and processed FIFO; if the queue\nis full (hard limit 10) the API returns 429.",
+        "description": "Send a message asynchronously. Enqueues into per-session FIFO queue.\n\nReturns message_id + event_id for confirmation.\nFrontend should listen to /events SSE stream for real-time response.\n\nSubmits a FOLLOWUP work item to the shared Gateway mailbox. New messages\nare processed FIFO; if 10 items are already pending, the API returns 429.\nSessionService remains responsible for persisted session and Attempt data.",
         "operationId": "send_async_api_chat_send_async_post",
         "requestBody": {
           "content": {
@@ -198,13 +240,13 @@
           "chat"
         ],
         "summary": "Cancel Attempt",
-        "description": "Cancel an in-flight agent attempt for a session.\n\nIf attempt_id is provided, cancels that specific attempt.\nOtherwise, cancels any active attempt for the session.\n\nAfter cancellation the per-session queue is **paused** (queue_paused\nSSE event). Use ``POST /chat/queue/resume`` to continue processing.",
+        "description": "Cancel an in-flight agent attempt for a session.\n\nIf attempt_id is provided, cancels that specific attempt.\nOtherwise, cancels any active attempt for the session.\n\nAfter cancellation the Gateway mailbox is **paused** (queue_paused\nSSE event). Use ``POST /chat/queue/resume`` to continue processing.",
         "operationId": "cancel_attempt_api_chat_cancel_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/strategy_research__api__schemas__chat__CancelRequest"
+                "$ref": "#/components/schemas/CancelRequest"
               }
             }
           },
@@ -240,7 +282,7 @@
           "chat"
         ],
         "summary": "Queue Resume",
-        "description": "Resume a paused per-session queue after an explicit cancel.\n\nReturns ``{\"ok\": true, \"session_id\": ...}`` if the queue was paused\nand is now resumed; ``{\"ok\": false}`` if no paused queue exists.",
+        "description": "Resume a paused Gateway mailbox after an explicit cancel.\n\nReturns ``{\"ok\": true, \"session_id\": ...}`` if the queue was paused\nand is now resumed; ``{\"ok\": false}`` if no paused queue exists.",
         "operationId": "queue_resume_api_chat_queue_resume_post",
         "requestBody": {
           "content": {
@@ -276,13 +318,66 @@
         }
       }
     },
+    "/api/chat/session/{session_id}/fork": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Fork Session",
+        "description": "分叉会话：复制事件前缀到新会话，源会话保持完整不动（B1）。\n\n语义见 GLOSSARY「分叉 / 回合导航」。重试本回合 / 编辑并分叉由\n前端在新会话上继续编排（本端点不触发 LLM）。运行中会话 409\n（D3：防止前端对生成中的回合做重试式分叉；快照本身由\n``copy_prefix`` 锁内保证）。\n\n方案 B（2026-11-29）：忙碌检查收拢进 service（gateway 透传，检查与\n复制同层）；两段式 + ``recover_stale_forks`` 惰性自愈见\n``fork-atomicity-plan-b-20261129.md``。",
+        "operationId": "fork_session_api_chat_session__session_id__fork_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForkSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForkSessionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/send": {
       "post": {
         "tags": [
           "chat"
         ],
         "summary": "Send Sync",
-        "description": "Send a message synchronously (non-streaming).\n\nWaits for the full response. Use /send_async for streaming.\n\nAligned with send_async: ownership check + unified SessionService\n(event-log persistence, FIFO queue, conversation-history context).\nThe reply is collected by waiting on the attempt instead of\nstreaming events over SSE.",
+        "description": "Send a message synchronously (non-streaming).\n\n唯一路径（P5-1c ④ 起）：WorkRequest → EntryPoint → mailbox →\nSessionController → GraphEngine，事件在进程内收集。\n\n``?wait=true`` 保留同步 reply 语义（外部脚本用户）；默认 receipt 型\n——submit 即回，答案走 SSE。\n\n旧的 SessionService 直连分支已删除（`QNODES_NEW_ENTRY` 回退开关退役）。",
         "operationId": "send_sync_api_chat_send_post",
         "requestBody": {
           "content": {
@@ -411,7 +506,7 @@
           "chat"
         ],
         "summary": "List Active Attempts",
-        "description": "Non-terminal attempts for a session (reload recovery).\n\nThe frontend calls this after loading messages to rebuild its\nstreaming/queued state: a page reload loses ``streamingMessageId``\nand the in-memory queued placeholders, and SSE replay cannot\nrecover ``attempt.started`` / ``message_received`` (they sit before\nthe Last-Event-ID cursor). See docs/streaming-reload-recovery.md.\n\nReturns ``{\"attempts\": [...]}`` with each entry:\n``{attempt_id, message_id, status: \"running\"|\"queued\", prompt,\ncreated_at}`` — oldest first. Zombie rows (server restart) are\nfiltered out by in-memory guards inside SessionService.",
+        "description": "Live and recent failed Attempts for a session (reload recovery).\n\nThe frontend calls this after loading messages to rebuild its\nstreaming/queued state: a page reload loses ``streamingMessageId``\nand the in-memory queued placeholders, and SSE replay cannot\nrecover ``attempt.started`` / ``message_received`` (they sit before\nthe Last-Event-ID cursor). See docs/archive/undated/streaming-reload-recovery.md.\n\nReturns ``{\"attempts\": [...]}`` with each entry:\n``{attempt_id, message_id, status: \"running\"|\"queued\", prompt,\ncreated_at}`` — oldest first. Zombie rows (server restart) are\nfiltered by the Gateway's live mailbox/run state.",
         "operationId": "list_active_attempts_api_chat_attempts_get",
         "parameters": [
           {
@@ -448,13 +543,177 @@
         }
       }
     },
+    "/api/chat/session/{session_id}/available_actions": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Chat Available Actions",
+        "description": "C3: actions the current session state permits (drives the UI's buttons).",
+        "operationId": "chat_available_actions_api_chat_session__session_id__available_actions_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/session/{session_id}/export": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Chat Export",
+        "description": "C4: export chat history as markdown or JSON.\n\nReturns the formatted content as a plain-text response (not JSON)\nso the browser can offer a download.",
+        "operationId": "chat_export_api_chat_session__session_id__export_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(markdown|json)$",
+              "default": "markdown",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/session/{session_id}/trace": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get Session Trace",
+        "description": "Read trace events for a session (DSH session-query pattern).\n\nA2: the event_log is the single source of truth. ``llm_request``\nevents are projected out of it (TraceProjection), reconstructing large\noffloaded fields (system_prompt, tools_schema) from their sidecar\nblobs. trace.jsonl is used only as a backward-compat fallback for\nsessions that predate A1 (no llm_request events in the event_log).\n\nSecurity (P5-5②): ownership enforced — a session's trace contains the\nfull LLM trajectory (system_prompt, tool schemas); previously ANY\ncaller could read ANY session's trace. 404/403 per _fetch_session_owned.",
+        "operationId": "get_session_trace_api_chat_session__session_id__trace_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated event types to filter",
+              "title": "Types"
+            },
+            "description": "Comma-separated event types to filter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/personas": {
       "get": {
         "tags": [
           "chat"
         ],
         "summary": "List Personas",
-        "description": "List available chat personas (roles) for the Composer agent selector.\n\nReturns ``{\"personas\": [{\"id\", \"name\", \"description\"}, ...]}`` — the\ncurated set of role prompts the composer may switch to. ``chat`` is the\ndefault (general) persona.",
+        "description": "List available chat personas (roles) for the Composer agent selector.\n\nReturns ``{\"personas\": [{\"id\", \"name\", \"description\"}, ...]}`` — the\ncurated set of role prompts the composer may switch to. ``chat`` is the\ndefault (general) persona.\n\n2026-11-05：展示元数据（中文名 / 一句话说明）已下沉到\n``apps/chat/personas.py``；角色清单本身仍来自 L3 的\n``PromptBuilderFactory``——L1 只做拼接。\n\n2026-11-24（F1）：改用 ``list_public``——只返回**面向用户**的角色\n且顺序固定。此前直接返回 ``list_roles()`` 会把插件内部执行角色\n（planner / evaluator / study_reviewer / study_collector）以裸 id 混入\n下拉、把固定绑定的 ``workflow_orchestrator`` 也暴露出来，且 registry 的\n``set()`` 合并顺序导致每次启动顺序不同。",
         "operationId": "list_personas_api_chat_personas_get",
         "responses": {
           "200": {
@@ -654,7 +913,7 @@
           "chat-session"
         ],
         "summary": "Delete Session",
-        "description": "Delete a session. CASCADE removes its messages and FTS rows.",
+        "description": "Soft-delete a session (mark as archived).\n\nMessages and event_log are preserved so the projector can continue\nflushing and SSE stays functional for active studies.  The session\ndisappears from ``list_sessions`` (which filters ``archived=0``)\nbut remains readable via ``GET /{session_id}``.\n\n删除的完整生命周期（归档 + 投影缓存失效）归\n``composition.delete_session_lifecycle``（第三轮复审候选 S2）——\nWeb 与 CLI 共用同一操作。",
         "operationId": "delete_session_api_chat_session__session_id__delete",
         "parameters": [
           {
@@ -762,7 +1021,7 @@
           "chat-session"
         ],
         "summary": "Get Session State",
-        "description": "Backfill agent / DAG / goal panels after a page reload (B13).\n\nAggregates three sources:\n  1. GoalStore.get_current_snapshot — goal + criteria + evidence\n  2. Active workflow runner (in-memory) — agent_statuses + DAG\n  3. GoalWorkflowConfig — DAG structure (nodes/edges) for the\n     session's active workflow\n\nEach subsection gracefully degrades to null / empty when the\nsession has no active goal or no in-flight workflow (a finished\nworkflow's runner is pruned by ``_prune_runners``; for those\nsessions we still surface the goal snapshot and the config-derived\nDAG via the goal's workflow_name, if available).\n\nReturns:\n  {\n    \"goal\": <frontend-shaped goal or null>,\n    \"workflow\": <frontend-shaped workflow or null>,\n    \"agents\": [<frontend-shaped agent>, ...]  # possibly empty\n  }",
+        "description": "Backfill panels after a page reload (B13).\n\ngoal / workflow 子面板已随 apps/goal 移除（批次 2）：恒返回 null，\n前端显示空态；agents 列表恒为空（SSE 流负责刷新 chat 主面板）。",
         "operationId": "get_session_state_api_chat_session__session_id__state_get",
         "parameters": [
           {
@@ -843,7 +1102,7 @@
           "admin"
         ],
         "summary": "Toggle Keep All Compactions",
-        "description": "Toggle keep_all_compactions_in_history filter at runtime.\n\nArgs:\n    enabled: true = force all compactions in LLM history (legacy);\n             false = filter to most recent only (new behavior).\n    confirm: must be 'yes' to prevent accidental toggles.\n\nReturns:\n    Status of the toggle.",
+        "description": "Toggle keep_all_compactions_in_history filter at runtime.\n\nArgs:\n    enabled: true = force all compactions in LLM history (legacy);\n             false = filter to most recent only (new behavior).\n    confirm: must be 'yes' to prevent accidental toggles.\n\nReturns:\n    两个 keep_all 字段语义不同、互不矛盾：\n\n    * keep_all_compactions —— **本次请求值**：admin 运行期层被写成什么；\n    * effective_keep_all —— **实际生效值**：生产三个消费点真正用的值\n      （llm.json 基线 ∨ env ∨ admin 运行期层）。\n\n    两者可以不同（env 仍在强制时，前者 false 而后者 true）—— 这是\n    「本次请求」与「实际生效」的差别，不是矛盾。",
         "operationId": "toggle_keep_all_compactions_api_admin_compaction_keep_all__enabled__post",
         "parameters": [
           {
@@ -1096,7 +1355,7 @@
           "admin"
         ],
         "summary": "Get Session Metrics",
-        "description": "Surface the in-memory ``MetricsLogger`` for the session DB.\n\nStats are aggregated across every write recorded by the running\nprocess (in-memory ring, capped at 10_000). The endpoint is the\nHTTP twin of the existing ``strategy-research session stats`` CLI\ncommand — prefer the CLI for long-running scraping, use HTTP for\nad-hoc ops checks.",
+        "description": "Write-path health (B4 D3: legacy metrics logger retired).\n\nPreviously surfaced ``core.session.db.MetricsLogger`` -- an in-memory ring\ntied to the legacy session stack that B4 retires. ``EventStore`` is now\nthe single write path, so its self-report is the honest replacement:\nbackend kind, degraded flag, cache hit/miss, evictions. The response\nshape changed with it; no frontend calls this endpoint (only a generated\ntype existed).\n\nKept as a route rather than deleted so operators with a bookmark get a\nreal answer instead of a 404.",
         "operationId": "get_session_metrics_api_admin_metrics_get",
         "parameters": [
           {
@@ -1251,6 +1510,438 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Admin Health Api Admin Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "List Users",
+        "description": "List users (paginated).",
+        "operationId": "list_users_api_admin_users_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Create User",
+        "description": "Create a new user (optionally as admin).",
+        "operationId": "create_user_api_admin_users_post",
+        "parameters": [
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCreateUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{user_id}": {
+      "patch": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Update User",
+        "description": "Update a user's role / display_name / is_active.\n\nSelf-protection: an admin cannot disable or de-role their own account.",
+        "operationId": "update_user_api_admin_users__user_id__patch",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUpdateUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{user_id}/reset-password": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Reset Password",
+        "description": "Reset a user's password.",
+        "operationId": "reset_password_api_admin_users__user_id__reset_password_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminResetPassword"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{user_id}/disable": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Disable User",
+        "description": "Disable a user account (immediate logout via middleware).",
+        "operationId": "disable_user_api_admin_users__user_id__disable_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{user_id}/enable": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Enable User",
+        "description": "Re-enable a disabled user account.",
+        "operationId": "enable_user_api_admin_users__user_id__enable_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{user_id}/data": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "User Data",
+        "description": "View a user's ticket/assignment/session counts (audit view).\n\nReturns aggregate counts scoped to the user rather than raw rows.\n2026-11-05 批次 3：``studies`` 计数随 apps/study 移除，改为\n``tickets`` / ``assignments``（L3 表仍在，审计视图仍然有用）。",
+        "operationId": "user_data_api_admin_users__user_id__data_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1496,10 +2187,10 @@
     "/api/goal/workflow/start": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Start",
-        "description": "Start a goal workflow by name.",
+        "description": "Start a goal workflow by name.\n\nP5-5③: the caller must own the bound session; the runner entry\nrecords the owner so status/pause/resume/directive/events are\nobject-scoped (previously ANY authenticated user could control ANY\nrun via the shared in-process registry).",
         "operationId": "workflow_start_api_goal_workflow_start_post",
         "requestBody": {
           "content": {
@@ -1536,10 +2227,10 @@
     "/api/goal/workflow/status": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Status",
-        "description": "Get workflow progress for a goal.",
+        "description": "Get workflow progress for a goal (owner-scoped; foreign ids and\nunknown ids return the same not_found shape — no existence oracle).",
         "operationId": "workflow_status_api_goal_workflow_status_get",
         "parameters": [
           {
@@ -1577,10 +2268,10 @@
     "/api/goal/workflow/pause": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Pause",
-        "description": "Pause a running workflow.",
+        "description": "Pause a running workflow (owner-scoped).",
         "operationId": "workflow_pause_api_goal_workflow_pause_post",
         "parameters": [
           {
@@ -1628,10 +2319,10 @@
     "/api/goal/workflow/resume": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Resume",
-        "description": "Resume a paused workflow.",
+        "description": "Resume a paused workflow (owner-scoped).",
         "operationId": "workflow_resume_api_goal_workflow_resume_post",
         "parameters": [
           {
@@ -1669,10 +2360,10 @@
     "/api/goal/workflow/directive": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Directive",
-        "description": "Add a user directive to a running workflow.",
+        "description": "Add a user directive to a running workflow (owner-scoped).",
         "operationId": "workflow_directive_api_goal_workflow_directive_post",
         "parameters": [
           {
@@ -1720,7 +2411,7 @@
     "/api/goal/workflow/list": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow List",
         "description": "List available workflow presets.",
@@ -1740,7 +2431,7 @@
     "/api/goal/workflow/{name}/graph": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Graph",
         "description": "Return the DAG structure (nodes + edges) for a workflow preset.",
@@ -1781,10 +2472,10 @@
     "/api/goal/workflow/events": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Events",
-        "description": "SSE endpoint for workflow progress events.",
+        "description": "SSE endpoint for workflow progress events (owner-scoped).",
         "operationId": "workflow_events_api_goal_workflow_events_get",
         "parameters": [
           {
@@ -1822,10 +2513,10 @@
     "/api/goal/workflow/orchestrate/session": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Orchestrate Session",
-        "description": "Get (or create) the DAG-bound chat session for a definition.\n\nsession_id = \"dag:{dag_id}\" — the agent loop for these sessions is\nrestricted to the submit_dag_step tool (see core/agent/chat_loop.py).",
+        "description": "Get (or create) the DAG-bound chat session for a definition.\n\nsession_id = \"dag:{dag_id}\" — the agent loop for these sessions is\nrestricted to the submit_dag_step tool (see kernel/agent/factory/chat_loop.py).",
         "operationId": "orchestrate_session_api_goal_workflow_orchestrate_session_post",
         "requestBody": {
           "content": {
@@ -1862,10 +2553,10 @@
     "/api/goal/workflow/orchestrate/draft": {
       "put": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Draft Put",
-        "description": "Upsert the canvas draft (auto-saved editor state).",
+        "description": "Upsert the canvas draft (auto-saved editor state).\n\nP5-5③: the draft is stamped with the caller's user_id; reads/deletes\nby another user return 404. Legacy rows (owner NULL, pre-fix DBs) stay\nshared-legacy: readable and claimable by the next writer.",
         "operationId": "draft_put_api_goal_workflow_orchestrate_draft_put",
         "requestBody": {
           "content": {
@@ -1902,10 +2593,10 @@
     "/api/goal/workflow/orchestrate/draft/{dag_id}": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Draft Get",
-        "description": "Return the saved canvas draft, or {dag: null} when absent.",
+        "description": "Return the saved canvas draft, or {dag: null} when absent/foreign.",
         "operationId": "draft_get_api_goal_workflow_orchestrate_draft__dag_id__get",
         "parameters": [
           {
@@ -1941,7 +2632,7 @@
       },
       "delete": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Draft Delete",
         "description": "Clear the draft (after the definition is explicitly saved).",
@@ -1982,7 +2673,7 @@
     "/api/goal/workflow/definitions": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Definitions List",
         "description": "List all definitions (user shadows builtin, source marked).",
@@ -2000,7 +2691,7 @@
       },
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Definitions Create",
         "description": "Create or overwrite a user workflow definition.",
@@ -2040,7 +2731,7 @@
     "/api/goal/workflow/definitions/{name}": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Definitions Get",
         "description": "Fetch a definition by name.",
@@ -2079,10 +2770,10 @@
       },
       "delete": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Definitions Delete",
-        "description": "Delete a user definition. Builtin definitions are read-only.",
+        "description": "Delete a user definition (destructive → admin token required).\n\nP5-5③: reads stay shared (definitions are team assets, like builtins),\nbut destructive writes need the admin token. Builtin definitions are\nread-only regardless.",
         "operationId": "definitions_delete_api_goal_workflow_definitions__name__delete",
         "parameters": [
           {
@@ -2092,6 +2783,22 @@
             "schema": {
               "type": "string",
               "title": "Name"
+            }
+          },
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
             }
           }
         ],
@@ -2120,7 +2827,7 @@
     "/api/goal/workflow/definitions/{name}/copy": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Definitions Copy",
         "description": "Copy a definition (typically a builtin) into the user directory.",
@@ -2161,7 +2868,7 @@
     "/api/goal/workflow/definitions/{name}/graph": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Definitions Graph",
         "description": "Return nodes + edges for the WorkflowDAG frontend (typed nodes).",
@@ -2202,10 +2909,10 @@
     "/api/goal/workflow/start-definition": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Start Definition",
-        "description": "Start a modular workflow definition run.",
+        "description": "Start a modular workflow definition run (session ownership required;\nthe run is owner-stamped for status/detail/events/approve access).",
         "operationId": "start_definition_api_goal_workflow_start_definition_post",
         "requestBody": {
           "content": {
@@ -2242,10 +2949,10 @@
     "/api/goal/workflow/approve": {
       "post": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Workflow Approve",
-        "description": "Respond to a pending approval gate (approve or reject + edits).",
+        "description": "Respond to a pending approval gate (owner-scoped).",
         "operationId": "workflow_approve_api_goal_workflow_approve_post",
         "requestBody": {
           "content": {
@@ -2282,7 +2989,7 @@
     "/api/goal/workflow/run/{run_id}/status": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Run Status",
         "description": "Run status: live snapshot if active, else persisted record.",
@@ -2323,7 +3030,7 @@
     "/api/goal/workflow/run/{run_id}": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Run Detail",
         "description": "Run detail: lifecycle + segments + node outputs + approvals.",
@@ -2362,10 +3069,10 @@
       },
       "delete": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Run Delete",
-        "description": "Delete run history (all related rows).",
+        "description": "Delete run history (owner-scoped, all related rows).",
         "operationId": "run_delete_api_goal_workflow_run__run_id__delete",
         "parameters": [
           {
@@ -2403,7 +3110,7 @@
     "/api/goal/workflow/run/{run_id}/events": {
       "get": {
         "tags": [
-          "workflow"
+          "goal-workflow"
         ],
         "summary": "Run Events",
         "description": "SSE event history (polling-based, works after process restart).",
@@ -2425,1210 +3132,6 @@
             "content": {
               "application/json": {
                 "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/_internal/dump": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Internal Dump",
-        "description": "Operator dump: all scheduler + DB state for a session.\n\nRequires ``X-Admin-Token`` (reuse the admin auth helper). Use this\nwhen triaging a stuck study instead of grepping logs. The intended\nconsumers are the ops runbook and the on-call engineer.\n\nTopics covered:\n- scheduler watchdog (alive / interval / heartbeat threshold)\n- global concurrency (semaphore, queue, active sets)\n- per-session queue depth + consumer health\n- per-study lifecycle (round, heartbeat age, last_error, hanging\n  protection flags)\n- last-24h hanging-protection event counts (C1; empty until then)",
-        "operationId": "study_internal_dump_api_study__internal_dump_get",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "study_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Study Internal Dump Api Study  Internal Dump Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/start": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Start",
-        "description": "Create a study + its goal ledger row + queue the executor.\n\nReturns ``{study_id, goal_id, status:\"queued\"}``.",
-        "operationId": "study_start_api_study_start_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StudyStartRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyStartResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/list": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study List",
-        "description": "List studies, optionally filtered by session/status.\n\nWhen session_id is provided, enforces ownership (IDOR).\n``before_created_at`` enables keyset pagination: pass the\n``created_at`` of the last row from the previous page.",
-        "operationId": "study_list_api_study_list_get",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 50,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "before_created_at",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Before Created At"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyListResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/status": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Status",
-        "description": "Return the active study (or one by id) for a session + its goal snapshot.\n\nSecurity: enforces session ownership before reading the session's\nstudies. When `study_id` is also provided, verifies that the\nstudy belongs to the queried session (cross-session IDOR block).",
-        "operationId": "study_status_api_study_status_get",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "study_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyStatusResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/summary": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Summary",
-        "description": "Return study summary with recent rounds, scoreboard, and goal snapshot.",
-        "operationId": "study_summary_api_study__study_id__summary_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudySummaryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/pause": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Pause",
-        "operationId": "study_pause_api_study__study_id__pause_post",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyActionResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/resume": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Resume",
-        "description": "Resume a paused or interrupted study.",
-        "operationId": "study_resume_api_study__study_id__resume_post",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyActionResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/cancel": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Cancel",
-        "operationId": "study_cancel_api_study__study_id__cancel_post",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/strategy_research__api__routers__study__CancelRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Req"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyActionResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/directive": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Directive",
-        "description": "Inject a user-issued directive into the study's next round.\n\nPersists to ``study_directives``; the executor's per-round loop\nconsumes it and emits ``study_directives_consumed`` once the\nresearcher agent has seen it.",
-        "operationId": "study_directive_api_study__study_id__directive_post",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DirectiveRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyDirectiveCreatedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/directives": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Directives List",
-        "description": "List pending + consumed directives for a study (audit trail).",
-        "operationId": "study_directives_list_api_study__study_id__directives_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyDirectivesResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/rounds": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Rounds List",
-        "description": "v2: paginated round history (study_rounds table).",
-        "operationId": "study_rounds_list_api_study__study_id__rounds_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 0,
-              "title": "Offset"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 20,
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyRoundsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/journal": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Journal",
-        "description": "v2: journal.md content (append-only archive, single source).",
-        "operationId": "study_journal_api_study__study_id__journal_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyJournalResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/guidance": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Guidance",
-        "description": "v2: guidance.md content + parsed gates (design §13.4).",
-        "operationId": "study_guidance_api_study__study_id__guidance_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyGuidanceResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/rounds/{round_num}/summary_md": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Round Summary Md",
-        "description": "v2: single-round summary.md content.",
-        "operationId": "study_round_summary_md_api_study__study_id__rounds__round_num__summary_md_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "round_num",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Round Num"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyRoundSummaryMdResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/rounds/{round_num}/artifacts": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Round Artifacts",
-        "description": "List files produced by a round (round dir + run dirs), newest first.\n\nFiles: manifest.json / summary.md at round root, plus everything\nunder the run_* directories (strategy.py, config.yaml, agents/*,\nbacktest logs...).",
-        "operationId": "study_round_artifacts_api_study__study_id__rounds__round_num__artifacts_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "round_num",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Round Num"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyRoundArtifactsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/rounds/{round_num}/manifest": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Round Manifest",
-        "description": "Round manifest.json content (hypothesis / changes / metrics / next).",
-        "operationId": "study_round_manifest_api_study__study_id__rounds__round_num__manifest_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "round_num",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Round Num"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyRoundManifestResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/rounds/{round_num}/diff": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Round Diff",
-        "description": "Unified diff of the adopted strategy.py between two rounds.\n\n``against=0`` diffs against the baseline strategy (ws/strategies/\n<name>/baseline/strategy.py). Otherwise diffs round ``against``'s\nadopted run strategy vs round ``round_num``'s.",
-        "operationId": "study_round_diff_api_study__study_id__rounds__round_num__diff_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "round_num",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Round Num"
-            }
-          },
-          {
-            "name": "against",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "default": 0,
-              "title": "Against"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyRoundDiffResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/rounds/{round_num}/adopt": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Round Adopt",
-        "description": "Adopt a round's strategy.py as the new round-start baseline.\n\nNON-DESTRUCTIVE: copies the round's adopted run strategy.py into the\nstudy root's baseline dir (``ws/study/{id}/baseline/strategy.py``),\noverwriting the study's own baseline — the strategies/<name>/baseline\n(shared across studies) is left untouched. Safe to call while the\nstudy is paused/interrupted.",
-        "operationId": "study_round_adopt_api_study__study_id__rounds__round_num__adopt_post",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "round_num",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Round Num"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyAdoptResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/hanging_events": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Hanging Events",
-        "description": "Recent watchdog / stall / breaker events for one study.\n\nThe UI shows a badge count + recent list so operators can tell at a\nglance whether a study has been killed by the watchdog vs. completed\nnormally.",
-        "operationId": "study_hanging_events_api_study__study_id__hanging_events_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "hours",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "number",
-              "maximum": 720,
-              "minimum": 1,
-              "default": 24,
-              "title": "Hours"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 20,
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyHangingEventsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/available_actions": {
-      "get": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Available Actions",
-        "description": "Actions the current status permits (drives the UI's buttons).",
-        "operationId": "study_available_actions_api_study__study_id__available_actions_get",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyAvailableActionsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/actions/{action_name}": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Dispatch Action",
-        "description": "Unified action entrypoint: pause / resume / resume_interrupted /\ncancel / redo (see ``GET /available_actions`` for what's allowed now).\n\nReturns 409 when the action is not allowed in the current status —\nthe UI must render buttons only from ``available_actions``.",
-        "operationId": "study_dispatch_action_api_study__study_id__actions__action_name__post",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "action_name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Action Name"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/StudyActionRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyActionResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/study/{study_id}/rounds/{round_num}/redo": {
-      "post": {
-        "tags": [
-          "study"
-        ],
-        "summary": "Study Round Redo",
-        "description": "Redo round ``round_num``: discard its artifacts + state, re-queue\nthe study to start again from round ``round_num - 1``.\n\nDestructive (removes the round's run dir + DB row); the study must\nnot be currently running.",
-        "operationId": "study_round_redo_api_study__study_id__rounds__round_num__redo_post",
-        "parameters": [
-          {
-            "name": "study_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Study Id"
-            }
-          },
-          {
-            "name": "round_num",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Round Num"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyActionResponse"
-                }
               }
             }
           },
@@ -3882,7 +3385,7 @@
           "schedule"
         ],
         "summary": "Schedule Run",
-        "description": "Immediately dispatch a job once (background; study runs async).",
+        "description": "Immediately dispatch a job once (background).\n\n2026-11-05 批次 3：``apps/study`` 已移除，不再注入 study scheduler。\n``target='study'`` 的 job 会在 executor 里抛明确错误（不静默 no-op）。",
         "operationId": "schedule_run_api_schedule_run__job_id__post",
         "parameters": [
           {
@@ -3926,24 +3429,44 @@
         }
       }
     },
-    "/api/hypothesis/create": {
-      "post": {
+    "/api/search/minimax": {
+      "get": {
         "tags": [
-          "hypothesis"
+          "search",
+          "search"
         ],
-        "summary": "Hypothesis Create",
-        "description": "创建新 hypothesis。",
-        "operationId": "hypothesis_create_api_hypothesis_create_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/HypothesisCreateRequest"
-              }
-            }
+        "summary": "Search Minimax",
+        "description": "Run a MiniMax Token Plan web search.\n\nReturns the raw payload from ``minimax_search()`` (a JSON-decoded\ndict). The frontend ``SearchPanel`` component consumes this directly\nwithout parsing strings. Returns HTTP 503 when the backend is\nnot configured, 502 on upstream HTTP errors.",
+        "operationId": "search_minimax_api_search_minimax_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Search query",
+              "title": "Q"
+            },
+            "description": "Search query"
           },
-          "required": true
-        },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "description": "Number of results (1-10)",
+              "default": 5,
+              "title": "Count"
+            },
+            "description": "Number of results (1-10)"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3966,15 +3489,58 @@
         }
       }
     },
-    "/api/hypothesis/list": {
+    "/api/search/minimax/health": {
       "get": {
         "tags": [
-          "hypothesis"
+          "search",
+          "search"
         ],
-        "summary": "Hypothesis List",
-        "description": "列出 hypotheses。",
-        "operationId": "hypothesis_list_api_hypothesis_list_get",
+        "summary": "Search Minimax Health",
+        "description": "Lightweight probe — returns whether MiniMax credentials are set.\n\nThe frontend uses this to decide whether to show the search panel\nas enabled or greyed out.",
+        "operationId": "search_minimax_health_api_search_minimax_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/permission/history": {
+      "get": {
+        "tags": [
+          "permission"
+        ],
+        "summary": "Permission History",
+        "description": "M2-C：查询会话的审批历史（时间倒序，归属校验）。\n\n每行：tool_call_id / tool_name / target / status(pending|resolved|\ninterrupted) / action / reason / source(user|timeout|cancelled|\ninterrupted) / created_at / resolved_at。",
+        "operationId": "permission_history_api_chat_permission_history_get",
         "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
           {
             "name": "status",
             "in": "query",
@@ -3990,433 +3556,18 @@
               ],
               "title": "Status"
             }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 50,
-              "title": "Limit"
-            }
           }
         ],
         "responses": {
           "200": {
             "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Permission History Api Chat Permission History Get"
                 }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/hypothesis/search": {
-      "get": {
-        "tags": [
-          "hypothesis"
-        ],
-        "summary": "Hypothesis Search",
-        "description": "搜索 hypotheses。",
-        "operationId": "hypothesis_search_api_hypothesis_search_get",
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Q"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 20,
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/hypothesis/{hypothesis_id}": {
-      "get": {
-        "tags": [
-          "hypothesis"
-        ],
-        "summary": "Hypothesis Get",
-        "description": "获取单个 hypothesis。",
-        "operationId": "hypothesis_get_api_hypothesis__hypothesis_id__get",
-        "parameters": [
-          {
-            "name": "hypothesis_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Hypothesis Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/hypothesis/update": {
-      "put": {
-        "tags": [
-          "hypothesis"
-        ],
-        "summary": "Hypothesis Update",
-        "description": "更新 hypothesis。",
-        "operationId": "hypothesis_update_api_hypothesis_update_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/HypothesisUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/validate/run": {
-      "post": {
-        "tags": [
-          "validation"
-        ],
-        "summary": "Validate Run",
-        "description": "执行 validation。",
-        "operationId": "validate_run_api_validate_run_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ValidateRunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/run/start": {
-      "post": {
-        "tags": [
-          "run"
-        ],
-        "summary": "Run Start",
-        "description": "启动回测 run。",
-        "operationId": "run_start_api_run_start_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RunStartRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/run/status": {
-      "get": {
-        "tags": [
-          "run"
-        ],
-        "summary": "Run Status",
-        "description": "获取 run 状态。",
-        "operationId": "run_status_api_run_status_get",
-        "parameters": [
-          {
-            "name": "workspace_path",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": ".",
-              "title": "Workspace Path"
-            }
-          },
-          {
-            "name": "strategy_name",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Strategy Name"
-            }
-          },
-          {
-            "name": "run_name",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Run Name"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/run/equity": {
-      "get": {
-        "tags": [
-          "run"
-        ],
-        "summary": "Run Equity",
-        "description": "读取 run 的净值曲线 equity_curve.csv（等距采样至 max_points 点）。",
-        "operationId": "run_equity_api_run_equity_get",
-        "parameters": [
-          {
-            "name": "workspace_path",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": ".",
-              "title": "Workspace Path"
-            }
-          },
-          {
-            "name": "strategy_name",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Strategy Name"
-            }
-          },
-          {
-            "name": "run_name",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Run Name"
-            }
-          },
-          {
-            "name": "max_points",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 2000,
-              "title": "Max Points"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/run/list": {
-      "get": {
-        "tags": [
-          "run"
-        ],
-        "summary": "Run List",
-        "description": "列出 runs。",
-        "operationId": "run_list_api_run_list_get",
-        "parameters": [
-          {
-            "name": "workspace_path",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": ".",
-              "title": "Workspace Path"
-            }
-          },
-          {
-            "name": "strategy_name",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Strategy Name"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 20,
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
               }
             }
           },
@@ -4479,91 +3630,20 @@
         }
       }
     },
-    "/api/strategies/list": {
+    "/api/system/theme": {
       "get": {
         "tags": [
-          "strategies"
+          "system"
         ],
-        "summary": "List Strategies",
-        "description": "List all strategies in the workspace.",
-        "operationId": "list_strategies_api_strategies_list_get",
-        "parameters": [
-          {
-            "name": "workspace_path",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Workspace Path"
-            }
-          }
-        ],
+        "summary": "Get Theme",
+        "description": "配色配置（阶段 3）：前端启动时注入 CSS 变量，实现不改代码换肤。",
+        "operationId": "get_theme_api_system_theme_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/strategies/check": {
-      "get": {
-        "tags": [
-          "strategies"
-        ],
-        "summary": "Check Strategy",
-        "description": "Check if a strategy name already exists.",
-        "operationId": "check_strategy_api_strategies_check_get",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Name"
-            }
-          },
-          {
-            "name": "workspace_path",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Workspace Path"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
               }
             }
           }
@@ -4596,7 +3676,7 @@
           "system"
         ],
         "summary": "Refresh Model Info",
-        "description": "Force-refresh model metadata from models.dev.\n\nBody is optional; if omitted, refreshes the currently configured\nprovider/model. User-config overrides (model_context_tokens etc.)\nare applied on top of fetched values so the user's declared\ncontext window always wins.",
+        "description": "Force-refresh model metadata from models.dev.\n\nBody is optional; if omitted, refreshes the currently configured\nprovider/model. User-config overrides (model_context_tokens etc.)\nare applied on top of fetched values **for the model they were\ndeclared for** — refreshing a different model does not inherit the\ncurrent config's overrides.",
         "operationId": "refresh_model_info_api_system_model_info_refresh_post",
         "requestBody": {
           "content": {
@@ -4654,7 +3734,7 @@
           "system"
         ],
         "summary": "Update Llm Config",
-        "description": "Update LLM configuration (profile-aware, atomic writes).\n\n- Sets ``active_profile`` and upserts the matching profile in\n  ``llm.json[\"llm\"][\"profiles\"]``.\n- Legacy configs (top-level provider/model, no profiles) are\n  auto-migrated into the profile structure on first save.\n- A new API key is stored in ``~/.quantnodes/.env`` under the\n  ``<PROVIDER>_API_KEY`` convention; masked values are never\n  written back.",
+        "description": "Update LLM configuration (profile-aware, atomic writes).\n\n- Sets ``active_profile`` and upserts the matching profile in\n  ``llm.json[\"llm\"][\"profiles\"]``.\n- Legacy configs (top-level provider/model, no profiles) are\n  auto-migrated into the profile structure on first save.\n- A new API key is stored in the ``.env`` of the active profile\n  (default profile: ``~/.agentnodes/.env``; resolved by\n  ``foundation.config.paths``, follows ``AGENTNODES_PROFILE``)\n  under the ``<PROVIDER>_API_KEY`` convention; masked values are\n  never written back.",
         "operationId": "update_llm_config_api_system_llm_put",
         "requestBody": {
           "content": {
@@ -4688,6 +3768,30 @@
         }
       }
     },
+    "/api/agents/schemas": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Get Agent Schemas",
+        "description": "Return JSON schemas for all agent roles.\n\nResponse: ``{ \"<role>\": { role, fields, field_hints, action_field, ... } }``\n\nCache is automatically refreshed when a prompt file's mtime changes.",
+        "operationId": "get_agent_schemas_api_agents_schemas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Agent Schemas Api Agents Schemas Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -4703,246 +3807,21 @@
           }
         }
       }
-    },
-    "/webui/": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Dashboard",
-        "description": "Dashboard page.",
-        "operationId": "dashboard_webui__get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/webui/goals": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Goals List",
-        "description": "Goals list page.",
-        "operationId": "goals_list_webui_goals_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/webui/hypotheses": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Hypotheses List",
-        "description": "Hypotheses list page.",
-        "operationId": "hypotheses_list_webui_hypotheses_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/webui/runs": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Runs List",
-        "description": "Runs list page.",
-        "operationId": "runs_list_webui_runs_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/webui/memory": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Memory Search",
-        "description": "Memory search page.",
-        "operationId": "memory_search_webui_memory_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/webui/workflows": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Workflows List",
-        "description": "Workflows list page — lists available workflow presets.",
-        "operationId": "workflows_list_webui_workflows_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/webui/workflows/{workflow_name}": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Workflow Detail",
-        "description": "Workflow detail page — shows DAG + start form.",
-        "operationId": "workflow_detail_webui_workflows__workflow_name__get",
-        "parameters": [
-          {
-            "name": "workflow_name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Workflow Name"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/webui/workflows/{workflow_name}/events": {
-      "get": {
-        "tags": [
-          "webui"
-        ],
-        "summary": "Workflow Events Sse",
-        "description": "SSE endpoint for workflow progress (proxies to API).\n\nNote: ``workflow_name`` is accepted for route symmetry but unused —\nonly ``goal_id`` identifies the runner.",
-        "operationId": "workflow_events_sse_webui_workflows__workflow_name__events_get",
-        "parameters": [
-          {
-            "name": "workflow_name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Workflow Name"
-            }
-          },
-          {
-            "name": "goal_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Goal Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
     "schemas": {
-      "ArtifactItem": {
+      "AdminCreateUser": {
         "properties": {
-          "path": {
+          "username": {
             "type": "string",
-            "title": "Path"
+            "title": "Username"
           },
-          "size": {
-            "type": "integer",
-            "title": "Size"
+          "password": {
+            "type": "string",
+            "title": "Password"
           },
-          "mtime": {
+          "display_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -4951,15 +3830,96 @@
                 "type": "null"
               }
             ],
-            "title": "Mtime"
+            "title": "Display Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "default": "user"
           }
         },
         "type": "object",
         "required": [
-          "path",
-          "size"
+          "username",
+          "password"
         ],
-        "title": "ArtifactItem"
+        "title": "AdminCreateUser"
+      },
+      "AdminResetPassword": {
+        "properties": {
+          "new_password": {
+            "type": "string",
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "title": "AdminResetPassword"
+      },
+      "AdminUpdateUser": {
+        "properties": {
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          }
+        },
+        "type": "object",
+        "title": "AdminUpdateUser"
+      },
+      "CancelRequest": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "CancelRequest"
       },
       "ChangePassword": {
         "properties": {
@@ -5053,6 +4013,11 @@
               }
             ],
             "title": "Attempt Id"
+          },
+          "cancelled_pending": {
+            "type": "integer",
+            "title": "Cancelled Pending",
+            "default": 0
           }
         },
         "type": "object",
@@ -5206,102 +4171,6 @@
         ],
         "title": "ChatQueueResumeResponse"
       },
-      "DiffLine": {
-        "properties": {
-          "line": {
-            "type": "string",
-            "title": "Line"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          }
-        },
-        "type": "object",
-        "required": [
-          "line",
-          "kind"
-        ],
-        "title": "DiffLine"
-      },
-      "DirectiveModel": {
-        "properties": {
-          "directive_id": {
-            "type": "string",
-            "title": "Directive Id"
-          },
-          "content": {
-            "type": "string",
-            "title": "Content"
-          },
-          "issued_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Issued By"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "consumed_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Consumed At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "directive_id",
-          "content"
-        ],
-        "title": "DirectiveModel"
-      },
-      "DirectiveRequest": {
-        "properties": {
-          "content": {
-            "type": "string",
-            "maxLength": 32000,
-            "minLength": 1,
-            "title": "Content"
-          },
-          "issued_by": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Issued By"
-          }
-        },
-        "type": "object",
-        "required": [
-          "content"
-        ],
-        "title": "DirectiveRequest"
-      },
       "DraftRequest": {
         "properties": {
           "dag_id": {
@@ -5333,6 +4202,78 @@
         ],
         "title": "DraftRequest"
       },
+      "ForkSessionRequest": {
+        "properties": {
+          "at_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Message Id"
+          },
+          "boundary": {
+            "type": "string",
+            "title": "Boundary",
+            "default": "before"
+          },
+          "at_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Seq"
+          }
+        },
+        "type": "object",
+        "title": "ForkSessionRequest",
+        "description": "分叉请求（2026-11-28 回合导航 B1）。\n\n二选一：``at_message_id`` + ``boundary``（Web 前端）或 ``at_seq``\n（CLI 直通）。auto_send 不在 API 面——重试/编辑分叉由前端在新会话\n上编排（openSession → 正常 /chat/send_async），保持 fork 纯净。"
+      },
+      "ForkSessionResponse": {
+        "properties": {
+          "new_session_id": {
+            "type": "string",
+            "title": "New Session Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "at_seq": {
+            "type": "integer",
+            "title": "At Seq"
+          },
+          "copied_events": {
+            "type": "integer",
+            "title": "Copied Events"
+          },
+          "forked_from": {
+            "type": "string",
+            "title": "Forked From"
+          },
+          "message_count": {
+            "type": "integer",
+            "title": "Message Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_session_id",
+          "title",
+          "at_seq",
+          "copied_events",
+          "forked_from",
+          "message_count"
+        ],
+        "title": "ForkSessionResponse"
+      },
       "GoalCompleteRequest": {
         "properties": {
           "session_id": {
@@ -5361,50 +4302,6 @@
           "session_id"
         ],
         "title": "GoalCompleteRequest"
-      },
-      "GoalCriterionModel": {
-        "properties": {
-          "criterion_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Criterion Id"
-          },
-          "text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Text"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
-          "required": {
-            "type": "boolean",
-            "title": "Required",
-            "default": true
-          }
-        },
-        "type": "object",
-        "title": "GoalCriterionModel"
       },
       "GoalEvidenceRequest": {
         "properties": {
@@ -5462,62 +4359,6 @@
         ],
         "title": "GoalEvidenceRequest"
       },
-      "GoalSnapshotModel": {
-        "properties": {
-          "goal_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Goal Id"
-          },
-          "goal_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Goal Status"
-          },
-          "objective": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Objective"
-          },
-          "progress_percent": {
-            "type": "number",
-            "title": "Progress Percent",
-            "default": 0.0
-          },
-          "evidence_count": {
-            "type": "integer",
-            "title": "Evidence Count",
-            "default": 0
-          },
-          "criteria": {
-            "items": {
-              "$ref": "#/components/schemas/GoalCriterionModel"
-            },
-            "type": "array",
-            "title": "Criteria"
-          }
-        },
-        "type": "object",
-        "title": "GoalSnapshotModel"
-      },
       "GoalStartRequest": {
         "properties": {
           "session_id": {
@@ -5568,152 +4409,6 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "HangingEventItem": {
-        "properties": {
-          "event_type": {
-            "type": "string",
-            "title": "Event Type"
-          },
-          "study_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Study Id"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
-          "created_at": {
-            "type": "number",
-            "title": "Created At"
-          },
-          "created_at_iso": {
-            "type": "string",
-            "title": "Created At Iso"
-          }
-        },
-        "type": "object",
-        "required": [
-          "event_type",
-          "created_at",
-          "created_at_iso"
-        ],
-        "title": "HangingEventItem"
-      },
-      "HypothesisCreateRequest": {
-        "properties": {
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "thesis": {
-            "type": "string",
-            "title": "Thesis",
-            "default": ""
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "default": "exploring"
-          },
-          "universe": {
-            "type": "string",
-            "title": "Universe",
-            "default": ""
-          },
-          "signal_definition": {
-            "type": "string",
-            "title": "Signal Definition",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "title"
-        ],
-        "title": "HypothesisCreateRequest"
-      },
-      "HypothesisUpdateRequest": {
-        "properties": {
-          "hypothesis_id": {
-            "type": "string",
-            "title": "Hypothesis Id"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "thesis": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thesis"
-          },
-          "conclusion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conclusion"
-          }
-        },
-        "type": "object",
-        "required": [
-          "hypothesis_id"
-        ],
-        "title": "HypothesisUpdateRequest"
-      },
       "LLMConfigUpdate": {
         "properties": {
           "provider": {
@@ -5763,29 +4458,6 @@
         },
         "type": "object",
         "title": "LLMConfigUpdate"
-      },
-      "MetricTargetModel": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "op": {
-            "type": "string",
-            "title": "Op",
-            "default": ">="
-          },
-          "value": {
-            "type": "number",
-            "title": "Value"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "value"
-        ],
-        "title": "MetricTargetModel"
       },
       "ModelInfoRefreshRequest": {
         "properties": {
@@ -5872,39 +4544,6 @@
           "session_id"
         ],
         "title": "QueueResumeRequest"
-      },
-      "RunStartRequest": {
-        "properties": {
-          "workspace_path": {
-            "type": "string",
-            "title": "Workspace Path"
-          },
-          "strategy_name": {
-            "type": "string",
-            "title": "Strategy Name"
-          },
-          "action": {
-            "type": "string",
-            "title": "Action",
-            "default": "manual"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description",
-            "default": ""
-          },
-          "timeout": {
-            "type": "integer",
-            "title": "Timeout",
-            "default": 300
-          }
-        },
-        "type": "object",
-        "required": [
-          "workspace_path",
-          "strategy_name"
-        ],
-        "title": "RunStartRequest"
       },
       "ScheduleCreateRequest": {
         "properties": {
@@ -6093,1371 +4732,6 @@
         ],
         "title": "SendMessageResponse"
       },
-      "StudyActionItem": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "destructive": {
-            "type": "boolean",
-            "title": "Destructive",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "label"
-        ],
-        "title": "StudyActionItem"
-      },
-      "StudyActionRequest": {
-        "properties": {
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 512
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^(append|restart)$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mode",
-            "description": "Mode for continue/retry actions: append or restart"
-          },
-          "from_round": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Round",
-            "description": "Start from round N+1 for continue/retry actions"
-          }
-        },
-        "type": "object",
-        "title": "StudyActionRequest"
-      },
-      "StudyActionResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "action": {
-            "type": "string",
-            "title": "Action"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "action"
-        ],
-        "title": "StudyActionResponse"
-      },
-      "StudyAdoptResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "round": {
-            "type": "integer",
-            "title": "Round"
-          },
-          "adopted_run_dir": {
-            "type": "string",
-            "title": "Adopted Run Dir"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "round",
-          "adopted_run_dir",
-          "note"
-        ],
-        "title": "StudyAdoptResponse"
-      },
-      "StudyAvailableActionsResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "execution_status": {
-            "type": "string",
-            "title": "Execution Status"
-          },
-          "actions": {
-            "items": {
-              "$ref": "#/components/schemas/StudyActionItem"
-            },
-            "type": "array",
-            "title": "Actions"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "execution_status",
-          "actions"
-        ],
-        "title": "StudyAvailableActionsResponse"
-      },
-      "StudyDirectiveCreatedResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "directive_id": {
-            "type": "string",
-            "title": "Directive Id"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "directive_id"
-        ],
-        "title": "StudyDirectiveCreatedResponse"
-      },
-      "StudyDirectivesResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "directives": {
-            "items": {
-              "$ref": "#/components/schemas/DirectiveModel"
-            },
-            "type": "array",
-            "title": "Directives"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "directives"
-        ],
-        "title": "StudyDirectivesResponse"
-      },
-      "StudyGuidanceResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "task_scope": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Task Scope"
-          },
-          "gates": {
-            "items": {},
-            "type": "array",
-            "title": "Gates"
-          },
-          "body": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Body"
-          },
-          "text": {
-            "type": "string",
-            "title": "Text"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "text"
-        ],
-        "title": "StudyGuidanceResponse"
-      },
-      "StudyHangingEventsResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "window_hours": {
-            "type": "number",
-            "title": "Window Hours"
-          },
-          "by_type": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "By Type"
-          },
-          "recent": {
-            "items": {
-              "$ref": "#/components/schemas/HangingEventItem"
-            },
-            "type": "array",
-            "title": "Recent"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "window_hours"
-        ],
-        "title": "StudyHangingEventsResponse"
-      },
-      "StudyJournalResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "journal": {
-            "type": "string",
-            "title": "Journal"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "journal"
-        ],
-        "title": "StudyJournalResponse"
-      },
-      "StudyListItem": {
-        "properties": {
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "session_id": {
-            "type": "string",
-            "title": "Session Id"
-          },
-          "goal_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Goal Id"
-          },
-          "objective": {
-            "type": "string",
-            "title": "Objective"
-          },
-          "strategy_name": {
-            "type": "string",
-            "title": "Strategy Name"
-          },
-          "workspace_path": {
-            "type": "string",
-            "title": "Workspace Path"
-          },
-          "execution_status": {
-            "type": "string",
-            "title": "Execution Status"
-          },
-          "current_round": {
-            "type": "integer",
-            "title": "Current Round"
-          },
-          "last_verdict": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Verdict"
-          },
-          "last_metrics": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Metrics"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "completed_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "study_id",
-          "session_id",
-          "objective",
-          "strategy_name",
-          "workspace_path",
-          "execution_status",
-          "current_round"
-        ],
-        "title": "StudyListItem"
-      },
-      "StudyListResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "studies": {
-            "items": {
-              "$ref": "#/components/schemas/StudyListItem"
-            },
-            "type": "array",
-            "title": "Studies"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "studies"
-        ],
-        "title": "StudyListResponse"
-      },
-      "StudyRoundArtifactsResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "round": {
-            "type": "integer",
-            "title": "Round"
-          },
-          "round_dir": {
-            "type": "string",
-            "title": "Round Dir"
-          },
-          "artifacts": {
-            "items": {
-              "$ref": "#/components/schemas/ArtifactItem"
-            },
-            "type": "array",
-            "title": "Artifacts"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "round",
-          "round_dir",
-          "artifacts"
-        ],
-        "title": "StudyRoundArtifactsResponse"
-      },
-      "StudyRoundDiffResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "round_a": {
-            "type": "integer",
-            "title": "Round A"
-          },
-          "round_b": {
-            "type": "integer",
-            "title": "Round B"
-          },
-          "diff": {
-            "items": {
-              "$ref": "#/components/schemas/DiffLine"
-            },
-            "type": "array",
-            "title": "Diff"
-          },
-          "stats": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Stats"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "round_a",
-          "round_b",
-          "diff",
-          "stats"
-        ],
-        "title": "StudyRoundDiffResponse"
-      },
-      "StudyRoundManifestResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "round": {
-            "type": "integer",
-            "title": "Round"
-          },
-          "manifest": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Manifest"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "round",
-          "manifest"
-        ],
-        "title": "StudyRoundManifestResponse"
-      },
-      "StudyRoundModel": {
-        "properties": {
-          "round_num": {
-            "type": "integer",
-            "title": "Round Num"
-          },
-          "run_name": {
-            "type": "string",
-            "title": "Run Name"
-          },
-          "verdict": {
-            "type": "string",
-            "title": "Verdict"
-          },
-          "metrics": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Metrics"
-          },
-          "review": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Review"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "factor_failures": {
-            "items": {},
-            "type": "array",
-            "title": "Factor Failures"
-          },
-          "verdict_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verdict Reason"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "round_num",
-          "run_name",
-          "verdict"
-        ],
-        "title": "StudyRoundModel"
-      },
-      "StudyRoundSummaryMdResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "round": {
-            "type": "integer",
-            "title": "Round"
-          },
-          "summary_md": {
-            "type": "string",
-            "title": "Summary Md"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "round",
-          "summary_md"
-        ],
-        "title": "StudyRoundSummaryMdResponse"
-      },
-      "StudyRoundsResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          },
-          "offset": {
-            "type": "integer",
-            "title": "Offset"
-          },
-          "limit": {
-            "type": "integer",
-            "title": "Limit"
-          },
-          "rounds": {
-            "items": {
-              "$ref": "#/components/schemas/StudyRoundModel"
-            },
-            "type": "array",
-            "title": "Rounds"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "total",
-          "offset",
-          "limit",
-          "rounds"
-        ],
-        "title": "StudyRoundsResponse"
-      },
-      "StudyStartRequest": {
-        "properties": {
-          "session_id": {
-            "type": "string",
-            "title": "Session Id"
-          },
-          "objective": {
-            "type": "string",
-            "title": "Objective"
-          },
-          "workspace_path": {
-            "type": "string",
-            "title": "Workspace Path"
-          },
-          "strategy_name": {
-            "type": "string",
-            "title": "Strategy Name"
-          },
-          "executor_type": {
-            "type": "string",
-            "title": "Executor Type",
-            "default": "autoresearch"
-          },
-          "metric_targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/MetricTargetModel"
-                },
-                "type": "array",
-                "maxItems": 16
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metric Targets"
-          },
-          "budget_token": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Budget Token"
-          },
-          "budget_turn": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Budget Turn"
-          },
-          "budget_time_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Budget Time Seconds"
-          },
-          "cooldown_base": {
-            "type": "number",
-            "title": "Cooldown Base",
-            "default": 30.0
-          },
-          "cooldown_jitter": {
-            "type": "number",
-            "title": "Cooldown Jitter",
-            "default": 10.0
-          },
-          "min_cooldown": {
-            "type": "number",
-            "title": "Min Cooldown",
-            "default": 1.0
-          },
-          "max_rounds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Rounds"
-          },
-          "behavior": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Behavior"
-          },
-          "lazy_detection_interval": {
-            "type": "integer",
-            "title": "Lazy Detection Interval",
-            "default": 10
-          },
-          "keep_recent": {
-            "type": "integer",
-            "title": "Keep Recent",
-            "default": 10
-          },
-          "monitor_interval_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Monitor Interval Seconds"
-          },
-          "guidance_md": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Guidance Md"
-          },
-          "auto_compose_graph": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": false,
-            "title": "Auto Compose Graph"
-          },
-          "selected_agents": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Selected Agents"
-          },
-          "graph_override": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Graph Override"
-          }
-        },
-        "type": "object",
-        "required": [
-          "session_id",
-          "objective",
-          "workspace_path",
-          "strategy_name"
-        ],
-        "title": "StudyStartRequest"
-      },
-      "StudyStartResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "goal_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Goal Id"
-          },
-          "session_id": {
-            "type": "string",
-            "title": "Session Id"
-          },
-          "execution_status": {
-            "type": "string",
-            "title": "Execution Status"
-          },
-          "executor_type": {
-            "type": "string",
-            "title": "Executor Type"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "session_id",
-          "execution_status",
-          "executor_type"
-        ],
-        "title": "StudyStartResponse"
-      },
-      "StudyStatusResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "study_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Study Id"
-          },
-          "goal_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Goal Id"
-          },
-          "execution_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Execution Status"
-          },
-          "current_round": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Round"
-          },
-          "objective": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Objective"
-          },
-          "workspace_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workspace Path"
-          },
-          "strategy_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Strategy Name"
-          },
-          "metric_targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/MetricTargetModel"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metric Targets"
-          },
-          "last_metrics": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Metrics"
-          },
-          "last_verdict": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Verdict"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
-          },
-          "last_traceback": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Traceback"
-          },
-          "heartbeat": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Heartbeat"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "completed_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed At"
-          },
-          "goal_snapshot": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalSnapshotModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "status"
-        ],
-        "title": "StudyStatusResponse"
-      },
-      "StudySummaryResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "study_id": {
-            "type": "string",
-            "title": "Study Id"
-          },
-          "execution_status": {
-            "type": "string",
-            "title": "Execution Status"
-          },
-          "current_round": {
-            "type": "integer",
-            "title": "Current Round"
-          },
-          "max_rounds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Rounds"
-          },
-          "objective": {
-            "type": "string",
-            "title": "Objective"
-          },
-          "strategy_name": {
-            "type": "string",
-            "title": "Strategy Name"
-          },
-          "workspace_path": {
-            "type": "string",
-            "title": "Workspace Path"
-          },
-          "metric_targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/MetricTargetModel"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metric Targets"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "completed_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed At"
-          },
-          "last_metrics": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Metrics"
-          },
-          "last_verdict": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Verdict"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
-          },
-          "last_traceback": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Traceback"
-          },
-          "recent_rounds": {
-            "items": {
-              "$ref": "#/components/schemas/StudyRoundModel"
-            },
-            "type": "array",
-            "title": "Recent Rounds"
-          },
-          "scoreboard": {
-            "items": {},
-            "type": "array",
-            "title": "Scoreboard"
-          },
-          "goal_snapshot": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalSnapshotModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "monitor_state": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Monitor State"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "study_id",
-          "execution_status",
-          "current_round",
-          "objective",
-          "strategy_name",
-          "workspace_path"
-        ],
-        "title": "StudySummaryResponse"
-      },
       "TokenResponse": {
         "properties": {
           "access_token": {
@@ -7528,54 +4802,6 @@
           "password"
         ],
         "title": "UserLogin"
-      },
-      "ValidateRunRequest": {
-        "properties": {
-          "run_dir": {
-            "type": "string",
-            "title": "Run Dir"
-          },
-          "market": {
-            "type": "string",
-            "title": "Market",
-            "default": "a_share"
-          },
-          "monte_carlo": {
-            "type": "boolean",
-            "title": "Monte Carlo",
-            "default": true
-          },
-          "n_simulations": {
-            "type": "integer",
-            "title": "N Simulations",
-            "default": 1000
-          },
-          "bootstrap": {
-            "type": "boolean",
-            "title": "Bootstrap",
-            "default": true
-          },
-          "n_bootstrap": {
-            "type": "integer",
-            "title": "N Bootstrap",
-            "default": 1000
-          },
-          "walk_forward": {
-            "type": "boolean",
-            "title": "Walk Forward",
-            "default": true
-          },
-          "n_windows": {
-            "type": "integer",
-            "title": "N Windows",
-            "default": 5
-          }
-        },
-        "type": "object",
-        "required": [
-          "run_dir"
-        ],
-        "title": "ValidateRunRequest"
       },
       "ValidationError": {
         "properties": {
@@ -7845,48 +5071,6 @@
           "objective"
         ],
         "title": "WorkflowStartRequest"
-      },
-      "strategy_research__api__routers__study__CancelRequest": {
-        "properties": {
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 512
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          }
-        },
-        "type": "object",
-        "title": "CancelRequest"
-      },
-      "strategy_research__api__schemas__chat__CancelRequest": {
-        "properties": {
-          "session_id": {
-            "type": "string",
-            "title": "Session Id"
-          },
-          "attempt_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "session_id"
-        ],
-        "title": "CancelRequest"
       }
     }
   }

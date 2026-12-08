@@ -292,7 +292,7 @@ DEPRECATED 且运行期忽略的字段集登记在 `foundation/compact_config.py
 L4 66 / 12,568 · 合计 479 / 106,203。
 
 下沉后（**删壳后的最终形态**：实现唯一副本在 foundation，kernel 侧无壳、门面也不再转出）实测：
-**L1 121 / 23288 · L2 51 / 11980 · L3 240 / 58616 · L4 67 / 13216 · 合计 479 / 107100**。
+**L1 121 / 23287 · L2 51 / 11980 · L3 240 / 58616 · L4 67 / 13216 · 合计 479 / 107099**。
 
 - L3 文件数 241 → 240（删掉 35 行兼容壳），行数 58,624 → 58,399。
 - L4 文件数 66 → 67，行数 12,568 → 12,788（+220 = 原 211 行实现 + 9 行位置说明 docstring）。
@@ -501,7 +501,7 @@ G-1 第 2 条说的「装配期一次」不是「进程一次」，而是「**�
 - ENV_TABLE **71** 项 · LLMConfig **27** 字段 · CompactConfig **23** 字段 · PlatformConfig **9** 字段 · locus **30 + 2** 结构块
 - `templates/`：49 md + 2 json，**0 个 .py**
 - `config_hub.py`：实现 211 行（+ 位置说明 docstring 后 220 行）现位于 `foundation/config/`；kernel 侧兼容壳已删（2026-12-07）
-- 层体量（裁决 4/5 + 归属四条全部落地后实测，2026-12-07 工作树）：L1 121/23288 · L2 51/11980 · L3 240/58616 · L4 67/13216 · 合计 479/107100
+- 层体量（裁决 4/5 + 归属四条全部落地后实测，2026-12-07 工作树）：L1 121/23287 · L2 51/11980 · L3 240/58616 · L4 67/13216 · 合计 479/107099
 - 装配解析调用点：3a 后 `prompt/builder.py` 一次装配只解析一次；`gateway/session_controller.py` 不再自施加覆盖；生效 CompactConfig 的唯一产出点 = `kernel/agent/loop/core.py::_effective_compact_config`
 - `harness_resolver.py:69` 函数内 lazy import；`KNOWN_LAZY_SCCS` 含 `agent`/`evolution`
 - llm.json 的 `compact` 段：**仓内无任何 CLI/向导写入方**（`cli/commands/llm.py`、`onboard.py`、`quantnodes_bridge.py`、`config_cmd.py` 全 0 命中）

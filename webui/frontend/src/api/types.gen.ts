@@ -44,6 +44,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Token
+         * @description M2-D：滑动续期——用当前有效 token 换一枚新 exp 的 token。
+         *
+         *     旧 token 自然过期（无需显式吊销）；ver 取用户当前 epoch——若期间
+         *     发生改密/登出全部设备，middleware 已拒绝旧 token，到不了这里。
+         */
+        post: operations["refresh_token_api_auth_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/logout-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout All Devices
+         * @description M2-D（G8）：登出全部设备——epoch+1，该用户所有已签发 token 立即失效。
+         *
+         *     返回新 epoch（诊断用）。重新登录才能继续访问。
+         */
+        post: operations["logout_all_devices_api_auth_logout_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/me": {
         parameters: {
             query?: never;
@@ -54,6 +99,9 @@ export interface paths {
         /**
          * Me
          * @description Get current user info (requires a valid token).
+         *
+         *     Reads the live user row so role/is_active changes take effect without
+         *     a token refresh (e.g. an admin manually disables the account).
          */
         get: operations["me_api_auth_me_get"];
         put?: never;
@@ -104,9 +152,9 @@ export interface paths {
          *     Returns message_id + event_id for confirmation.
          *     Frontend should listen to /events SSE stream for real-time response.
          *
-         *     Uses the unified SessionService (also shared with TUI). New messages
-         *     are appended to a per-session queue and processed FIFO; if the queue
-         *     is full (hard limit 10) the API returns 429.
+         *     Submits a FOLLOWUP work item to the shared Gateway mailbox. New messages
+         *     are processed FIFO; if 10 items are already pending, the API returns 429.
+         *     SessionService remains responsible for persisted session and Attempt data.
          */
         post: operations["send_async_api_chat_send_async_post"];
         delete?: never;
@@ -131,7 +179,7 @@ export interface paths {
          *     If attempt_id is provided, cancels that specific attempt.
          *     Otherwise, cancels any active attempt for the session.
          *
-         *     After cancellation the per-session queue is **paused** (queue_paused
+         *     After cancellation the Gateway mailbox is **paused** (queue_paused
          *     SSE event). Use ``POST /chat/queue/resume`` to continue processing.
          */
         post: operations["cancel_attempt_api_chat_cancel_post"];
@@ -152,12 +200,41 @@ export interface paths {
         put?: never;
         /**
          * Queue Resume
-         * @description Resume a paused per-session queue after an explicit cancel.
+         * @description Resume a paused Gateway mailbox after an explicit cancel.
          *
          *     Returns ``{"ok": true, "session_id": ...}`` if the queue was paused
          *     and is now resumed; ``{"ok": false}`` if no paused queue exists.
          */
         post: operations["queue_resume_api_chat_queue_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/session/{session_id}/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fork Session
+         * @description 分叉会话：复制事件前缀到新会话，源会话保持完整不动（B1）。
+         *
+         *     语义见 GLOSSARY「分叉 / 回合导航」。重试本回合 / 编辑并分叉由
+         *     前端在新会话上继续编排（本端点不触发 LLM）。运行中会话 409
+         *     （D3：防止前端对生成中的回合做重试式分叉；快照本身由
+         *     ``copy_prefix`` 锁内保证）。
+         *
+         *     方案 B（2026-11-29）：忙碌检查收拢进 service（gateway 透传，检查与
+         *     复制同层）；两段式 + ``recover_stale_forks`` 惰性自愈见
+         *     ``fork-atomicity-plan-b-20261129.md``。
+         */
+        post: operations["fork_session_api_chat_session__session_id__fork_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -177,12 +254,13 @@ export interface paths {
          * Send Sync
          * @description Send a message synchronously (non-streaming).
          *
-         *     Waits for the full response. Use /send_async for streaming.
+         *     唯一路径（P5-1c ④ 起）：WorkRequest → EntryPoint → mailbox →
+         *     SessionController → GraphEngine，事件在进程内收集。
          *
-         *     Aligned with send_async: ownership check + unified SessionService
-         *     (event-log persistence, FIFO queue, conversation-history context).
-         *     The reply is collected by waiting on the attempt instead of
-         *     streaming events over SSE.
+         *     ``?wait=true`` 保留同步 reply 语义（外部脚本用户）；默认 receipt 型
+         *     ——submit 即回，答案走 SSE。
+         *
+         *     旧的 SessionService 直连分支已删除（`QNODES_NEW_ENTRY` 回退开关退役）。
          */
         post: operations["send_sync_api_chat_send_post"];
         delete?: never;
@@ -220,20 +298,93 @@ export interface paths {
         };
         /**
          * List Active Attempts
-         * @description Non-terminal attempts for a session (reload recovery).
+         * @description Live and recent failed Attempts for a session (reload recovery).
          *
          *     The frontend calls this after loading messages to rebuild its
          *     streaming/queued state: a page reload loses ``streamingMessageId``
          *     and the in-memory queued placeholders, and SSE replay cannot
          *     recover ``attempt.started`` / ``message_received`` (they sit before
-         *     the Last-Event-ID cursor). See docs/streaming-reload-recovery.md.
+         *     the Last-Event-ID cursor). See docs/archive/undated/streaming-reload-recovery.md.
          *
          *     Returns ``{"attempts": [...]}`` with each entry:
          *     ``{attempt_id, message_id, status: "running"|"queued", prompt,
          *     created_at}`` — oldest first. Zombie rows (server restart) are
-         *     filtered out by in-memory guards inside SessionService.
+         *     filtered by the Gateway's live mailbox/run state.
          */
         get: operations["list_active_attempts_api_chat_attempts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/session/{session_id}/available_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chat Available Actions
+         * @description C3: actions the current session state permits (drives the UI's buttons).
+         */
+        get: operations["chat_available_actions_api_chat_session__session_id__available_actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/session/{session_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chat Export
+         * @description C4: export chat history as markdown or JSON.
+         *
+         *     Returns the formatted content as a plain-text response (not JSON)
+         *     so the browser can offer a download.
+         */
+        get: operations["chat_export_api_chat_session__session_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/session/{session_id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Trace
+         * @description Read trace events for a session (DSH session-query pattern).
+         *
+         *     A2: the event_log is the single source of truth. ``llm_request``
+         *     events are projected out of it (TraceProjection), reconstructing large
+         *     offloaded fields (system_prompt, tools_schema) from their sidecar
+         *     blobs. trace.jsonl is used only as a backward-compat fallback for
+         *     sessions that predate A1 (no llm_request events in the event_log).
+         *
+         *     Security (P5-5②): ownership enforced — a session's trace contains the
+         *     full LLM trajectory (system_prompt, tool schemas); previously ANY
+         *     caller could read ANY session's trace. 404/403 per _fetch_session_owned.
+         */
+        get: operations["get_session_trace_api_chat_session__session_id__trace_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -256,6 +407,16 @@ export interface paths {
          *     Returns ``{"personas": [{"id", "name", "description"}, ...]}`` — the
          *     curated set of role prompts the composer may switch to. ``chat`` is the
          *     default (general) persona.
+         *
+         *     2026-11-05：展示元数据（中文名 / 一句话说明）已下沉到
+         *     ``apps/chat/personas.py``；角色清单本身仍来自 L3 的
+         *     ``PromptBuilderFactory``——L1 只做拼接。
+         *
+         *     2026-11-24（F1）：改用 ``list_public``——只返回**面向用户**的角色
+         *     且顺序固定。此前直接返回 ``list_roles()`` 会把插件内部执行角色
+         *     （planner / evaluator / study_reviewer / study_collector）以裸 id 混入
+         *     下拉、把固定绑定的 ``workflow_orchestrator`` 也暴露出来，且 registry 的
+         *     ``set()`` 合并顺序导致每次启动顺序不同。
          */
         get: operations["list_personas_api_chat_personas_get"];
         put?: never;
@@ -311,7 +472,16 @@ export interface paths {
         post?: never;
         /**
          * Delete Session
-         * @description Delete a session. CASCADE removes its messages and FTS rows.
+         * @description Soft-delete a session (mark as archived).
+         *
+         *     Messages and event_log are preserved so the projector can continue
+         *     flushing and SSE stays functional for active studies.  The session
+         *     disappears from ``list_sessions`` (which filters ``archived=0``)
+         *     but remains readable via ``GET /{session_id}``.
+         *
+         *     删除的完整生命周期（归档 + 投影缓存失效）归
+         *     ``composition.delete_session_lifecycle``（第三轮复审候选 S2）——
+         *     Web 与 CLI 共用同一操作。
          */
         delete: operations["delete_session_api_chat_session__session_id__delete"];
         options?: never;
@@ -360,26 +530,10 @@ export interface paths {
         };
         /**
          * Get Session State
-         * @description Backfill agent / DAG / goal panels after a page reload (B13).
+         * @description Backfill panels after a page reload (B13).
          *
-         *     Aggregates three sources:
-         *       1. GoalStore.get_current_snapshot — goal + criteria + evidence
-         *       2. Active workflow runner (in-memory) — agent_statuses + DAG
-         *       3. GoalWorkflowConfig — DAG structure (nodes/edges) for the
-         *          session's active workflow
-         *
-         *     Each subsection gracefully degrades to null / empty when the
-         *     session has no active goal or no in-flight workflow (a finished
-         *     workflow's runner is pruned by ``_prune_runners``; for those
-         *     sessions we still surface the goal snapshot and the config-derived
-         *     DAG via the goal's workflow_name, if available).
-         *
-         *     Returns:
-         *       {
-         *         "goal": <frontend-shaped goal or null>,
-         *         "workflow": <frontend-shaped workflow or null>,
-         *         "agents": [<frontend-shaped agent>, ...]  # possibly empty
-         *       }
+         *     goal / workflow 子面板已随 apps/goal 移除（批次 2）：恒返回 null，
+         *     前端显示空态；agents 列表恒为空（SSE 流负责刷新 chat 主面板）。
          */
         get: operations["get_session_state_api_chat_session__session_id__state_get"];
         put?: never;
@@ -432,7 +586,14 @@ export interface paths {
          *         confirm: must be 'yes' to prevent accidental toggles.
          *
          *     Returns:
-         *         Status of the toggle.
+         *         两个 keep_all 字段语义不同、互不矛盾：
+         *
+         *         * keep_all_compactions —— **本次请求值**：admin 运行期层被写成什么；
+         *         * effective_keep_all —— **实际生效值**：生产三个消费点真正用的值
+         *           （llm.json 基线 ∨ env ∨ admin 运行期层）。
+         *
+         *         两者可以不同（env 仍在强制时，前者 false 而后者 true）—— 这是
+         *         「本次请求」与「实际生效」的差别，不是矛盾。
          */
         post: operations["toggle_keep_all_compactions_api_admin_compaction_keep_all__enabled__post"];
         delete?: never;
@@ -510,13 +671,17 @@ export interface paths {
         };
         /**
          * Get Session Metrics
-         * @description Surface the in-memory ``MetricsLogger`` for the session DB.
+         * @description Write-path health (B4 D3: legacy metrics logger retired).
          *
-         *     Stats are aggregated across every write recorded by the running
-         *     process (in-memory ring, capped at 10_000). The endpoint is the
-         *     HTTP twin of the existing ``strategy-research session stats`` CLI
-         *     command — prefer the CLI for long-running scraping, use HTTP for
-         *     ad-hoc ops checks.
+         *     Previously surfaced ``core.session.db.MetricsLogger`` -- an in-memory ring
+         *     tied to the legacy session stack that B4 retires. ``EventStore`` is now
+         *     the single write path, so its self-report is the honest replacement:
+         *     backend kind, degraded flag, cache hit/miss, evictions. The response
+         *     shape changed with it; no frontend calls this endpoint (only a generated
+         *     type existed).
+         *
+         *     Kept as a route rather than deleted so operators with a bookmark get a
+         *     real answer instead of a 404.
          */
         get: operations["get_session_metrics_api_admin_metrics_get"];
         put?: never;
@@ -565,6 +730,136 @@ export interface paths {
          * @description Admin health check (no auth required — just shows if admin is enabled).
          */
         get: operations["admin_health_api_admin_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Users
+         * @description List users (paginated).
+         */
+        get: operations["list_users_api_admin_users_get"];
+        put?: never;
+        /**
+         * Create User
+         * @description Create a new user (optionally as admin).
+         */
+        post: operations["create_user_api_admin_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update User
+         * @description Update a user's role / display_name / is_active.
+         *
+         *     Self-protection: an admin cannot disable or de-role their own account.
+         */
+        patch: operations["update_user_api_admin_users__user_id__patch"];
+        trace?: never;
+    };
+    "/api/admin/users/{user_id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Password
+         * @description Reset a user's password.
+         */
+        post: operations["reset_password_api_admin_users__user_id__reset_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{user_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable User
+         * @description Disable a user account (immediate logout via middleware).
+         */
+        post: operations["disable_user_api_admin_users__user_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{user_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable User
+         * @description Re-enable a disabled user account.
+         */
+        post: operations["enable_user_api_admin_users__user_id__enable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{user_id}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * User Data
+         * @description View a user's ticket/assignment/session counts (audit view).
+         *
+         *     Returns aggregate counts scoped to the user rather than raw rows.
+         *     2026-11-05 批次 3：``studies`` 计数随 apps/study 移除，改为
+         *     ``tickets`` / ``assignments``（L3 表仍在，审计视图仍然有用）。
+         */
+        get: operations["user_data_api_admin_users__user_id__data_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -685,6 +980,11 @@ export interface paths {
         /**
          * Workflow Start
          * @description Start a goal workflow by name.
+         *
+         *     P5-5③: the caller must own the bound session; the runner entry
+         *     records the owner so status/pause/resume/directive/events are
+         *     object-scoped (previously ANY authenticated user could control ANY
+         *     run via the shared in-process registry).
          */
         post: operations["workflow_start_api_goal_workflow_start_post"];
         delete?: never;
@@ -702,7 +1002,8 @@ export interface paths {
         };
         /**
          * Workflow Status
-         * @description Get workflow progress for a goal.
+         * @description Get workflow progress for a goal (owner-scoped; foreign ids and
+         *     unknown ids return the same not_found shape — no existence oracle).
          */
         get: operations["workflow_status_api_goal_workflow_status_get"];
         put?: never;
@@ -724,7 +1025,7 @@ export interface paths {
         put?: never;
         /**
          * Workflow Pause
-         * @description Pause a running workflow.
+         * @description Pause a running workflow (owner-scoped).
          */
         post: operations["workflow_pause_api_goal_workflow_pause_post"];
         delete?: never;
@@ -744,7 +1045,7 @@ export interface paths {
         put?: never;
         /**
          * Workflow Resume
-         * @description Resume a paused workflow.
+         * @description Resume a paused workflow (owner-scoped).
          */
         post: operations["workflow_resume_api_goal_workflow_resume_post"];
         delete?: never;
@@ -764,7 +1065,7 @@ export interface paths {
         put?: never;
         /**
          * Workflow Directive
-         * @description Add a user directive to a running workflow.
+         * @description Add a user directive to a running workflow (owner-scoped).
          */
         post: operations["workflow_directive_api_goal_workflow_directive_post"];
         delete?: never;
@@ -822,7 +1123,7 @@ export interface paths {
         };
         /**
          * Workflow Events
-         * @description SSE endpoint for workflow progress events.
+         * @description SSE endpoint for workflow progress events (owner-scoped).
          */
         get: operations["workflow_events_api_goal_workflow_events_get"];
         put?: never;
@@ -847,7 +1148,7 @@ export interface paths {
          * @description Get (or create) the DAG-bound chat session for a definition.
          *
          *     session_id = "dag:{dag_id}" — the agent loop for these sessions is
-         *     restricted to the submit_dag_step tool (see core/agent/chat_loop.py).
+         *     restricted to the submit_dag_step tool (see kernel/agent/factory/chat_loop.py).
          */
         post: operations["orchestrate_session_api_goal_workflow_orchestrate_session_post"];
         delete?: never;
@@ -867,6 +1168,10 @@ export interface paths {
         /**
          * Draft Put
          * @description Upsert the canvas draft (auto-saved editor state).
+         *
+         *     P5-5③: the draft is stamped with the caller's user_id; reads/deletes
+         *     by another user return 404. Legacy rows (owner NULL, pre-fix DBs) stay
+         *     shared-legacy: readable and claimable by the next writer.
          */
         put: operations["draft_put_api_goal_workflow_orchestrate_draft_put"];
         post?: never;
@@ -885,7 +1190,7 @@ export interface paths {
         };
         /**
          * Draft Get
-         * @description Return the saved canvas draft, or {dag: null} when absent.
+         * @description Return the saved canvas draft, or {dag: null} when absent/foreign.
          */
         get: operations["draft_get_api_goal_workflow_orchestrate_draft__dag_id__get"];
         put?: never;
@@ -940,7 +1245,11 @@ export interface paths {
         post?: never;
         /**
          * Definitions Delete
-         * @description Delete a user definition. Builtin definitions are read-only.
+         * @description Delete a user definition (destructive → admin token required).
+         *
+         *     P5-5③: reads stay shared (definitions are team assets, like builtins),
+         *     but destructive writes need the admin token. Builtin definitions are
+         *     read-only regardless.
          */
         delete: operations["definitions_delete_api_goal_workflow_definitions__name__delete"];
         options?: never;
@@ -999,7 +1308,8 @@ export interface paths {
         put?: never;
         /**
          * Start Definition
-         * @description Start a modular workflow definition run.
+         * @description Start a modular workflow definition run (session ownership required;
+         *     the run is owner-stamped for status/detail/events/approve access).
          */
         post: operations["start_definition_api_goal_workflow_start_definition_post"];
         delete?: never;
@@ -1019,7 +1329,7 @@ export interface paths {
         put?: never;
         /**
          * Workflow Approve
-         * @description Respond to a pending approval gate (approve or reject + edits).
+         * @description Respond to a pending approval gate (owner-scoped).
          */
         post: operations["workflow_approve_api_goal_workflow_approve_post"];
         delete?: never;
@@ -1064,7 +1374,7 @@ export interface paths {
         post?: never;
         /**
          * Run Delete
-         * @description Delete run history (all related rows).
+         * @description Delete run history (owner-scoped, all related rows).
          */
         delete: operations["run_delete_api_goal_workflow_run__run_id__delete"];
         options?: never;
@@ -1086,492 +1396,6 @@ export interface paths {
         get: operations["run_events_api_goal_workflow_run__run_id__events_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/_internal/dump": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Internal Dump
-         * @description Operator dump: all scheduler + DB state for a session.
-         *
-         *     Requires ``X-Admin-Token`` (reuse the admin auth helper). Use this
-         *     when triaging a stuck study instead of grepping logs. The intended
-         *     consumers are the ops runbook and the on-call engineer.
-         *
-         *     Topics covered:
-         *     - scheduler watchdog (alive / interval / heartbeat threshold)
-         *     - global concurrency (semaphore, queue, active sets)
-         *     - per-session queue depth + consumer health
-         *     - per-study lifecycle (round, heartbeat age, last_error, hanging
-         *       protection flags)
-         *     - last-24h hanging-protection event counts (C1; empty until then)
-         */
-        get: operations["study_internal_dump_api_study__internal_dump_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Study Start
-         * @description Create a study + its goal ledger row + queue the executor.
-         *
-         *     Returns ``{study_id, goal_id, status:"queued"}``.
-         */
-        post: operations["study_start_api_study_start_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study List
-         * @description List studies, optionally filtered by session/status.
-         *
-         *     When session_id is provided, enforces ownership (IDOR).
-         *     ``before_created_at`` enables keyset pagination: pass the
-         *     ``created_at`` of the last row from the previous page.
-         */
-        get: operations["study_list_api_study_list_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Status
-         * @description Return the active study (or one by id) for a session + its goal snapshot.
-         *
-         *     Security: enforces session ownership before reading the session's
-         *     studies. When `study_id` is also provided, verifies that the
-         *     study belongs to the queried session (cross-session IDOR block).
-         */
-        get: operations["study_status_api_study_status_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Summary
-         * @description Return study summary with recent rounds, scoreboard, and goal snapshot.
-         */
-        get: operations["study_summary_api_study__study_id__summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/pause": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Study Pause */
-        post: operations["study_pause_api_study__study_id__pause_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/resume": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Study Resume
-         * @description Resume a paused or interrupted study.
-         */
-        post: operations["study_resume_api_study__study_id__resume_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Study Cancel */
-        post: operations["study_cancel_api_study__study_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/directive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Study Directive
-         * @description Inject a user-issued directive into the study's next round.
-         *
-         *     Persists to ``study_directives``; the executor's per-round loop
-         *     consumes it and emits ``study_directives_consumed`` once the
-         *     researcher agent has seen it.
-         */
-        post: operations["study_directive_api_study__study_id__directive_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/directives": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Directives List
-         * @description List pending + consumed directives for a study (audit trail).
-         */
-        get: operations["study_directives_list_api_study__study_id__directives_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/rounds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Rounds List
-         * @description v2: paginated round history (study_rounds table).
-         */
-        get: operations["study_rounds_list_api_study__study_id__rounds_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/journal": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Journal
-         * @description v2: journal.md content (append-only archive, single source).
-         */
-        get: operations["study_journal_api_study__study_id__journal_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/guidance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Guidance
-         * @description v2: guidance.md content + parsed gates (design §13.4).
-         */
-        get: operations["study_guidance_api_study__study_id__guidance_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/rounds/{round_num}/summary_md": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Round Summary Md
-         * @description v2: single-round summary.md content.
-         */
-        get: operations["study_round_summary_md_api_study__study_id__rounds__round_num__summary_md_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/rounds/{round_num}/artifacts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Round Artifacts
-         * @description List files produced by a round (round dir + run dirs), newest first.
-         *
-         *     Files: manifest.json / summary.md at round root, plus everything
-         *     under the run_* directories (strategy.py, config.yaml, agents/*,
-         *     backtest logs...).
-         */
-        get: operations["study_round_artifacts_api_study__study_id__rounds__round_num__artifacts_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/rounds/{round_num}/manifest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Round Manifest
-         * @description Round manifest.json content (hypothesis / changes / metrics / next).
-         */
-        get: operations["study_round_manifest_api_study__study_id__rounds__round_num__manifest_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/rounds/{round_num}/diff": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Round Diff
-         * @description Unified diff of the adopted strategy.py between two rounds.
-         *
-         *     ``against=0`` diffs against the baseline strategy (ws/strategies/
-         *     <name>/baseline/strategy.py). Otherwise diffs round ``against``'s
-         *     adopted run strategy vs round ``round_num``'s.
-         */
-        get: operations["study_round_diff_api_study__study_id__rounds__round_num__diff_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/rounds/{round_num}/adopt": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Study Round Adopt
-         * @description Adopt a round's strategy.py as the new round-start baseline.
-         *
-         *     NON-DESTRUCTIVE: copies the round's adopted run strategy.py into the
-         *     study root's baseline dir (``ws/study/{id}/baseline/strategy.py``),
-         *     overwriting the study's own baseline — the strategies/<name>/baseline
-         *     (shared across studies) is left untouched. Safe to call while the
-         *     study is paused/interrupted.
-         */
-        post: operations["study_round_adopt_api_study__study_id__rounds__round_num__adopt_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/hanging_events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Hanging Events
-         * @description Recent watchdog / stall / breaker events for one study.
-         *
-         *     The UI shows a badge count + recent list so operators can tell at a
-         *     glance whether a study has been killed by the watchdog vs. completed
-         *     normally.
-         */
-        get: operations["study_hanging_events_api_study__study_id__hanging_events_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/available_actions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Study Available Actions
-         * @description Actions the current status permits (drives the UI's buttons).
-         */
-        get: operations["study_available_actions_api_study__study_id__available_actions_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/actions/{action_name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Study Dispatch Action
-         * @description Unified action entrypoint: pause / resume / resume_interrupted /
-         *     cancel / redo (see ``GET /available_actions`` for what's allowed now).
-         *
-         *     Returns 409 when the action is not allowed in the current status —
-         *     the UI must render buttons only from ``available_actions``.
-         */
-        post: operations["study_dispatch_action_api_study__study_id__actions__action_name__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/study/{study_id}/rounds/{round_num}/redo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Study Round Redo
-         * @description Redo round ``round_num``: discard its artifacts + state, re-queue
-         *     the study to start again from round ``round_num - 1``.
-         *
-         *     Destructive (removes the round's run dir + DB row); the study must
-         *     not be currently running.
-         */
-        post: operations["study_round_redo_api_study__study_id__rounds__round_num__redo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1689,7 +1513,10 @@ export interface paths {
         put?: never;
         /**
          * Schedule Run
-         * @description Immediately dispatch a job once (background; study runs async).
+         * @description Immediately dispatch a job once (background).
+         *
+         *     2026-11-05 批次 3：``apps/study`` 已移除，不再注入 study scheduler。
+         *     ``target='study'`` 的 job 会在 executor 里抛明确错误（不静默 no-op）。
          */
         post: operations["schedule_run_api_schedule_run__job_id__post"];
         delete?: never;
@@ -1698,27 +1525,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/hypothesis/create": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Hypothesis Create
-         * @description 创建新 hypothesis。
-         */
-        post: operations["hypothesis_create_api_hypothesis_create_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/hypothesis/list": {
+    "/api/search/minimax": {
         parameters: {
             query?: never;
             header?: never;
@@ -1726,10 +1533,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Hypothesis List
-         * @description 列出 hypotheses。
+         * Search Minimax
+         * @description Run a MiniMax Token Plan web search.
+         *
+         *     Returns the raw payload from ``minimax_search()`` (a JSON-decoded
+         *     dict). The frontend ``SearchPanel`` component consumes this directly
+         *     without parsing strings. Returns HTTP 503 when the backend is
+         *     not configured, 502 on upstream HTTP errors.
          */
-        get: operations["hypothesis_list_api_hypothesis_list_get"];
+        get: operations["search_minimax_api_search_minimax_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1738,7 +1550,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/hypothesis/search": {
+    "/api/search/minimax/health": {
         parameters: {
             query?: never;
             header?: never;
@@ -1746,10 +1558,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Hypothesis Search
-         * @description 搜索 hypotheses。
+         * Search Minimax Health
+         * @description Lightweight probe — returns whether MiniMax credentials are set.
+         *
+         *     The frontend uses this to decide whether to show the search panel
+         *     as enabled or greyed out.
          */
-        get: operations["hypothesis_search_api_hypothesis_search_get"];
+        get: operations["search_minimax_health_api_search_minimax_health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1758,7 +1573,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/hypothesis/{hypothesis_id}": {
+    "/api/chat/permission/history": {
         parameters: {
             query?: never;
             header?: never;
@@ -1766,130 +1581,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Hypothesis Get
-         * @description 获取单个 hypothesis。
+         * Permission History
+         * @description M2-C：查询会话的审批历史（时间倒序，归属校验）。
+         *
+         *     每行：tool_call_id / tool_name / target / status(pending|resolved|
+         *     interrupted) / action / reason / source(user|timeout|cancelled|
+         *     interrupted) / created_at / resolved_at。
          */
-        get: operations["hypothesis_get_api_hypothesis__hypothesis_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/hypothesis/update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Hypothesis Update
-         * @description 更新 hypothesis。
-         */
-        put: operations["hypothesis_update_api_hypothesis_update_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/validate/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Validate Run
-         * @description 执行 validation。
-         */
-        post: operations["validate_run_api_validate_run_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/run/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Run Start
-         * @description 启动回测 run。
-         */
-        post: operations["run_start_api_run_start_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/run/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Run Status
-         * @description 获取 run 状态。
-         */
-        get: operations["run_status_api_run_status_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/run/equity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Run Equity
-         * @description 读取 run 的净值曲线 equity_curve.csv（等距采样至 max_points 点）。
-         */
-        get: operations["run_equity_api_run_equity_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/run/list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Run List
-         * @description 列出 runs。
-         */
-        get: operations["run_list_api_run_list_get"];
+        get: operations["permission_history_api_chat_permission_history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1927,7 +1626,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/strategies/list": {
+    "/api/system/theme": {
         parameters: {
             query?: never;
             header?: never;
@@ -1935,30 +1634,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Strategies
-         * @description List all strategies in the workspace.
+         * Get Theme
+         * @description 配色配置（阶段 3）：前端启动时注入 CSS 变量，实现不改代码换肤。
          */
-        get: operations["list_strategies_api_strategies_list_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/strategies/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check Strategy
-         * @description Check if a strategy name already exists.
-         */
-        get: operations["check_strategy_api_strategies_check_get"];
+        get: operations["get_theme_api_system_theme_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2002,8 +1681,9 @@ export interface paths {
          *
          *     Body is optional; if omitted, refreshes the currently configured
          *     provider/model. User-config overrides (model_context_tokens etc.)
-         *     are applied on top of fetched values so the user's declared
-         *     context window always wins.
+         *     are applied on top of fetched values **for the model they were
+         *     declared for** — refreshing a different model does not inherit the
+         *     current config's overrides.
          */
         post: operations["refresh_model_info_api_system_model_info_refresh_post"];
         delete?: never;
@@ -2036,11 +1716,37 @@ export interface paths {
          *       ``llm.json["llm"]["profiles"]``.
          *     - Legacy configs (top-level provider/model, no profiles) are
          *       auto-migrated into the profile structure on first save.
-         *     - A new API key is stored in ``~/.quantnodes/.env`` under the
-         *       ``<PROVIDER>_API_KEY`` convention; masked values are never
-         *       written back.
+         *     - A new API key is stored in the ``.env`` of the active profile
+         *       (default profile: ``~/.agentnodes/.env``; resolved by
+         *       ``foundation.config.paths``, follows ``AGENTNODES_PROFILE``)
+         *       under the ``<PROVIDER>_API_KEY`` convention; masked values are
+         *       never written back.
          */
         put: operations["update_llm_config_api_system_llm_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/schemas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Schemas
+         * @description Return JSON schemas for all agent roles.
+         *
+         *     Response: ``{ "<role>": { role, fields, field_hints, action_field, ... } }``
+         *
+         *     Cache is automatically refreshed when a prompt file's mtime changes.
+         */
+        get: operations["get_agent_schemas_api_agents_schemas_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2065,181 +1771,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/webui/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Dashboard
-         * @description Dashboard page.
-         */
-        get: operations["dashboard_webui__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webui/goals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Goals List
-         * @description Goals list page.
-         */
-        get: operations["goals_list_webui_goals_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webui/hypotheses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Hypotheses List
-         * @description Hypotheses list page.
-         */
-        get: operations["hypotheses_list_webui_hypotheses_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webui/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Runs List
-         * @description Runs list page.
-         */
-        get: operations["runs_list_webui_runs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webui/memory": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Memory Search
-         * @description Memory search page.
-         */
-        get: operations["memory_search_webui_memory_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webui/workflows": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Workflows List
-         * @description Workflows list page — lists available workflow presets.
-         */
-        get: operations["workflows_list_webui_workflows_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webui/workflows/{workflow_name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Workflow Detail
-         * @description Workflow detail page — shows DAG + start form.
-         */
-        get: operations["workflow_detail_webui_workflows__workflow_name__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webui/workflows/{workflow_name}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Workflow Events Sse
-         * @description SSE endpoint for workflow progress (proxies to API).
-         *
-         *     Note: ``workflow_name`` is accepted for route symmetry but unused —
-         *     only ``goal_id`` identifies the runner.
-         */
-        get: operations["workflow_events_sse_webui_workflows__workflow_name__events_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** ArtifactItem */
-        ArtifactItem: {
-            /** Path */
-            path: string;
-            /** Size */
-            size: number;
-            /** Mtime */
-            mtime?: string | null;
+        /** AdminCreateUser */
+        AdminCreateUser: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+            /** Display Name */
+            display_name?: string | null;
+            /**
+             * Role
+             * @default user
+             */
+            role: string;
+        };
+        /** AdminResetPassword */
+        AdminResetPassword: {
+            /** New Password */
+            new_password: string;
+        };
+        /** AdminUpdateUser */
+        AdminUpdateUser: {
+            /** Role */
+            role?: string | null;
+            /** Display Name */
+            display_name?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+        };
+        /** CancelRequest */
+        CancelRequest: {
+            /** Session Id */
+            session_id: string;
+            /** Attempt Id */
+            attempt_id?: string | null;
         };
         /** ChangePassword */
         ChangePassword: {
@@ -2279,6 +1848,11 @@ export interface components {
             session_id: string;
             /** Attempt Id */
             attempt_id?: string | null;
+            /**
+             * Cancelled Pending
+             * @default 0
+             */
+            cancelled_pending: number;
         };
         /** ChatMessageRequest */
         ChatMessageRequest: {
@@ -2320,33 +1894,6 @@ export interface components {
             /** Session Id */
             session_id: string;
         };
-        /** DiffLine */
-        DiffLine: {
-            /** Line */
-            line: string;
-            /** Kind */
-            kind: string;
-        };
-        /** DirectiveModel */
-        DirectiveModel: {
-            /** Directive Id */
-            directive_id: string;
-            /** Content */
-            content: string;
-            /** Issued By */
-            issued_by?: string | null;
-            /** Created At */
-            created_at?: string | null;
-            /** Consumed At */
-            consumed_at?: string | null;
-        };
-        /** DirectiveRequest */
-        DirectiveRequest: {
-            /** Content */
-            content: string;
-            /** Issued By */
-            issued_by?: string | null;
-        };
         /** DraftRequest */
         DraftRequest: {
             /** Dag Id */
@@ -2360,6 +1907,40 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /**
+         * ForkSessionRequest
+         * @description 分叉请求（2026-11-28 回合导航 B1）。
+         *
+         *     二选一：``at_message_id`` + ``boundary``（Web 前端）或 ``at_seq``
+         *     （CLI 直通）。auto_send 不在 API 面——重试/编辑分叉由前端在新会话
+         *     上编排（openSession → 正常 /chat/send_async），保持 fork 纯净。
+         */
+        ForkSessionRequest: {
+            /** At Message Id */
+            at_message_id?: string | null;
+            /**
+             * Boundary
+             * @default before
+             */
+            boundary: string;
+            /** At Seq */
+            at_seq?: number | null;
+        };
+        /** ForkSessionResponse */
+        ForkSessionResponse: {
+            /** New Session Id */
+            new_session_id: string;
+            /** Title */
+            title: string;
+            /** At Seq */
+            at_seq: number;
+            /** Copied Events */
+            copied_events: number;
+            /** Forked From */
+            forked_from: string;
+            /** Message Count */
+            message_count: number;
+        };
         /** GoalCompleteRequest */
         GoalCompleteRequest: {
             /** Session Id */
@@ -2371,20 +1952,6 @@ export interface components {
             outcome: string;
             /** Summary */
             summary?: string | null;
-        };
-        /** GoalCriterionModel */
-        GoalCriterionModel: {
-            /** Criterion Id */
-            criterion_id?: string | null;
-            /** Text */
-            text?: string | null;
-            /** Status */
-            status?: string | null;
-            /**
-             * Required
-             * @default true
-             */
-            required: boolean;
         };
         /** GoalEvidenceRequest */
         GoalEvidenceRequest: {
@@ -2403,27 +1970,6 @@ export interface components {
             criterion_id?: string | null;
             /** Run Id */
             run_id?: string | null;
-        };
-        /** GoalSnapshotModel */
-        GoalSnapshotModel: {
-            /** Goal Id */
-            goal_id?: string | null;
-            /** Goal Status */
-            goal_status?: string | null;
-            /** Objective */
-            objective?: string | null;
-            /**
-             * Progress Percent
-             * @default 0
-             */
-            progress_percent: number;
-            /**
-             * Evidence Count
-             * @default 0
-             */
-            evidence_count: number;
-            /** Criteria */
-            criteria?: components["schemas"]["GoalCriterionModel"][];
         };
         /** GoalStartRequest */
         GoalStartRequest: {
@@ -2444,59 +1990,6 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** HangingEventItem */
-        HangingEventItem: {
-            /** Event Type */
-            event_type: string;
-            /** Study Id */
-            study_id?: string | null;
-            /** Session Id */
-            session_id?: string | null;
-            /** Detail */
-            detail?: string | null;
-            /** Created At */
-            created_at: number;
-            /** Created At Iso */
-            created_at_iso: string;
-        };
-        /** HypothesisCreateRequest */
-        HypothesisCreateRequest: {
-            /** Title */
-            title: string;
-            /**
-             * Thesis
-             * @default
-             */
-            thesis: string;
-            /**
-             * Status
-             * @default exploring
-             */
-            status: string;
-            /**
-             * Universe
-             * @default
-             */
-            universe: string;
-            /**
-             * Signal Definition
-             * @default
-             */
-            signal_definition: string;
-        };
-        /** HypothesisUpdateRequest */
-        HypothesisUpdateRequest: {
-            /** Hypothesis Id */
-            hypothesis_id: string;
-            /** Status */
-            status?: string | null;
-            /** Title */
-            title?: string | null;
-            /** Thesis */
-            thesis?: string | null;
-            /** Conclusion */
-            conclusion?: string | null;
-        };
         /** LLMConfigUpdate */
         LLMConfigUpdate: {
             /** Provider */
@@ -2507,18 +2000,6 @@ export interface components {
             api_key?: string | null;
             /** Base Url */
             base_url?: string | null;
-        };
-        /** MetricTargetModel */
-        MetricTargetModel: {
-            /** Name */
-            name: string;
-            /**
-             * Op
-             * @default >=
-             */
-            op: string;
-            /** Value */
-            value: number;
         };
         /** ModelInfoRefreshRequest */
         ModelInfoRefreshRequest: {
@@ -2558,28 +2039,6 @@ export interface components {
         QueueResumeRequest: {
             /** Session Id */
             session_id: string;
-        };
-        /** RunStartRequest */
-        RunStartRequest: {
-            /** Workspace Path */
-            workspace_path: string;
-            /** Strategy Name */
-            strategy_name: string;
-            /**
-             * Action
-             * @default manual
-             */
-            action: string;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /**
-             * Timeout
-             * @default 300
-             */
-            timeout: number;
         };
         /** ScheduleCreateRequest */
         ScheduleCreateRequest: {
@@ -2654,432 +2113,6 @@ export interface components {
             /** Attempt Id */
             attempt_id?: string | null;
         };
-        /** StudyActionItem */
-        StudyActionItem: {
-            /** Name */
-            name: string;
-            /** Label */
-            label: string;
-            /**
-             * Destructive
-             * @default false
-             */
-            destructive: boolean;
-        };
-        /** StudyActionRequest */
-        StudyActionRequest: {
-            /** Reason */
-            reason?: string | null;
-            /**
-             * Mode
-             * @description Mode for continue/retry actions: append or restart
-             */
-            mode?: string | null;
-            /**
-             * From Round
-             * @description Start from round N+1 for continue/retry actions
-             */
-            from_round?: number | null;
-        };
-        /** StudyActionResponse */
-        StudyActionResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Action */
-            action: string;
-        };
-        /** StudyAdoptResponse */
-        StudyAdoptResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Round */
-            round: number;
-            /** Adopted Run Dir */
-            adopted_run_dir: string;
-            /** Note */
-            note: string;
-        };
-        /** StudyAvailableActionsResponse */
-        StudyAvailableActionsResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Execution Status */
-            execution_status: string;
-            /** Actions */
-            actions: components["schemas"]["StudyActionItem"][];
-        };
-        /** StudyDirectiveCreatedResponse */
-        StudyDirectiveCreatedResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Directive Id */
-            directive_id: string;
-            /** Created At */
-            created_at?: string | null;
-        };
-        /** StudyDirectivesResponse */
-        StudyDirectivesResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Directives */
-            directives: components["schemas"]["DirectiveModel"][];
-        };
-        /** StudyGuidanceResponse */
-        StudyGuidanceResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Source */
-            source?: string | null;
-            /** Task Scope */
-            task_scope?: boolean | null;
-            /** Gates */
-            gates?: unknown[];
-            /** Body */
-            body?: string | null;
-            /** Text */
-            text: string;
-        };
-        /** StudyHangingEventsResponse */
-        StudyHangingEventsResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Window Hours */
-            window_hours: number;
-            /** By Type */
-            by_type?: {
-                [key: string]: unknown;
-            };
-            /** Recent */
-            recent?: components["schemas"]["HangingEventItem"][];
-        };
-        /** StudyJournalResponse */
-        StudyJournalResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Journal */
-            journal: string;
-        };
-        /** StudyListItem */
-        StudyListItem: {
-            /** Study Id */
-            study_id: string;
-            /** Session Id */
-            session_id: string;
-            /** Goal Id */
-            goal_id?: string | null;
-            /** Objective */
-            objective: string;
-            /** Strategy Name */
-            strategy_name: string;
-            /** Workspace Path */
-            workspace_path: string;
-            /** Execution Status */
-            execution_status: string;
-            /** Current Round */
-            current_round: number;
-            /** Last Verdict */
-            last_verdict?: string | null;
-            /** Last Metrics */
-            last_metrics?: {
-                [key: string]: unknown;
-            } | null;
-            /** Last Error */
-            last_error?: string | null;
-            /** Created At */
-            created_at?: string | null;
-            /** Updated At */
-            updated_at?: string | null;
-            /** Completed At */
-            completed_at?: string | null;
-        };
-        /** StudyListResponse */
-        StudyListResponse: {
-            /** Status */
-            status: string;
-            /** Studies */
-            studies: components["schemas"]["StudyListItem"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-        };
-        /** StudyRoundArtifactsResponse */
-        StudyRoundArtifactsResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Round */
-            round: number;
-            /** Round Dir */
-            round_dir: string;
-            /** Artifacts */
-            artifacts: components["schemas"]["ArtifactItem"][];
-        };
-        /** StudyRoundDiffResponse */
-        StudyRoundDiffResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Round A */
-            round_a: number;
-            /** Round B */
-            round_b: number;
-            /** Diff */
-            diff: components["schemas"]["DiffLine"][];
-            /** Stats */
-            stats: {
-                [key: string]: unknown;
-            };
-        };
-        /** StudyRoundManifestResponse */
-        StudyRoundManifestResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Round */
-            round: number;
-            /** Manifest */
-            manifest: {
-                [key: string]: unknown;
-            };
-        };
-        /** StudyRoundModel */
-        StudyRoundModel: {
-            /** Round Num */
-            round_num: number;
-            /** Run Name */
-            run_name: string;
-            /** Verdict */
-            verdict: string;
-            /** Metrics */
-            metrics?: {
-                [key: string]: unknown;
-            };
-            /** Review */
-            review?: {
-                [key: string]: unknown;
-            } | null;
-            /** Error */
-            error?: string | null;
-            /** Factor Failures */
-            factor_failures?: unknown[];
-            /** Verdict Reason */
-            verdict_reason?: string | null;
-            /** Created At */
-            created_at?: string | null;
-        };
-        /** StudyRoundSummaryMdResponse */
-        StudyRoundSummaryMdResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Round */
-            round: number;
-            /** Summary Md */
-            summary_md: string;
-        };
-        /** StudyRoundsResponse */
-        StudyRoundsResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Total */
-            total: number;
-            /** Offset */
-            offset: number;
-            /** Limit */
-            limit: number;
-            /** Rounds */
-            rounds: components["schemas"]["StudyRoundModel"][];
-        };
-        /** StudyStartRequest */
-        StudyStartRequest: {
-            /** Session Id */
-            session_id: string;
-            /** Objective */
-            objective: string;
-            /** Workspace Path */
-            workspace_path: string;
-            /** Strategy Name */
-            strategy_name: string;
-            /**
-             * Executor Type
-             * @default autoresearch
-             */
-            executor_type: string;
-            /** Metric Targets */
-            metric_targets?: components["schemas"]["MetricTargetModel"][] | null;
-            /** Budget Token */
-            budget_token?: number | null;
-            /** Budget Turn */
-            budget_turn?: number | null;
-            /** Budget Time Seconds */
-            budget_time_seconds?: number | null;
-            /**
-             * Cooldown Base
-             * @default 30
-             */
-            cooldown_base: number;
-            /**
-             * Cooldown Jitter
-             * @default 10
-             */
-            cooldown_jitter: number;
-            /**
-             * Min Cooldown
-             * @default 1
-             */
-            min_cooldown: number;
-            /** Max Rounds */
-            max_rounds?: number | null;
-            /** Behavior */
-            behavior?: string | null;
-            /**
-             * Lazy Detection Interval
-             * @default 10
-             */
-            lazy_detection_interval: number;
-            /**
-             * Keep Recent
-             * @default 10
-             */
-            keep_recent: number;
-            /** Monitor Interval Seconds */
-            monitor_interval_seconds?: number | null;
-            /** Guidance Md */
-            guidance_md?: string | null;
-            /**
-             * Auto Compose Graph
-             * @default false
-             */
-            auto_compose_graph: boolean | null;
-            /** Selected Agents */
-            selected_agents?: string[] | null;
-            /** Graph Override */
-            graph_override?: Record<string, never> | null;
-        };
-        /** StudyStartResponse */
-        StudyStartResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Goal Id */
-            goal_id?: string | null;
-            /** Session Id */
-            session_id: string;
-            /** Execution Status */
-            execution_status: string;
-            /** Executor Type */
-            executor_type: string;
-        };
-        /** StudyStatusResponse */
-        StudyStatusResponse: {
-            /** Status */
-            status: string;
-            /** Session Id */
-            session_id?: string | null;
-            /** Study Id */
-            study_id?: string | null;
-            /** Goal Id */
-            goal_id?: string | null;
-            /** Execution Status */
-            execution_status?: string | null;
-            /** Current Round */
-            current_round?: number | null;
-            /** Objective */
-            objective?: string | null;
-            /** Workspace Path */
-            workspace_path?: string | null;
-            /** Strategy Name */
-            strategy_name?: string | null;
-            /** Metric Targets */
-            metric_targets?: components["schemas"]["MetricTargetModel"][] | null;
-            /** Last Metrics */
-            last_metrics?: {
-                [key: string]: unknown;
-            } | null;
-            /** Last Verdict */
-            last_verdict?: string | null;
-            /** Last Error */
-            last_error?: string | null;
-            /** Last Traceback */
-            last_traceback?: string | null;
-            /** Heartbeat */
-            heartbeat?: string | null;
-            /** Created At */
-            created_at?: string | null;
-            /** Updated At */
-            updated_at?: string | null;
-            /** Completed At */
-            completed_at?: string | null;
-            goal_snapshot?: components["schemas"]["GoalSnapshotModel"] | null;
-        };
-        /** StudySummaryResponse */
-        StudySummaryResponse: {
-            /** Status */
-            status: string;
-            /** Study Id */
-            study_id: string;
-            /** Execution Status */
-            execution_status: string;
-            /** Current Round */
-            current_round: number;
-            /** Max Rounds */
-            max_rounds?: number | null;
-            /** Objective */
-            objective: string;
-            /** Strategy Name */
-            strategy_name: string;
-            /** Workspace Path */
-            workspace_path: string;
-            /** Metric Targets */
-            metric_targets?: components["schemas"]["MetricTargetModel"][] | null;
-            /** Created At */
-            created_at?: string | null;
-            /** Updated At */
-            updated_at?: string | null;
-            /** Completed At */
-            completed_at?: string | null;
-            /** Last Metrics */
-            last_metrics?: {
-                [key: string]: unknown;
-            } | null;
-            /** Last Verdict */
-            last_verdict?: string | null;
-            /** Last Error */
-            last_error?: string | null;
-            /** Last Traceback */
-            last_traceback?: string | null;
-            /** Recent Rounds */
-            recent_rounds?: components["schemas"]["StudyRoundModel"][];
-            /** Scoreboard */
-            scoreboard?: unknown[];
-            goal_snapshot?: components["schemas"]["GoalSnapshotModel"] | null;
-            /** Monitor State */
-            monitor_state?: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** TokenResponse */
         TokenResponse: {
             /** Access Token */
@@ -3109,46 +2142,6 @@ export interface components {
             username: string;
             /** Password */
             password: string;
-        };
-        /** ValidateRunRequest */
-        ValidateRunRequest: {
-            /** Run Dir */
-            run_dir: string;
-            /**
-             * Market
-             * @default a_share
-             */
-            market: string;
-            /**
-             * Monte Carlo
-             * @default true
-             */
-            monte_carlo: boolean;
-            /**
-             * N Simulations
-             * @default 1000
-             */
-            n_simulations: number;
-            /**
-             * Bootstrap
-             * @default true
-             */
-            bootstrap: boolean;
-            /**
-             * N Bootstrap
-             * @default 1000
-             */
-            n_bootstrap: number;
-            /**
-             * Walk Forward
-             * @default true
-             */
-            walk_forward: boolean;
-            /**
-             * N Windows
-             * @default 5
-             */
-            n_windows: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -3275,18 +2268,6 @@ export interface components {
             /** Objective */
             objective: string;
         };
-        /** CancelRequest */
-        strategy_research__api__routers__study__CancelRequest: {
-            /** Reason */
-            reason?: string | null;
-        };
-        /** CancelRequest */
-        strategy_research__api__schemas__chat__CancelRequest: {
-            /** Session Id */
-            session_id: string;
-            /** Attempt Id */
-            attempt_id?: string | null;
-        };
     };
     responses: never;
     parameters: never;
@@ -3358,6 +2339,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_token_api_auth_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+        };
+    };
+    logout_all_devices_api_auth_logout_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -3457,7 +2478,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["strategy_research__api__schemas__chat__CancelRequest"];
+                "application/json": components["schemas"]["CancelRequest"];
             };
         };
         responses: {
@@ -3501,6 +2522,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatQueueResumeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fork_session_api_chat_session__session_id__fork_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForkSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForkSessionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3600,6 +2656,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatAttemptsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_available_actions_api_chat_session__session_id__available_actions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_export_api_chat_session__session_id__export_get: {
+        parameters: {
+            query?: {
+                format?: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_trace_api_chat_session__session_id__trace_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Comma-separated event types to filter */
+                types?: string | null;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -4126,6 +3281,248 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_users_api_admin_users_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_user_api_admin_users_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminCreateUser"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_user_api_admin_users__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUpdateUser"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_api_admin_users__user_id__reset_password_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminResetPassword"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_user_api_admin_users__user_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enable_user_api_admin_users__user_id__enable_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    user_data_api_admin_users__user_id__data_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4752,7 +4149,9 @@ export interface operations {
     definitions_delete_api_goal_workflow_definitions__name__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
             path: {
                 name: string;
             };
@@ -5032,726 +4431,6 @@ export interface operations {
             };
         };
     };
-    study_internal_dump_api_study__internal_dump_get: {
-        parameters: {
-            query: {
-                session_id: string;
-                study_id?: string | null;
-            };
-            header?: {
-                "x-admin-token"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_start_api_study_start_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StudyStartRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyStartResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_list_api_study_list_get: {
-        parameters: {
-            query?: {
-                session_id?: string | null;
-                status?: string | null;
-                limit?: number;
-                before_created_at?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_status_api_study_status_get: {
-        parameters: {
-            query: {
-                session_id: string;
-                study_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_summary_api_study__study_id__summary_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudySummaryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_pause_api_study__study_id__pause_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyActionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_resume_api_study__study_id__resume_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyActionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_cancel_api_study__study_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["strategy_research__api__routers__study__CancelRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyActionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_directive_api_study__study_id__directive_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DirectiveRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyDirectiveCreatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_directives_list_api_study__study_id__directives_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyDirectivesResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_rounds_list_api_study__study_id__rounds_get: {
-        parameters: {
-            query?: {
-                offset?: number;
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyRoundsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_journal_api_study__study_id__journal_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyJournalResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_guidance_api_study__study_id__guidance_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyGuidanceResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_round_summary_md_api_study__study_id__rounds__round_num__summary_md_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-                round_num: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyRoundSummaryMdResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_round_artifacts_api_study__study_id__rounds__round_num__artifacts_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-                round_num: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyRoundArtifactsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_round_manifest_api_study__study_id__rounds__round_num__manifest_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-                round_num: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyRoundManifestResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_round_diff_api_study__study_id__rounds__round_num__diff_get: {
-        parameters: {
-            query?: {
-                against?: number;
-            };
-            header?: never;
-            path: {
-                study_id: string;
-                round_num: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyRoundDiffResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_round_adopt_api_study__study_id__rounds__round_num__adopt_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-                round_num: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyAdoptResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_hanging_events_api_study__study_id__hanging_events_get: {
-        parameters: {
-            query?: {
-                hours?: number;
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyHangingEventsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_available_actions_api_study__study_id__available_actions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyAvailableActionsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_dispatch_action_api_study__study_id__actions__action_name__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-                action_name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["StudyActionRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyActionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    study_round_redo_api_study__study_id__rounds__round_num__redo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                study_id: string;
-                round_num: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudyActionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     schedule_create_api_schedule_create_post: {
         parameters: {
             query?: never;
@@ -5948,18 +4627,19 @@ export interface operations {
             };
         };
     };
-    hypothesis_create_api_hypothesis_create_post: {
+    search_minimax_api_search_minimax_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description Search query */
+                q: string;
+                /** @description Number of results (1-10) */
+                count?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HypothesisCreateRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5981,11 +4661,32 @@ export interface operations {
             };
         };
     };
-    hypothesis_list_api_hypothesis_list_get: {
+    search_minimax_health_api_search_minimax_health_get: {
         parameters: {
-            query?: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    permission_history_api_chat_permission_history_get: {
+        parameters: {
+            query: {
+                session_id: string;
+                limit?: number;
                 status?: string | null;
-                limit?: number;
             };
             header?: never;
             path?: never;
@@ -5999,269 +4700,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    hypothesis_search_api_hypothesis_search_get: {
-        parameters: {
-            query?: {
-                q?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    hypothesis_get_api_hypothesis__hypothesis_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hypothesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    hypothesis_update_api_hypothesis_update_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HypothesisUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    validate_run_api_validate_run_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ValidateRunRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_start_api_run_start_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RunStartRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_status_api_run_status_get: {
-        parameters: {
-            query?: {
-                workspace_path?: string;
-                strategy_name?: string;
-                run_name?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_equity_api_run_equity_get: {
-        parameters: {
-            query?: {
-                workspace_path?: string;
-                strategy_name?: string;
-                run_name?: string;
-                max_points?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_list_api_run_list_get: {
-        parameters: {
-            query?: {
-                workspace_path?: string;
-                strategy_name?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -6310,11 +4751,9 @@ export interface operations {
             };
         };
     };
-    list_strategies_api_strategies_list_get: {
+    get_theme_api_system_theme_get: {
         parameters: {
-            query: {
-                workspace_path: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -6328,47 +4767,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_strategy_api_strategies_check_get: {
-        parameters: {
-            query: {
-                name: string;
-                workspace_path: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6479,6 +4877,28 @@ export interface operations {
             };
         };
     };
+    get_agent_schemas_api_agents_schemas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -6495,190 +4915,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-        };
-    };
-    dashboard_webui__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-        };
-    };
-    goals_list_webui_goals_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-        };
-    };
-    hypotheses_list_webui_hypotheses_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-        };
-    };
-    runs_list_webui_runs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-        };
-    };
-    memory_search_webui_memory_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-        };
-    };
-    workflows_list_webui_workflows_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-        };
-    };
-    workflow_detail_webui_workflows__workflow_name__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workflow_name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    workflow_events_sse_webui_workflows__workflow_name__events_get: {
-        parameters: {
-            query: {
-                goal_id: string;
-            };
-            header?: never;
-            path: {
-                workflow_name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
