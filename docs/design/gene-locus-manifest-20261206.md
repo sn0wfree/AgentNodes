@@ -58,7 +58,7 @@
 ```bash
 python scripts/dev/gene_locus_inventory.py --check   # 有变化返回 1
 python scripts/dev/gene_locus_inventory.py --write   # 重新生成清单
-git diff docs/design/gene-locus-manifest-20261206.json
+git diff src/agentnodes/kernel/evolution/gene-locus-manifest-20261206.json
 ```
 
 单条 locus 变化 → 对应 `content_sha256` 变；增删条目 → `loci` 长度与 `locus_set_sha256` 变。

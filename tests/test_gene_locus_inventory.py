@@ -34,7 +34,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_REL = Path("scripts") / "dev" / "gene_locus_inventory.py"
-MANIFEST_REL = Path("docs") / "design" / "gene-locus-manifest-20261206.json"
+#: 清单 JSON 的唯一副本：随包分发的运行期数据（消费方同目录 ⇒ 装包后可达）。
+MANIFEST_REL = (
+    Path("src") / "agentnodes" / "kernel" / "evolution"
+    / "gene-locus-manifest-20261206.json"
+)
+#: 人读侧的渲染（留在 docs/ 下，不随包分发）。
 MANIFEST_MD_REL = Path("docs") / "design" / "gene-locus-manifest-20261206.md"
 
 # 结构区块正文里的唯一锚点（注入点）：改了它，本区块 content_sha256 必变。
@@ -65,6 +70,8 @@ def sandbox(tmp_path: Path) -> Path:
     (root / "scripts" / "dev").mkdir(parents=True)
     (root / ".rules").mkdir(parents=True)
     (root / "docs" / "design").mkdir(parents=True)
+    # 清单 JSON 的唯一副本在包内（随包分发）⇒ 沙箱要有同一层目录结构
+    (root / MANIFEST_REL.parent).mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / SCRIPT_REL, root / SCRIPT_REL)
     shutil.copy2(ROOT / "AGENTS.md", root / "AGENTS.md")
     shutil.copy2(ROOT / ".rules" / "rules.md", root / ".rules" / "rules.md")

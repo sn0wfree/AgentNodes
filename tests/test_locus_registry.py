@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from agentnodes.kernel.evolution import locus_registry as locus_registry_module
 from agentnodes.kernel.evolution.locus_registry import (
     GeneRef,
     LocusNotFound,
@@ -26,7 +27,11 @@ from agentnodes.kernel.evolution.locus_registry import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "docs" / "design" / "gene-locus-manifest-20261206.json"
+#: 清单 JSON 的**唯一副本**：随包分发的运行期数据（与消费方同目录）。
+MANIFEST = (
+    ROOT / "src" / "agentnodes" / "kernel" / "evolution"
+    / "gene-locus-manifest-20261206.json"
+)
 
 
 @pytest.fixture(scope="module")
@@ -91,17 +96,22 @@ def test_duplicate_gene_id_rejected():
 
 # ── 清单定位 ────────────────────────────────────────────────────────
 
-def test_default_manifest_path_is_repo_root_relative():
-    """默认清单路径相对**仓库根**，不是相对 CWD。
+def test_default_manifest_path_is_module_relative():
+    """默认清单路径相对**本模块目录**（清单与消费方同目录），不是相对 CWD。
 
     相对 CWD 的话，从别的工作目录调用就找不到清单——
     症状是「查不到位点」，很难定位。
+
+    **为什么不是仓库根相对**（旧口径是 `parents[4]`）：那在源码树布局下
+    恰好成立，装包布局下却落到 `site-packages` 的上一级 ⇒ 清单找不到 ⇒
+    `RuleObserver()` 抛 `FileNotFoundError`（实测复现）。
     """
     path = default_manifest_path()
     assert path.is_absolute()
     assert path.is_file()
     assert path.name == "gene-locus-manifest-20261206.json"
-    assert path.parent.name == "design"
+    # 与消费模块同目录 ⇒ 源码树与装包布局下同一条规则成立
+    assert path.parent == Path(locus_registry_module.__file__).resolve().parent
 
 
 def test_load_registry_works_outside_repo_cwd(tmp_path, monkeypatch):

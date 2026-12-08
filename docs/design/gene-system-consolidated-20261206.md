@@ -71,7 +71,7 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
 ## 5. 位点切分实测（原则级）
 
 > **已产出可 diff 清单**：[`gene-locus-manifest-20261206.md`](./gene-locus-manifest-20261206.md) ·
-> [`json`](./gene-locus-manifest-20261206.json)；生成器 `scripts/dev/gene_locus_inventory.py`。
+> [`json`](../../src/agentnodes/kernel/evolution/gene-locus-manifest-20261206.json)（**随包分发的运行期数据**，2026-12-08 从 `docs/design/` 搬入包内）；生成器 `scripts/dev/gene_locus_inventory.py`。
 > 清单指纹 `f2dba3f6639c…`；`--check` 已用注入法验证会红（R-019）。
 
 - **30 个原则级 locus**：AGENTS.md 10 条 + rules.md 20 条。

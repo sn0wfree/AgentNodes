@@ -565,7 +565,7 @@ exit /b 0
 
 
 :step_locus_inventory
-REM Why this step: the locus manifest (docs/design/gene-locus-manifest-*.json)
+REM Why this step: the locus manifest (src/agentnodes/kernel/evolution/gene-locus-manifest-*.json)
 REM registers 30 loci + 2 structural blocks + counts + the source file hashes.
 REM Until this was wired in, only a human ran --check, so drift of AGENTS.md
 REM or .rules/rules.md stayed invisible - a green gate nobody runs is not a

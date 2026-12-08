@@ -22,7 +22,11 @@ from agentnodes.kernel.evolution.attribution import (
 from agentnodes.kernel.evolution.locus_registry import load_registry
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "docs" / "design" / "gene-locus-manifest-20261206.json"
+#: 清单 JSON 的唯一副本（随包分发，与消费方同目录）。
+MANIFEST = (
+    ROOT / "src" / "agentnodes" / "kernel" / "evolution"
+    / "gene-locus-manifest-20261206.json"
+)
 
 
 @pytest.fixture(scope="module")

@@ -14,7 +14,7 @@
 用法::
 
     python scripts/dev/gene_locus_inventory.py            # 打印 JSON
-    python scripts/dev/gene_locus_inventory.py --write    # 写入 docs/design/
+    python scripts/dev/gene_locus_inventory.py --write    # 写入包内 JSON + docs/design/ 的 MD
     python scripts/dev/gene_locus_inventory.py --check    # 与已存清单比对，变了返回 1
 
 ``--check`` 覆盖 manifest 的**全部登记条目**：30 条原则级 locus + 2 个结构区块
@@ -38,7 +38,11 @@ ROOT = Path(__file__).resolve().parents[2]
 AGENTS = ROOT / "AGENTS.md"
 RULES = ROOT / ".rules" / "rules.md"
 OUT_DIR = ROOT / "docs" / "design"
-OUT_JSON = OUT_DIR / "gene-locus-manifest-20261206.json"
+#: 清单 JSON 的**唯一副本**：随包分发的运行期数据（消费方 =
+#: src/agentnodes/kernel/evolution/locus_registry.py）。放在 docs/ 下等于
+#: 把运行期依赖放在不会被安装的位置 ⇒ 装包后 RuleObserver 静默失效。
+OUT_JSON = ROOT / "src" / "agentnodes" / "kernel" / "evolution" / "gene-locus-manifest-20261206.json"
+#: 人读侧的渲染（不进包；给人看的那一份）。
 OUT_MD = OUT_DIR / "gene-locus-manifest-20261206.md"
 
 _PRINCIPLE_RE = re.compile(r"^### (\d+)\.\s*(.+?)\s*$")
@@ -284,7 +288,7 @@ def render_md(data: dict) -> str:
               "```bash",
               "python scripts/dev/gene_locus_inventory.py --check   # 有变化返回 1",
               "python scripts/dev/gene_locus_inventory.py --write   # 重新生成清单",
-              "git diff docs/design/gene-locus-manifest-20261206.json",
+              "git diff src/agentnodes/kernel/evolution/gene-locus-manifest-20261206.json",
               "```",
               "",
               "单条 locus 变化 → 对应 `content_sha256` 变；增删条目 → `loci` 长度与 `locus_set_sha256` 变。",

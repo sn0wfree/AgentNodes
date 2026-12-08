@@ -12,7 +12,7 @@
 | 事实 | 实测结果 | 出处 |
 |---|---|---|
 | 三件仪表是否仍缺 | **仍缺**。`git grep -E "gene_id\|text_sha256\|rule_check\|genome_snapshot\|locus_id" -- src scripts` 退出码 1、零命中 | 本轮实测 |
-| 位点清单 | 30 个原则级 locus + 2 个结构区块；指纹 `f2dba3f6639c` | `docs/design/gene-locus-manifest-20261206.json` |
+| 位点清单 | 30 个原则级 locus + 2 个结构区块；指纹 `f2dba3f6639c` | `src/agentnodes/kernel/evolution/gene-locus-manifest-20261206.json`（随包分发；2026-12-08 从 `docs/design/` 搬入包内） |
 | 清单漂移闸 | `--check` 已可用（逐条比对 30 条 locus + 2 个结构区块 + `counts` + `source` 两个源文件的 sha256/行数，不只信聚合指纹）；**已接入自动门禁**（batch_gate 第 15 步 + CI `architecture-gates` job），漂移即红 | `scripts/dev/gene_locus_inventory.py` |
 | **trace 里有没有 tool_call** | **没有**。35 个真实 trace.jsonl 里 `tool_call` 条目数 = **0**；有的是 `tool_result`（11 条） | 本轮扫描全部 trace.jsonl |
 | **trace 的迭代键叫什么** | **`iteration`**（`kernel/agent/loop/tools.py:349-355` 写的是 `iteration`），而 `TraceWriter.write_tool_result` 用 `iter`、且**无生产调用点**（仅测试） | 本轮实测 |
@@ -54,7 +54,7 @@
 
 ### 2.2 数据形状
 
-复用**已在库**的位点清单作为底稿（`docs/design/gene-locus-manifest-20261206.json`），
+复用**已在库**的位点清单作为底稿（`src/agentnodes/kernel/evolution/gene-locus-manifest-20261206.json`），
 不另造第二套编号：清单里的 `L0-P01…L0-P10` 与 `R-001…R-020`
 **就是** `gene_id`；`content_sha256` 就是 **`text_sha256`**。
 同一份事实、一个名字——这是「零平行账本」在坐标轴上的落法。

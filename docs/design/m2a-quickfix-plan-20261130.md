@@ -81,7 +81,7 @@ error 明示；`attempts_query` 与前端不需要改动
 
 ## 4. G9 · gateway 路径 plan 模式禁 shell 工具
 
-**现状**：`gateway/singleton.py:186-205` `_gate_shell_tools` 只在构造时改
+**现状**：`gateway/singleton.py:216-235` `_gate_shell_tools` 只在构造时改
 进程级 `registry._tools`，无 per-request 视图；注释明说 plan 恒禁靠 evaluator
 ASK 兜底。`session_controller.py:337-342` 从 payload 取 `allowed_tools`，
 :370-374 把 mode 写入 state，:621-628 以此构造 AgentLoop——请求级拦截点。

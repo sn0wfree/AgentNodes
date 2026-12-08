@@ -149,6 +149,7 @@
   semantic: G
   files:
     - src/agentnodes/kernel/evolution/locus_registry.py
+    - src/agentnodes/kernel/evolution/gene-locus-manifest-20261206.json  # 非 py：只断言路径存在（随包分发的运行期数据）
   allowed_layers: [L3]
   evidence: 基因仪表①（gene-instruments-design-20261206.md §2）
 

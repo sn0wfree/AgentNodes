@@ -930,8 +930,15 @@ class SessionController:
             if observer is None:
                 raise ValueError("observer provider returned None")
             loop._rule_observer = observer
-        except Exception:  # noqa: BLE001 — observation must not block the turn
-            logger.warning("rule observer unavailable", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 — observation must not block the turn
+            # 不阻断本轮（观测是旁路），但**必须可定位**：带上真实原因，
+            # 否则症状是「开关开着却一条 rule_check 都没有」（静默失效）。
+            logger.error(
+                "rule observer unavailable (%s): %s",
+                type(exc).__name__,
+                exc,
+                exc_info=True,
+            )
 
     def _model_limits(self) -> tuple[int | None, int | None]:
         """(context_window, max_output) from the client's LLMConfig (B5 R-3).

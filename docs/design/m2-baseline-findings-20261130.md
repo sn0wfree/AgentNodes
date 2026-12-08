@@ -42,8 +42,8 @@
 
 | 事实 | 证据 | 定性 |
 |---|---|---|
-| `allow_shell_tools` 链完整：L2 policy（env 控制；**plan 恒禁**在 policy 层生效）→ legacy service 默认 False → factory 剔除；gateway 路径按 env pop shell 工具 | `apps/chat/policy.py:25-41`、`service.py:533,1361`、`factory/chat_loop.py:172`、`gateway/singleton.py:186-205` | 已验证 |
-| **gateway 路径 plan 不禁 shell 开关位**：注册表无 per-request 视图，plan 恒禁依赖 evaluator ASK 兜底（interactive=True 时 shell 是 ASK 而非禁） | `gateway/singleton.py:191-194` | 缺陷（G9，部分可用） |
+| `allow_shell_tools` 链完整：L2 policy（env 控制；**plan 恒禁**在 policy 层生效）→ legacy service 默认 False → factory 剔除；gateway 路径按 env pop shell 工具 | `apps/chat/policy.py:25-41`、`service.py:533,1361`、`factory/chat_loop.py:172`、`gateway/singleton.py:216-235` | 已验证 |
+| **gateway 路径 plan 不禁 shell 开关位**：注册表无 per-request 视图，plan 恒禁依赖 evaluator ASK 兜底（interactive=True 时 shell 是 ASK 而非禁） | `gateway/singleton.py:221-224` | 缺陷（G9，部分可用） |
 | Plan 白名单 10 工具：read/list/websearch/webfetch/read_document/list_history/git_diff/list_skills/skill/tool_help | `kernel/session/loop_events.py:233-245`、`chat.py:84` | 已验证 |
 | **shell 工具 = `subprocess.run(shell=True, cwd=workspace)`**：仅 6 条字符串黑名单、timeout 1-120s、输出截断；**无路径/网络约束**，可触达任意绝对路径（opt-in 后等同主机级执行） | `builtin_tools/shell_tools.py:26-33,125-130` | 缺陷·by-design（G4） |
 | 隔离 worker（进程级独立解释器 + JSONL IPC + Windows Job Object 树杀）**未接生产**，POSIX 显式禁用；worker 内不做权限判定 | `tools/isolation.py:2-7,64-79`、`_isolation_win32.py:1-9` | 不可用·未接线（G5） |
@@ -98,7 +98,7 @@
 | 事实 | 证据 | 定性 |
 |---|---|---|
 | 白名单 10 工具经 chat.py → payload → controller → ToolGateway.restricted；拒绝可观察性=模型幻觉调用返回 JSON error envelope，**无专用 deny 事件** | `loop_events.py:233-245`、`chat.py:84`、`session_controller.py:337-340`、`agent/tools/gateway.py:33-69` | 部分可用（A3-G8） |
-| gateway 路径 plan 恒禁仅靠 evaluator 兜底（见 1.4 G9）；Plan×审批同链无特判 | `singleton.py:191-194`、`factory/chat_loop.py:55-78` | 缺陷（G9） |
+| gateway 路径 plan 恒禁仅靠 evaluator 兜底（见 1.4 G9）；Plan×审批同链无特判 | `singleton.py:221-224`、`factory/chat_loop.py:55-78` | 缺陷（G9） |
 
 ### 2.6 超时
 

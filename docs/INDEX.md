@@ -52,11 +52,11 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（218 份，2026-12-08 刷新）
+## 2. design/ — 仍生效的设计与契约（224 份，2026-12-08 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-08 实测）**：本节 **218 份** = `design/` 顶层 md **215** + `adr/` md **3**；
+> **份数口径（2026-12-08 实测）**：本节 **224 份** = `design/` 顶层 md **221** + `adr/` md **3**；
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
 
@@ -251,6 +251,7 @@
 | [`gene-a1-prime-reading-20261206.md`](design/gene-a1-prime-reading-20261206.md) | **A1' 最小实验读数**：researcher prompt 删自检条款；**已完成（go）**——基线 held-in 0.915 / held-out 0.840（0 错误），候选 0.965 / 0.860 双门全过并已激活；含 run-to-run 方差边界 |
 | [`gene-locus-cut-20261205.md`](design/gene-locus-cut-20261205.md) | 基因位点切分（原则级）：AGENTS.md + rules.md 的只读实测 + 逻辑切分方案——口径修订为不按 bullet 切、每条原则 / R-规则本身即一个 locus |
 | [`gene-locus-manifest-20261206.md`](design/gene-locus-manifest-20261206.md) | 30 个原则级 locus 的只读清单（ID/标题/行段/内容哈希/清单指纹；生成器 `scripts/dev/gene_locus_inventory.py`） |
+| [`locus-manifest-packaging-20261208.md`](design/locus-manifest-packaging-20261208.md) | **位点清单装包可达性修复**：清单搬入包内随 wheel 分发（修「装包后 RuleObserver 静默失效」）+ 装包布局回归钉 + 失败显式可诊断 |
 | [`gene-instruments-design-20261206.md`](design/gene-instruments-design-20261206.md) | **基因系统三件仪表设计**：locus 坐标系 / `rule_check` 观测绑定 / 归因 join 的契约与实测纠偏（trace 无 `tool_call`、迭代键为 `iteration`、真实工具名 `shell`/`edit`） |
 | [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
 | [`goal-completion-deep-operation-r014-20261120.md`](archive/2026-11/r014/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |

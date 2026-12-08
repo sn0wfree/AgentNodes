@@ -162,10 +162,24 @@ def _rule_observer_provider() -> Callable[[str], Any] | None:
     if not _settings.get_bool("AGENTNODES_RULE_OBSERVATION"):
         return None
 
+    # 装配期探针：开关是**用户显式打开**的，观察器却造不出来 = 配置错误，
+    # 必须在装配期显式失败（带可操作指引），而不是每轮静默降级——
+    # 静默降级的症状是「开关开着、却一条 rule_check 都不产生」，用户无从察觉。
+    # 先例：同文件里 LLM provider 解析失败同样是 raise RuntimeError 带指引。
+    from agentnodes.kernel.evolution.rule_observer import RuleObserver
+
+    try:
+        RuleObserver()
+    except Exception as exc:  # noqa: BLE001 — 装配期显式失败，附可操作指引
+        raise RuntimeError(
+            "规则观测已启用（AGENTNODES_RULE_OBSERVATION=1）但观察器不可用："
+            f"{exc}。位点清单须随包分发（打包声明须含 kernel/evolution/*.json）；"
+            "或在源码仓运行 python scripts/dev/gene_locus_inventory.py --write 重新生成。"
+        ) from exc
+
     def create(session_id: str) -> Any:
         if not session_id:
             raise ValueError("rule observation requires a session")
-        from agentnodes.kernel.evolution.rule_observer import RuleObserver
 
         return RuleObserver()
 

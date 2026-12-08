@@ -86,7 +86,9 @@ agentnodes = "agentnodes.interfaces.cli.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agentnodes = ["templates/**/*", "templates/.prompts/**/*"]
+# 运行期数据必须随包分发：清单（位点坐标系）放在包内、与消费方同目录，
+# 装包后仍可被读取（缺了它 RuleObserver 在 site-packages 布局下静默失效）。
+agentnodes = ["templates/**/*", "templates/.prompts/**/*", "kernel/evolution/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

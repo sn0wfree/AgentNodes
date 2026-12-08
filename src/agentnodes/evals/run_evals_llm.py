@@ -121,8 +121,15 @@ def _attach_eval_rule_observer(loop: Any) -> None:
         from agentnodes.kernel.evolution.rule_observer import RuleObserver
 
         loop._rule_observer = RuleObserver()
-    except Exception:  # noqa: BLE001 — observation must not block evaluation
-        logger.warning("eval rule observer unavailable", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 — observation must not block evaluation
+        # 评测不因观测不可用而中止，但日志必须带真实原因：
+        # 否则评测结果里 rule_check 全空，却看不出「观测压根没起来」。
+        logger.warning(
+            "eval rule observer unavailable (%s): %s",
+            type(exc).__name__,
+            exc,
+            exc_info=True,
+        )
 
 
 def _run_one(

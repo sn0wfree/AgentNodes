@@ -3,3 +3,4 @@ include README.md
 recursive-include src/agentnodes/templates *.py *.md *.yaml
 recursive-include src/agentnodes/templates/.prompts *.md
 recursive-include src/agentnodes/templates/.skills *.md
+recursive-include src/agentnodes/kernel/evolution *.json
