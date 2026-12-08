@@ -233,6 +233,22 @@ def test_every_package_data_file_is_covered_or_explicitly_excluded():
     )
 
 
+def test_include_package_data_is_not_disabled():
+    r"""**前提守卫**：通用断言依赖「MANIFEST.in 覆盖 ⇒ 随包发布」。
+
+    这条依赖 pyproject 模式下 setuptools 的 `include-package-data` 生效值为 True
+    （实测：仅加 MANIFEST.in 声明、package-data 不动的文件确实进了 wheel）。
+    若有人显式关掉它，MANIFEST.in 覆盖就不再等于随包发布 ⇒ 通用断言会**静默失效**
+    （它仍会绿，但已不再守真实规则）。故显式守住这个前提。
+    """
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    if "include-package-data" in text:
+        assert "include-package-data = false" not in text.lower(), (
+            "pyproject.toml 显式关掉了 include-package-data ⇒ MANIFEST.in 覆盖不再"
+            "等于随包发布，通用断言失去判别力"
+        )
+
+
 def test_not_packaged_whitelist_entries_still_exist():
     """白名单条目必须真的存在（否则白名单会悄悄失效、掩盖新资产）。"""
     for rel, reason in NOT_PACKAGED.items():

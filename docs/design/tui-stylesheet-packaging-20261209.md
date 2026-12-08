@@ -14,6 +14,8 @@
 净增 1 个条目 = `agentnodes/interfaces/cli/tui/styles.tcss`。
 held-out 明文实测 **0 个**（wheel 与 sdist 两侧均为 0）。
 
+> 上一批（`4d037f22`）同口径实测为 589 条目 ⇒ 本批后为 **590**（589 + 1 个 tcss）。
+
 **测量口径**：离线构建 `pip wheel . --no-deps --no-build-isolation --no-cache-dir`，
 且构建前确认工作树里**没有陈旧 `build/`** 残留——否则本地构建会多出已删除模块的
 幽灵文件（上一批踩过：多出 `kernel/orchestration/config_hub.py` 与
