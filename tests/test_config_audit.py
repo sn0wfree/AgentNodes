@@ -267,6 +267,96 @@ class TestFixIssues:
         assert new_llm["timeout"] == 300
         assert new_llm["max_retries"] == 2
 
+
+# ── C4 默认值：报告的 runtime default vs 修复写入值 ──────────────
+
+
+class TestC4DefaultSemantics:
+    """C4 报告的「实际生效默认值」必须等于 LLMConfig 真正生效的值。
+
+    回归：报告曾把 init 向导的建议值（timeout 300 / max_retries 2）
+    说成 "will default to"，而运行时实际是 60.0 / 3。
+    """
+
+    def _c4_description(self, tmp_path, field: str) -> str:
+        llm = _write_llm(tmp_path, {"provider": "minimax", "model": "minimax-M3"})
+        env = _write_env(tmp_path, "")
+        issues = detect_issues(llm_json_path=llm, env_path=env)
+        c4 = [i for i in issues if i.code == "C4" and f"'{field}'" in i.description]
+        assert len(c4) == 1, f"expected exactly one C4 for {field}, got {c4}"
+        return c4[0].description
+
+    def test_timeout_reports_runtime_default(self, tmp_path):
+        """缺 timeout → 报告 60.0（= LLMConfig.timeout_s），不是 300。"""
+        from agentnodes.foundation.llm.config import LLMConfig
+
+        desc = self._c4_description(tmp_path, "timeout")
+        assert "runtime default 60.0" in desc
+        assert LLMConfig().timeout_s == 60.0
+        # 300 只作为「修复会写入的值」出现，不再冒充默认值
+        assert "will default to 300" not in desc
+
+    def test_max_retries_reports_runtime_default(self, tmp_path):
+        """缺 max_retries → 报告 3（= LLMConfig.max_retries），不是 2。"""
+        from agentnodes.foundation.llm.config import LLMConfig
+
+        desc = self._c4_description(tmp_path, "max_retries")
+        assert "runtime default 3" in desc
+        assert LLMConfig().max_retries == 3
+        assert "will default to 2" not in desc
+
+    def test_description_distinguishes_runtime_default_from_fix_value(self, tmp_path):
+        """文案必须把「实际生效默认值」与「修复写入值」分开说清。"""
+        desc = self._c4_description(tmp_path, "timeout")
+        assert "runtime default 60.0" in desc
+        assert "auto-fix would write 300" in desc
+
+    def test_reported_default_matches_actual_runtime_value(self, tmp_path):
+        """端到端：报告的默认值 == LLMConfig.load() 真正生效的值。
+
+        这是本缺陷的核心断言 —— 报告与运行时行为必须同源。
+        """
+        from agentnodes.foundation.llm.config import LLMConfig
+
+        llm = _write_llm(tmp_path, {
+            "provider": "minimax",
+            "model": "minimax-M3",
+            "api_key": "env:LLM_API_KEY",
+        })
+        env = _write_env(tmp_path, "")
+
+        # 运行时实际值（桥接层读同一份 llm.json）
+        cfg = LLMConfig.load(yaml_path=llm)
+        assert cfg.timeout_s == 60.0
+        assert cfg.max_retries == 3
+
+        # 报告值必须与之一致
+        issues = detect_issues(llm_json_path=llm, env_path=env)
+        by_field = {
+            f: next(i.description for i in issues
+                    if i.code == "C4" and f"'{f}'" in i.description)
+            for f in ("timeout", "max_retries")
+        }
+        assert f"runtime default {cfg.timeout_s!r}" in by_field["timeout"]
+        assert f"runtime default {cfg.max_retries!r}" in by_field["max_retries"]
+
+    def test_fix_still_writes_wizard_values(self, tmp_path):
+        """修复仍写向导建议值 300/2 —— 向导产出的 llm.json 不变。"""
+        llm = _write_llm(tmp_path, {"provider": "minimax", "model": "minimax-M3"})
+        env = _write_env(tmp_path, "")
+        issues = detect_issues(llm_json_path=llm, env_path=env)
+        fix_issues(issues, llm_json_path=llm, env_path=env)
+
+        new_llm = json.loads(llm.read_text())["llm"]
+        assert new_llm["timeout"] == 300
+        assert new_llm["max_retries"] == 2
+
+    def test_base_url_keeps_single_runtime_default(self, tmp_path):
+        """base_url 的生效值 = provider 回落值 = 修复写入值 → 只报一个数。"""
+        desc = self._c4_description(tmp_path, "base_url")
+        assert "runtime default 'https://api.minimaxi.com/v1'" in desc
+        assert "auto-fix would write" not in desc
+
     def test_c5_fix(self, tmp_path):
         llm = _write_llm(tmp_path, {"provider": "minimax", "api_key": "env:LLM_API_KEY"})
         env = _write_env(tmp_path, "LANGCHAIN_PROVIDER=openai\nTIMEOUT_SECONDS=300\nMAX_RETRIES=2\n")

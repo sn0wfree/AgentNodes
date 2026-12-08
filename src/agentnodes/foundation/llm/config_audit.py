@@ -5,6 +5,8 @@ Detects:
     C2: Placeholder ``OPENAI_API_KEY`` in .env (would shadow LLM_API_KEY).
     C3: Missing ``LLM_API_KEY`` in .env when llm.json references it.
     C4: Missing required fields in llm.json (base_url / timeout / max_retries).
+        Reports the value that actually takes effect at runtime; the
+        auto-fix value is stated separately (the two differ).
     C5: Dead legacy keys in .env (LANGCHAIN_* / TIMEOUT_SECONDS / MAX_RETRIES /
         OPENAI_BASE_URL when provider != openai).
     C6: ``max_tokens`` is below the provider's recommended budget (long
@@ -14,6 +16,8 @@ Design:
     - Pure functions, no CLI dependencies.
     - Atomic writes (mkstemp + os.replace) + chmod 0600.
     - PROVIDER_DEFAULTS imported from config.py for C4/C6 fallback.
+    - LLM_JSON_RUNTIME_DEFAULTS imported from config.py: the runtime
+      default C4 reports (so it can never drift from LLMConfig).
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ from agentnodes.foundation.llm.config import (
     ENV_API_KEY,
     ENV_BASE_URL,
     ENV_LLM_API_KEY,
+    LLM_JSON_RUNTIME_DEFAULTS,
     PROVIDER_DEFAULTS,
 )
 
@@ -49,8 +54,18 @@ _DEAD_ENV_KEYS: frozenset[str] = frozenset({
     "MAX_RETRIES",
 })
 
-_REQUIRED_LLM_FIELDS: dict[str, Any] = {
-    "base_url": None,      # filled from PROVIDER_DEFAULTS
+# C4 审计的 llm.json 字段。
+_REQUIRED_LLM_FIELDS: tuple[str, ...] = ("base_url", "timeout", "max_retries")
+
+# _fix_c4 落盘写入 llm.json 的值（init 向导的建议值）。
+#
+# 这与「缺该字段时运行时真正生效的默认值」**是两个不同的数**：
+# 前者是向导写进文件的显式配置，后者是 LLMConfig 的 dataclass 默认值
+# （见 config.LLM_JSON_RUNTIME_DEFAULTS）。此前两者混在同一张表里，
+# 导致 C4 报告把向导建议值说成「will default to」—— 与实际生效值矛盾。
+#
+# base_url 不在此表：它按 provider 从 PROVIDER_DEFAULTS 取（见下）。
+_WIZARD_FIELD_VALUES: dict[str, Any] = {
     "timeout": 300,        # init wizard default
     "max_retries": 2,      # init wizard default
 }
@@ -137,8 +152,9 @@ def detect_issues(
     """Detect configuration issues in llm.json and .env.
 
     Args:
-        llm_json_path: Path to llm.json (default: ``~/.quantnodes/llm.json``).
-        env_path:      Path to .env (default: ``~/.quantnodes/.env``).
+        llm_json_path: Path to llm.json (default: ``~/.agentnodes/llm.json``
+                       — 实际默认档，随 ``AGENTNODES_PROFILE`` 变).
+        env_path:      Path to .env (default: ``~/.agentnodes/.env`` — 同上).
 
     Returns:
         List of ``AuditIssue`` instances (may be empty if config is clean).
@@ -190,21 +206,40 @@ def detect_issues(
         ))
 
     # ── C4: missing required fields in llm.json ──
-    for field, default_val in _REQUIRED_LLM_FIELDS.items():
-        if field not in llm or llm[field] is None:
-            if field == "base_url" and llm.get("provider"):
-                provider = llm["provider"]
-                defaults = PROVIDER_DEFAULTS.get(provider, {})
-                fallback = defaults.get("base_url")
-            else:
-                fallback = default_val
-            if fallback is not None:
-                issues.append(AuditIssue(
-                    code="C4",
-                    severity="warn",
-                    description=f"llm.json missing field '{field}' (will default to {fallback!r}).",
-                    fixable=True,
-                ))
+    #
+    # 报告两个数：
+    #   · runtime default —— 缺该字段时**运行时真正生效**的值
+    #     （单一真源：config.LLM_JSON_RUNTIME_DEFAULTS）
+    #   · auto-fix would write —— _fix_c4 会写进 llm.json 的向导建议值
+    # 两者不同时并列写明，避免用户误以为「不管它也会取 300/2」。
+    for field in _REQUIRED_LLM_FIELDS:
+        if field in llm and llm[field] is not None:
+            continue
+        if field == "base_url":
+            # base_url 的生效值取决于 provider（见 config._apply_provider_defaults），
+            # provider 未知时无从判断 —— 与既有行为一致，不报。
+            provider = llm.get("provider")
+            defaults = PROVIDER_DEFAULTS.get(provider, {}) if provider else {}
+            runtime_default = defaults.get("base_url")
+            fix_value = runtime_default  # provider 回落值 = 修复写入值
+        else:
+            runtime_default = LLM_JSON_RUNTIME_DEFAULTS.get(field)
+            fix_value = _WIZARD_FIELD_VALUES.get(field)
+        if runtime_default is None:
+            continue
+        if fix_value is not None and fix_value != runtime_default:
+            detail = (
+                f"runtime default {runtime_default!r}; "
+                f"auto-fix would write {fix_value!r}"
+            )
+        else:
+            detail = f"runtime default {runtime_default!r}"
+        issues.append(AuditIssue(
+            code="C4",
+            severity="warn",
+            description=f"llm.json missing field '{field}' ({detail}).",
+            fixable=True,
+        ))
 
     # ── C5: dead legacy keys in .env ──
     dead = [k for k in _DEAD_ENV_KEYS if k in env]
@@ -290,14 +325,19 @@ def _fix_c2(issue, llm, env, state):
 
 
 def _fix_c4(issue, llm, env, state):
-    """C4: missing required fields → fill defaults."""
-    for field, default_val in _REQUIRED_LLM_FIELDS.items():
+    """C4: missing required fields → fill with the init wizard's values.
+
+    写入的是**向导建议值**（timeout 300 / max_retries 2），不是运行时
+    默认值（60.0 / 3）—— 两者是不同的语义，见 _WIZARD_FIELD_VALUES。
+    落盘结果与 init 向导产出的 llm.json 保持一致。
+    """
+    for field in _REQUIRED_LLM_FIELDS:
         if field not in llm or llm[field] is None:
             if field == "base_url" and llm.get("provider"):
                 defaults = PROVIDER_DEFAULTS.get(llm["provider"], {})
-                fallback = defaults.get("base_url", default_val)
+                fallback = defaults.get("base_url")
             else:
-                fallback = default_val
+                fallback = _WIZARD_FIELD_VALUES.get(field)
             if fallback is not None:
                 llm[field] = fallback
                 state["llm_changed"] = True

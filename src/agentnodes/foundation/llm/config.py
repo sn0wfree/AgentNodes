@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from agentnodes.foundation.compact_config import CompactConfig
+from agentnodes.foundation.config import paths as _paths
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.llm.quantnodes_bridge import (
     CONFIG_PATH as QUANTNODES_LLM_JSON,
@@ -79,7 +80,7 @@ ENV_CONFIG_PATH = "AGENTNODES_LLM_CONFIG"
 # alias 索引解析）——兼容层删除后旧名失效，统一为 canonical。
 ENV_PROFILE_ACTIVE = "AGENTNODES_LLM_PROFILE"
 
-# Wizard writes this into ~/.quantnodes/.env; we accept
+# Wizard writes this into the active profile's .env; we accept
 # it as a credential source so users with the new wizard don't need to
 # also export OPENAI_API_KEY (which would defeat the point of putting
 # the secret in the local .env). Precedence still prefers OPENAI_API_KEY.
@@ -315,6 +316,40 @@ class LLMConfig:
         return dataclasses.replace(self, **kwargs)
 
 
+# ── llm.json 键 → LLMConfig 字段 ─────────────────────────────────────
+#
+# llm.json 的键名与 dataclass 字段名**不完全同名**：桥接层把 llm.json 的
+# "timeout" 翻译成 "timeout_s"（见 _load_bridge_dict 的 _coerce_int 调用）。
+# 任何「这个键缺了会取到什么值」的问题都必须跟着这张映射走 —— 表住在
+# config.py（唯一知道该改名的地方），调用方只引用结果。
+_LLM_JSON_KEY_TO_CONFIG_FIELD: dict[str, str] = {
+    "base_url": "base_url",
+    "timeout": "timeout_s",
+    "max_retries": "max_retries",
+}
+
+# LLMConfig 的 dataclass 字段默认值（default_factory 字段没有 .default，
+# 取不到就不进表 —— 调用方按「查不到即不适用」处理）。
+_LLM_CONFIG_FIELD_DEFAULTS: dict[str, Any] = {
+    f.name: f.default
+    for f in dataclasses.fields(LLMConfig)
+    if f.default is not dataclasses.MISSING
+}
+
+#: llm.json 缺键时**运行时真正生效**的默认值（单一真源）。
+#:
+#: 取自 LLMConfig 的 dataclass 默认值 —— 改 dataclass 默认值这里自动跟随，
+#: 审计报告因此不会与实际行为漂移。
+#:
+#: base_url 例外：provider 命中时生效值是 PROVIDER_DEFAULTS[provider] 的
+#: base_url（见 _apply_provider_defaults），此处的 dataclass 默认值只在
+#: 没有 provider 覆盖时才是生效值 —— 审计侧对 base_url 仍按 provider 取。
+LLM_JSON_RUNTIME_DEFAULTS: dict[str, Any] = {
+    key: _LLM_CONFIG_FIELD_DEFAULTS.get(field)
+    for key, field in _LLM_JSON_KEY_TO_CONFIG_FIELD.items()
+}
+
+
 # ── Helpers ─────────────────────────────────────────────────────────
 
 
@@ -343,9 +378,17 @@ def _resolve_bridge_path(env: Mapping[str, str]) -> Path:
 def _try_load_dotenv() -> None:
     """Best-effort .env load; no-op if python-dotenv is not installed.
 
-    Loads ``.env`` from the current directory first, then the canonical
-    secrets file ``~/.quantnodes/.env`` (wizard-written API keys) when it
-    exists. Explicit process env vars always win (override=False).
+    Loads ``.env`` from the current directory first, then the **active
+    profile's** secrets file (wizard-written API keys) when it exists.
+    Explicit process env vars always win (override=False).
+
+    **路径随 profile 解析**（2026-12-08）：读侧原先硬编码
+    ``~/.agentnodes/.env``，不读 profile——quantnodes 档下向导把密钥写进
+    ``~/.quantnodes/.env``，而读取侧仍看 ``~/.agentnodes/.env``，密钥读不到
+    （用户表现为「init 说成功了，但 LLM 还是没配上」）。现在读侧走
+    ``paths.dotenv_path()``，与写侧（``cli/onboard.py`` 的
+    ``_quantnodes_dotenv_path()``）同源；``AGENTNODES_DATA_DIR`` 覆盖
+    数据目录时两侧同样一起跟随。
     """
     try:
         from dotenv import load_dotenv as _ld
@@ -361,9 +404,9 @@ def _try_load_dotenv() -> None:
         cwd_env = Path.cwd() / ".env"
         if cwd_env.exists():
             _ld(cwd_env)
-        quantnodes_env = Path.home() / ".agentnodes" / ".env"
-        if quantnodes_env.exists():
-            _ld(quantnodes_env)
+        profile_env = _paths.dotenv_path()
+        if profile_env.exists():
+            _ld(profile_env)
     except Exception as exc:                       # noqa: BLE001
         logger.debug("dotenv load failed: %s", exc)
 
@@ -477,15 +520,34 @@ def _resolve_active_profile(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_compact_config(out: dict[str, Any], raw: dict[str, Any]) -> None:
-    """Populate ``out[\"compact_config\"]`` from the raw ``compact`` section."""
+    """Populate ``out["compact_config"]`` from the raw ``compact`` section.
+
+    **未知键必须可见**：compact 段里写了 CompactConfig 没有的键（多半是
+    typo，如 ``threshhold_tokens``）此前被**静默丢弃** —— 配置写了等于没写，
+    且没有任何信号。加载结果不变（未知键仍忽略），但必须**告警**：这是本仓
+    一贯的「静默丢弃 = 白改且无信号」纪律。
+
+    与 ``_merge_flat`` 对未知键的「静默忽略、向后兼容」约定一致：**只告警、
+    不硬失败** —— llm.json 是用户手写文件，未知键可能来自新版配置下沉，不得
+    因此让整个配置加载失败。
+    """
     compact_raw = raw.get("compact")
     if not isinstance(compact_raw, dict):
         return
     valid_fields = {f.name for f in dataclasses.fields(CompactConfig)}
     compact_kwargs: dict[str, Any] = {}
+    unknown_keys: list[str] = []
     for k, v in compact_raw.items():
-        if k in valid_fields and v is not None:
+        if k not in valid_fields:
+            unknown_keys.append(k)
+            continue
+        if v is not None:
             compact_kwargs[k] = v
+    if unknown_keys:
+        logger.warning(
+            "llm.json compact 段含未知键（已忽略，疑似拼写错误）: %s",
+            ", ".join(sorted(unknown_keys)),
+        )
     if compact_kwargs:
         out["compact_config"] = CompactConfig(**compact_kwargs)
 
@@ -731,7 +793,7 @@ def load_api_key_from_env(env: Mapping[str, str] | None = None) -> str:
     Precedence:
       1. ``OPENAI_API_KEY`` (legacy / direct).
       2. ``LLM_API_KEY`` (QuantNodes convention; written by the wizard
-         into ``~/.quantnodes/agentnodes/.env``).
+         into the active profile's ``.env``).
     Returns "" if neither is set.
     """
     env_map = env if env is not None else os.environ

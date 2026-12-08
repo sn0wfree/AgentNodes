@@ -31,6 +31,7 @@ from agentnodes.foundation.llm.config import (
     ENV_LLM_API_KEY,
     ENV_MODEL,
     ENV_PROFILE,
+    LLM_JSON_RUNTIME_DEFAULTS,
     _cli_to_overrides,
     _env_to_overrides,
     apply_api_key,
@@ -310,6 +311,44 @@ class TestHelpers:
         assert ".agentnodes" in str(p)
 
 
+# ── llm.json 缺键时的运行时默认值 ─────────────────────────────────
+
+
+class TestRuntimeDefaults:
+    """llm.json 缺键 → 运行时真正生效的默认值（config_audit 的报告口径）。
+
+    回归：config_audit 曾把 init 向导建议值（300 / 2）当成默认值报告，
+    与运行时实际值（60.0 / 3）矛盾。
+    """
+
+    def test_missing_timeout_key_falls_back_to_60(self, clear_env, fake_llm_json):
+        """llm.json 无 timeout 键 → timeout_s 取 dataclass 默认 60.0。"""
+        fake_llm_json.write_text(json.dumps({"llm": {"provider": "minimax"}}))
+        cfg = LLMConfig.load()
+        assert cfg.timeout_s == 60.0
+
+    def test_missing_max_retries_key_falls_back_to_3(self, clear_env, fake_llm_json):
+        """llm.json 无 max_retries 键 → max_retries 取 dataclass 默认 3。"""
+        fake_llm_json.write_text(json.dumps({"llm": {"provider": "minimax"}}))
+        cfg = LLMConfig.load()
+        assert cfg.max_retries == 3
+
+    def test_runtime_defaults_table_matches_dataclass(self):
+        """单一真源：表里的数必须就是 LLMConfig 的 dataclass 默认值。
+
+        改了 dataclass 默认值而表没跟上 → 报告又会与运行时漂移。
+        """
+        assert LLM_JSON_RUNTIME_DEFAULTS["timeout"] == LLMConfig.timeout_s == 60.0
+        assert LLM_JSON_RUNTIME_DEFAULTS["max_retries"] == LLMConfig.max_retries == 3
+
+    def test_runtime_defaults_table_covers_audited_fields(self):
+        """C4 审计的字段都要能在表里查到（timeout 走 timeout_s 改名映射）。"""
+        from agentnodes.foundation.llm.config_audit import _REQUIRED_LLM_FIELDS
+
+        for field in _REQUIRED_LLM_FIELDS:
+            assert field in LLM_JSON_RUNTIME_DEFAULTS
+
+
 # ── Constants ────────────────────────────────────────────────────────
 
 
@@ -400,3 +439,146 @@ class TestDotenvLoading:
         self._restore_dotenv(monkeypatch)
         _ORIGINAL_TRY_LOAD_DOTENV()
         assert os.environ.get("AN_DOTENV_BOTH") == "cwd"
+
+# ── dotenv 读取位置跟随 profile ─────────────────────────────────────
+
+
+class TestDotenvLoadingFollowsProfile:
+    """dotenv 读取位置必须跟随 profile（与向导写入位置一致）。
+
+    **回归锁**：此前读侧硬编码 ``~/.agentnodes/.env``，不读 profile——
+    quantnodes 档下向导把密钥写进 ``~/.quantnodes/.env``，而
+    ``LLMConfig.load()`` 仍读 ``~/.agentnodes/.env``，密钥读不到（用户表现为
+    「init 说成功了，但 LLM 还是没配上」）。
+    """
+
+    @pytest.fixture
+    def default_profile(self, monkeypatch):
+        """强制默认档并清掉数据目录覆盖（宿主可能带着 quantnodes 档）。"""
+        for var in (
+            "AGENTNODES_PROFILE",
+            "AN_DATA_PROFILE",
+            "AGENTNODES_DATA_DIR",
+        ):
+            monkeypatch.delenv(var, raising=False)
+
+    @staticmethod
+    def _restore_dotenv(monkeypatch) -> None:
+        """Re-enable the real _try_load_dotenv (neutralized by conftest)."""
+        monkeypatch.setattr(_cfg_mod, "_try_load_dotenv", _ORIGINAL_TRY_LOAD_DOTENV)
+
+    @staticmethod
+    def _isolate_home(monkeypatch, tmp_path) -> None:
+        """把 home 指到 tmp_path（Windows 下 Path.home() 读 USERPROFILE）。"""
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
+        monkeypatch.chdir(tmp_path)  # cwd 无 .env —— 只有 profile 目录有
+
+    def test_quantnodes_profile_reads_quantnodes_env(
+        self, default_profile, monkeypatch, tmp_path
+    ):
+        """quantnodes 档：读到的是 ~/.quantnodes/.env（向导写入的位置）。"""
+        self._isolate_home(monkeypatch, tmp_path)
+        monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
+        qdir = tmp_path / ".quantnodes"
+        qdir.mkdir()
+        (qdir / ".env").write_text("AN_DOTENV_PROFILE_QUANTNODES=1\n")
+        monkeypatch.delenv("AN_DOTENV_PROFILE_QUANTNODES", raising=False)
+        self._restore_dotenv(monkeypatch)
+        _ORIGINAL_TRY_LOAD_DOTENV()
+        assert os.environ.get("AN_DOTENV_PROFILE_QUANTNODES") == "1"
+
+    def test_quantnodes_profile_ignores_agentnodes_env(
+        self, default_profile, monkeypatch, tmp_path
+    ):
+        """quantnodes 档下不再读 ~/.agentnodes/.env（旧行为会读它）。"""
+        self._isolate_home(monkeypatch, tmp_path)
+        monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
+        adir = tmp_path / ".agentnodes"
+        adir.mkdir()
+        (adir / ".env").write_text("AN_DOTENV_PROFILE_AGENTNODES=1\n")
+        monkeypatch.delenv("AN_DOTENV_PROFILE_AGENTNODES", raising=False)
+        self._restore_dotenv(monkeypatch)
+        _ORIGINAL_TRY_LOAD_DOTENV()
+        assert os.environ.get("AN_DOTENV_PROFILE_AGENTNODES") is None
+
+    def test_default_profile_reads_agentnodes_env(
+        self, default_profile, monkeypatch, tmp_path
+    ):
+        """默认档：仍是 ~/.agentnodes/.env（行为不变）。"""
+        self._isolate_home(monkeypatch, tmp_path)
+        adir = tmp_path / ".agentnodes"
+        adir.mkdir()
+        (adir / ".env").write_text("AN_DOTENV_PROFILE_DEFAULT=1\n")
+        monkeypatch.delenv("AN_DOTENV_PROFILE_DEFAULT", raising=False)
+        self._restore_dotenv(monkeypatch)
+        _ORIGINAL_TRY_LOAD_DOTENV()
+        assert os.environ.get("AN_DOTENV_PROFILE_DEFAULT") == "1"
+
+    def test_data_dir_override_follows_read_side(
+        self, default_profile, monkeypatch, tmp_path
+    ):
+        """``AGENTNODES_DATA_DIR`` 覆盖数据目录时，读侧也跟着走。"""
+        self._isolate_home(monkeypatch, tmp_path)
+        custom = tmp_path / "customdata"
+        custom.mkdir()
+        (custom / ".env").write_text("AN_DOTENV_PROFILE_DATADIR=1\n")
+        monkeypatch.delenv("AN_DOTENV_PROFILE_DATADIR", raising=False)
+        monkeypatch.setenv("AGENTNODES_DATA_DIR", str(custom))
+        self._restore_dotenv(monkeypatch)
+        _ORIGINAL_TRY_LOAD_DOTENV()
+        assert os.environ.get("AN_DOTENV_PROFILE_DATADIR") == "1"
+
+
+# ── compact 段未知键：必须可见（typo 不能静默失效）────────────────────
+
+
+class TestCompactSectionUnknownKeys:
+    """llm.json 的 compact 段写了未知键 ⇒ 告警（但仍忽略，不硬失败）。
+
+    回归：``_build_compact_config`` 只取 ``valid_fields`` 交集，多余键
+    静默丢弃 ⇒ typo（如 ``threshhold_tokens``）= 配置写了等于没写，且无信号。
+    """
+
+    def test_unknown_key_warns(self, clear_env, fake_llm_json, caplog):
+        """未知键出现在告警里（含键名）。"""
+        fake_llm_json.write_text(
+            json.dumps({"llm": {"compact": {"threshhold_tokens": 8000}}}),
+        )
+        with caplog.at_level("WARNING", logger="agentnodes.foundation.llm.config"):
+            LLMConfig.load()
+        assert any("threshhold_tokens" in rec.getMessage() for rec in caplog.records)
+
+    def test_known_keys_do_not_warn(self, clear_env, fake_llm_json, caplog):
+        """合法键不产生任何告警。"""
+        fake_llm_json.write_text(
+            json.dumps({
+                "llm": {"compact": {
+                    "goal_evidence_truncate_chars": 500,
+                    "serialize_tool_max_chars": 8000,
+                }},
+            }),
+        )
+        with caplog.at_level("WARNING", logger="agentnodes.foundation.llm.config"):
+            cfg = LLMConfig.load()
+        assert not any("未知键" in rec.getMessage() for rec in caplog.records)
+        # 已知键照常生效
+        assert cfg.compact_config is not None
+        assert cfg.compact_config.goal_evidence_truncate_chars == 500
+        assert cfg.compact_config.serialize_tool_max_chars == 8000
+
+    def test_unknown_key_does_not_break_loading(self, clear_env, fake_llm_json):
+        """未知键不硬失败：其余键照常解析，加载结果与改动前一致。"""
+        fake_llm_json.write_text(
+            json.dumps({
+                "llm": {"compact": {
+                    "threshhold_tokens": 8000,
+                    "goal_evidence_truncate_chars": 500,
+                }},
+            }),
+        )
+        cfg = LLMConfig.load()
+        assert cfg.compact_config is not None
+        assert cfg.compact_config.goal_evidence_truncate_chars == 500
+        assert not hasattr(cfg.compact_config, "threshhold_tokens")
+
