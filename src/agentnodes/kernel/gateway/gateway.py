@@ -75,6 +75,7 @@ class Gateway:
         # （ASK fail-closed 拒绝）；web 路由注入带 SSE 推送钩子的进程级实例
         # （与 /api/chat/permission/respond 端点共用同一个）。
         permission_gateway: Any | None = None,
+        rule_observer_for_session: Callable[[str], Any] | None = None,
         # 顺序③-B2（裁决 2）：会话执行互斥 lease。None = 自建（GoalWorkflow
         # 经 ``gateway.execution_lease`` 取同一实例与 chat 互斥；组合根/
         # 测试可注入共享实例）。
@@ -154,6 +155,7 @@ class Gateway:
             permission_evaluator=permission_evaluator,
             # **W5**：审批通道（ASK 判定需要它把请求递给用户）。
             permission_gateway=permission_gateway,
+            rule_observer_for_session=rule_observer_for_session,
             # B5 R-1（选项 A）：组装根构造 ContextHub 并注入。None = 无上下
             # 文注入——直构 controller 的测试路径行为不变。
             context_hub=context_hub,

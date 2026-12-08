@@ -179,6 +179,7 @@ class SendTurnDeps:
     publish_sse: Callable[[str, dict[str, Any], str], None]
     build_llm_config: Callable[[], Any]
     wait_timeout: Callable[[], float]
+    emit_rule_check: Callable[[str, dict[str, Any]], Any] | None = None
 
 
 @dataclass
@@ -402,7 +403,7 @@ def _bridge_maybe_close(ctx: _BridgeCtx, kind: str, data: dict) -> None:
 
 def _bridge_publish(ctx: _BridgeCtx, kind: str, data: dict) -> None:
     """引擎事件 → 产品 SSE 直通推送——原 `bridge` 的尾部。"""
-    out_kind = translate_engine_event(kind)
+    out_kind = ChatEvent.RULE_CHECK if kind == ChatEvent.RULE_CHECK else translate_engine_event(kind)
     if out_kind is None:
         return
     payload = dict(data)
@@ -411,9 +412,17 @@ def _bridge_publish(ctx: _BridgeCtx, kind: str, data: dict) -> None:
     if mid:
         payload.setdefault("message_id", mid)
     try:
-        ctx.deps.publish_sse(out_kind, payload, ctx.session_id)
+        if out_kind == ChatEvent.RULE_CHECK:
+            if ctx.deps.emit_rule_check is None:
+                raise RuntimeError("rule check persistence is not configured")
+            ctx.deps.emit_rule_check(ctx.session_id, payload)
+        else:
+            ctx.deps.publish_sse(out_kind, payload, ctx.session_id)
     except Exception:  # noqa: BLE001
-        logger.debug("sse bridge push failed: %s", out_kind, exc_info=True)
+        if out_kind == ChatEvent.RULE_CHECK:
+            logger.warning("rule check persistence failed", exc_info=True)
+        else:
+            logger.debug("sse bridge push failed: %s", out_kind, exc_info=True)
 
 
 def _bridge_dispatch(ctx: _BridgeCtx, kind: str, data: dict) -> None:

@@ -323,6 +323,43 @@ def test_per_turn_model_persona_and_tool_limits_reach_agent_loop(monkeypatch):
     assert captured["allowed_tools"] == ["read_file"]
 
 
+def test_observer_provider_is_session_scoped_and_optional(monkeypatch, caplog):
+    import agentnodes.kernel.agent.loop.core as loop_core
+    import agentnodes.kernel.runtimes.nodes.agent_loop_node as loop_node
+    from agentnodes.kernel.gateway.gateway import Gateway
+
+    loops = []
+
+    class StubLoop:
+        def __init__(self, **kwargs):
+            loops.append(self)
+
+    monkeypatch.setattr(loop_core, "AgentLoop", StubLoop)
+    monkeypatch.setattr(loop_node, "make_agent_loop_node", lambda _loop: lambda s: s)
+    monkeypatch.setattr(loop_node, "wrap_async_capable_client", lambda client: client)
+    observers = {"s1": object(), "s2": object()}
+    gateway = Gateway(
+        client=FakeClient(), registry=object(),
+        rule_observer_for_session=lambda session_id: observers[session_id],
+    )
+    controller = gateway.controller
+    for session in ("s1", "s1", "s2"):
+        controller._current_session_id = session
+        controller._current_session_key = f"chat:{session}"
+        controller._build_engine()
+    assert [loop._rule_observer for loop in loops] == [
+        observers["s1"], observers["s1"], observers["s2"],
+    ]
+
+    def broken_provider(session_id):
+        raise RuntimeError("unavailable")
+
+    controller._rule_observer_for_session = broken_provider
+    controller._build_engine()
+    assert not hasattr(loops[-1], "_rule_observer")
+    assert "rule observer" in caplog.text
+
+
 def test_per_turn_model_with_provider_prefix_splits_and_validates(monkeypatch):
     """模型选择 fix（2026-11-26）：前端传 "provider/model" 复合串——
     旧实现裸 replace(config.model) 把复合串整个塞给 LLM API（非法名）。

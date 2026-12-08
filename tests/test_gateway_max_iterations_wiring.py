@@ -173,6 +173,29 @@ def test_singleton_falls_back_to_50_on_load_failure(monkeypatch):
         singleton.reset_gateway()
 
 
+def test_singleton_rule_observation_is_explicit_opt_in(monkeypatch):
+    from agentnodes.kernel.gateway import singleton
+
+    monkeypatch.delenv("AGENTNODES_RULE_OBSERVATION", raising=False)
+    singleton.reset_gateway()
+    try:
+        gw = singleton.get_gateway(client=object(), registry=object())
+        assert gw.controller._rule_observer_for_session is None
+    finally:
+        singleton.reset_gateway()
+    monkeypatch.setenv("AGENTNODES_RULE_OBSERVATION", "1")
+    try:
+        gw = singleton.get_gateway(client=object(), registry=object())
+        provider = gw.controller._rule_observer_for_session
+        assert provider is not None
+        first = provider("s1")
+        second = provider("s1")
+        assert first is not second
+        assert first.observe("shell", {"command": "git commit -F msg"}, "c1", 1)
+    finally:
+        singleton.reset_gateway()
+
+
 # ── 4. per-turn 覆盖 ─────────────────────────────────────
 
 

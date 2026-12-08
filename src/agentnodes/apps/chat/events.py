@@ -40,6 +40,7 @@ class ChatEvent:
     THINKING_END: Final[str] = EventType.THINKING_END
     TOOL_CALL: Final[str] = EventType.TOOL_CALL
     TOOL_RESULT: Final[str] = EventType.TOOL_RESULT
+    RULE_CHECK: Final[str] = EventType.RULE_CHECK
     # attempt 生命周期：wire 名从 EventType 取（单一事实源，3a.3 决策 6）
     ATTEMPT_STARTED: Final[str] = EventType.ATTEMPT_STARTED
     ATTEMPT_COMPLETED: Final[str] = EventType.ATTEMPT_COMPLETED

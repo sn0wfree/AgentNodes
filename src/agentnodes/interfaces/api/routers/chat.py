@@ -107,8 +107,8 @@ def _gateway_chat_options(body: ChatMessage) -> dict[str, Any]:
 # the previous ``_event_store = EventStore()`` was a dead instance that
 # opened an empty ``~/.quantnodes/sessions.db`` and was never emitted
 # to, but it held a file descriptor and confused DB-path unification.
-# See core.agent.memory_manager.resolve_session_db_path for the unified
-# DB path resolution shared by EventStore and web_session.
+# See agentnodes.foundation.storage.session_paths.resolve_session_db_path
+# for the unified DB path resolution shared by EventStore and web_session.
 
 # True process-wide singleton. Recreating the service per request was a
 # real bug: queues/tasks/pause state live on the instance, so cancel,
@@ -475,6 +475,37 @@ def _get_gateway():
     return get_gateway(stream=True)
 
 
+def _persist_rule_check(event_bus, session_id: str, data: dict):
+    from agentnodes.kernel.events.event_v2 import EventType
+    from agentnodes.kernel.evolution.rule_observer import rule_check_hit_cap
+
+    data = dict(data)
+    behavior = data.pop("_observed_behavior", None)
+    evidence = data.get("evidence")
+    if not isinstance(behavior, dict) or not isinstance(evidence, dict):
+        raise ValueError("rule check requires an observed behavior")
+    call_id = behavior.get("call_id")
+    iteration = behavior.get("iter")
+    if (
+        not isinstance(call_id, str) or not call_id
+        or call_id != evidence.get("call_id")
+        or behavior.get("tool") != "shell"
+        or not isinstance(iteration, int) or isinstance(iteration, bool)
+        or iteration != evidence.get("iter")
+    ):
+        raise ValueError("rule check behavior does not match its evidence")
+    limit = rule_check_hit_cap(data.get("anchor_id"), data.get("rule_id"))
+    event = event_bus.emit_limited(
+        session_id, EventType.RULE_CHECK, data, group_field="anchor_id", limit=limit,
+        preceding_event=(EventType.RULE_BEHAVIOR, {
+            "call_id": call_id, "tool": "shell", "iter": iteration,
+        }),
+    )
+    if event is None:
+        logger.warning("rule check session cap reached: %s", data["anchor_id"])
+    return event
+
+
 async def _send_via_gateway(
     session_id: str,
     content: str,
@@ -531,6 +562,7 @@ async def _send_via_gateway(
         # 延迟取 event_bus.emit：严格历史失败路径在 send_turn 内先预检，
         # 不触达 emit——fake service 可无 event_bus（与旧实现一致）。
         emit=lambda sid, kind, data: service.event_bus.emit(sid, kind, data),
+        emit_rule_check=lambda sid, data: _persist_rule_check(service.event_bus, sid, data),
         publish_sse=_push_sse,
         build_llm_config=_build_llm_config, wait_timeout=_chat_wait_timeout,
     )

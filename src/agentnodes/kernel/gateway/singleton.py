@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from agentnodes.foundation.config import paths as _paths
 from agentnodes.foundation.config import settings as _settings
 
 _singleton: dict[str, Any] = {}
@@ -83,7 +84,7 @@ def get_gateway(
             except Exception as exc:  # noqa: BLE001 —— 解析失败给出可操作错误
                 raise RuntimeError(
                     f"LLM provider/model 解析失败：{exc}。"
-                    "请检查 ~/.quantnodes/llm.json 的 provider 是否为已注册值"
+                    f"请检查 {_paths.display_llm_json_path()} 的 provider 是否为已注册值"
                     "（deepseek/kimi/minimax/nvidia/openai/qwen/siliconflow）。"
                 ) from exc
         # P5-1b：默认装配内置工具链（shell 工具需显式 opt-in，见
@@ -146,6 +147,7 @@ def get_gateway(
             permission_evaluator=permission_evaluator,
             # **W5**：审批通道（ASK 判定需要它）。
             permission_gateway=permission_gateway,
+            rule_observer_for_session=_rule_observer_provider(),
         )
         # 阶段一/二/三：L1 组装根的后置接线（Ticket/Assignment、容量闸、
         # 基因组版本链）。**在 verify_invariants 之前**——自检要看到已接线
@@ -154,6 +156,20 @@ def get_gateway(
         gw.verify_invariants()  # A5：不变量违反即拒启
         _singleton["gw"] = gw
     return gw
+
+
+def _rule_observer_provider() -> Callable[[str], Any] | None:
+    if not _settings.get_bool("AGENTNODES_RULE_OBSERVATION"):
+        return None
+
+    def create(session_id: str) -> Any:
+        if not session_id:
+            raise ValueError("rule observation requires a session")
+        from agentnodes.kernel.evolution.rule_observer import RuleObserver
+
+        return RuleObserver()
+
+    return create
 
 
 def _resolve_workspace() -> Any:
@@ -217,8 +233,6 @@ def _platform_data_dir(workspace: Any) -> Any | None:
     ):
         return None
     try:
-        from agentnodes.foundation.config import paths as _paths
-
         data_dir = (
             workspace / _paths.active_profile().home_dir_name / "platform"
         )

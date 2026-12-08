@@ -97,6 +97,187 @@ def _deps(gw, history, emitted, pushed):
     )
 
 
+def test_bridge_persists_rule_check_with_its_tool_call(tmp_path):
+    from agentnodes.apps.chat.send_turn import _event_bridge
+    from agentnodes.foundation.llm.config import LLMConfig
+    from agentnodes.foundation.llm.parser import ToolCall
+    from agentnodes.interfaces.api.routers.chat import _persist_rule_check
+    from agentnodes.kernel.agent.loop.core import AgentLoop, LoopResult
+    from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
+    from agentnodes.kernel.evolution.attribution import build_attribution
+    from agentnodes.kernel.evolution.locus_registry import load_registry
+    from agentnodes.kernel.evolution.rule_check import flatten_events, read_tool_calls
+    from agentnodes.kernel.evolution.rule_observer import RuleObserver
+    from agentnodes.kernel.session.state.event_store import EventStore
+
+    class Shell(BaseTool):
+        name = "shell"
+        description = "shell"
+
+        def execute(self, **kwargs):
+            return '{"status":"ok"}'
+
+        def enforce_permission_sync(self, arguments, ctx):
+            pass
+
+    gw = FakeGateway()
+    store = EventStore(db_path=tmp_path / "events.db")
+    try:
+        deps = _deps(gw, FakeHistory(), [], [])
+        deps.emit = lambda sid, kind, data: store.emit(sid, kind, data)
+        deps.emit_rule_check = lambda sid, data: _persist_rule_check(store, sid, data)
+        deps.publish_sse = lambda kind, data, sid: None
+        _event_bridge(
+            gw, deps=deps, session_id="s1", assistant_mid_holder={},
+            event_correlation_id="corr", terminal_observer=None, seed_user=None,
+        )
+        sink = gw._sinks[-1]
+        registry_tools = ToolRegistry()
+        registry_tools.register(Shell())
+        loop = AgentLoop(
+            config=LLMConfig(), registry=registry_tools,
+            on_event=lambda kind, data: sink(kind, {**data, "event_correlation_id": "corr"}),
+        )
+        loop._rule_observer = RuleObserver()
+        call = ToolCall(id="c1", name="shell", arguments={"command": "git commit -F msg.txt"})
+        coroutine = loop._execute_tool_call_core(call, LoopResult(), async_mode=False)
+        with pytest.raises(StopIteration):
+            coroutine.send(None)
+        registry = load_registry()
+        entries = flatten_events(store.replay("s1"))
+        checks = [entry for entry in entries if entry["type"] == "rule_check"]
+        report = build_attribution(
+            registry, checks, behavior_points=read_tool_calls(entries).values(),
+        )
+        rule = report.get("L0-P08")
+        assert rule is not None and rule.anchored == 1
+        assert len([entry for entry in entries if entry["type"] == "rule_behavior"]) == 1
+        assert "git commit" not in str(entries)
+        assert "event_correlation_id" not in checks[0]
+    finally:
+        store.close()
+
+
+def test_bridge_rule_check_persistence_failure_does_not_break_turn(caplog):
+    from agentnodes.apps.chat.send_turn import _event_bridge
+
+    gw = FakeGateway()
+    deps = _deps(gw, FakeHistory(), [], [])
+
+    def fail(_sid, _data):
+        raise RuntimeError("storage unavailable")
+
+    deps.emit_rule_check = fail
+    _event_bridge(
+        gw, deps=deps, session_id="s1", assistant_mid_holder={},
+        event_correlation_id="corr", terminal_observer=None, seed_user=None,
+    )
+    gw._sinks[-1]("rule_check", {
+        "event_correlation_id": "corr", "anchor_id": "commit-message",
+    })
+    assert "rule check persistence failed" in caplog.text
+
+
+def test_gateway_controller_routes_rule_evidence_to_chat_session(tmp_path, monkeypatch):
+    from agentnodes.apps.chat.send_turn import _event_bridge
+    from agentnodes.foundation.llm.parser import ToolCall
+    from agentnodes.interfaces.api.routers.chat import _persist_rule_check
+    from agentnodes.kernel.agent.loop.core import LoopResult
+    from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
+    from agentnodes.kernel.evolution.rule_observer import RuleObserver
+    from agentnodes.kernel.gateway import api_chat_request
+    from agentnodes.kernel.gateway.gateway import Gateway
+    from agentnodes.kernel.runtimes import graph_engine
+    from agentnodes.kernel.runtimes.nodes import agent_loop_node
+    from agentnodes.kernel.session.state.event_store import EventStore
+
+    class Shell(BaseTool):
+        name = "shell"
+        description = "shell"
+
+        def execute(self, **kwargs):
+            return '{"status":"ok"}'
+
+        def enforce_permission_sync(self, arguments, ctx):
+            pass
+
+    def make_node(loop):
+        def run(state):
+            call = ToolCall(id="c1", name="shell", arguments={"command": "git commit -F msg"})
+            coroutine = loop._execute_tool_call_core(call, LoopResult(), async_mode=False)
+            with pytest.raises(StopIteration):
+                coroutine.send(None)
+            return {**state, "answer": "done"}
+        return run
+
+    monkeypatch.setattr(agent_loop_node, "make_agent_loop_node", make_node)
+    monkeypatch.setattr(
+        graph_engine.GraphEngine, "run",
+        lambda engine, state: engine._fns["react"](state),
+    )
+    registry = ToolRegistry()
+    registry.register(Shell())
+    sessions = []
+    gateway = Gateway(
+        client=object(), registry=registry, workspace=tmp_path,
+        rule_observer_for_session=lambda sid: sessions.append(sid) or RuleObserver(),
+    )
+    store = EventStore(db_path=tmp_path / "events.db")
+    try:
+        deps = _deps(gateway, FakeHistory(), [], [])
+        deps.emit_rule_check = lambda sid, data: _persist_rule_check(store, sid, data)
+        _event_bridge(
+            gateway, deps=deps, session_id="business-session", assistant_mid_holder={},
+            event_correlation_id="corr", terminal_observer=None, seed_user=None,
+        )
+        gateway.entry.submit(api_chat_request(
+            "business-session", "go", event_correlation_id="corr",
+        ))
+        [result] = gateway.controller.run_pending()
+        assert result.ok
+        assert sessions == ["business-session"]
+        events = store.replay("business-session")
+        assert [event.type for event in events] == ["rule_behavior", "rule_check"]
+        assert events[0].data["call_id"] == events[1].data["evidence"]["call_id"] == "c1"
+        assert "git commit" not in str([event.to_dict() for event in events])
+    finally:
+        store.close()
+
+
+def test_rule_check_adapter_limits_pairs_and_rejects_mismatched_evidence(tmp_path, caplog):
+    from agentnodes.interfaces.api.routers.chat import _persist_rule_check
+    from agentnodes.kernel.session.state.event_store import EventStore
+
+    store = EventStore(db_path=tmp_path / "events.db")
+    try:
+        for index in range(21):
+            payload = {
+                "anchor_id": "commit-message", "rule_id": "L0-P08",
+                "evidence": {"call_id": f"c{index}", "iter": 1},
+                "_observed_behavior": {
+                    "call_id": f"c{index}", "iter": 1, "tool": "shell",
+                    "arguments": "secret command",
+                },
+            }
+            _persist_rule_check(store, "s1", payload)
+        assert "session cap reached" in caplog.text
+        events = store.replay("s1")
+        assert len(events) == 40
+        assert "secret command" not in str([event.to_dict() for event in events])
+        _persist_rule_check(store, "s2", payload)
+        assert len(store.replay("s2")) == 2
+        payload["_observed_behavior"]["call_id"] = "wrong"
+        with pytest.raises(ValueError, match="does not match"):
+            _persist_rule_check(store, "s2", payload)
+        payload["_observed_behavior"]["call_id"] = "c20"
+        payload["anchor_id"] = "unknown"
+        with pytest.raises(ValueError, match="unknown rule check anchor"):
+            _persist_rule_check(store, "s2", payload)
+        assert len(store.replay("s2")) == 2
+    finally:
+        store.close()
+
+
 @pytest.mark.asyncio
 async def test_history_failure_raises_before_any_gateway_submit():
     """决策 5：历史预检失败 → HistoryUnavailable，Gateway 零 submit、

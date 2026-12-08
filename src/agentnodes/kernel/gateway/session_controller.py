@@ -132,6 +132,7 @@ class SessionController:
         context_policy: Any | None = None,
         permission_evaluator: Any | None = None,
         permission_gateway: Any | None = None,
+        rule_observer_for_session: Callable[[str], Any] | None = None,
         compact_config: Any | None = None,
         fence: Any | None = None,
         cancel_registry: Any | None = None,
@@ -163,6 +164,7 @@ class SessionController:
         # 无权限检查（测试/脚本路径）。生产 chat 必须注入，否则工具裸跑。
         self._permission_evaluator = permission_evaluator
         self._permission_gateway = permission_gateway
+        self._rule_observer_for_session = rule_observer_for_session
         # B1-c：mid-loop 压缩配置（None = 不压缩）。压缩器在构造引擎时
         # 按当前 session 生成，复用 core/agent/compaction_runtime 的同一
         # 实现（与 AgentLoop 路径语义一致）。
@@ -190,6 +192,7 @@ class SessionController:
         # B2：会话执行互斥（goal 持有 → chat 工单留 mailbox 本轮不领）。
         self._lease = lease if lease is not None else SessionExecutionLease()
         self._current_session_id: str = ""  # per-turn, set by _execute
+        self._current_session_key: str = ""
         # **W4**：per-turn 迭代上限覆盖（payload["max_iterations"]，/send 的
         # plan 模式传 1）。None = 用构造值 self._max_iterations。
         self._turn_max_iterations: int | None = None
@@ -471,6 +474,7 @@ class SessionController:
         # _build_engine keeps its zero-arg contract (tests replace it with
         # a lambda); the current session reaches it via this attribute.
         self._current_session_id = session_id
+        self._current_session_key = request.session_key
         # **W4**：per-turn 迭代上限（/send 的 plan 模式走 payload 显式 1）。
         # None = 用构造值（singleton 已按 LLMConfig.max_iterations 装配）。
         # 与 _current_session_id 同一先例：_build_engine 每轮重建，读它。
@@ -875,6 +879,7 @@ class SessionController:
                 # 发它，不剥会把 system_prompt/tools_schema 逐调用落库。
                 on_event=make_loop_event_sink(sink),
             )
+            self._attach_rule_observer(loop)
             # R-014 H1：让 loop 能读到本轮注入的 context items（7 段归属用）
             loop._context_source = self
             # attempt 级超时（顺序⑤ 缺口①，2026-11-18 裁决 3）：与旧队列
@@ -914,6 +919,19 @@ class SessionController:
                 ),
             )
         return engine
+
+    def _attach_rule_observer(self, loop: Any) -> None:
+        if self._rule_observer_for_session is None:
+            return
+        try:
+            if not self._current_session_key:
+                raise ValueError("session identity is missing")
+            observer = self._rule_observer_for_session(_fence_domain(self._current_session_key))
+            if observer is None:
+                raise ValueError("observer provider returned None")
+            loop._rule_observer = observer
+        except Exception:  # noqa: BLE001 — observation must not block the turn
+            logger.warning("rule observer unavailable", exc_info=True)
 
     def _model_limits(self) -> tuple[int | None, int | None]:
         """(context_window, max_output) from the client's LLMConfig (B5 R-3).
