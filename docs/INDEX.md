@@ -52,11 +52,11 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（226 份，2026-12-08 刷新）
+## 2. design/ — 仍生效的设计与契约（227 份，2026-12-08 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-08 实测）**：本节 **226 份** = `design/` 顶层 md **223** + `adr/` md **3**；
+> **份数口径（2026-12-08 实测）**：本节 **227 份** = `design/` 顶层 md **224** + `adr/` md **3**；
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
 
@@ -254,6 +254,7 @@
 | [`locus-manifest-packaging-20261208.md`](design/locus-manifest-packaging-20261208.md) | **位点清单装包可达性修复**：清单搬入包内随 wheel 分发（修「装包后 RuleObserver 静默失效」）+ 装包布局回归钉 + 失败显式可诊断 |
 | [`package-data-runtime-assets-20261208.md`](design/package-data-runtime-assets-20261208.md) | **随包运行期数据补齐**：swarm preset / held-in 评测集 / 模型目录的打包声明（修「装包后三类能力失效」）+ 声明覆盖回归钉 + held-out 隔离闸 |
 | [`tui-stylesheet-packaging-20261209.md`](design/tui-stylesheet-packaging-20261209.md) | **TUI 样式表随包分发**：修「装包后 Textual 启动即崩（StylesheetError）」+ 打包声明通用断言（新增数据文件忘声明即红） |
+| [`packaging-build-hygiene-20261209.md`](design/packaging-build-hygiene-20261209.md) | **构建产物卫生**：修「本地 wheel 混入已删除模块（幽灵条目）」+ 从 sdist 构建的构建入口 + 残留/幽灵检测 |
 | [`gene-instruments-design-20261206.md`](design/gene-instruments-design-20261206.md) | **基因系统三件仪表设计**：locus 坐标系 / `rule_check` 观测绑定 / 归因 join 的契约与实测纠偏（trace 无 `tool_call`、迭代键为 `iteration`、真实工具名 `shell`/`edit`） |
 | [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
 | [`goal-completion-deep-operation-r014-20261120.md`](archive/2026-11/r014/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |

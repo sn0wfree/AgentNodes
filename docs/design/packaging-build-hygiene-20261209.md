@@ -1,0 +1,54 @@
+## 5. 实测结果（批次完成后回填）
+
+### 5.1 端到端：脏树与干净树产物完全一致（本批的核心验收）
+
+两棵树都从 `git archive HEAD` 导出、**只注入陈旧 `build/lib` 残留**，
+再走构建入口 `python scripts/dev/build_package.py`：
+
+| 树 | wheel 条目数 | 幽灵条目 | 退出码 |
+|---|---|---|---|
+| 脏树（有残留） | **590** | **0** | 0 |
+| 干净树 | **590** | **0** | 0 |
+
+⇒ **条目数完全一致、两侧零幽灵** ⇒ 构建入口的「从 sdist 构建 wheel」
+确实结构性免疫陈旧残留（脏树的残留被清理，且 wheel 根本不从源码树构建）。
+
+### 5.2 检测脚本（两个方向都能抓到）
+
+注入幽灵文件后跑 `scripts/arch/check_packaging_hygiene.py`：
+
+    [X] build/lib 有 2 个源码中已不存在的残留：
+        build/lib/agentnodes/kernel/orchestration/config_hub.py
+        build/lib/agentnodes/kernel/workflow/orchestrate_guard.py
+    [OK] dist/*.whl 无幽灵条目
+    （退出码 1）
+
+两个方向分别验证：① 构建前残留（`build/lib`）；② 构建后幽灵条目（wheel 内）。
+
+### 5.3 回归钉
+
+`tests/test_packaging_hygiene.py` **5 passed**：
+
+- 注入残留 ⇒ 检测必须报出（反向检验，R-019）；
+- 无残留 ⇒ 不得误报（正向前提）；
+- 注入 wheel 幽灵条目 ⇒ 必须报出；
+`--clean` 只删幽灵残留，**不碰**源码里仍存在的文件；
+- **核心契约**：构建入口的 wheel 确实在 sdist 解包目录里构建（不在源码树、
+  且其中无 `build/lib`）⇒ 免疫成立。
+
+### 5.4 顺带订正的一处口径错误（实测捕获）
+
+检测脚本初版把 `build/lib/<rel>` 的源码对应物算成 `src/<rel>`，
+**漏掉了整个 `agentnodes/` 包目录这一层** ⇒ 注入的幽灵文件**没被检出**（假绿）。
+正确口径：`build_py` 把**包目录** `src/agentnodes/` 拷到 `build/lib/agentnodes/`
+⇒ `build/lib/<rel>` 的对应物是 `src/<rel>`（不是 `src/agentnodes/<rel>`）。
+修正后注入文件被如实检出。
+
+### 5.5 声明与 workflow
+
+- `MANIFEST.in`：显式 `prune build` / `prune dist`（sdist 本就不含它们，
+  显式声明防的是将来有人加 `graft` 时把它们扫进来）。
+- `.github/workflows/python-publish.yml`：发布前跑一次检测，有残留就**不发布**
+  （而不是带着幽灵产物发布）。
+
+### 5.6 未改 `src/` 下任何 `.py` ⇒ 体量数字不变，无需刷新架构图。

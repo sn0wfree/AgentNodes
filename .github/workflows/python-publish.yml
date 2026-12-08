@@ -25,6 +25,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install build twine
 
+      - name: Check packaging hygiene
+        # build/lib 可能残留着源码已删除的模块（setuptools 的 build_py 不清理它）
+        # ⇒ 本地产物会混入幽灵模块。这里先拦一道：有问题就不发布。
+        run: python scripts/arch/check_packaging_hygiene.py
+
       - name: Build package
         run: python -m build
 
