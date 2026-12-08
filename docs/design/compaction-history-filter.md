@@ -198,8 +198,15 @@ curl -X POST "http://localhost:8783/api/admin/compaction/keep-all/false?confirm=
   （env 紧急开关只能靠改环境变量撤销）。
 * admin 关闭后，生效值精确回到开启前的判定。
 * Runtime API 的 audit 记录 `enabled` / `previous`（切换前的真实强制状态）/ `effective`；
-  响应额外带 `effective_keep_all`——当 env 也在强制时，`keep_all_compactions` 只是 admin
-  那一层的取值，真正的生效值看 `effective_keep_all`。
+  响应额外带 `effective_keep_all`。
+* **响应的两个 keep_all 字段语义不同、互不矛盾**（2026-12-08 明确）：
+  * `keep_all_compactions` = **本次请求值**——admin 运行期层被写成什么；
+  * `effective_keep_all` = **实际生效值**——生产三个消费点真正用的判定
+    （llm.json 基线 ∨ env ∨ admin 运行期层），与 `effective_keep_all()` 同一算法。
+
+  两者**可以不同**（env 仍在强制时，前者 `false` 而后者 `true`）——这是
+  「本次请求」与「实际生效」的差别，不是矛盾。但**两者都不再是第二份判定**：
+  都来自 foundation 真值源，生产与接口对「keep_all 是否生效」永远同答。
 
 ### 配置文件
 `~/.quantnodes/llm.json`:

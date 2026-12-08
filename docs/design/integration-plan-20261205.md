@@ -26,7 +26,7 @@
 | schema 双份 | ✅ 属实 | `foundation/storage/schema_port.py:69-113` 四表；`kernel/session/db.py:75-195` 同四表 + `:305` `permission_requests` |
 | `layer_matrix.py:55` 陈旧条目 | ✅ 属实 | `agentnodes.kernel.scheduled_research` → L3，实际代码在 `apps/scheduled_research`（L2） |
 | `interfaces/api/session/` 再导出门面 | ✅ 大体属实 | 14 个 `.py`（报告说 13，差额为 `__init__.py`） |
-| batch_gate 步骤分母不一致 | ✅ 属实 | `[1/12]`…`[6/8]`…`[13/13]`…`[14/14]` 并存 |
+| batch_gate 步骤分母 | ✅ 已修复（勘察时属实） | 15 个编号步骤的 echo 分母已统一为 `/15`（`[1/15]`…`[15/15]`）；`[opt] graphify` 与 `[cov] coverage` 保留在编号之外 |
 
 ### 1.1 三处必须修正（否则规划会踩到项目纪律）
 
@@ -66,7 +66,7 @@ W3 与 W1/W2 是两条独立轨道，但共享 `loop/core.py` 与 `session/servi
 
 ### W0 · 护栏复位（零行为变更）
 
-- **改什么**：① collect 锚抬到实测并留小余量，判定改为相对上次快照跌幅超阈值即红；② 覆盖率容差收到 0、分档按现行目录重建（B 档只剩 `apps/goal/`）、`EXTERNAL_HEAVY` 清理；③ `cov_gate` 进 nightly，PR gate 保留条件判定；④ batch_gate 步骤分母统一；⑤ 复杂度锚归属裁决（§1.1 第 1 条）。
+- **改什么**：① collect 锚抬到实测并留小余量，判定改为相对上次快照跌幅超阈值即红；② 覆盖率容差收到 0、分档按现行目录重建（B 档只剩 `apps/goal/`）、`EXTERNAL_HEAVY` 清理；③ `cov_gate` 进 nightly，PR gate 保留条件判定；④ batch_gate 步骤分母统一（✅ 已完成）；⑤ 复杂度锚归属裁决（§1.1 第 1 条）。
 - **跑什么**：`pytest tests --collect-only -q -p no:hypothesispytest -p no:hypothesis`；`scripts/cov_gate.py tmp/coverage_run.log`；`scripts/batch_gate.cmd`。
 - **什么算做完**：四条注入验证通过——删 1 个测试文件 → collect 红；某档降 0.4pp → cov 红；注入 C901=16 → ruff 与 lint 守卫红；batch_gate ALL GREEN。注入验证脚本放 `tmp/`，**验完即删，不留在仓库**。
 - **提交边界**：锚文件、脚本改动、文档各 1 commit。

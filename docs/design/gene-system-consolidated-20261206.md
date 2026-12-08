@@ -98,8 +98,8 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
 | RSI | 14 个 evolution 模块 + genome_store/runtime/version | 生产在跑；三件仪表已落地（见下） |
 
 > **时点更正（2026-12-06）**：`ENV_TABLE` 实测 **70** 项（含 governance 两项）；
-> 表中 64 为 12-05 口径，引用时以 70 为准。版本链 `active.json` 修复已在工作树，
-> 目标测试 19 passed（待提交 + 全量门禁）。
+> 表中 64 为 12-05 口径，引用时以 70 为准。版本链 `active.json` 修复已入库（`b8077b93`）；
+> 父谱系 / 分支回滚 / 并发写保护二次修复在工作树中；本次复核未重跑全量门禁，生产接线测试受本机回环连接沙箱限制，验证范围详见[进展复核](./gene-progress-reassessment-20261206.md#74-验证记录与限制)。
 
 **三件仪表已落地**（2026-12-06，本轮实现；此前为 12-02 检索结论的「仍缺」）：
 ① locus 坐标系（`gene_id` / text_sha256）→ `kernel/evolution/locus_registry.py`；
@@ -107,8 +107,9 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
 ③ 归因 join（rule → 行为点 → 分数 → 提案）→ `kernel/evolution/attribution.py`。
 设计见 [`gene-instruments-design-20261206.md`](./gene-instruments-design-20261206.md)。
 
-**诚实边界**：机制已建 ≠ 已有真实观测数据。rule_check 尚未接入生产 loop，
-归因报告目前只在构造样本上跑通——**还不能说「哪条规则起了作用」已被实测证明**。
+**诚实边界**：机制已建 ≠ 已有可靠生产观测数据。实验性 loop 观察者及
+chat 账本接缝默认关闭，同事务保存脱敏行为身份和判定；人工校准和完整生产
+会话仍未验收，**不能说「哪条规则起了作用」已被实测证明**。
 本轮同时纠正两处旧稿假设：生产 trace **没有** `tool_call` 条目（请求侧在 event_log），
 且工具名是 `shell`/`edit`/`write`（M2 草案里的 `Bash`/`Edit` 在本仓不存在，照抄会 0 命中）。
 
@@ -163,8 +164,8 @@ golden_eval / genome_store）已经生产在跑。本目标是**给已有机器�
    overlay + `activate_approved` 守门；gate 不再自动 activate，replay 不再
    写生产版本链；eval runner 走生产装配核，`validate_change` 拒绝 no-op，
    `ExpressionSnapshot` 在 gate 前拒绝无效果候选。D8-4 基线已跑
-   （held-in 0.965 / held-out 0.820），候选 gate 因 10/10 条 HTTP 429 被拒，
-   真实 A1' 读数仍未完成。施工级步骤、验收和字段级契约见
+   第二批（12-06 晚）基线 held-in 0.9150 / held-out 0.8400，候选 held-in 0.9650 / held-out 0.8600，gate 已 `pending_review` → 批准 → 激活；第一批（12-06 早）因 10/10 条 HTTP 429 作废，
+   **不可跨批比较**；真实读数与判读边界见 [`gene-a1-prime-reading-20261206.md`](./gene-a1-prime-reading-20261206.md)。施工级步骤、验收和字段级契约见
    [`gene-d7-d8-executable-plan-20261206.md`](./gene-d7-d8-executable-plan-20261206.md)。
 
 ---

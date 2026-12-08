@@ -52,9 +52,13 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（195 份，2026-12-04 刷新）
+## 2. design/ — 仍生效的设计与契约（218 份，2026-12-08 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
+
+> **份数口径（2026-12-08 实测）**：本节 **218 份** = `design/` 顶层 md **215** + `adr/` md **3**；
+> **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
+> `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
 
 > **2026-12-04 补录**：本索引此前停在 11-24（当时 175 份），11-25 → 12-04 期间新增的
 > **43 份**设计文档从未进索引——包括当前主线的六阶段路线、阶段 1/2 计划、覆盖率审计与
@@ -146,6 +150,8 @@
 | [`typesafe-langchain-integration-survey-20261110.md`](design/typesafe-langchain-integration-survey-20261110.md) | LangChain TypeSafe 集成包调研（0.0.2 产物实测 + 与本项目交叉） |
 | [`crewai-survey-20261116.md`](design/crewai-survey-20261116.md) | crewAI 调研（60k Star 微信文核查 + Crews/Flows 事实 + 与本项目对照） |
 | [`crewai-design-borrow-20261116.md`](design/crewai-design-borrow-20261116.md) | crewAI 可借鉴项取舍（P0 节点产物契约；7 个开放问题） |
+| [`reason-network-p2p-agent-messaging-research-20261207.md`](design/reason-network-p2p-agent-messaging-research-20261207.md) | Reason Network 调研（跨机 Agent 团队目录 + 端到端加密消息总线）——iroh 1.4 传输 / push·turn·pull 三档投递 / 15+ Agent 适配 / 名册签名准入；**与本仓对照：跨机寻址层本仓为空白**；含遥测限定与「main 领先 release 三周」评估口径；**2026-12-08 决策：只借设计、不立项**（§9）|
+| [`reason-network-design-borrow-20261208.md`](design/reason-network-design-borrow-20261208.md) | Reason Network 可借鉴设计**落位**（只借设计、不立项）——D1 被动采集活动状态（复用 todo/title 底座，`reader.list_sessions` 加派生 doing）/ D2 投递层级分档（tier 由 `AgentStatus` 派生）/ D3 禁广播（工具契约层堵死）；逐条落位 + 触发条件 + 不做清单；已同步路线图阶段 3/6 与能力清单 A9/A11 |
 | [`plug-in-contract-design.md`](design/plug-in-contract-design.md) | 插件契约 |
 | [`truthfulness-common-rules-design.md`](design/truthfulness-common-rules-design.md) | 真实性通用规则 |
 | [`phase3-dual-factory-design.md`](design/phase3-dual-factory-design.md) | 双工厂 |
@@ -228,15 +234,22 @@
 
 | 文档 | 内容 |
 |---|---|
+| [`gene-config-architecture-assessment-20261205.md`](design/gene-config-architecture-assessment-20261205.md) | “基础功能 + 基因配置”架构设想评估（可行性，不含实现）：方向成立但「所有过程都参数化」的全称命题不成立，须收窄为行为倾向；H1–H6 六条假设逐条判定 + 种系屏障划界 |
 | [`gene-config-agent-architecture-design-20261205.md`](design/gene-config-agent-architecture-design-20261205.md) | 基础能力与规则基因配置架构（讨论稿；首批 Agent 行为与维护者评审） |
 | [`gene-config-agent-architecture-discussion-20261205.md`](design/gene-config-agent-architecture-discussion-20261205.md) | 基因配置架构讨论记录（已确认、建议与待决事项） |
+| [`gene-config-agent-architecture-review-20261205.md`](design/gene-config-agent-architecture-review-20261205.md) | 基础能力与规则基因架构 · 评审意见：对设计稿与讨论记录的独立评审（合理性判断 / 逐条核对 / 缺口清单 / 建议修订，非实施授权）；结论「方向合理可落地，但配置生成功能须降格为配置选择与组合已有能力」 |
+| [`gene-config-implementation-plan-20261205.md`](design/gene-config-implementation-plan-20261205.md) | 基因配置架构 · 实施计划（供讨论，本轮不施工）：不另立波次编号，与 W0–W5 / 六阶段路线 / R1–R3 并行；主线「先收口、后放开」——补齐可观测、可裁决、可回滚的规则生命周期与授权闸 |
+| [`gene-config-workflow-20261205.html`](design/gene-config-workflow-20261205.html) | 基因配置架构 · 规则生命周期工作流程图 · 2026-12-05（单文件 HTML，离线可开）：一条规则从文本走到被裁决的 S1–S8 主干 · 四道闸门（提案面 / 运行时隔离 / 验证 / 维护者评审）· 观测四层，对照仓内现状标注「已有 / 缺」（讨论稿 · 核验基线 4ae0fa0b）|
 | [`gene-foundation-design-memory-20261205.md`](design/gene-foundation-design-memory-20261205.md) | 底层 gene 设计资料、代码关联、可行性及待决冲突的项目文档记忆（含第二轮代码级复核 §9） |
 | [`gene-progress-reassessment-20261206.md`](design/gene-progress-reassessment-20261206.md) | Gene 进展增量复核：已提交与在途区分、实验边界、版本回滚和观测风险 |
+| [`gene-system-design-discussion-20261205.md`](design/gene-system-design-discussion-20261205.md) | 基因系统设计讨论（不含实现）：把参数系统、配置系统、trace 与 RSI 能力整合升级为统一「基因系统」；含核心概念 / 四类资产归位 / 作用机制 / 能力边界 + §6 六个待明确问题 |
+| [`gene-system-principles-20261205.md`](design/gene-system-principles-20261205.md) | 基因系统 · 核心原则与理念（用户已确认六条）：原则即最小单元 / trace 不是基因而是观测证据 / AGENTS.md 是基因组定义源（只登记现状）/ 变量全入且基因分两层 / 建中枢统一所有权威源 / W0–W5 关系后议 |
 | [`gene-system-memory-20261205.md`](design/gene-system-memory-20261205.md) | 基因系统首轮文档记忆（原则/设计/六维评估/来源；第二轮代码级更正见上一行 §9） |
 | [`gene-system-consolidated-20261206.md`](design/gene-system-consolidated-20261206.md) | **基因系统整理版基线**：六项裁决、六条原则、定义源/变异靶面、30 locus、冲突与待决的单一入口 |
 | [`gene-system-architecture-design-20261206.md`](design/gene-system-architecture-design-20261206.md) | **基因系统架构设计**：Locus/GeneVersion/Genome/Expression 对象模型、分层组件、权威矩阵、流程、失败语义、D1–D10 与阶段表 |
 | [`gene-d7-d8-executable-plan-20261206.md`](design/gene-d7-d8-executable-plan-20261206.md) | **D7 + D8 可执行修复计划**：审批三段分离（D7）与评测消费 genome（D8）的批次、文件、验收、回滚与接口字段级契约 |
 | [`gene-a1-prime-reading-20261206.md`](design/gene-a1-prime-reading-20261206.md) | **A1' 最小实验读数**：researcher prompt 删自检条款；**已完成（go）**——基线 held-in 0.915 / held-out 0.840（0 错误），候选 0.965 / 0.860 双门全过并已激活；含 run-to-run 方差边界 |
+| [`gene-locus-cut-20261205.md`](design/gene-locus-cut-20261205.md) | 基因位点切分（原则级）：AGENTS.md + rules.md 的只读实测 + 逻辑切分方案——口径修订为不按 bullet 切、每条原则 / R-规则本身即一个 locus |
 | [`gene-locus-manifest-20261206.md`](design/gene-locus-manifest-20261206.md) | 30 个原则级 locus 的只读清单（ID/标题/行段/内容哈希/清单指纹；生成器 `scripts/dev/gene_locus_inventory.py`） |
 | [`gene-instruments-design-20261206.md`](design/gene-instruments-design-20261206.md) | **基因系统三件仪表设计**：locus 坐标系 / `rule_check` 观测绑定 / 归因 join 的契约与实测纠偏（trace 无 `tool_call`、迭代键为 `iteration`、真实工具名 `shell`/`edit`） |
 | [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
@@ -295,6 +308,7 @@
 |---|---|
 | [`llm-config-dual-path-and-yaml-20261111.md`](design/llm-config-dual-path-and-yaml-20261111.md) | LLM 配置双路径 + YAML |
 | [`llm-config-construction-convergence-20261116.md`](design/llm-config-construction-convergence-20261116.md) | LLM 配置构造收敛 |
+| [`llm-config-audit-c4-defaults-20261207.md`](design/llm-config-audit-c4-defaults-20261207.md) | **C4 审计默认值修正**：报告的「实际生效默认值」改为跟 LLMConfig 真值（timeout 60.0 / max_retries 3），与「修复写入值」（300 / 2）在文案里分开表述 |
 | [`cli-an-prefix-20261111.md`](design/cli-an-prefix-20261111.md) | CLI `an` 前缀决策 |
 | [`settings-declaration-hygiene-20261111.md`](design/settings-declaration-hygiene-20261111.md) | settings 声明卫生 |
 | [`legacy-env-audit-command-20261110.md`](design/legacy-env-audit-command-20261110.md) | legacy 环境变量审计命令（E-2） |
@@ -305,6 +319,7 @@
 | [`u6-2-terminal-cleanup-design-20261114.md`](design/u6-2-terminal-cleanup-design-20261114.md) | U6.2 终端清理 |
 | [`prepare-algo-kernel-extract-20261114.md`](design/prepare-algo-kernel-extract-20261114.md) | algo kernel 抽取准备 |
 | [`agent-dir-structuring-plan-20261117.md`](design/agent-dir-structuring-plan-20261117.md) | agent 目录结构规划 |
+| [`agents-md-loader-upgrade-20261205.md`](design/agents-md-loader-upgrade-20261205.md) | AGENTS.md 加载升级设计（阶段 1：最小闭环）：让 agentnodes 自己载入同一份 AGENTS.md 并进入 system prompt（默认关闭、带路径与 sha256 可核对）；ContextBuilder 注入 + SessionController 早退补齐，目录树自动发现留阶段 2 |
 | [`builtin-tools-flatten-placement-survey-20261117.md`](design/builtin-tools-flatten-placement-survey-20261117.md) | builtin_tools 平铺选址调查 |
 | [`absolute-imports-migration-20261117.md`](design/absolute-imports-migration-20261117.md) | 绝对 import 迁移 |
 | [`arch-diagram-l3-clusters-v2-20261117.md`](design/arch-diagram-l3-clusters-v2-20261117.md) | L3 聚合架构图 v2 |
@@ -316,6 +331,7 @@
 | [`asset-value-review-20261111.md`](design/asset-value-review-20261111.md) | 资产价值评审 |
 | [`layer-attribution-review-20261105.md`](design/layer-attribution-review-20261105.md) | 层归属评审 |
 | [`architecture-consistency-scan-20261105.md`](design/architecture-consistency-scan-20261105.md) | 架构一致性扫描 |
+| [`code-quality-audit-20261204.md`](design/code-quality-audit-20261204.md) | 代码质量全面扫描报告：474 个 Python 文件 / 77,812 有效行 / 3,695 函数的只读扫描（ruff + 自写 AST 扫描器，未改源码）；P0 0 项、P1 5 项（门禁缺 ruff、shell 提权 glob 可绕过、chat.py 约 300 行死代码、AgentLoop 44 参数等）、P2 5 项 |
 | [`industry-survey-knowledge-base-20261106.md`](design/industry-survey-knowledge-base-20261106.md) | 业界调研知识库 |
 | [`ui-ua-reuse-assessment-20261122.md`](design/ui-ua-reuse-assessment-20261122.md) | U-A 复用评估（UI 轨道） |
 | [`ui-ua-frontend-execution-plan-20261122.md`](design/ui-ua-frontend-execution-plan-20261122.md) | U-A 前端实现分步计划（会话 MVP → 完整前端 + 验收清单） |
@@ -367,6 +383,8 @@
 | [`test-coverage-audit-and-plan-20261203.md`](design/test-coverage-audit-and-plan-20261203.md) | 覆盖率审计与补测规划（八档现状 + 低覆盖清单 + 命名盲区） |
 | [`test-round2-execution-plan-20261204.md`](design/test-round2-execution-plan-20261204.md) | 补测第二轮执行计划（P0-A 墙钟抗噪 → P1 五项）——与阶段 2 计划**共享文件范围**，两边须对齐 |
 | [`test-suite-analysis-20261204.md`](design/test-suite-analysis-20261204.md) | **全量测试套件分析与优化**（阶段 3 批 2）：套件画像 + 三轴归类 + 四类慢根因 + 4 处热点修复（−35s 串行）+ **分片成本模型重建**（599/599 全覆盖，CI 均衡度 max/mean 1.35 → 1.00） |
+| [`global-review-20261205.md`](design/global-review-20261205.md) | 全局梳理与重规划：全局状态梳理 + 测试侧重排规划（与三轮路线 / 测试套件分析对齐，避免重复施工）；两个硬信号——m3c 已知缺陷未标 xfail 致全量偶红、阶段 4 批 C 召回过滤链与 shell 绕过测试集待补 |
+| [`integration-plan-20261205.md`](design/integration-plan-20261205.md) | 重构规划整合（规划，不施工）：把外部勘察的 15 项问题按 W0–W5 波次落到既有规划空隙（护栏复位 → 边界收口 → … → 六阶段路线收口），前置在途收口 |
 
 #### I. 能力补齐 / 会话分叉 / UI 批次（2026-11-23 → 11-30）
 

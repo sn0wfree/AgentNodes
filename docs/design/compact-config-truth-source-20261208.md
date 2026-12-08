@@ -241,15 +241,20 @@ R-014 确认后实施；不能以初始化后覆盖 `loop.cc` 掩盖二次错误
 
 | 范围 | 结果 |
 |---|---|
-| 受影响测试（8 个文件：compact 接线 / keep_all / 提案校验 / goal 事件） | **112 passed** |
-| 全量 pytest（`-n 12 --dist loadgroup`） | **9698 passed / 185 skipped / 15 xfailed / 4 failed** |
+| 受影响测试（6 个文件：admin 开关 / compact 安全 / keep_all 覆盖 / 接线守卫 / llm.json 接线 / harness 生效配置） | **71 passed** |
+| 全量 pytest（`-n 12 --dist loadgroup`） | **9731 passed / 185 skipped / 14 xfailed / 0 failed** |
+| `scripts/batch_gate.cmd`（17 步） | **ALL GREEN** |
 
-4 条红的归因（**均非本卡改动引入**）：
+此前记录的 4 条红（2 条 `test_init_wizard`、2 条体量漂移）在并行会话落定 + 本卡
+同步体量数字后**已全部转绿**，全量 0 failed。
 
-| 失败 | 归因 |
-|---|---|
-| `tests/test_init_wizard.py::TestOnboardPathsFollowProfile`（2 条） | 并行会话在途新增 `foundation/config/paths.py` 与 `interfaces/cli/onboard.py` 所致 |
-| `tests/test_scripts_arch.py::test_framework_numbers_real_repo_consistent` / `test_architecture_diagram_matches_code` | **体量数字漂移**：并行会话持续改 `src/`，每次同步后数分钟内又变。同步完成后单独复跑 `tests/test_scripts_arch.py` = **29 passed** |
+本卡对 admin 响应语义的补正（2026-12-08）：`effective_keep_all` 原本只报
+**开关层**（env ∨ admin 运行期层），未含 llm.json 的 `keep_all_compactions_in_history`
+基线 ⇒ llm.json 把基线打开时，生产仍保留全部压缩历史而接口报 False（与本卡
+消灭的「假保证」同型）。现在它取 `CompactConfig.effective_keep_all(cfg.compact_config)`，
+与三个生产消费点**同一算法、同一配置来源**；`keep_all_compactions` 明确为**本次请求值**。
+两者语义不同、可以不同（env 仍在强制时前者 false 后者 true），但都不再是第二份判定。
+新增两条回归：`tests/test_admin_kill_switch.py::TestKeepAllTruthSource`。
 
 ### 6.2 门禁（同步完成后实测）
 

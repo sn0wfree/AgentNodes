@@ -13,7 +13,7 @@
 |---|---|---|
 | 三件仪表是否仍缺 | **仍缺**。`git grep -E "gene_id\|text_sha256\|rule_check\|genome_snapshot\|locus_id" -- src scripts` 退出码 1、零命中 | 本轮实测 |
 | 位点清单 | 30 个原则级 locus + 2 个结构区块；指纹 `f2dba3f6639c` | `docs/design/gene-locus-manifest-20261206.json` |
-| 清单漂移闸 | `--check` 已可用（逐条比对，不只信聚合指纹） | `scripts/dev/gene_locus_inventory.py` |
+| 清单漂移闸 | `--check` 已可用（逐条比对 30 条 locus + 2 个结构区块 + `counts` + `source` 两个源文件的 sha256/行数，不只信聚合指纹）；**已接入自动门禁**（batch_gate 第 15 步 + CI `architecture-gates` job），漂移即红 | `scripts/dev/gene_locus_inventory.py` |
 | **trace 里有没有 tool_call** | **没有**。35 个真实 trace.jsonl 里 `tool_call` 条目数 = **0**；有的是 `tool_result`（11 条） | 本轮扫描全部 trace.jsonl |
 | **trace 的迭代键叫什么** | **`iteration`**（`kernel/agent/loop/tools.py:349-355` 写的是 `iteration`），而 `TraceWriter.write_tool_result` 用 `iter`、且**无生产调用点**（仅测试） | 本轮实测 |
 | **真实工具名** | `shell / edit / write / run_bg_command / read / grep / webfetch …`（21 个）；**不是** M2 草案里的 `Bash / Edit` | `build_default_registry()` 实测 |
@@ -174,13 +174,24 @@ positive 必须报 `violated`，negative 必须不报。
 | 行为点 → 分数 | `call_id` ↔ 评测运行的 trace 引用 | scorecard / eval run |
 | 分数 → 提案 | `proposal_id` | `ProposalStore` 事件账本 |
 
-### 4.2 报告必须区分两级置信
+### 4.2 报告必须区分三级置信（且 anchored 必须被核验过）
 
-- **锚定到行为点**：`rule_check.evidence.call_id` 能 join 到 event_log 的
-  `tool_call`；
-- **仅锚定到会话**：只有 `iter`，无 `call_id`。
+- **锚定到行为点**：`rule_check.evidence.call_id` **确实出现在已知行为点里**
+  （event_log 的 `tool_call` / trace 的 `tool_result`）；
+- **仅锚定到会话**：只有 `iter`，无 `call_id`；
+- **未核验**：带了 `call_id`，但**查不到对应行为点**——单列，
+  不计入 anchored。
 
-报告里两者**分开计数**——混在一起就是「把粗粒度说成精确」。
+报告里三者**分开计数**——混在一起就是「把粗粒度说成精确」。
+
+**为什么必须有第三档（2026-12-06 修正）**：本设计初稿把「条目携带 call_id」
+直接当作 anchored。实测该口径会把**不存在于任何事件**的 call_id 也算成精确归因
+（构造一个 GHOST id 仍得 anchored=1）——那是「携带 ID」而非「证明已 join 到行为点」。
+归因报告若据此宣称「这条规则在 X 点起了作用」，而 X 根本不存在，
+报告就比没有更危险。**核验不上的必须单列。**
+
+同口径还要核验**规则版本**：条目带的 `registry_sha256` 与当前坐标系指纹
+不一致 → 记 `version_mismatch`（判定是在别的版本上做的）。
 
 ### 4.3 诚实边界（照抄上游，仍然有效）
 
@@ -194,8 +205,8 @@ positive 必须报 `violated`，negative 必须不报。
 | 步 | 交付 | 验收（机检） |
 |---|---|---|
 | A | locus_registry 模块 + 30 locus 只读登记 | 解析清单 30 条；`gene_id` 可解析；`text_sha256` 与清单逐条一致；**注入一条改哈希 → 校验必红** |
-| B | rule_check 条目形状 + 归一化读取 | 用**真实 trace 样本**断言能读出 `call_id + iter`；请求侧与结果侧能 join 上 |
-| C | 归因 join 报告 | 构造样本上跑通四段链路；两级置信分开计数；零表达规则能被列出 |
+| B | rule_check 条目形状 + 归一化读取 | 用**真实 trace 样本**断言能读出 `call_id + iter`；请求侧与结果侧能 join 上；`hit_cap` 超限时告警而不记账 |
+| C | 归因 join 报告 | 构造样本上跑通四段链路；三级置信分开计数；**GHOST call_id 必记 unverified 而非 anchored**；零表达规则能被列出 |
 
 **A 步的「只读登记」**：把 30 个 locus 登记进坐标系，
 **不修改** AGENTS.md / rules.md 一个字符（上游 §10 第 1 项已完成的盘点，

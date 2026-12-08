@@ -4,7 +4,7 @@ Every error raised by the ``agentnodes`` package derives from
 :class:`StrategyResearchError`, so callers can catch the whole family
 with a single ``except`` clause:
 
-    from agentnodes.core.errors import StrategyResearchError
+    from agentnodes.foundation.errors import StrategyResearchError
 
     try:
         run_backtest(...)
@@ -21,7 +21,7 @@ Hierarchy
 ---------
     StrategyResearchError                  (root)
     ├── ConfigError                        — invalid configuration
-    │   ├── LLMError (from core.llm.errors)
+    │   ├── LLMError (from foundation.llm.errors)
     │   │   ├── LLMAuthError
     │   │   ├── LLMRateLimitError
     │   │   ├── LLMQuotaError

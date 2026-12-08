@@ -73,7 +73,7 @@
 | 运行期持有 | `genome_runtime` 持有位 | **[已确认 · 2026-12-06]** 已有；工作树（并行会话）改为**按 workspace 分槽**，不再是进程级单槽 |
 | 表达证据（trace） | `OPTIONAL_IRR_TRACE_FIELDS` 6 项 + iter/call_id | **[已确认 · 2026-12-06]** 存在，仍**无 gene_id 外键**（观测条目由 `rule_check.py` 按需产出，尚未接入生产 loop） |
 | 规则绑定（rule_check） | `kernel/evolution/rule_check.py` | **[已确认 · 2026-12-06]** 已落地：出 `rule_check` 条目（verdict / channel / evidence），按 call_id join 请求侧与结果侧；**实测生产 trace 的迭代键是 `iteration`（不是 `iter`）**，读侧已归一 |
-| 归因 join（rule → 行为点 → 分数） | `kernel/evolution/attribution.py` | **[已确认 · 2026-12-06]** 已落地：规则 → 行为点 → 提案 → 分数的只读 join；两级置信分开计数，零表达规则单列 |
+| 归因 join（rule → 行为点 → 分数） | `kernel/evolution/attribution.py` | **[已确认 · 2026-12-06]** 已落地：规则 → 行为点 → 提案 → 分数的只读 join；三级置信分开计数（anchored / session_only / unverified），零表达规则单列 |
 | 治理层接入（AGENTS.md 注入） | `kernel/agent/prompt/governance.py`（151 行）+ 接线点 | **[已确认] 已落地但仅部分路径**，见 §2.6（基线 `6cb65aae`，23:18 合入）|
 
 ⇒ **「三件仪表零命中」曾属实**（12-02 检索结论）；**2026-12-06 三件仪表已落地**
@@ -236,8 +236,10 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
   `GenomeVersionStore._resolve_active_index()` 按 ID 恢复；旧库整数游标一次性迁移；
   指针损坏/越界显式失败（`gateway_wiring` 不再退化成纯内存）。`tests/test_genome_persistence.py`
   **19 passed**（目标测试，未跑全量）。
-  **2026-12-06 收口**：已随并行会话的 D7 批次入库（`b8077b93` 等），本轮复核确认改动完整保留于 HEAD；
-  全量 **9,360 passed / 0 failed**、`batch_gate` **ALL GREEN**。复现保留为回归证据。
+  **2026-12-06 二次修复（本批）**：版本记录 `parent_version_id`，重启沿父谱系恢复；
+  `rollback()` 回直接父版本、`rollback_to()` 只接受当前祖先；写入走跨进程事务 +
+  活动指针 revision 拒绝过期写者；旧血缘歧义显式失败、不猜。全量 **9,510 passed / 0 failed**、
+  `batch_gate` **ALL GREEN**。复现保留为回归证据。
 
 **[已确认 · 本轮读码] P0-3 · 审批与生效未分离（F3）**
 

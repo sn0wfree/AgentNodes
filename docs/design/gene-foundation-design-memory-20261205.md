@@ -253,7 +253,7 @@ C = gv-2f5103a8
 
 复现要点：`GenomeVersionStore.activate()` 在内存里裁剪 `cursor` 之后的分支，但 `GenomeStore` 只追加；`GenomeStore.load_chain()` 读回全部行，`load_cursor()` 读整数 2；`GenomeVersionStore.__init__` 用这个整数索引**含被弃分支的磁盘链**，于是指向 B。修复方向：游标存 `version_id` 而不是整数；或在 `activate()` 时对磁盘做截断/压缩；或维护独立的 active 指针。无论选哪种，都必须加 `rollback → activate → reload` 的回归测试。
 
-**2026-12-06 修复记录（工作树，未提交）**：`GenomeStore` 新增 `active.json`（`version_id` 权威指针）与 `load_active()`；`GenomeVersionStore._resolve_active_index()` 按 ID 恢复；旧库只有整数游标时一次性迁移并回写；指针损坏/越界**显式失败**（`gateway_wiring` 也不再退化成纯内存）。`tests/test_genome_persistence.py` **19 passed**（目标测试，未跑全量）。F2 的复现保留为回归证据；风险状态改为「工作树已修，待提交 + 全量门禁」。
+**2026-12-06 修复记录（已入库，`b8077b93` 等）**：`GenomeStore` 新增 `active.json`（`version_id` 权威指针）与 `load_active()`；`GenomeVersionStore._resolve_active_index()` 按 ID 恢复；旧库只有整数游标时一次性迁移并回写；指针损坏/越界**显式失败**（`gateway_wiring` 也不再退化成纯内存）。**2026-12-06 二次修复（本批）**：版本记录 `parent_version_id`，重启后沿父谱系恢复；`rollback()` 回直接父版本，`rollback_to()` 只接受当前祖先；写入用跨进程事务 + 活动指针 revision 拒绝过期写者。`tests/test_genome_persistence.py` 分支/旧库/写失败/并发用例全绿；全量 9,510 passed / 0 failed，`batch_gate` ALL GREEN。
 
 ### 9.3 六维评估（更新）
 
@@ -263,7 +263,7 @@ C = gv-2f5103a8
 
 **不契合**：
 1. **验证链与执行链不是同一条**（F1）：gate 的 replay 环境不消费被激活的 genome。
-2. **版本链不能可靠恢复**（F2）：append-only 与整数游标在回滚分支上不自洽。
+2. **版本链不能可靠恢复**（F2）：append-only 与整数游标在回滚分支上不自洽——**已修**（`active.json` + 父谱系 + 事务 + revision 过期写拒绝）。
 3. **治理链没有审批态**（F3）：验证通过即生效，和“维护者评审”不是同一件事。
 
 判定：**可以作为演进底座，但不能按“已有完整闭环”描述**；先修事实缺陷，再谈条款级仪表。
@@ -302,7 +302,7 @@ C = gv-2f5103a8
 | 级 | 风险 | 证据 | 影响 / 建议 |
 |---|---|---|---|
 | **P0 → 已修** | 验证链不消费提案（F1） | `run_evals_llm.py:109-123`；`golden_eval.py:284-291`；`rsi_wiring.py:391-426` | D8-1/2/3 已让 eval 走生产装配核，并在 gate 前拒绝 no-op/无效果候选 |
-| **P0 → 已修（工作树）** | 版本恢复错版（F2） | 临时目录复现；`genome_version.py:179-183`；`genome_store.py:76-103`；修复见 §9.2.1 | 已改为 `active.json` 的 `version_id` 权威指针；待提交 + 全量门禁后关闭 |
+| **P0 → 已修（二次修复）** | 版本恢复错版（F2） | 临时目录复现；`genome_version.py`（父谱系）；`genome_store.py`（事务 + revision）；修复见 §9.2.1 | 已改为 `active.json` 的 `version_id` 权威指针，并补 `parent_version_id` 祖先链、跨进程事务与过期写者拒绝；分支回滚回归测试已绿 |
 | **P0 → 已修** | 审批与生效未分离（F3） | `validation_gate.py:397-403`；`genome_proposals.py:22-27`；`proposal_service.py` | D7-1/2/3/4 已落地：pending_review + service/store/CLI/overlay + activate_approved |
 | **P0 → 已修** | A1' `change` 形状 no-op（F4） | `builder.py:269、:461-474`；`test_harness_wiring.py:249` | D8-2 `validate_change` 已拒绝顶层 text；D8-3 再拒绝无效果候选 |
 | **P1** | `task_signature` 语义空转（F5） | `skill_memory.py:127-175` | “选择性转录”名不副实；实现或改名 |
@@ -340,7 +340,7 @@ C = gv-2f5103a8
 ### 9.4 改进建议（按顺序）
 
 1. **先修 F1（P0，D8-1/2/3 已做）**：`run_evals_llm._run_one()` 已走 `assemble_loop_parts` + `task_signature` + compaction；`GoldenTask` 有可选 `role` / `task_signature`；`validate_change` 拒绝 no-op；`ExpressionSnapshot` 在 gate 前拒绝无变化候选。
-2. **再修 F2（P0，工作树已修）**：`active.json` + `version_id` 权威指针已落地，目标测试 19 passed；剩余动作是提交、跑全量 + `batch_gate`，并把 `gateway_wiring` 的 fail-closed 行为纳入回归。若后续改持久化协议，仍需保留 `A→B→rollback→C→reload` 与“损坏行”故障注入测试。
+2. **再修 F2（P0，已二次修复）**：`active.json` + `version_id` 权威指针已入库；本批补 `parent_version_id` 祖先链、跨进程事务、revision 过期写拒绝与“旧血缘不猜”语义。`A→B→rollback(A)→C→reload→rollback()==A`、写失败、旧库歧义与过期写者均有回归测试；全量 + `batch_gate` 已过。
 3. **修 F3（P0，D7-1/2/3/4 已做）**：`pending_review` + `ProposalService` + `ProposalStore` + CLI + replay overlay + `activate_approved` 已落地，批准必须带 `reviewed_by`；`replay:` 不再写生产版本链。D8-1/2/3 也已落地。详见 `gene-d7-d8-executable-plan-20261206.md`。
 4. **修 F4（P0/A1'，D8-2 已做）**：`validate_change` 已按组件校验；prompt 必须是 `{role: {"text": ...}}`；`GenomeProposal.new` 与 `ValidationGate` 双重调用。A1' 冒烟前仍需真实 provider 跑 10 条 baseline/candidate。
 5. **修 F5/F6（P1）**：二选一——实现按 `task_signature` 选择版本；或明确改名为“全局生效基因组 + 签名标签”，删掉“选择性转录”的承诺。收口装配口：让 `assemble()` 成为生产唯一入口，或明确改写 docstring；表达快照挂在收口点。
