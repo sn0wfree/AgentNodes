@@ -121,7 +121,7 @@ class TestBuildLLMConfig:
                   "LLM_API_KEY", "AGENTNODES__LLM__PROVIDER"):
             monkeypatch.delenv(k, raising=False)
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: Path("/tmp/__definitely_missing__.json"),
         )
         cfg = build_llm_config()
@@ -140,7 +140,7 @@ class TestBuildLLMConfig:
             "base_url": "https://api.anthropic.com/v1",
         }}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         cfg = build_llm_config()
@@ -152,7 +152,7 @@ class TestBuildLLMConfig:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         cfg = build_llm_config(cli_overrides={"llm_model": "cli-model"})
@@ -164,7 +164,7 @@ class TestListProfiles:
         self, tmp_path, monkeypatch, capsys
     ):
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config.find_llm_config_path",
+            "agentnodes.foundation.llm.config.LLMConfig.find_config_path",
             lambda: tmp_path / "missing.json",
         )
         result = _cmd_llm_list_profiles()
@@ -181,7 +181,7 @@ class TestMainCLI:
         self, tmp_path, monkeypatch, capsys
     ):
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config.find_llm_config_path",
+            "agentnodes.foundation.llm.config.LLMConfig.find_config_path",
             lambda: tmp_path / "missing.json",
         )
         with patch("sys.argv", ["prog", "--llm-list-profiles"]):
@@ -301,7 +301,7 @@ class TestConfigPropagation:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         from agentnodes.foundation.llm import LLMConfig
@@ -317,7 +317,7 @@ class TestConfigPropagation:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         from agentnodes.foundation.llm import LLMConfig
@@ -332,7 +332,7 @@ class TestConfigPropagation:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         from agentnodes.foundation.llm import LLMConfig

@@ -37,10 +37,9 @@ def cmd_compact_show(args: Any = None) -> int:
 def _build_effective_config() -> CompactConfig:
     """Load the user's CompactConfig from llm.json (or defaults)."""
     try:
-        from agentnodes.foundation.llm.config import find_llm_config_path, load_config
+        from agentnodes.foundation.llm.config import LLMConfig
 
-        config_path = find_llm_config_path()
-        config = load_config(config_path=config_path)
+        config = LLMConfig.load()
         return config.compact_config or CompactConfig()
     except Exception:
         # If llm.json is missing or invalid, fall back to defaults
@@ -50,10 +49,9 @@ def _build_effective_config() -> CompactConfig:
 def _get_model_context() -> tuple[int | None, int | None]:
     """Return (model_context_tokens, model_max_output_tokens) from LLMConfig."""
     try:
-        from agentnodes.foundation.llm.config import find_llm_config_path, load_config
+        from agentnodes.foundation.llm.config import LLMConfig
 
-        config_path = find_llm_config_path()
-        config = load_config(config_path=config_path)
+        config = LLMConfig.load()
         return config.model_context_tokens, config.model_max_output_tokens
     except Exception:
         return None, None

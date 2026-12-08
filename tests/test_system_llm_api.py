@@ -91,11 +91,11 @@ def isolated(tmp_path: Path, monkeypatch):
         "agentnodes.interfaces.api.routers.system._DOTENV_PATH", dotenv
     )
     monkeypatch.setattr(
-        "agentnodes.foundation.llm.config._resolve_bridge_path",
+        "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
         lambda env: llm_json,
     )
     monkeypatch.setattr(
-        "agentnodes.foundation.llm.config._try_load_dotenv", lambda: None
+        "agentnodes.foundation.llm.config.LLMConfig.try_load_dotenv", staticmethod(lambda: None)
     )
     for k in ("OPENAI_API_KEY", "LLM_API_KEY", "MINIMAX_API_KEY",
               "NVIDIA_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL",
@@ -302,11 +302,11 @@ class TestCheckLLMConfig:
         monkeypatch.setattr(lcc, "LLM_JSON_PATH", llm_json)
         monkeypatch.setattr(lcc, "DOTENV_PATH", dotenv)
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm_json,
         )
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._try_load_dotenv", lambda: None
+            "agentnodes.foundation.llm.config.LLMConfig.try_load_dotenv", staticmethod(lambda: None)
         )
         monkeypatch.setenv("MINIMAX_API_KEY", "sk-minimax-real")
         for k in ("OPENAI_API_KEY", "LLM_API_KEY"):
@@ -329,11 +329,11 @@ class TestCheckLLMConfig:
         monkeypatch.setattr(lcc, "LLM_JSON_PATH", llm_json)
         monkeypatch.setattr(lcc, "DOTENV_PATH", dotenv)
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm_json,
         )
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._try_load_dotenv", lambda: None
+            "agentnodes.foundation.llm.config.LLMConfig.try_load_dotenv", staticmethod(lambda: None)
         )
         for k in ("OPENAI_API_KEY", "LLM_API_KEY", "MINIMAX_API_KEY"):
             monkeypatch.delenv(k, raising=False)

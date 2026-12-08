@@ -58,7 +58,7 @@ PROFILE_JSON = {
 def fake_llm_json(tmp_path: Path, monkeypatch) -> Path:
     p = tmp_path / "llm.json"
     monkeypatch.setattr(
-        "agentnodes.foundation.llm.config._resolve_bridge_path",
+        "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
         lambda env: p,
     )
     return p
@@ -235,7 +235,7 @@ def cli_paths(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
     monkeypatch.setattr(llm_cmd, "LLM_JSON_PATH", llm_json)
     monkeypatch.setattr(llm_cmd, "DOTENV_PATH", dotenv)
     monkeypatch.setattr(
-        "agentnodes.foundation.llm.config._resolve_bridge_path",
+        "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
         lambda env: llm_json,
     )
     return llm_json, dotenv

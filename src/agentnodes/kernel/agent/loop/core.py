@@ -610,28 +610,30 @@ class AgentLoop(
         task_signature: str,
         workspace: Any | None,
     ) -> Any:
-        """把基因域的 compaction 覆盖施加到基线 CompactConfig 上（装配期一次）。
+        """取**装配点**产出的生效 CompactConfig（H1 · 讨论纪要裁决 15 · 口径 A）。
 
-        **生效 CompactConfig 的唯一产出口径**（3a / 契约 G-1 第 1、2 条）：
-        未启用 RSI / 版本链缺失 / 解析异常 ⇒ 原样返回基线
+        **生效 CompactConfig 的产出口径**：现在是
+        ``harness_resolver.assemble()``（基因域覆盖在它里面一次性施加）；
+        本方法只**消费**那份结果，不再自己解析基因域 ⇒ chat 路径与 gateway
+        路径必然取到同一份（此前 chat 直取 ``config.compact_config``、
+        gateway 才 ``apply_compaction_overrides`` ⇒ 两套生效值）。
+
+        降级不变：未启用 RSI / 版本链缺失 / 解析异常 ⇒ 原样返回基线
         （空配置降级，不抛错、不阻断启动——G-1 第 4 条）。
-
-        **为什么必须收在这里**：此前 chat 路径直取 ``config.compact_config``、
-        gateway 路径才 ``apply_compaction_overrides`` ⇒ 同一个 agent 可能拿到
-        两套生效值。现在两条路径都经过本方法 ⇒ 同一份。
 
         :param base: 基线 CompactConfig（显式给的 → LLMConfig → 默认值）
         """
         if not task_signature:
             return base
         try:
-            from agentnodes.kernel.agent.factory.harness_resolver import (
-                apply_compaction_overrides,
-            )
+            from agentnodes.kernel.agent.factory.harness_resolver import assemble
 
-            return apply_compaction_overrides(
-                base, task_signature, workspace=workspace,
+            assembled = assemble(
+                compact_config=base,
+                task_signature=task_signature,
+                workspace=workspace,
             )
+            return assembled.compact_config
         except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
             logger.debug("harness compaction override skipped", exc_info=True)
             return base

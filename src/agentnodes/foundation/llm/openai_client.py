@@ -163,10 +163,8 @@ def _build_payload(
     # auto-sized when unset, floored/clamped when the request is too
     # small or larger than the model's output cap (thinking models
     # otherwise return empty content under tiny budgets).
-    from agentnodes.foundation.llm.config import resolve_max_tokens
-
     _requested = overrides.get("max_tokens", config.max_tokens)
-    payload["max_tokens"] = resolve_max_tokens(config, _requested, adapter=adapter)
+    payload["max_tokens"] = config.resolve_max_tokens(_requested, adapter=adapter)
     if config.frequency_penalty:
         payload["frequency_penalty"] = config.frequency_penalty
     if config.presence_penalty:

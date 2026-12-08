@@ -79,9 +79,9 @@ def _validate(provider: str) -> None:
 def _resolve_capability_fields(provider: str, model: str) -> dict[str, Any]:
     """按 (provider, model) 重新解析模型能力四字段。
 
-    回落链与 ``llm/config.py::_apply_provider_defaults`` 同源：目录窗口 →
+    回落链与 ``LLMConfig.apply_provider_defaults`` 同源：目录窗口 →
     provider 默认窗口 → 未知（None）。「目录里没有这个模型」的判定复用
-    ``_catalog_window`` 的既有启发式（占位默认值 8192 上下文 / 4096 输出），
+    ``LLMConfig.catalog_window`` 的既有启发式（占位默认值 8192 上下文 / 4096 输出），
     **不复制第二份**——复制 = 两处漂移。
 
     vision / reasoning 只在目录有**真实条目**时给值（``source !=
@@ -90,13 +90,13 @@ def _resolve_capability_fields(provider: str, model: str) -> dict[str, Any]:
     """
     from agentnodes.foundation.llm.config import (  # noqa: PLC2701
         PROVIDER_DEFAULTS,
-        _catalog_window,
+        LLMConfig,
     )
 
-    ctx = _catalog_window(provider, model)
+    ctx = LLMConfig.catalog_window(provider, model)
     if ctx is None:
         ctx = (PROVIDER_DEFAULTS.get(provider) or {}).get("context_tokens")
-    out_tokens = _catalog_window(provider, model, output=True)
+    out_tokens = LLMConfig.catalog_window(provider, model, output=True)
 
     vision: bool | None = None
     reasoning: bool | None = None

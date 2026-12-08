@@ -153,7 +153,7 @@ def _isolate_llm_bridge(tmp_path_factory):
 def _purge_llm_env(monkeypatch, request):
     """Strip host LLM credentials before every test.
 
-    ``LLMConfig.load()`` calls ``_try_load_dotenv()`` which re-injects keys
+    ``LLMConfig.load()`` calls ``LLMConfig.try_load_dotenv()`` which re-injects keys
     from ``~/.quantnodes/.env`` into ``os.environ`` after a test's own
     ``monkeypatch.delenv`` has cleared them — so the very first ``load()``
     would see a clean env, but the second (e.g. inside ``should_use_real_llm``)
@@ -162,7 +162,7 @@ def _purge_llm_env(monkeypatch, request):
     This runs per-test (not session) so it re-cleans right before each test,
     and is order-independent of any test-local monkeypatch calls.
 
-    ``_try_load_dotenv`` is neutralized entirely so ``LLMConfig.load()`` can
+    ``LLMConfig.try_load_dotenv`` is neutralized entirely so ``LLMConfig.load()`` can
     never pull host keys from ``~/.quantnodes/.env`` mid-test (tests that
     genuinely need a key load it explicitly, e.g. ``test_chat_real_llm``).
 
@@ -185,8 +185,9 @@ def _purge_llm_env(monkeypatch, request):
     ):
         monkeypatch.delenv(var, raising=False)
 
-    import agentnodes.foundation.llm.config as _cfg
-    monkeypatch.setattr(_cfg, "_try_load_dotenv", lambda: None)
+    from agentnodes.foundation.llm.config import LLMConfig
+
+    monkeypatch.setattr(LLMConfig, "try_load_dotenv", staticmethod(lambda: None))
 
 
 @pytest.fixture(autouse=True)

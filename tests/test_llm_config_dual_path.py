@@ -20,6 +20,7 @@ import pytest
 
 from agentnodes.foundation.llm import config as C
 from agentnodes.foundation.llm import quantnodes_bridge as QB
+from agentnodes.foundation.llm.config import LLMConfig
 
 # ── 1. 路径链定义 ────────────────────────────────────────────────────
 
@@ -123,9 +124,9 @@ def test_yaml_wins_over_both_json(sandbox_home):
     _write_json(sandbox_home["agentnodes"] / "llm.json", "from-an-json")
     _write_json(sandbox_home["quantnodes"] / "llm.json", "from-qn-json")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved.name == "config.yaml"
-    assert C._load_bridge_dict(resolved).get("model") == "from-yaml"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-yaml"
 
 
 def test_agentnodes_json_wins_over_quantnodes(sandbox_home):
@@ -133,9 +134,9 @@ def test_agentnodes_json_wins_over_quantnodes(sandbox_home):
     _write_json(sandbox_home["agentnodes"] / "llm.json", "from-an-json")
     _write_json(sandbox_home["quantnodes"] / "llm.json", "from-qn-json")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved == sandbox_home["paths"][1]
-    assert C._load_bridge_dict(resolved).get("model") == "from-an-json"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-an-json"
 
 
 def test_quantnodes_json_is_read_when_it_is_the_only_one(sandbox_home):
@@ -145,14 +146,14 @@ def test_quantnodes_json_is_read_when_it_is_the_only_one(sandbox_home):
     """
     _write_json(sandbox_home["quantnodes"] / "llm.json", "from-qn-json")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved == sandbox_home["paths"][2]
-    assert C._load_bridge_dict(resolved).get("model") == "from-qn-json"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-qn-json"
 
 
 def test_falls_back_to_write_target_when_nothing_exists(sandbox_home):
     """三个候选都不存在 → 返回写入目标（给诊断用，不崩）。"""
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved == QB.CONFIG_PATH
 
 
@@ -165,9 +166,9 @@ def test_env_override_uses_single_file_no_chain(sandbox_home, tmp_path):
     custom = tmp_path / "custom.json"
     _write_json(custom, "from-env")
 
-    resolved = C._resolve_bridge_path({"AGENTNODES_LLM_CONFIG": str(custom)})
+    resolved = LLMConfig.resolve_bridge_path({"AGENTNODES_LLM_CONFIG": str(custom)})
     assert resolved == custom
-    assert C._load_bridge_dict(resolved).get("model") == "from-env"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-env"
 
 
 # ── 4. 坏文件不静默跳过 ──────────────────────────────────────────────
@@ -202,9 +203,9 @@ def test_broken_yaml_blocks_fallback(sandbox_home):
         "llm: [bad: yaml", encoding="utf-8")
     _write_json(sandbox_home["agentnodes"] / "llm.json", "should-not-be-used")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved.name == "config.yaml"      # 选中了坏的那个
-    assert C._load_bridge_dict(resolved) == {}  # 解析为空
+    assert LLMConfig.load_bridge_dict(resolved) == {}  # 解析为空
 
 
 def test_public_load_does_not_skip_broken_high_priority_config(sandbox_home, caplog):
@@ -280,7 +281,7 @@ def test_yaml_and_json_produce_same_config(tmp_path):
         encoding="utf-8",
     )
 
-    assert C._load_bridge_dict(js) == C._load_bridge_dict(yml)
+    assert LLMConfig.load_bridge_dict(js) == LLMConfig.load_bridge_dict(yml)
 
 
 def test_yaml_supports_env_api_key_reference(tmp_path, monkeypatch):
@@ -293,7 +294,7 @@ def test_yaml_supports_env_api_key_reference(tmp_path, monkeypatch):
         "      api_key: env:BATCH_D_TEST_KEY\n",
         encoding="utf-8",
     )
-    md = C._load_bridge_dict(p)
+    md = LLMConfig.load_bridge_dict(p)
     assert md.get("api_key") == "sk-from-yaml"
 
 
@@ -306,7 +307,7 @@ def test_yaml_never_inlines_plaintext_key(tmp_path):
         "      api_key: env:NOT_SET_ANYWHERE_XYZ\n",
         encoding="utf-8",
     )
-    md = C._load_bridge_dict(p)
+    md = LLMConfig.load_bridge_dict(p)
     assert md.get("api_key") in ("", None)
 
 
@@ -320,7 +321,7 @@ def test_yml_suffix_also_parsed_as_yaml(tmp_path):
         "      provider: minimax\n      model: from-yml\n",
         encoding="utf-8",
     )
-    assert C._load_bridge_dict(p).get("model") == "from-yml"
+    assert LLMConfig.load_bridge_dict(p).get("model") == "from-yml"
 
 # ── 7. per-turn 换模型：模型能力四字段按新模型重解析 ──────────────────
 #
@@ -408,8 +409,8 @@ def test_switching_model_uses_new_models_catalog_values(capability_llm_json):
 def test_switching_to_unknown_model_does_not_keep_old_overrides(capability_llm_json):
     """目录里没有的新模型 ⇒ 回落既有默认值链，**不沿用** A 的声明。
 
-    回落链与装载层同源（config.py::_apply_provider_defaults →
-    _catalog_window）：上下文窗口取目录的通用 fallback（
+    回落链与装载层同源（LLMConfig.apply_provider_defaults →
+    LLMConfig.catalog_window）：上下文窗口取目录的通用 fallback（
     data/_default_fallback.json 的 context_tokens=200000），输出窗口取不到
     真实数据 ⇒ None；vision / reasoning 无真实条目 ⇒ None（未知），
     消费侧 fail-closed 按 False 处理。

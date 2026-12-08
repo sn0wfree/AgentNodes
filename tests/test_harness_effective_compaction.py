@@ -5,7 +5,7 @@
 1. **两套值消失**：chat 路径此前直取 ``LLMConfig.compact_config``（不查基因域
    覆盖），gateway 路径才 ``apply_compaction_overrides`` ⇒ 同一个 agent 可能拿到
    两套生效值。现在覆盖统一由 ``AgentLoop`` 装配期的唯一产出点施加
-   （``kernel/agent/loop/core.py::_effective_compact_config``）。
+   （H1 起：``kernel/agent/factory/harness_resolver.py::assemble``；loop 侧只消费它）。
 
 2. **提案字段必须真实生效**（L-5）：``compaction`` 提案里写未知字段或
    运行期被忽略的 DEPRECATED 字段，此前会被消费方**静默丢弃**——提案激活、

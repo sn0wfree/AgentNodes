@@ -930,14 +930,14 @@ class ToolRegistry:
         """
         names = list(self._tools)
         try:
-            from agentnodes.kernel.agent.factory.harness_resolver import (
-                resolve_harness,
-            )
+            from agentnodes.kernel.agent.factory.harness_resolver import assemble
 
-            cfg = resolve_harness(task_signature, workspace=workspace)
-            if cfg.tool_set is None:
+            assembled = assemble(
+                task_signature=task_signature, workspace=workspace,
+            )
+            if assembled.tool_set is None:
                 return names
-            allowed = set(cfg.tool_set)
+            allowed = set(assembled.tool_set)
             return [n for n in names if n in allowed]
         except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
             return names

@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pytest
 
-import agentnodes.foundation.llm.config as _cfg_mod
 from agentnodes.foundation.llm import LLMConfig
 from agentnodes.foundation.llm.config import (
     DEFAULT_LLM_CONFIG_PATH,
@@ -32,17 +31,12 @@ from agentnodes.foundation.llm.config import (
     ENV_MODEL,
     ENV_PROFILE,
     LLM_JSON_RUNTIME_DEFAULTS,
-    _cli_to_overrides,
-    _env_to_overrides,
-    apply_api_key,
-    find_llm_config_path,
-    load_api_key_from_env,
 )
 
-# conftest._purge_llm_env replaces _try_load_dotenv with a no-op per test;
+# conftest._purge_llm_env replaces LLMConfig.try_load_dotenv with a no-op per test;
 # capture the original here (module import happens before any fixture runs)
 # so dotenv-loading tests can re-enable the real implementation.
-_ORIGINAL_TRY_LOAD_DOTENV = _cfg_mod._try_load_dotenv
+_ORIGINAL_TRY_LOAD_DOTENV = LLMConfig.try_load_dotenv
 
 
 # ── Fixtures ────────────────────────────────────────────────────────
@@ -53,7 +47,7 @@ def fake_llm_json(tmp_path: Path, monkeypatch) -> Path:
     """Bridge-shaped JSON file pointing LLMConfig at tmp_path."""
     p = tmp_path / "llm.json"
     monkeypatch.setattr(
-        "agentnodes.foundation.llm.config._resolve_bridge_path",
+        "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
         lambda env: p,
     )
     return p
@@ -250,25 +244,25 @@ class TestPriority:
 
 class TestHelpers:
     def test_env_to_overrides_only_known_keys(self):
-        out = _env_to_overrides({
+        out = LLMConfig.env_to_overrides({
             ENV_BASE_URL: "x", ENV_MODEL: "y",
             "UNRELATED_KEY": "z",
         })
         assert out == {"base_url": "x", "model": "y"}
 
     def test_env_to_overrides_skips_empty(self):
-        out = _env_to_overrides({ENV_BASE_URL: "", ENV_MODEL: "y"})
+        out = LLMConfig.env_to_overrides({ENV_BASE_URL: "", ENV_MODEL: "y"})
         assert out == {"model": "y"}
 
     def test_cli_to_overrides_only_llm_prefixed(self):
-        out = _cli_to_overrides({
+        out = LLMConfig.cli_to_overrides({
             "llm_model": "x", "model": "y", "unrelated": "z",
         })
         assert out["model"] == "x"
         assert "unrelated" not in out
 
     def test_cli_to_overrides_handles_special_keys(self):
-        out = _cli_to_overrides({
+        out = LLMConfig.cli_to_overrides({
             "llm_temperature": "0.5",
             "llm_max_tokens": "100",
             "llm_timeout": "120",
@@ -285,28 +279,28 @@ class TestHelpers:
         monkeypatch.delenv(ENV_API_KEY, raising=False)
         monkeypatch.delenv(ENV_LLM_API_KEY, raising=False)
         # Neither set
-        assert load_api_key_from_env() == ""
+        assert LLMConfig.load_api_key_from_env() == ""
         # Only LLM_API_KEY
         monkeypatch.setenv(ENV_LLM_API_KEY, "sk-quantnodes")
-        assert load_api_key_from_env() == "sk-quantnodes"
+        assert LLMConfig.load_api_key_from_env() == "sk-quantnodes"
         # Both set: OPENAI wins
         monkeypatch.setenv(ENV_API_KEY, "sk-openai")
-        assert load_api_key_from_env() == "sk-openai"
+        assert LLMConfig.load_api_key_from_env() == "sk-openai"
 
     def test_apply_api_key_only_when_empty(self):
         cfg = LLMConfig(api_key="")
-        out = apply_api_key(cfg, env={ENV_API_KEY: "sk-x"})
+        out = cfg.apply_api_key(env={ENV_API_KEY: "sk-x"})
         assert out.api_key == "sk-x"
         # already set → unchanged
         cfg2 = LLMConfig(api_key="existing")
-        out2 = apply_api_key(cfg2, env={ENV_API_KEY: "sk-x"})
+        out2 = cfg2.apply_api_key(env={ENV_API_KEY: "sk-x"})
         assert out2.api_key == "existing"
 
     def test_find_llm_config_path(self, monkeypatch):
         # conftest sets AGENTNODES_LLM_CONFIG for test isolation;
         # clear it here to verify the default path resolution.
         monkeypatch.delenv(ENV_CONFIG_PATH, raising=False)
-        p = find_llm_config_path()
+        p = LLMConfig.find_config_path()
         assert p.name == "llm.json"
         assert ".agentnodes" in str(p)
 
@@ -385,8 +379,10 @@ class TestDotenvLoading:
         assert cfg.api_key == ""
 
     def _restore_dotenv(self, monkeypatch) -> None:
-        """Re-enable the real _try_load_dotenv (neutralized by conftest)."""
-        monkeypatch.setattr(_cfg_mod, "_try_load_dotenv", _ORIGINAL_TRY_LOAD_DOTENV)
+        """Re-enable the real LLMConfig.try_load_dotenv (neutralized by conftest)."""
+        monkeypatch.setattr(
+            LLMConfig, "try_load_dotenv", staticmethod(_ORIGINAL_TRY_LOAD_DOTENV)
+        )
 
     def test_cwd_dotenv_loaded_from_library_frame(self, monkeypatch, tmp_path):
         """Regression: bare ``load_dotenv()`` searches from the library file's
@@ -464,8 +460,10 @@ class TestDotenvLoadingFollowsProfile:
 
     @staticmethod
     def _restore_dotenv(monkeypatch) -> None:
-        """Re-enable the real _try_load_dotenv (neutralized by conftest)."""
-        monkeypatch.setattr(_cfg_mod, "_try_load_dotenv", _ORIGINAL_TRY_LOAD_DOTENV)
+        """Re-enable the real LLMConfig.try_load_dotenv (neutralized by conftest)."""
+        monkeypatch.setattr(
+            LLMConfig, "try_load_dotenv", staticmethod(_ORIGINAL_TRY_LOAD_DOTENV)
+        )
 
     @staticmethod
     def _isolate_home(monkeypatch, tmp_path) -> None:
@@ -536,7 +534,7 @@ class TestDotenvLoadingFollowsProfile:
 class TestCompactSectionUnknownKeys:
     """llm.json 的 compact 段写了未知键 ⇒ 告警（但仍忽略，不硬失败）。
 
-    回归：``_build_compact_config`` 只取 ``valid_fields`` 交集，多余键
+    回归：``LLMConfig.build_compact_config`` 只取 ``valid_fields`` 交集，多余键
     静默丢弃 ⇒ typo（如 ``threshhold_tokens``）= 配置写了等于没写，且无信号。
     """
 

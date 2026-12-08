@@ -25,13 +25,13 @@ from datetime import datetime
 from pathlib import Path
 
 from agentnodes.foundation.config import paths as _paths
-from agentnodes.foundation.llm.config import _try_load_dotenv as _load_dotenv
+from agentnodes.foundation.llm.config import LLMConfig
 from agentnodes.interfaces.cli.commands.registry import cli_command
 
 # **2026-11-16**：原先这里有一句模块级 ``_load_dotenv()``。它的唯一作用点是
 # ``_key_is_set()``（直接读 os.environ 判断 provider 的 key 是否可用）。
 # 模块导入副作用不可见，已改为在 ``_key_is_set()`` 内部显式调用
-# （``_try_load_dotenv`` 幂等 + override=False，重复调用安全）。
+# （``LLMConfig.try_load_dotenv`` 幂等 + override=False，重复调用安全）。
 # 其它走 ``LLMConfig.load()`` 的路径不需要外部 dotenv —— ``load()`` 内部会做。
 
 # M9-2（批 3c）：公式单源到 foundation.config.paths；旧常量名保留作测试锚。
@@ -89,10 +89,10 @@ def _key_is_set(name: str) -> bool:
     **2026-11-16**：这里**直接读 os.environ**，所以必须保证 dotenv 已载入，
     否则「已写进 ``~/.agentnodes/.env`` 的 key」会被显示成未配置。
     原实现靠模块级 ``_load_dotenv()`` 隐式保证；改为此处显式确保
-    （``_try_load_dotenv`` 幂等且 override=False，重复调用安全）。
+    （``LLMConfig.try_load_dotenv`` 幂等且 override=False，重复调用安全）。
     这样依赖关系在调用点可见，而不是藏在模块导入副作用里。
     """
-    _load_dotenv()  # 幂等；保证 .env 里的 key 对下面的 os.environ 可见
+    LLMConfig.try_load_dotenv()  # 幂等；保证 .env 里的 key 对下面的 os.environ 可见
     return bool(os.environ.get(_key_var_for(name)))
 
 
@@ -139,7 +139,7 @@ def reload_user_dotenv() -> None:
     ``load_dotenv(_QUANTNODES_DOTENV_PATH, override=True)`` 收敛到此单点。
 
     **override=True 是显式裁决保留的语义，不是疏漏**，与 R-006 的服务
-    路径（``foundation.llm.config._try_load_dotenv``，override=False，
+    路径（``LLMConfig.try_load_dotenv``，override=False，
     「显式 env > 文件」）**有意不同**：本函数的调用点全部位于「向导刚
     把密钥写进 .env」之后——override=True 的语义是「向导写盘后立即让
     密钥可见」。若沿用 override=False，进程里残留的旧 env 值会遮住刚

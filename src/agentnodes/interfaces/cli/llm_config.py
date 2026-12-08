@@ -90,8 +90,8 @@ def _cmd_llm_list_profiles() -> int:
     The yaml/profile system was retired in v0.5.0. This command is kept
     for backward compatibility with any user muscle memory / scripts.
     """
-    from agentnodes.foundation.llm.config import find_llm_config_path
-    p = find_llm_config_path()
+    from agentnodes.foundation.llm.config import LLMConfig
+    p = LLMConfig.find_config_path()
     print(f"# LLM config now lives at: {p}")
     print("# (profile system retired; use `agentnodes init` to reconfigure)")
     return 0

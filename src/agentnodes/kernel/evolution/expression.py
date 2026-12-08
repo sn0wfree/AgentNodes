@@ -77,6 +77,9 @@ def snapshot(
         workspace=workspace,
         task_signature=task_signature,
     )
+    # **这里保留 resolve_harness，不改走 assemble()**：本函数算的是「提案效果核验」的
+    # **提案侧视角**（基因域原始覆盖字典），而 assemble() 给的是生效后的
+    # CompactConfig 实例——两者口径不同（见下方 effective_overrides 的轴过滤）。
     cfg = resolve_harness(task_signature, workspace=workspace)
     skills = None if cfg.skill_set is None else sorted(cfg.skill_set)
     tools = None if cfg.tool_set is None else sorted(cfg.tool_set)

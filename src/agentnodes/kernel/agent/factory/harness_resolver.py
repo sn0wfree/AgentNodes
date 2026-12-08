@@ -95,19 +95,15 @@ def apply_tool_set(
     return filtered
 
 
-def apply_compaction_overrides(
-    compact_config: Any, task_signature: str, *, workspace: Any | None = None
+def _apply_compaction_overrides(
+    compact_config: Any, cfg: Any, task_signature: str
 ) -> Any:
-    """按生效配置对 ``CompactConfig`` 做 ``dataclasses.replace``。
+    """把**已解析**的 cfg 里的 compaction 覆盖施加到 ``compact_config`` 上。
 
-    **在 kernel 侧调用**（不在 ``foundation.compact_config`` 内部）：
-    foundation 是 L4、kernel 是 L3，L4→L3 是上行 import，会破层门禁。
-    所以注入方向必须是 kernel 主动读 foundation，而不是 foundation
-    反向依赖 kernel。
-
-    未启用 RSI 或无可应用字段时原样返回同一个对象（零开销、零语义变化）。
+    与 :func:`apply_compaction_overrides` 的唯一区别：**不再自己解析**——
+    装配点（``assemble()``）已经解析过一次，复用它 ⇒ 一次装配只解析一次
+    （H1 · 讨论纪要裁决 15）。
     """
-    cfg = resolve_harness(task_signature, workspace=workspace)
     overrides = dict(getattr(cfg, "compaction_config", {}) or {})
     if not overrides:
         return compact_config
@@ -143,6 +139,24 @@ def apply_compaction_overrides(
         task_signature, sorted(applicable),
     )
     return replace(compact_config, **applicable)
+
+
+def apply_compaction_overrides(
+    compact_config: Any, task_signature: str, *, workspace: Any | None = None
+) -> Any:
+    """按生效配置对 ``CompactConfig`` 做 ``dataclasses.replace``。
+
+    **在 kernel 侧调用**（不在 ``foundation.compact_config`` 内部）：
+    foundation 是 L4、kernel 是 L3，L4→L3 是上行 import，会破层门禁。
+    所以注入方向必须是 kernel 主动读 foundation，而不是 foundation
+    反向依赖 kernel。
+
+    未启用 RSI 或无可应用字段时原样返回同一个对象（零开销、零语义变化）。
+
+    **装配点请用 :func:`assemble`**（H1）：它复用同一次解析结果，不重复解析。
+    """
+    cfg = resolve_harness(task_signature, workspace=workspace)
+    return _apply_compaction_overrides(compact_config, cfg, task_signature)
 
 
 def apply_skill_set(
@@ -220,11 +234,11 @@ def _load_skills(names: list[str]) -> list[tuple[str, str]]:
 
 
 class AssembledHarness:
-    """一次装配期解析的完整结果（四件产物）。"""
+    """一次装配期解析的完整结果（五件产物）。"""
 
     __slots__ = (
         "task_signature", "prompt_override", "tool_set", "compact_config",
-        "skill_set",
+        "skill_set", "version_id",
     )
 
     def __init__(
@@ -234,12 +248,16 @@ class AssembledHarness:
         tool_set: frozenset[str] | None,
         compact_config: Any,
         skill_set: frozenset[str] | None = None,
+        version_id: str = "",
     ) -> None:
         self.task_signature = task_signature
         self.prompt_override = prompt_override
         self.tool_set = tool_set
         self.compact_config = compact_config
         self.skill_set = skill_set
+        #: 生效基因版本号（H2 观测位）：空串 = 未启用 RSI 或版本不可得。
+        #: **不参与空配置判定**——它只是观测位。
+        self.version_id = version_id
 
     def __repr__(self) -> str:
         return (
@@ -247,7 +265,8 @@ class AssembledHarness:
             f"prompt={'yes' if self.prompt_override else 'no'}, "
             f"tool_set={len(self.tool_set) if self.tool_set is not None else 'all'}, "
             f"skills={len(self.skill_set) if self.skill_set is not None else 'all'}, "
-            f"compact={'overridden' if self.compact_config is not None else 'none'})"
+            f"compact={'overridden' if self.compact_config is not None else 'none'}, "
+            f"ver={self.version_id or '-'})"
         )
 
 
@@ -258,17 +277,27 @@ def assemble(
     task_signature: str = "",
     workspace: Any | None = None,
 ) -> AssembledHarness:
-    """装配期一次解析：prompt 覆盖 / tool_set / compaction 覆盖 / skill 集。
+    """装配期一次解析：prompt 覆盖 / tool_set / **生效 CompactConfig** / skill 集 / 版本号。
 
-    这是四个装配点的**唯一**入口。``task_signature`` 为空（默认）时
-    四项均为空/原样，调用方行为与改动前一致。
+    **唯一入口**（H1 · 讨论纪要裁决 15 · 产出点口径 A）：装配点都从这里取；
+    生效 CompactConfig 由本函数**产出**（基因域覆盖在这里一次性施加），
+    ``loop/core.py::_effective_compact_config`` 改为**消费**本结果 ⇒
+    chat / gateway 两条路径必然取到同一份，且「一次装配只解析一次」由结构保证
+    （本函数只调一次 ``resolve_harness``）。
+
+    ``task_signature`` 为空（默认）时不问基因域（零解析），
+    四项为原样、调用方行为与改动前一致。
 
     :param role: 若给出，提取该 role 的 prompt 覆盖项
-    :param compact_config: 若给出，按覆盖项做 ``replace``
+    :param compact_config: 基线 CompactConfig（显式给的）；``None`` ⇒ 用
+        dataclass 默认值（本函数**总是**产出生效值，不再返回 None）
     :param workspace: 读哪个 workspace 的生效配置；``None`` = 默认槽
     """
+    from agentnodes.foundation.compact_config import CompactConfig
+
+    base = compact_config if compact_config is not None else CompactConfig()
     if not task_signature:
-        return AssembledHarness("", {}, None, compact_config, None)
+        return AssembledHarness("", {}, None, base, None, "")
 
     try:
         cfg = resolve_harness(task_signature, workspace=workspace)
@@ -276,19 +305,14 @@ def assemble(
         prompt_override = dict(prompt_all.get(role, {}) or {}) if role else {}
         tool_set = getattr(cfg, "tool_set", None)
         skill_set = getattr(cfg, "skill_set", None)
-        compact = (
-            apply_compaction_overrides(
-                compact_config, task_signature, workspace=workspace
-            )
-            if compact_config is not None
-            else None
-        )
+        compact = _apply_compaction_overrides(base, cfg, task_signature)
+        version_id = str(getattr(cfg, "version_id", "") or "")
         return AssembledHarness(
-            task_signature, prompt_override, tool_set, compact, skill_set,
+            task_signature, prompt_override, tool_set, compact, skill_set, version_id,
         )
     except Exception as exc:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
         logger.warning("harness assemble failed for %r: %s", task_signature, exc)
-        return AssembledHarness(task_signature, {}, None, compact_config, None)
+        return AssembledHarness(task_signature, {}, None, base, None, "")
 
 
 __all__ = [
