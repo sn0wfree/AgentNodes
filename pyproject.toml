@@ -92,6 +92,7 @@ where = ["src"]
 #   · apps/swarm_presets/*.yaml        swarm 编排拓扑（PRESETS_DIR 相对读取）
 #   · evals/*.jsonl + golden_sets_manifest.json  held-in 评测集与拆分清单
 #   · foundation/llm/data/**            模型目录索引 + 策展 TOML（model_catalog 相对读取）
+#   · interfaces/cli/tui/*.tcss          TUI 样式表（CSS_PATH 相对读取；缺失 ⇒ Textual 启动即崩）
 # 评测三件套用**逐个列举**而非通配：通配会把将来任何落进 evals/ 的 held-out 明文
 # 一并扫进包（held-out 按拆分契约必须留在仓外）。
 agentnodes = [
@@ -104,6 +105,7 @@ agentnodes = [
     "evals/golden_sets_manifest.json",
     "foundation/llm/data/*.json",
     "foundation/llm/data/providers/**/*.toml",
+    "interfaces/cli/tui/*.tcss",
 ]
 
 [tool.pytest.ini_options]

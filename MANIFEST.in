@@ -9,3 +9,4 @@ recursive-include src/agentnodes/foundation/llm/data *.json *.toml
 include src/agentnodes/evals/golden_tasks.jsonl
 include src/agentnodes/evals/golden_tasks_heldin.jsonl
 include src/agentnodes/evals/golden_sets_manifest.json
+recursive-include src/agentnodes/interfaces/cli/tui *.tcss

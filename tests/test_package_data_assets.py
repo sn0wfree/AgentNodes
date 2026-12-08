@@ -39,6 +39,24 @@ RUNTIME_ASSETS: dict[str, str] = {
     "foundation/llm/data/_index.json": "模型目录索引",
     "foundation/llm/data/_default_fallback.json": "未知模型的兜底元数据",
     "foundation/llm/data/providers/minimax/MiniMax-M3.1-Flash.toml": "策展模型元数据",
+    "interfaces/cli/tui/styles.tcss": "TUI 样式表（CSS_PATH 相对读取；缺失 ⇒ Textual 启动即崩）",
+}
+
+#: **通用白名单**：包内数据文件里，明确**不进包**的那些（附判定依据）。
+#: 通用断言要求包内每个数据文件要么被声明覆盖、要么在此列明——
+#: 新增一类运行期数据却忘了加打包声明时，断言即红（R-019）。
+#: 判定依据必须是「有无包内相对读取方」，不是「目录名看着像不像资产」。
+NOT_PACKAGED: dict[str, str] = {
+    "evals/nightly-baseline.json": (
+        "CI 侧资产：消费方 scripts/check_eval_regression.py:22 用仓库根相对路径，"
+        "包内无读取方"
+    ),
+    "apps/agent_plugins/quant_templates/alpha_research.json": (
+        "无运行期读取方：workflow 内置定义走 templates/workflows/（已随包发布）"
+    ),
+    "apps/agent_plugins/quant_templates/data_quality_audit.json": (
+        "无运行期读取方：workflow 内置定义走 templates/workflows/（已随包发布）"
+    ),
 }
 
 #: 绝不允许进包的资产（按名判定）：held-out 明文按拆分契约住在仓外。
@@ -169,6 +187,59 @@ def test_runtime_assets_are_covered_by_packaging_declarations():
         "以下运行期资产未被打包声明覆盖（装包后对应能力失效）：\n"
         + "\n".join(f"  {rel}  —— {RUNTIME_ASSETS[rel]}" for rel in missing)
     )
+
+
+def test_every_package_data_file_is_covered_or_explicitly_excluded():
+    """**通用断言**：包内每个数据文件都要么被声明覆盖，要么在带原因的白名单里。
+
+    为什么要有这条（同类缺陷的通用网）：本类缺陷的本质是「新增了一类运行期数据
+    资产，忘了加打包声明」——手工列举的资产清单必然漏。每加一个数据文件就得
+    记得改声明，否则装包后该能力静默失效（swarm preset / 评测集 / 模型目录 /
+    TUI 样式表都栽过这一类）。
+
+    **覆盖口径（实测校准，不是猜的）**：
+    pyproject 模式下 setuptools 的 `include-package-data` 生效值为 True ⇒
+    **两套机制各自充分**，任一覆盖即随包发布：
+    - 只被 package-data 覆盖 ⇒ 进包（实测：`templates/workflows/*.json` 的
+      MANIFEST.in 规则无 `*.json`，但它们确实在 sdist 与 wheel 里）；
+    - 只被 MANIFEST.in 覆盖 ⇒ 也进包（实测：临时只加 MANIFEST.in 声明
+      `evals/nightly-baseline.json`，该文件出现在 wheel 里）。
+    所以这里判「**任一**覆盖」；而运行期消费方（RUNTIME_ASSETS）另有一条
+    更严的「**双处**都覆盖」断言（见 test_runtime_assets_are_covered_by_
+    packaging_declarations）——那是纪律，不是随包发布的必要条件。
+
+    白名单不是「逃逸口」：每条都要写明判定依据，且文件必须真的存在。
+    """
+    patterns = _package_data_patterns()
+    uncovered: list[str] = []
+    for path in sorted(PKG.rglob("*")):
+        if not path.is_file() or path.suffix == ".py":
+            continue
+        if "__pycache__" in path.parts:
+            continue
+        rel = path.relative_to(PKG).as_posix()
+        if rel in NOT_PACKAGED:
+            continue
+        if not (
+            _covered_by_package_data(rel, patterns)
+            or _covered_by_manifest_in(rel)
+        ):
+            uncovered.append(rel)
+    assert not uncovered, (
+        "以下包内数据文件既未被任何打包声明覆盖、也不在白名单里（装包后失效）：\n"
+        + "\n".join(f"  {rel}" for rel in uncovered)
+        + "\n→ 补 pyproject package-data 或 MANIFEST.in 声明，"
+        "或（确无包内相对读取方时）列入 NOT_PACKAGED 并写明依据"
+    )
+
+
+def test_not_packaged_whitelist_entries_still_exist():
+    """白名单条目必须真的存在（否则白名单会悄悄失效、掩盖新资产）。"""
+    for rel, reason in NOT_PACKAGED.items():
+        assert (PKG / rel).is_file(), (
+            f"白名单里的 {rel} 已不存在——请从 NOT_PACKAGED 移除（依据：{reason}）"
+        )
+        assert reason.strip(), f"白名单条目 {rel} 必须写明判定依据"
 
 
 def test_coverage_check_fails_when_declaration_removed():
@@ -308,6 +379,46 @@ def test_installed_layout_keeps_runtime_assets_reachable(tmp_path: Path):
     assert "ASSETS_OK" in proc.stdout
 
 
+def test_installed_layout_tui_stylesheet_is_readable(tmp_path: Path):
+    """**回归**：装包布局下 TUI 能真正跑起来（样式表读得到）。
+
+    旧状态下 `styles.tcss` 不在包内 ⇒ Textual 在 App 启动时
+    `stylesheet.read_all(css_path)` 抛 `StylesheetError` ⇒ TUI 直接崩。
+
+    **为什么必须「真跑」而不是只判文件存在**：
+    `import` 与 `ResearchApp()` 构造都不报错，只有 App 真正启动（
+    `run_test()`）才读 CSS ⇒ 只判 `is_file()` 测不出这个缺陷。
+    对照：同一份代码在源码树下无头跑通（rc 0），证明失败只源于装包布局。
+    """
+    site = _installed_layout(tmp_path)
+    code = (
+        "import asyncio\n"
+        "from agentnodes.interfaces.cli.tui.app import ResearchApp\n"
+        "async def main():\n"
+        "    app = ResearchApp()\n"
+        "    async with app.run_test() as pilot:\n"
+        "        await pilot.pause()\n"
+        "    print('TUI_RUN_OK')\n"
+        "asyncio.run(main())\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(site), "PYTHONIOENCODING": "utf-8"}
+    env.pop("TEXTUAL_DRIVER", None)
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        cwd=str(tmp_path),
+        timeout=180,
+    )
+    assert proc.returncode == 0, (
+        f"装包布局下 TUI 起不来（样式表缺失？）：stdout={proc.stdout} "
+        f"stderr={proc.stderr[-1200:]}"
+    )
+    assert "TUI_RUN_OK" in proc.stdout
+
+
 def test_packaged_asset_count_matches_expectation():
     """**正向前提**：模拟产物里的资产数量符合预期（不是「目录在、文件空」）。
 
@@ -320,3 +431,5 @@ def test_packaged_asset_count_matches_expectation():
     assert yaml_count >= 30, f"swarm preset 只进了 {yaml_count} 个（应 ≥30）"
     assert toml_count >= 5, f"策展模型元数据只进了 {toml_count} 个（应 ≥5）"
     assert jsonl_count == 2, f"评测集文件进了 {jsonl_count} 个（应 =2，且不含 held-out）"
+    tcss_count = sum(1 for rel in packaged if rel.endswith(".tcss"))
+    assert tcss_count == 1, f"TUI 样式表进了 {tcss_count} 个（应 =1）"
