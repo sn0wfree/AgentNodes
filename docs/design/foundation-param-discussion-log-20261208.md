@@ -1,7 +1,7 @@
 ---
 title: foundation 参数三层体系 · 讨论纪要与裁决台账（2026-12-08）
 type: 讨论纪要 / 决策台账
-status: 14 条裁决已定；施工顺序见裁决 12；M1–M3 与 class 化批次 3–5 待施工
+status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；M1–M3 与 class 化批次 3–5 待施工
 ---
 
 # foundation 参数三层体系 · 讨论纪要与裁决台账
@@ -23,7 +23,7 @@ foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 �
 
 ---
 
-## 2. 裁决台账（14 条，全部已定）
+## 2. 裁决台账（15 条，全部已定）
 
 | # | 议题 | 裁决 | 状态 |
 |---|---|---|---|
@@ -41,6 +41,7 @@ foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 �
 | 12 | 施工顺序（3c / class 化 / M1–M3） | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade（冲突点先消：M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config`） | ⏸ 待施工 |
 | 13 | 废弃键告警档位 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：**装载层 warning + `compact show` 标注**；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85） | ⏸ M1 / 文档回填 |
 | 14 | M2 缓解手段 | **文字警告**（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举能力另立卡 `0678ad01` | ⏸ M2 / 另立卡 |
+| 15 | H1 的 CompactConfig 产出点 | **A · 装配点名副其实**：`_effective_compact_config` 改为消费 `assemble()` 的结果 ⇒ 单一入口 + 结构化冻结（`AssembledHarness.compact_config` 即生效值、与 loop 同源；`version_id` 随它走） | ⏸ H1 待施工 |
 
 ---
 
@@ -227,6 +228,7 @@ hub.compact.tail_turns
 | 12 | 施工顺序 | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade。冲突点已核实：M1 与 M3 都要改 `llm/config.py::_build_compact_config`，而批次 3 正是把 LLMConfig 的 15 个模块级函数（含该函数）归位类方法 | 三层文档 §7、`compact-config-truth-source` §4.6、`config-domain-classification` §5 |
 | 13 | 废弃键告警 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：装载层 **warning** + `compact show` 标注；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85）。实测：客户端只对 `model` / `temperature` / `top_p` / `max_tokens` 支持 per-request 覆盖，其中只有 `model`（+`provider`，经 `model_hub`）有生产调用方 | `compact-config-truth-source` §4.7 裁决 ④ / §4.8 M1；本纪要 §3 表 |
 | 14 | M2 缓解手段 | 文字警告（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举另立卡 `0678ad01`。实测：无枚举能力（全仓零命中）、进程只绑一个 workspace ⇒ 文档原写的「同一进程内不同 workspace」不成立，真实后果是**不同进程之间** | `compact-config-truth-source` §4.7 / §4.8；存卡表 §8.2 |
+| 15 | H1 的 CompactConfig 产出点 | **A**：装配点单一入口 + 结构化冻结。优劣已对比——A 结构上不可能分叉、`version_id` 与 compact 覆盖同源，但要把 `assemble()` 从「传了才覆盖」改成「总是产出生效值」，并重排 `AgentLoop.__init__` 的时序（3a 的 8 条测试锚点跟着移）；B 零回归面但装配点仍非唯一入口（冻结靠纪律不靠结构）。**用户选 A** | 三层文档 §11.3 H1 行 + §4.3 C1 |
 
 **本轮回填的文档**：三层设计文档（§0 速览、§1.3 合计、§2 三域终稿表、§4.1 过期「待拍板」段、§7 施工顺序、§12 标题与导语）、`compact-config-truth-source-20261208.md`（§4.6 顺序、§4.7 裁决 ④ 告警档位、§4.7/§4.8 后果表述）、`config-domain-classification-20261208.md`（§5 顺序）、展示页（图 1 三域项数与构成）。
 

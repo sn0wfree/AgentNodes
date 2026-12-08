@@ -182,7 +182,7 @@
 
 | # | 改动 | 位置 | 批次 |
 |---|------|------|------|
-| C1 | 生效 CompactConfig 的**唯一产出点**：装配期一次施加基因域覆盖 | `kernel/agent/loop/core.py::_effective_compact_config` | **3a ✅** |
+| C1 | 生效 CompactConfig 的**唯一产出点**：装配期一次施加基因域覆盖（H1 起改为消费 `harness_resolver.assemble()` 的结果——产出点位置不变、输入来自装配点，见讨论纪要裁决 15） | `kernel/agent/loop/core.py::_effective_compact_config` | **3a ✅** |
 | C2 | 装配期解析收敛：chat 与 gateway 两条路径取**同一份**生效值；builder 一次装配只解析一次 | `kernel/agent/loop/core.py` + `kernel/agent/prompt/builder.py` | **3a ✅** |
 | C3 | `LLMConfig.compact_config` 的**行为轴 4 项**角色从「生效值」降为「迁移输入」（资源轴 19 项仍是生效值） | `foundation/llm/config.py` | 3b-M2 |
 | C4 | llm.json `compact` 段行为轴 4 项 → **显式一次性迁移**进 tier1 初始版本（**非装配期 seed**：seed 会把写操作塞进只读装配路径，多 worker 重复建链） | `foundation/storage/genome_store.py` 侧 + 新 `gene` CLI | 3b-M2 |
@@ -407,7 +407,7 @@ G-1 第 2 条说的「装配期一次」不是「进程一次」，而是「**�
 
 | # | 接口位 | 位置 | 状态 |
 |---|---|---|---|
-| H1 | 装配点显式化 | `harness_resolver.assemble()`（当前**只被测试调用**）| ⏸ 后置：4 个目标文件（`harness_resolver.py` / `prompt/builder.py` / `gateway/session_controller.py` / `loop/core.py`）在并行会话在途改动中 |
+| H1 | 装配点显式化 | `harness_resolver.assemble()`（当前**只被测试调用**）| ✅ 可开工（原阻塞的 4 个在途文件已全部入库）；**产出点口径已定（2026-12-08 晚 · 讨论纪要裁决 15）**：`_effective_compact_config` 改为消费 `assemble()` 的结果 ⇒ 单一入口 + 结构化冻结，`AssembledHarness` 带 `version_id` |
 | H2 | 生效版本可观测 | `EffectiveHarnessConfig` 增 `version_id` | ✅ 2026-12-08 落地，规格见 §11.3.1 |
 | H3 | 生效边界声明 | 契约 G-1 增第 6 款 | ✅ 2026-12-08 落地，见 §3 契约原文 |
 
