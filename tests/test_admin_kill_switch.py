@@ -93,8 +93,10 @@ class TestKeepAllToggle:
         body = r.json()
         assert body["status"] == "ok"
         assert body["keep_all_compactions"] is True
-        from agentnodes.kernel.agent.compact import core as compact
-        assert compact._KEEP_ALL_COMPACTIONS_OVERRIDE is True
+        # 真值源在 foundation（L4）：断言真值源的绝对值，不再断言已删除的 kernel 镜像。
+        from agentnodes.foundation.compact_config import CompactConfig
+
+        assert CompactConfig.get_keep_all_override() is True
 
     def test_toggle_to_false(self, client_with_admin_token):
         # Set true first
@@ -229,12 +231,16 @@ class TestModuleFunctions:
         # Original should not be modified
         assert compact_mod._compaction_metrics["total_hidden"] != 999
 
-    def test_set_keep_all_override(self):
+    def test_set_keep_all_override(self, monkeypatch):
+        # env 紧急开关会让真值恒为 True ⇒ 先摘掉，才能断言「关掉后回落」。
+        monkeypatch.delenv("AGENTNODES_COMPACT_KEEP_ALL", raising=False)
+        from agentnodes.foundation.compact_config import CompactConfig
         from agentnodes.kernel.agent.compact import core as compact_mod
+
         compact_mod.set_keep_all_override(True)
-        assert compact_mod._KEEP_ALL_COMPACTIONS_OVERRIDE is True
+        assert CompactConfig.get_keep_all_override() is True
         compact_mod.set_keep_all_override(False)
-        assert compact_mod._KEEP_ALL_COMPACTIONS_OVERRIDE is False
+        assert CompactConfig.get_keep_all_override() is False
 
     def test_reset_compaction_metrics(self):
         from agentnodes.kernel.agent.compact import core as compact_mod

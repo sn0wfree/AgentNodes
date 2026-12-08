@@ -1,0 +1,194 @@
+---
+title: 配置域值对象 class 化（2026-12-08）
+type: 实施设计
+status: 批次 1 已完成；批次 2 施工中
+---
+
+# 配置域值对象 class 化
+
+> **裁决（2026-12-08）**：采用**方案乙 · 值对象 class 化**（**先行**），
+> 承载该域的**全部参数与功能**；调用点统一为 `obj.method()`；
+> 迁移按 **fan-in 从低到高**；旧模块级函数**彻底替换**（不保留转发）。
+> **乙全部做完后再加一个「组合式 `ConfigHub`」作为唯一入口**（进程级单例）。
+> —— 原提案里的「facade 直接继承所有域的类」经实测**否决**（理由见 §3.1），改用组合。
+
+## 0. 为什么做
+
+现状实测（2026-12-08）：
+
+| 模块 | 当前形态 | 文件级 fan-in |
+|---|---|---|
+| `foundation/config/config_hub.py` | 3 个 frozen dataclass + `load_platform_config()` + `config_fingerprint()` | **2** |
+| `foundation/compact_config.py` | `CompactConfig` dataclass + 4 个模块级 `effective_*` / `set_keep_all_override` | **10** |
+| `foundation/llm/config.py` | `LLMConfig` dataclass（27 字段）+ `LLMConfig.load()` + **15 个模块级函数** | **22** |
+| `foundation/config/paths.py` | 纯函数 `data_dir` / `llm_json_path` / `dotenv_path` / … | **15** |
+| `foundation/config/settings.py` | 纯函数 `get_*` + `ENV_TABLE` 全局字典 + 模块级告警去重集 | **48** |
+
+问题：**要拿到一个配置值，得知道「哪个模块、哪个函数名、哪种参数形式」** —— 四种形态混着。
+用户诉求：**用 class 承载该层的所有参数和功能，一次 import class 来用**。
+
+仓内已有 class 范式（本次对齐，不新造）：
+
+- `foundation/llm/model_catalog.py::ModelCatalog` —— 「singleton-style class」+ 模块级便利函数 + `reset_cache_for_tests()`
+- `foundation/llm/structured_output.py` —— 模块级单例 + `get_parser()`
+- `foundation/config/config_loader.py::ConfigBuilder` —— 链式 builder（`with_*().build()`）
+
+## 1. 目标形态
+
+每个配置域一个类，**类同时承载参数与功能**：
+
+| 域 | 类 | 承载的参数 | 承载的功能 |
+|---|---|---|---|
+| 平台侧 | `PlatformConfig` | `gateway` / `mailbox` 两节 | 装载（文件+env 分层）+ 校验 + 指纹 |
+| 压缩 | `CompactConfig` | 23 字段 | 生效值解析（4 个 `effective_*`）+ 紧急开关读写 |
+| LLM | `LLMConfig` | 27 字段 | `load()` + 覆盖 + 脱敏 |
+| 路径 | `PathsConfig` | `PROFILES` + 当前 profile | 全部路径推导 |
+| 环境 | `EnvConfig` | `ENV_TABLE` | 读取 + 旧名诊断 + 审计快照 |
+
+**调用点统一形态**：
+
+```python
+# 旧：四种形态混着
+from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.llm.config import LLMConfig
+_settings.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
+_paths.data_dir()
+LLMConfig.load()
+
+# 新：一个域一个类，一次 import
+from agentnodes.foundation.config import EnvConfig, PathsConfig
+env = EnvConfig()
+env.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
+PathsConfig().data_dir()
+```
+
+## 2. 迁移批次（按 fan-in 从低到高）
+
+| 批次 | 域 | fan-in | 动作 |
+|---|---|---|---|
+| **1** | `config_hub` | 2 | `load_platform_config()` → `PlatformConfig.load()` 类方法；`config_fingerprint()` → `PlatformConfig.fingerprint()` 实例方法 |
+| **2** | `compact_config` | 10 | 4 个 `effective_*` → `CompactConfig` 的类方法/实例方法；`set/get_keep_all_override` → 实例状态 |
+| **3** | `llm/config` | 22 | 15 个模块级函数 → `LLMConfig` 的类方法/实例方法 |
+| **4** | `paths` | 15 | 纯函数 → `PathsConfig` 实例方法（profile 绑定到实例） |
+| **5** | `settings` | 48 | `get_*` → `EnvConfig` 实例方法；`_warned_legacy` / `_warned_unknown` 全局集 → 实例状态；`reset_warnings()` → 实例方法 |
+
+**批次 1 先做**：fan-in 最低（2 个文件），改动面最小，用来验证范式与门禁适配。
+
+
+
+1. **R-002 env 门禁**：`check_env_access.py` 现在扫「是否绕过 settings 直读 env」。
+   `EnvConfig` 化之后读取入口变成 `EnvConfig.get_bool(...)`，**门禁规则要同步适配**（按 R-019 注入违规验证）。
+2. **告警去重状态**：`settings._warned_legacy` / `_warned_unknown` 是模块级全局集，
+   class 化后变实例状态 ⇒ `reset_warnings()` 语义随之变（实例方法）。
+   注意 `kernel/agent/prompt/governance.py` **另有一份同名** `reset_warnings()`，两边语义要对齐。
+### 3.1 facade 形态：实测否决「直接继承」，改用**组合**
+
+原提案：「先往乙方向改，然后再来一个 class **直接继承**所有乙方案中的 class」。
+**实测（2026-12-08，`tmp/probe_inherit.py` / `tmp/probe_inherit2.py`）**：
+
+| 实测项 | 直接继承 | 组合 |
+|---|---|---|
+| 字段是否丢失 | **会**：dataclass 只认 MRO 首个基类的 `__dataclass_fields__`，其余基类字段**静默丢弃**（实测 `Hub(EnvStub, PathsStub)` → fields 只剩 `['profile', 'env_table']`） | 不会 |
+| `__post_init__` | **只跑 MRO 首个**（实测 `P1` 跑、`P2` 被遮蔽）⇒ 各域校验互相遮蔽 | 各自跑，互不干扰 |
+| 同名字段 | **静默按 MRO 取第一个**（实测 `C().x = 1`，不报错） | 不可能撞（各域是独立属性） |
+| 调用形态 | `hub.get_bool(...)` 扁平，域之间会撞名 | `hub.env.get_bool(...)` 带域前缀，永不撞 |
+| 域内方法可见性 | 只有 MRO 首个基类的 | 全部 |
+
+**字段名的巧合**：三个真实配置类的字段名**恰好不撞**（LLMConfig 27 + CompactConfig 23 + PlatformConfig 2 = 52，去重后仍是 52）⇒ 直接继承这次侥幸不丢字段。**但这是运气不是设计** —— 将来任一类加一个同名字段，冲突就静默发生。
+
+**安全后果**：`GatewayConfig.__post_init__` 钉死 `workers == 1`（多 worker = mailbox 分裂）。直接继承时它位于 MRO 末尾，**当前顺序恰好仍能拦住** `Facade(workers=4)`；一旦基类顺序变化，护栏会静默失效 ⇒ 护栏不能靠 MRO 顺序碰巧对。
+
+### 3.2 最终形态：组合式 `ConfigHub`（进程级单例）
+
+```python
+@dataclass(frozen=True)
+class ConfigHub:
+    env: EnvConfig
+    paths: PathsConfig
+    llm: LLMConfig
+    compact: CompactConfig
+    platform: PlatformConfig
+
+    @classmethod
+    def current(cls) -> "ConfigHub":
+        """进程级单例（对齐 ModelCatalog / get_parser() 既有范式）。"""
+        ...
+```
+
+**调用形态**（满足「一次性 import class 来使用」）：
+
+```python
+from agentnodes.foundation.config import ConfigHub
+
+hub = ConfigHub.current()
+hub.env.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
+hub.paths.data_dir()
+hub.llm.provider
+hub.compact.tail_turns
+```
+
+**为什么是进程级单例**：`EnvConfig` 的告警去重状态（`_warned_legacy` / `_warned_unknown`）在实例内共享，每次 new 会把它重置 ⇒ 同一个旧名会被反复告警。单例与仓内既有范式（`ModelCatalog` / `get_parser()`）一致。
+
+### 3.3 硬约束（必须逐条满足）
+3. **测试替身失效**：`monkeypatch.setattr(paths, "dotenv_path", ...)` 这类替身
+   （实测 `tests/test_reload_user_dotenv.py:34`）在 class 化后必须改成打实例方法。
+4. **写入口唯一**：旧模块级函数**彻底删除**，不留转发（P5：两个可写入口 = 不算中枢化）。
+5. **R-020**：删除动作排在该批次**末位** —— 先让新 class 全绿，再删旧函数，再复跑全量 + batch_gate。
+6. **层方向**：全部在 foundation（L4），不改层依赖方向。
+
+## 4. 每批次的验收
+
+| 批次 | 验收 |
+|---|---|
+| 通用 | 该域的**旧模块级函数零残留**（grep 断言）+ 全部消费点改到 class + 全量 pytest 0 failed + batch_gate ALL GREEN + ruff 全过 |
+| 1 | `PlatformConfig.load()` / `.fingerprint()` 可用；`load_platform_config` / `config_fingerprint` 全仓 0 命中 |
+| 2 | `CompactConfig` 的生效值解析全部走类方法；紧急开关状态在实例内 |
+| 3 | `LLMConfig` 的 15 个模块级函数全部有类内归属 |
+| 4 | 路径推导走 `PathsConfig` 实例；profile 绑定到实例 |
+| 5 | `EnvConfig` 化；`check_env_access.py` 适配新入口并通过注入验证 |
+
+## 5. 不做
+
+- 不引入第三方配置库（pydantic-settings 等）—— 手写声明表 + 类型转换足够。
+- 不把构造参数并进 settings（`AgentLoop.__init__` 的参数是运行时对象，不是可序列化进程配置）。
+- 不改外部生态约定的 env。
+- 不在这一批里做 3b 的 M1–M3（真值源迁移）—— 两件事的边界不同，M1 要改 `compact show` 与装载层告警，class 化会动同一批文件 ⇒ **M1 排在 class 化全部批次之后**。
+
+### 批次 1 · `config_hub`（✅ 已完成）
+
+| 项 | 内容 |
+|---|---|
+| 改法 | `load_platform_config()` → `PlatformConfig.load()` 类方法；`config_fingerprint(config)` → `PlatformConfig.fingerprint()` 实例方法 |
+| 删除 | 两个模块级函数**彻底删除**（全仓 0 命中） |
+| src 消费点 | `kernel/gateway/gateway.py`（2 处）、`kernel/gateway/invariants.py`（2 处） |
+| tests | `test_config_hub.py`、`test_orchestration_finishing_extended.py`、`test_r2_aging.py`、`test_e2_sensitive.py`（monkeypatch 改打类方法） |
+
+### 批次 2 · `compact_config`（✅ 已完成）
+
+| 项 | 内容 |
+|---|---|
+| 改法 | 5 个模块级函数收进 `CompactConfig`：`set_keep_all_override` / `get_keep_all_override` / `effective_keep_all` / `effective_goal_evidence_truncate_chars` / `effective_serialize_tool_max_chars` |
+| 状态搬家 | 模块级 `_ADMIN_KEEP_ALL` → **`ClassVar` `CompactConfig._admin_keep_all`**（不进 dataclass 字段集） |
+| 为什么用类方法 | 三个消费点拿到的 CompactConfig 可能**是 None**（llm.json 没有 `compact` 段）⇒ 生效值解析必须能处理「压根没有配置对象」 |
+| 删除 | 5 个旧模块级函数**彻底删除** |
+| src 消费点 | `kernel/session/service.py`（2）、`apps/chat/send_turn.py`、`kernel/agent/compact/core.py`（转发）、`interfaces/api/routers/admin.py`、`interfaces/api/routers/goal.py` |
+| tests | `test_compact_keep_all_override.py`、`test_compact_safety.py`、`test_compact_config_wiring.py`、`test_compact_llm_json_wiring.py`、`test_admin_kill_switch.py` |
+
+**批次 2 的一个真实回归（已修）**：`_admin_keep_all` 从模块全局搬进 `ClassVar` 后，
+`importlib.reload` **不再清它**（旧实现靠 reload 重置模块全局，恰好掩盖了跨文件污染）
+⇒ 同 worker 里上一个测试文件留下的 `True` 会漏进下一个文件。修法：`test_compact_safety.py`
+的 `TestEnvVarKillSwitch` 加 autouse 隔离夹具（前后各复位一次）。**教训**：状态从模块全局
+搬进实例/类状态后，原先靠 reload 隐式复位的那批测试必须补显式隔离。
+
+## 7. 实测回填（批次 1–2）
+
+| 项 | 实测 |
+|---|---|
+| 全量 pytest | **9729 passed / 185 skipped / 14 xfailed / 0 failed** |
+| 受影响测试 | 批次 1：50 passed；批次 2：67 + 35 passed |
+| ruff | `ruff check src tests` 全过 |
+| 门禁 | `check_framework_numbers` / `sync_architecture_diagram` / `check_cluster_counts` / `check_doc_links`（979 可达）/ `check_doc_code_refs`（1745 引用全解析）/ `check_dangling_imports --layers`（上行 0 / 悬空 0）/ `check_semantics_placement`（20 条）/ `check_env_access` 全绿 |
+| 层体量（同步时实测） | L1 121/23265 · L2 51/11980 · L3 240/58616 · L4 67/13121 · 合计 479/106982 |
+
+

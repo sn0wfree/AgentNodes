@@ -20,9 +20,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
+from agentnodes.foundation.compact_config import CompactConfig
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.llm import LLMConfig
-from agentnodes.kernel.agent.compact.core import CompactConfig, compact_messages
+from agentnodes.kernel.agent.compact.core import compact_messages
 from agentnodes.kernel.events.event_v2 import EventType
 from agentnodes.kernel.session.models import Attempt, AttemptId, AttemptStatus, Message, MessageId, SessionId
 from agentnodes.kernel.session.state.event_store import EventStore
@@ -1059,10 +1060,8 @@ class SessionService:
             logger.info("[EXEC] loaded %d messages from DB", len(messages))
 
             # Get keep_all_compactions setting (default False if cfg unavailable)
-            keep_all = bool(
-                cfg and cfg.compact_config
-                and cfg.compact_config.keep_all_compactions_in_history
-            )
+            # 紧急开关（env / admin）在这里生效——真值源见 foundation.compact_config。
+            keep_all = CompactConfig.effective_keep_all(cfg.compact_config)
             history = self._convert_messages_to_history(
                 messages, keep_all_compactions=keep_all
             )
@@ -1656,10 +1655,8 @@ class SessionService:
         async with await _compact_locks.get(session_id):
             messages = self.store.get_messages(session_id, limit=10000)
             # keep_all_compactions from the caller-supplied CompactConfig
-            keep_all = bool(
-                config
-                and config.keep_all_compactions_in_history
-            )
+            # 紧急开关（env / admin）在这里生效——真值源见 foundation.compact_config。
+            keep_all = CompactConfig.effective_keep_all(config)
             history = self._convert_messages_to_history(
                 messages, keep_all_compactions=keep_all
             )

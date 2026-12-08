@@ -11,16 +11,15 @@ from __future__ import annotations
 
 import pytest
 
+from agentnodes.foundation.config.config_hub import (
+    ConfigError,
+    PlatformConfig,
+)
 from agentnodes.kernel.orchestration import (
     QueueMode,
     SourceKind,
     WorkKind,
     WorkRequest,
-)
-from agentnodes.kernel.orchestration.config_hub import (
-    ConfigError,
-    PlatformConfig,
-    load_platform_config,
 )
 from agentnodes.kernel.orchestration.mailbox import Mailbox
 
@@ -118,8 +117,8 @@ def test_mailbox_config_aging_field_and_validation():
     cfg = PlatformConfig()
     assert cfg.mailbox.aging_s == 15.0
 
-    loaded = load_platform_config(env={"QNODES_MAILBOX__AGING_S": "30"})
+    loaded = PlatformConfig.load(env={"QNODES_MAILBOX__AGING_S": "30"})
     assert loaded.mailbox.aging_s == 30.0
 
     with pytest.raises(ConfigError):
-        load_platform_config(env={"QNODES_MAILBOX__AGING_S": "-1"})
+        PlatformConfig.load(env={"QNODES_MAILBOX__AGING_S": "-1"})

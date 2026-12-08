@@ -44,9 +44,11 @@ TIER1_COMPONENTS: frozenset[str] = frozenset(
     {
         "prompt",       # role prompt 内容
         "skill",        # skill 技能包
-        "graph_shape",  # 工作流图形状
         "tool_set",     # 工具白名单
-        "compaction",   # 压缩配置
+        "compaction",   # 压缩配置（**按字段分轴**：只有行为轴字段可提案）
+        # 2026-12-07 裁决：``graph_shape`` 移出可提案面——全仓无任何代码读
+        # ``tier1["graph_shape"]``（只有白名单/组件列表/docstring 提到它）
+        # ⇒ 提案它 = 白改，且与 ``supports_effect_check`` 的口径本就不一致。
     }
 )
 
@@ -79,7 +81,50 @@ def validate_change(target_component: str, change: dict[str, Any]) -> None:
         _validate_skill_change(change)
     elif target_component == "tool_set":
         _validate_tool_set_change(change)
-    # compaction / graph_shape 的字段由消费方校验；这里只要求非空 dict。
+    elif target_component == "compaction":
+        _validate_compaction_change(change)
+
+
+def _validate_compaction_change(change: Any) -> None:
+    """compaction 提案的字段必须是 CompactConfig 的**真实生效字段**。
+
+    **为什么必须显式校验**：消费方（``harness_resolver.apply_compaction_overrides``）
+    按 ``__dataclass_fields__`` 过滤覆盖项，未知键**静默丢弃**——提案会激活、
+    会进版本链，但运行期一个字节都不变（= 白改，且没有任何信号）。
+    运行期被忽略的 DEPRECATED 字段同理。
+
+    这里与 prompt / skill / tool_set 用同一把尺子（``ChangeShapeError``，D8-2）。
+    """
+    from dataclasses import fields as _fields
+
+    from agentnodes.foundation.compact_config import (
+        PROPOSABLE_COMPACTION_FIELDS,
+        RUNTIME_IGNORED_FIELDS,
+        CompactConfig,
+    )
+
+    known = {f.name for f in _fields(CompactConfig)}
+    unknown = sorted(set(change) - known)
+    if unknown:
+        raise ChangeShapeError(
+            f"compaction change has unknown fields: {unknown}; "
+            f"known fields: {sorted(known)}"
+        )
+    ignored = sorted(set(change) & set(RUNTIME_IGNORED_FIELDS))
+    if ignored:
+        raise ChangeShapeError(
+            f"compaction change targets runtime-ignored (DEPRECATED) fields: "
+            f"{ignored} — 它们会被运行期忽略，等于白改"
+        )
+    # **按字段分轴**（2026-12-07 裁决）：只有行为 / 内容倾向轴可提案；
+    # 资源 / 预算 / 测量口径 / 安全护栏轴归 Agent 运行侧。
+    off_axis = sorted(set(change) - set(PROPOSABLE_COMPACTION_FIELDS))
+    if off_axis:
+        raise ChangeShapeError(
+            f"compaction change targets non-proposable fields: {off_axis} — "
+            f"只有行为轴字段可提案（{sorted(PROPOSABLE_COMPACTION_FIELDS)}）；"
+            f"资源/预算/测量/护栏轴归 Agent 运行侧"
+        )
 
 
 def _validate_prompt_change(change: Any) -> None:

@@ -6,6 +6,13 @@
     paths.py          原 ``foundation/paths.py`` —— 数据路径唯一来源
                       （PROFILES / data_dir / session_db_filename，R-005）
     config_loader.py  原 ``foundation/config_loader.py`` —— 通用四层配置加载器
+    config_hub.py    原 ``kernel/orchestration/config_hub.py`` —— 宿主/平台侧参数域
+                      （PlatformConfig / GatewayConfig / MailboxConfig；
+                      装载与指纹已收进类内：``PlatformConfig.load()`` /
+                      ``PlatformConfig.fingerprint()``）
+                      2026-12-07 裁决 5 由 kernel 下沉至此（kernel→foundation 合法向下依赖）；
+                      2026-12-08 值对象 class 化，旧的模块级 ``load_platform_config`` /
+                      ``config_fingerprint`` 已彻底删除（写入口唯一）
 
 簇内依赖：``paths`` 惰性依赖 ``settings``（避免导入期成环）；其余互不依赖。
 

@@ -45,6 +45,10 @@ logger = logging.getLogger(__name__)
 #: 任务签名口径的 env 覆盖。**为什么放在 kernel 而不是组装根**：
 #: ``TicketStore`` 是签名的唯一计算点，口径必须与它同源；把这些名字写在
 #: L1 会创造"两处都知道签名怎么算"的第二事实源。
+#:
+#: **归属（2026-12-07 裁决）**：这两个 env 决定**基因域自己怎么工作**
+#: （证据归到哪个 role / 哪个工具集），既非宿主/平台侧参数，也非 Agent
+#: 运行侧参数 ⇒ **gene 域自持**。声明表里 domain 标为 ``gene``。
 _SIG_ROLE_ENV = "AGENTNODES_RSI_ROLE"
 _SIG_TOOLSET_ENV = "AGENTNODES_RSI_TOOLSET"
 

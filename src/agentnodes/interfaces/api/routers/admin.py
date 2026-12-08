@@ -25,6 +25,7 @@ from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Query
 
+from agentnodes.foundation.compact_config import CompactConfig
 from agentnodes.foundation.config import settings as _settings
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,25 @@ def _record_audit(action: str, details: dict[str, Any]) -> None:
     logger.info("[ADMIN] %s %s", action, details)
 
 
+# ── 真值源读取（与生产消费点同源）─────────────────────────────────
+
+
+def _effective_keep_all() -> bool:
+    """生产**实际生效值** —— 与三个消费点同一算法、同一配置来源。
+
+    = llm.json 的 ``keep_all_compactions_in_history``（基线判定）
+      ∨ 紧急开关层（env ∨ admin 运行期层）。
+
+    为什么 admin 路由要报这个值而不是「开关层值」：若 llm.json 把基线打开，
+    生产仍保留全部压缩历史，只报开关层就会让接口说「关」而生产在「开」——
+    那正是本卡要消灭的假保证。配置读不到 ⇒ 退回开关层判定（= 无基线）。
+    """
+    from agentnodes.interfaces.api.routers.chat import _build_llm_config
+
+    cfg = _build_llm_config()
+    return CompactConfig.effective_keep_all(getattr(cfg, "compact_config", None))
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────
 
 
@@ -97,17 +117,23 @@ async def toggle_keep_all_compactions(
             detail="Confirmation required: pass ?confirm=yes",
         )
 
-    from agentnodes.kernel.agent.compact.core import set_keep_all_override
+    from agentnodes.foundation.compact_config import CompactConfig
 
-    set_keep_all_override(enabled)
+    previous = CompactConfig.get_keep_all_override()
+    CompactConfig.set_keep_all_override(enabled)
     _record_audit(
         "compaction.keep_all.toggle",
-        {"enabled": enabled, "previous": not enabled},
+        {
+            "enabled": enabled,
+            "previous": previous,
+            "effective": CompactConfig.get_keep_all_override(),
+        },
     )
 
     return {
         "status": "ok",
         "keep_all_compactions": enabled,
+        "effective_keep_all": CompactConfig.get_keep_all_override(),
         "note": "Runtime toggle. Persist by setting in ~/.quantnodes/llm.json or AGENTNODES_COMPACT_KEEP_ALL env var.",
     }
 

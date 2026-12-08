@@ -80,13 +80,24 @@ def snapshot(
     cfg = resolve_harness(task_signature, workspace=workspace)
     skills = None if cfg.skill_set is None else sorted(cfg.skill_set)
     tools = None if cfg.tool_set is None else sorted(cfg.tool_set)
+    # compaction 摘要只哈希**实际会生效**的字段（2026-12-07 裁决：按字段分轴）——
+    # 消费侧 apply_compaction_overrides 只应用行为轴字段，若这里哈希原始字典，
+    # 资源轴差异（磁盘上的旧版本链）会让效果检查误判「有变化」而放行一个
+    # 运行期零效果的提案。口径必须与消费侧一致。
+    from agentnodes.foundation.compact_config import PROPOSABLE_COMPACTION_FIELDS
+
+    effective_overrides = {
+        k: v
+        for k, v in dict(cfg.compaction_config or {}).items()
+        if k in PROPOSABLE_COMPACTION_FIELDS
+    }
     return ExpressionSnapshot(
         role=role,
         task_signature=task_signature,
         system_prompt_sha256=_sha_text(assembly.system_prompt or ""),
         skill_set_sha256=_sha_json(skills),
         tool_set_sha256=_sha_json(tools),
-        compact_config_sha256=_sha_json(dict(cfg.compaction_config or {})),
+        compact_config_sha256=_sha_json(effective_overrides),
     )
 
 

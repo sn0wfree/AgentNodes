@@ -98,16 +98,26 @@ def default_policy(ctx: Any) -> GenomeProposal | None:
 
     # ③ 有回滚历史 → 缩小压缩窗口（减少上下文干扰）
     #
-    # 字段名必须是 CompactConfig 的真实字段（``collapse_keep_recent``）——
-    # ``apply_compaction_overrides`` 只应用 ``__dataclass_fields__`` 里存在的
-    # 键，写错的键会被静默丢弃，提案看似通过、实际零效果。
+    # 字段必须是 **行为轴**字段（2026-12-07 裁决：compaction 按字段分轴）——
+    # 预算轴字段（threshold_tokens / buffer / summary_output_tokens…）
+    # 归 Agent 运行侧，提案面不收（与 Tier 0 的 budget 同族）。
+    #
+    # 用 ``preserve_recent_tokens``（保留多少上下文 token）表达「缩小窗口」：
+    # **越小 = 保留越少 = 窗口越窄**，与意图同向。
+    # （``tail_turns`` 是「至少保留 N 轮原文」的**下限保证**，调大反而是
+    # 窗口更宽，方向相反 —— 不能用它。）
+    # 取值区间对齐 kernel/agent/compact/core.py 的 _MIN/_MAX_PRESERVE_RECENT。
+    #
+    # **注意**：原先这里用 ``collapse_keep_recent``，该字段运行期被忽略
+    # ⇒ 提案看似生效、实际零效果；3a 收紧白名单后它会被显式拒绝
+    # （此前无测试覆盖这条分支，回归未被发现）。
     rollbacks = sum(
         1 for v in ctx.validation if str(v.get("reason") or "").startswith("genome.rollback")
     )
     if rollbacks:
         return GenomeProposal.new(
             "compaction",
-            {"collapse_keep_recent": max(4, 20 - 4 * rollbacks)},
+            {"preserve_recent_tokens": max(2_000, 8_000 - 2_000 * rollbacks)},
             evidence_refs=evidence + [f"rollbacks:{rollbacks}"],
         )
 

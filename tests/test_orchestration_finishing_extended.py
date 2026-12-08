@@ -6,13 +6,12 @@ import time
 
 import pytest
 
+from agentnodes.foundation.config.config_hub import (
+    ConfigError,
+    PlatformConfig,
+)
 from agentnodes.kernel.orchestration import BudgetGate, BudgetSpec
 from agentnodes.kernel.orchestration.budget_gate import BudgetUsage
-from agentnodes.kernel.orchestration.config_hub import (
-    ConfigError,
-    config_fingerprint,
-    load_platform_config,
-)
 
 # ── ConfigHub：层优先级 ──────────────────────────────────
 
@@ -20,7 +19,7 @@ from agentnodes.kernel.orchestration.config_hub import (
 def test_env_overrides_file_for_same_key(tmp_path):
     cfg = tmp_path / "c.yaml"
     cfg.write_text("mailbox:\n  cap: 5\n", encoding="utf-8")
-    resolved = load_platform_config(
+    resolved = PlatformConfig.load(
         file_path=str(cfg), env={"QNODES_MAILBOX__CAP": "9"}
     )
     assert resolved.mailbox.cap == 9  # env 层最高
@@ -29,46 +28,46 @@ def test_env_overrides_file_for_same_key(tmp_path):
 def test_json_config_supported(tmp_path):
     cfg = tmp_path / "c.json"
     cfg.write_text(json.dumps({"mailbox": {"cap": 3}}), encoding="utf-8")
-    assert load_platform_config(file_path=str(cfg), env={}).mailbox.cap == 3
+    assert PlatformConfig.load(file_path=str(cfg), env={}).mailbox.cap == 3
 
 
 def test_unsupported_extension_fail_fast(tmp_path):
     cfg = tmp_path / "c.toml"
     cfg.write_text("[mailbox]\ncap=3\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="格式"):
-        load_platform_config(file_path=str(cfg), env={})
+        PlatformConfig.load(file_path=str(cfg), env={})
 
 
 def test_section_not_mapping_fail_fast(tmp_path):
     cfg = tmp_path / "c.json"
     cfg.write_text(json.dumps({"mailbox": [1, 2]}), encoding="utf-8")
     with pytest.raises(ConfigError, match="映射"):
-        load_platform_config(file_path=str(cfg), env={})
+        PlatformConfig.load(file_path=str(cfg), env={})
 
 
 def test_top_level_not_mapping_fail_fast(tmp_path):
     cfg = tmp_path / "c.json"
     cfg.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
     with pytest.raises(ConfigError, match="映射"):
-        load_platform_config(file_path=str(cfg), env={})
+        PlatformConfig.load(file_path=str(cfg), env={})
 
 
 def test_env_bool_variants_accepted():
     for raw, expected in [("true", True), ("TRUE", True), ("1", True),
                           ("yes", True), ("on", True), ("false", False),
                           ("0", False), ("no", False), ("off", False)]:
-        resolved = load_platform_config(env={"QNODES_GATEWAY__NO_HTTP": raw})
+        resolved = PlatformConfig.load(env={"QNODES_GATEWAY__NO_HTTP": raw})
         assert resolved.gateway.no_http is expected, raw
 
 
 def test_env_float_from_string():
-    resolved = load_platform_config(env={"QNODES_GATEWAY__GRACE_SECONDS": "12.5"})
+    resolved = PlatformConfig.load(env={"QNODES_GATEWAY__GRACE_SECONDS": "12.5"})
     assert resolved.gateway.grace_seconds == 12.5
 
 
 def test_cap_zero_fail_fast():
     with pytest.raises(ConfigError, match="cap"):
-        load_platform_config(env={"QNODES_MAILBOX__CAP": "0"})
+        PlatformConfig.load(env={"QNODES_MAILBOX__CAP": "0"})
 
 
 def test_fingerprint_independent_of_key_order(tmp_path):
@@ -76,8 +75,8 @@ def test_fingerprint_independent_of_key_order(tmp_path):
     b = tmp_path / "b.yaml"
     a.write_text(json.dumps({"mailbox": {"cap": 5}, "gateway": {"grace_seconds": 60}}), encoding="utf-8")
     b.write_text("gateway:\n  grace_seconds: 60\nmailbox:\n  cap: 5\n", encoding="utf-8")
-    assert config_fingerprint(load_platform_config(file_path=str(a), env={})) == (
-        config_fingerprint(load_platform_config(file_path=str(b), env={}))
+    assert PlatformConfig.load(file_path=str(a), env={}).fingerprint() == (
+        PlatformConfig.load(file_path=str(b), env={}).fingerprint()
     )
 
 

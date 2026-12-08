@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentNodes · foundation 参数三层体系</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f7f5f0; --card:#ffffff; --fg:#14171e; --body:#3a4256; --muted:#7c7a72;
+  --line:#e9e3d6; --line-soft:#f0ebe0;
+  --primary:#2f6f5e; --primary-05:rgba(47,111,94,.05); --primary-10:rgba(47,111,94,.10);
+  --primary-18:rgba(47,111,94,.18); --primary-32:rgba(47,111,94,.32);
+  --risk:#b06367; --risk-08:rgba(176,99,103,.08); --risk-22:rgba(176,99,103,.22);
+  --amber:#c97b3f; --amber-08:rgba(201,123,63,.08);
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--bg);color:var(--body);
+  font-family:'Outfit','PingFang SC','Microsoft YaHei',sans-serif;
+  font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased;
+}
+.page{max-width:1080px;margin:0 auto;padding:44px 24px 90px}
+h1,h2,h3{font-family:'DM Serif Display',serif;font-weight:400;color:var(--fg);letter-spacing:-.005em}
+h1{font-size:33px;line-height:1.2;margin:0 0 10px}
+h2{font-size:25px;margin:52px 0 6px}
+h3{font-size:19px;margin:26px 0 6px}
+p{margin:0 0 10px}
+.lead{font-size:16px;color:var(--body);max-width:74ch}
+.sub{color:var(--muted);font-size:13px;margin:0 0 22px}
+code,.mono{font-family:var(--mono);font-size:.86em;color:var(--primary);background:var(--primary-05);padding:1px 5px;border-radius:4px}
+.hero-rule{height:2px;background:linear-gradient(90deg,var(--primary),var(--primary-10) 62%,transparent);margin:20px 0 26px}
+section{margin-bottom:8px}
+.eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--primary);margin:0 0 8px}
+
+/* verdict */
+.verdict{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;box-shadow:0_2px_8px rgba(0,0,0,.04)}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:var(--fg);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 0}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px;display:inline-flex;align-items:center;gap:8px}
+.chip b{font-family:var(--mono);font-size:14px;color:var(--primary)}
+.chip svg{width:15px;height:15px;color:var(--primary)}
+
+/* figure */
+.figure{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0_2px_8px rgba(0,0,0,.04);margin:18px 0 8px}
+.figure svg{display:block;width:100%;height:auto}
+.figcap{font-size:12.5px;color:var(--muted);margin:8px 2px 0}
+.band{fill:var(--primary-05);stroke:var(--primary);stroke-width:1.25}
+.band2{fill:#fff;stroke:var(--line)}
+.band-m{fill:var(--primary-10);stroke:var(--primary);stroke-width:1.25}
+.band-a{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.band-g{fill:var(--primary-05);stroke:var(--primary);stroke-width:1.5}
+.ft{font-family:'Outfit','PingFang SC',sans-serif;font-size:15px;fill:var(--fg);font-weight:600}
+.ft2{font-family:'Outfit','PingFang SC',sans-serif;font-size:12.5px;fill:var(--body)}
+.ft3{font-family:'JetBrains Mono',monospace;font-size:11.5px;fill:var(--muted)}
+.badge{fill:var(--primary);stroke:none}
+.badge-t{font-family:'JetBrains Mono',monospace;font-size:11px;fill:#fff}
+.arrow{stroke:var(--primary);stroke-width:1.6;fill:none}
+.arrow-dash{stroke:var(--primary);stroke-width:1.4;fill:none;stroke-dasharray:5 4}
+.arrow-risk{stroke:var(--risk);stroke-width:1.4;fill:none;stroke-dasharray:4 4}
+
+/* layout */
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:0_2px_8px rgba(0,0,0,.04);transition:transform .2s,box-shadow .2s}
+.card:hover{transform:translateY(-2px);box-shadow:0_4px_16px -2px rgba(0,0,0,.07)}
+.card h4{font-size:14.5px;margin:0 0 8px;color:var(--fg);font-weight:600;display:flex;align-items:center;gap:8px}
+.card h4 svg{width:16px;height:16px;color:var(--primary);flex:none}
+.card p{font-size:13.5px;margin:0 0 8px}
+.card p:last-child{margin-bottom:0}
+
+/* kv */
+.kv{display:grid;grid-template-columns:118px 1fr;row-gap:9px;column-gap:14px;margin:0;font-size:13.5px}
+.kv dt{color:var(--muted);border-bottom:1px dashed var(--line);padding-bottom:7px}
+.kv dd{margin:0;border-bottom:1px dashed var(--line);padding-bottom:7px;color:var(--fg)}
+
+/* bench */
+.bench{display:grid;grid-template-columns:132px 1fr 58px;gap:12px;align-items:center;padding:5px 0;font-size:13px}
+.bench-label{color:var(--body)}
+.bench-track{height:15px;background:var(--line-soft);border-radius:6px;overflow:hidden}
+.bench-fill{height:100%;background:var(--primary);border-radius:6px}
+.bench-fill.alt{background:var(--primary-32)}
+.bench-val{font-family:var(--mono);font-size:12px;color:var(--fg);text-align:right}
+
+/* matrix */
+.matrix{display:grid;grid-template-columns:118px 1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px}
+.matrix > div{background:var(--card);padding:12px 14px}
+.matrix .mh{background:var(--primary-05);font-weight:600;color:var(--fg);font-size:13px}
+.matrix .ml{background:var(--primary-05);color:var(--fg);font-weight:600;font-size:13px;display:flex;align-items:center}
+.matrix .hit{background:var(--primary-10)}
+.matrix .miss{background:#fff;color:var(--muted)}
+.matrix .note{font-size:12px;color:var(--muted);display:block;margin-top:3px}
+
+/* junction */
+.junction{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--risk);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.junction h4{margin:0 0 6px;font-size:14px;color:var(--fg);font-weight:600;display:flex;align-items:center;gap:8px}
+.junction h4 svg{width:15px;height:15px;color:var(--risk);flex:none}
+.junction p{font-size:13.5px;margin:0 0 6px}
+.junction p:last-child{margin-bottom:0}
+.junction .fix{color:var(--primary);font-size:13px}
+
+/* table */
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tbl th{text-align:left;font-weight:600;color:var(--fg);background:var(--primary-05);padding:8px 10px;font-size:12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:6px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.tbl tr:last-child td{border-bottom:none}
+.tbl td.n{font-family:var(--mono);font-size:11.5px;white-space:nowrap}
+.tbl td.dim{color:var(--muted)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;background:var(--primary-10);color:var(--primary);font-family:var(--mono);white-space:nowrap}
+.tag.g{background:var(--primary);color:#fff}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:12px}
+summary{cursor:pointer;font-size:14px;color:var(--fg);font-weight:600;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"▸ ";color:var(--primary);font-family:var(--mono)}
+details[open] summary::before{content:"▾ "}
+details p{font-size:13.5px;margin:12px 0 0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+footer b{color:var(--body);font-weight:600}
+@media (max-width:820px){
+  .grid2,.grid3{grid-template-columns:1fr}
+  .matrix{grid-template-columns:92px 1fr 1fr;font-size:12px}
+  .matrix > div{padding:9px 10px}
+  h1{font-size:27px} h2{font-size:21px}
+  .page{padding:30px 16px 64px}
+  .bench{grid-template-columns:104px 1fr 46px;gap:9px;font-size:12px}
+  .kv{grid-template-columns:96px 1fr}
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <p class="eyebrow">AgentNodes · Foundation 参数体系 · 裁决定稿</p>
+    <h1>三层参数体系：宿主 / 平台侧 · Agent 运行侧 · gene 层</h1>
+    <p class="lead">把 foundation 层散落的 <b>130 项配置</b>按<b>作用域</b>分成三层：宿主 / 平台侧、Agent 运行侧、<b>gene 层（基因域）</b>。第三层不是参数层，而是 <b>RSI 唯一可提案、可版本化、可回滚</b>的主战场。五条接缝已于 2026-12-07 定下方向，其中第 3 条（CompactConfig 真值源归属）已于 <b>2026-12-08 拍板：分轴</b>——行为轴 4 项归 gene 侧，资源 / 预算 / 测量 / 护栏轴 19 项归宿主侧。本文给出既定口径、物理位置、导入契约与施工边界。</p>
+    <div class="hero-rule"></div>
+    <div class="chips">
+      <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17-4.16a2 2 0 0 0-1.66 0L2 17.65"/><path d="m22 12.65-9.17-4.16a2 2 0 0 0-1.66 0L2 12.65"/></svg><b>71</b> 环境变量声明</span>
+      <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="8" y="8"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg><b>27</b> LLMConfig 字段</span>
+      <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l1.913 5.813a2 2 0 0 1 1.275 1.275L12 21l5.813-1.912a2 2 0 0 1 1.275-1.275L21 12l-1.913-5.813a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg><b>5</b> Tier 1 可提案组件</span>
+      <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg><b>1</b> 装配口</span>
+      <span class="chip"><b>5</b> 条裁决已定</span>
+      <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><b>分轴</b> 真值源已拍板</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>一、三层全景</h2>
+    <p class="sub">三层都在仓里真实存在；下面这张图是<b>按物理依赖方向</b>画的——实线向下是 import 依赖，虚线向上是装配期消费。</p>
+
+    <div class="figure">
+      <svg viewBox="0 0 1060 610" role="img" aria-label="三层参数体系与依赖方向">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#2f6f5e"/>
+          </marker>
+          <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#b06367"/>
+          </marker>
+        </defs>
+
+        <!-- axis labels -->
+        <text x="16" y="52" class="ft3">作用域 ↓</text>
+        <text x="16" y="72" class="ft3">时机 →</text>
+
+        <!-- ROW 1: gene 层 / 外部供给 -->
+        <rect x="92" y="26" width="836" height="168" rx="12" class="band-g"/>
+        <rect x="106" y="40" width="112" height="22" rx="5" class="badge"/>
+        <text x="162" y="56" text-anchor="middle" class="badge-t">L3 + L4</text>
+        <text x="232" y="57" class="ft">gene 层（基因域）</text>
+        <text x="916" y="57" text-anchor="end" class="ft3">可变 · 版本链</text>
+
+        <text x="118" y="86" class="ft2">外部模型能力事实（外部供给 · 只读不可提案 · 不属任何域）</text>
+        <text x="132" y="105" class="ft3">model_context_tokens · model_max_output_tokens · model_supports_vision · model_supports_reasoning</text>
+        <text x="132" y="122" class="ft3">声明在 foundation/llm/config.py（LLMConfig）· 消费在 kernel · 来源 models.dev / TOML / 磁盘缓存 · 缺失可运行</text>
+
+        <text x="118" y="149" class="ft2">gene 层内容（RSI 唯一提案面）</text>
+        <text x="132" y="168" class="ft3">prompt · skill · tool_set · compaction · graph_shape　｜　30 locus + 2 结构块</text>
+        <text x="132" y="185" class="ft3">正文资产 23 份 .prompts md + 26 份 .skills md（与代码分层正交）· 装配口 harness_resolver.resolve_harness</text>
+
+        <!-- ROW 2: Agent 运行侧 -->
+        <rect x="92" y="228" width="836" height="150" rx="12" class="band-m"/>
+        <rect x="106" y="242" width="112" height="22" rx="5" class="badge"/>
+        <text x="162" y="258" text-anchor="middle" class="badge-t">kernel · L3</text>
+        <text x="232" y="259" class="ft">Agent 运行侧</text>
+        <text x="916" y="259" text-anchor="end" class="ft3">装配级 / 请求级</text>
+
+        <text x="118" y="288" class="ft2">58 项</text>
+        <text x="132" y="307" class="ft3">32 环境变量 + 3 LLMConfig 字段 + 23 CompactConfig 字段</text>
+        <text x="132" y="326" class="ft3">消费：kernel/agent/compact/core.py · kernel/session/state/cache.py · kernel/agent/loop/core.py</text>
+        <text x="132" y="345" class="ft3">apps/chat/policy.py · kernel/agent/prompt/governance.py · kernel/permission/rules_io.py</text>
+        <text x="118" y="366" class="ft3">装配期被 3b 覆盖：dataclasses.replace（双写入口，见接缝 ①）</text>
+
+        <!-- ROW 3: 宿主/平台侧 -->
+        <rect x="92" y="430" width="836" height="150" rx="12" class="band-a"/>
+        <rect x="106" y="444" width="112" height="22" rx="5" fill="#5c6b7a"/>
+        <text x="162" y="460" text-anchor="middle" class="badge-t">foundation · L4</text>
+        <text x="232" y="461" class="ft">宿主 / 平台侧</text>
+        <text x="916" y="461" text-anchor="end" class="ft3">进程级固定</text>
+
+        <text x="118" y="490" class="ft2">68 项</text>
+        <text x="132" y="509" class="ft3">39 环境变量 + 20 LLMConfig 调用级字段 + 9 PlatformConfig 字段</text>
+        <text x="132" y="528" class="ft3">声明表 settings.ENV_TABLE（唯一）· 路径 settings/paths.py · 平台组件 foundation/config/config_hub.py</text>
+        <text x="132" y="547" class="ft3">消费：interfaces/api · interfaces/cli · foundation/observability · foundation/llm</text>
+        <text x="118" y="566" class="ft3">承载密钥 5 项（脱敏）· 快照 snapshot() · 指纹 config_fingerprint()</text>
+
+        <!-- arrows: row2 -> row1 (dashed up = 装配期消费) -->
+        <path d="M330 228 L330 200" class="arrow-dash" marker-end="url(#ah)"/>
+        <text x="340" y="218" class="ft3">装配期解析（函数内 lazy）</text>
+
+        <!-- arrows: row2 -> row3 (solid down = import) -->
+        <path d="M330 378 L330 424" class="arrow" marker-end="url(#ah)"/>
+        <text x="340" y="406" class="ft3">import 依赖 kernel → foundation</text>
+
+        <!-- external fact -> row1 -->
+        <path d="M946 100 L1000 100 L1000 60 L934 60" class="arrow-risk" marker-end="url(#ah2)"/>
+        <text x="1006" y="150" class="ft3" transform="rotate(90 1006 150)">外部目录</text>
+
+        <!-- legend -->
+        <rect x="92" y="596" width="836" height="0" fill="none"/>
+        <line x1="96" y1="598" x2="126" y2="598" class="arrow"/>
+        <text x="134" y="602" class="ft3">import 依赖（向下，L3→L4）</text>
+        <line x1="316" y1="598" x2="346" y2="598" class="arrow-dash"/>
+        <text x="354" y="602" class="ft3">装配期消费（向上，同层 L3 内）</text>
+        <line x1="606" y1="598" x2="636" y2="598" class="arrow-risk"/>
+        <text x="644" y="602" class="ft3">外部事实供给（只读）</text>
+      </svg>
+      <p class="figcap">图 1 · 三层参数体系。注意第 1 层与第 2 层<b>同在 kernel（L3）</b>，不是跨层；第 1 层消费第 2 层的方式是<b>装配期解析</b>（函数内 lazy import），不是模块级 import。外部模型能力事实 4 项<b>不属任何域</b>，单列为外部供给。</p>
+    </div>
+
+    <div class="verdict">
+      <p><b>一句话：</b>参数配置层只有<b>两个</b>（宿主/平台侧 + Agent 运行侧）；第三个 <b>gene 层（基因域）</b>不是参数层，而是<b>内容层</b>——它决定 agent 与系统提示词，是 RSI 唯一可提案、可版本化、可回滚的那一层。</p>
+      <p><b>裁决 1（已定）：</b>第三层正式名 <b>gene 层</b>，「模型事实层」这个名字<b>作废</b>——它同时覆盖"外部只读事实"与"gene 可提案内容"，一个词背两个意思，会让 RSI 试图去"修改"一个外部目录的事实，那是提案语义错误。外部的 4 个模型能力字段因此<b>移出层表</b>，改称「外部模型能力事实（外部供给）」，权威在外部目录、不可提案、缺失可运行。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、两条正交轴</h2>
+    <p class="sub">分层只在<b>作用域</b>这一根轴上成立。仓里已定的另一根轴是<b>装载时机</b>（进程级 / 装配级 / 装配级热更新）。两根轴交叉，才能判断一个参数归哪层、能不能被提案。</p>
+
+    <div class="matrix">
+      <div class="mh">作用域 ＼ 时机</div>
+      <div class="mh">进程级 / 装配级固定</div>
+      <div class="mh">装配级热更新（版本链）</div>
+
+      <div class="ml">宿主 / 平台侧</div>
+      <div class="hit"><b>68 项</b><span class="note">路径、凭据、平台组件、日志。装载即校验、进程内不变</span></div>
+      <div class="miss">—<span class="note">无。平台配置不参与运行期可变</span></div>
+
+      <div class="ml">Agent 运行侧</div>
+      <div class="hit"><b>58 项</b><span class="note">缓存、压缩、权限、隔离、引擎、迭代上限、治理注入</span></div>
+      <div class="miss">仅覆盖值<span class="note">基线在运行侧，覆盖值来自 gene 层 → 交界面</span></div>
+
+      <div class="ml">gene 层（基因域）</div>
+      <div class="miss">—<span class="note">gene 层没有进程级固定的参数（全部装配级热更新）</span></div>
+      <div class="hit"><b>gene 层内容</b><span class="note">5 Tier 1 组件 + 30 locus + 正文资产。RSI 唯一提案面</span></div>
+    </div>
+
+    <p class="sub" style="margin-top:12px">这一格正是本次讨论要定的核心：<b>右下格子（gene 层内容）就是 gene 层的落点</b>，也是 RSI 唯一被授权的提案面。左下格子原本塞着"外部只读事实"，裁决后它<b>移出层表</b>——外部模型能力事实 4 项单列为外部供给，不参与三层划分。三词消歧：<b>gene 层</b>＝第三层整体 · <b>locus</b>＝层内可寻址单元（30 + 2）· <b>genome</b>＝某版本上的 gene 集合（版本快照）。</p>
+  </section>
+
+  <section>
+    <h2>三、宿主 / 平台侧（68 项 · foundation L4）</h2>
+    <p class="sub">最底层、最稳定、启动期一次性装载并校验。进程内不变，可快照、可指纹、可审计。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17-4.16a2 2 0 0 0-1.66 0L2 17.65"/><path d="m22 12.65-9.17-4.16a2 2 0 0 0-1.66 0L2 12.65"/></svg>组成</h4>
+        <div class="bench"><span class="bench-label">环境变量</span><div class="bench-track"><div class="bench-fill" style="width:58%"></div></div><span class="bench-val">39</span></div>
+        <div class="bench"><span class="bench-label">LLMConfig 调用级</span><div class="bench-track"><div class="bench-fill alt" style="width:29%"></div></div><span class="bench-val">20</span></div>
+        <div class="bench"><span class="bench-label">PlatformConfig</span><div class="bench-track"><div class="bench-fill alt" style="width:13%"></div></div><span class="bench-val">9</span></div>
+      </div>
+      <div class="card">
+        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M4 9h16"/><path d="M9 9v11"/></svg>物理位置</h4>
+        <dl class="kv">
+          <dt>声明表</dt><dd><code>foundation/config/settings.py</code> · ENV_TABLE</dd>
+          <dt>路径</dt><dd><code>foundation/config/paths.py</code> · PROFILES</dd>
+          <dt>LLM 传输</dt><dd><code>foundation/llm/config.py</code></dd>
+          <dt>平台组件</dt><dd><code>foundation/config/config_hub.py</code>（裁决 5 已下沉 · kernel 侧兼容壳与门面 re-export 均已删除）</dd>
+        </dl>
+      </div>
+    </div>
+
+    <h3>消费结构（按实际消费层，非 domain 标签）</h3>
+    <div class="bench"><span class="bench-label">kernel L3</span><div class="bench-track"><div class="bench-fill" style="width:49%"></div></div><span class="bench-val">35</span></div>
+    <div class="bench"><span class="bench-label">interfaces L1</span><div class="bench-track"><div class="bench-fill alt" style="width:18%"></div></div><span class="bench-val">13</span></div>
+    <div class="bench"><span class="bench-label">foundation L4</span><div class="bench-track"><div class="bench-fill alt" style="width:13%"></div></div><span class="bench-val">9</span></div>
+    <div class="bench"><span class="bench-label">跨层共用</span><div class="bench-track"><div class="bench-fill alt" style="width:13%"></div></div><span class="bench-val">9</span></div>
+    <div class="bench"><span class="bench-label">apps / evals 专用</span><div class="bench-track"><div class="bench-fill alt" style="width:3%"></div></div><span class="bench-val">2</span></div>
+    <div class="bench"><span class="bench-label">src 内无消费点</span><div class="bench-track"><div class="bench-fill" style="width:4%;background:var(--risk)"></div></div><span class="bench-val">3</span></div>
+
+    <p class="sub" style="margin-top:10px">上方「组成」按<b>参数治理对象</b>分（宿主 39 / Agent 32 个环境变量），下方「消费结构」按<b>实际消费层</b>分——两把尺子，结论不同：例如 <code>AGENTNODES_WORKSPACE</code> 属宿主参数却跨 L1/L3/L4 三层共用。<br><b>LLMConfig 同理</b>：AST 实测 27 字段中 <b>11 个被两侧同时消费</b>（<code>model</code>、<code>api_key</code>、<code>provider</code>、<code>max_tokens</code>、<code>stop</code>、<code>timeout_s</code>、<code>max_retries</code>、<code>stream</code>、<code>model_context_tokens</code>、<code>model_max_output_tokens</code>、<code>compact_config</code>），仅 <code>max_iterations</code> 一项为纯 agent 侧。所以 20/3 这个划分是<b>治理判断</b>，不是消费事实——真正决定归属的是「谁有权改它」。<br>那 3 项无 src 消费点的环境变量成因各不相同：<code>AGENTNODES_EVENT_LOG_READ</code> 是 2026-11-18 C4 裁决<b>主动退役</b>（只留诊断层）；<code>AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY</code> 是被门禁抓到的<b>死声明</b>；<code>AGENTNODES_BLOB_TTL_DAYS</code> 则是<b>真在用</b>——消费方在 <code>scripts/</code> 内、直读 <code>os.environ</code> 绕过 settings（scripts 不在门禁扫描范围）。</p>
+  </section>
+
+  <section>
+    <h2>四、Agent 运行侧（58 项 · kernel L3）</h2>
+    <p class="sub">决定「这一次 agent 怎么跑」：缓存策略、压缩阈值、权限模式、隔离开关、引擎选择、迭代上限、治理注入。粒度是<b>装配级</b>（每次 AgentLoop 装配时求值）+ <b>请求级</b>覆盖（per-turn），但语义上属 agent 行为域。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="8" y="8"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>组成</h4>
+        <div class="bench"><span class="bench-label">环境变量</span><div class="bench-track"><div class="bench-fill" style="width:55%"></div></div><span class="bench-val">32</span></div>
+        <div class="bench"><span class="bench-label">CompactConfig</span><div class="bench-track"><div class="bench-fill alt" style="width:40%"></div></div><span class="bench-val">23</span></div>
+        <div class="bench"><span class="bench-label">LLMConfig 越界</span><div class="bench-track"><div class="bench-fill alt" style="width:5%"></div></div><span class="bench-val">3</span></div>
+        <p style="font-size:12.5px;color:var(--muted);margin-top:8px">LLMConfig 27 字段 = <b>20 调用级</b>（宿主侧）+ <b>3 agent 级</b>（<code>max_iterations</code>、<code>agent_max_iterations</code>、<code>compact_config</code>）+ <b>4 模型事实</b>（3a，见第五节）。</p>
+      </div>
+      <div class="card">
+        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="3"/></svg>典型消费函数</h4>
+        <dl class="kv">
+          <dt>缓存</dt><dd><code>cache.py:from_env</code>（12 项集中一处）</dd>
+          <dt>压缩阈值</dt><dd><code>compact/core.py:_resolve_threshold_tokens</code></dd>
+          <dt>权限</dt><dd><code>chat_loop.py:build_default_permission_evaluator</code></dd>
+          <dt>治理注入</dt><dd><code>prompt/governance.py:load_governance_block</code></dd>
+          <dt>引擎</dt><dd><code>loop/core.py:arun</code></dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="junction">
+      <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>接缝 ① CompactConfig 双写入口 —— <b>方向已定：收敛为单一真值源</b>（真值源归属<b>已拍板：分轴</b>）</h4>
+      <p>23 个字段的<b>基线</b>来自 llm.json 的 <code>compact</code> 段，<b>覆盖值</b>来自 gene 层在装配期执行 <code>dataclasses.replace()</code>（<code>harness_resolver.py:98</code>）。同一批字段有两个写入口——正是 P5「任何资产若存在两个可写入口，就不算中枢化」所说的形态。</p><p><b>实测两路径取到的是两套值（原始状况）：</b><code>chat_loop.py:207</code> 直接取 <code>LLMConfig.compact_config</code>（<b>不查</b>基因域覆盖），<code>session_controller.py:844</code> 才调 <code>apply_compaction_overrides</code>。</p><p><b>3a 已完成</b>：生效 CompactConfig 的唯一产出点落在 <code>kernel/agent/loop/core.py::_effective_compact_config</code>（AgentLoop 装配期），chat 与 gateway 两条路径取<b>同一份</b>生效值；<code>prompt/builder.py</code> 一次装配只解析一次。</p>
+      <p class="fix"><b>裁决 3（✅ 2026-12-08 已拍板：分轴）：</b>收敛为<b>单一真值源 = 基因组版本链的 <code>tier1_active["compaction"]</code></b>。未登记基因域 ⇒ 生效值 = <code>CompactConfig()</code> 的 dataclass 默认值（gene 侧不存在也不影响 agent 运行）；llm.json 的 <code>compact</code> 段里的<b>行为轴 4 项</b>改为<b>显式一次性迁移</b>进基因域初始版本，迁移后这些键在 llm.json <b>退役</b>（读到即告警、不参与判定）；<b>资源 / 预算 / 测量 / 护栏轴 19 项仍归宿主侧</b>（llm.json 直供），<b>紧急开关</b>（<code>keep_all</code>）也留宿主侧。<b>拍板后的施工拆成 M1 / M2 / M3 三步</b>（详见设计文档 <code>compact-config-truth-source-20261208.md</code> §4.4–§4.8）：<b>M1</b> 堵宿主侧盲区（未知键告警 + 标注 7 个运行期忽略字段 + <code>compact show</code> 标来源）→ <b>M2</b> 新建 <code>gene</code> CLI 命名空间做<b>显式一次性迁移</b>（只迁当前 workspace，装配期全程只读）→ <b>M3</b> 行为轴旧键退役（<b>装载层</b>拦，告警能指名具体键）。<b>批次 3a 已先落地</b>：生效 CompactConfig 已有<b>唯一产出点</b>（<code>kernel/agent/loop/core.py::_effective_compact_config</code>）——chat 与 gateway 两条路径现在取<b>同一份</b>生效值，装配期只解析一次；提案里写未知字段或运行期忽略的 DEPRECATED 字段<b>显式报错</b>（不再静默丢弃 = 白改无信号）。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>五、gene 层（基因域 · kernel L3）</h2>
+    <p class="sub">这一层决定 agent 与系统提示词。它<b>已经存在</b>——不用新建机制，要做的是把边界划清、让「哪些能提案」这件事没有歧义。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>外部模型能力事实（外部供给 · 只读）</h4>
+        <p><b>4 个字段：</b><code>model_context_tokens</code>、<code>model_max_output_tokens</code>、<code>model_supports_vision</code>、<code>model_supports_reasoning</code>。</p>
+        <p><b>来源：</b><code>foundation/llm/model_catalog.py</code> — 用户配置 → 内存缓存 → 内置 TOML → 磁盘缓存，四级回退。</p>
+        <p><b>缺失可运行</b>（已实测）：压缩阈值回落 <code>fallback_threshold_tokens=8000</code>；输出预算回落 <code>compaction_buffer_tokens=20000</code>；vision / reasoning 回落 <code>False</code>。</p>
+        <p style="color:var(--risk)"><b>不可提案</b>——它们描述的是外部目录的事实，不是我们的行为倾向。</p>
+      </div>
+      <div class="card">
+        <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l1.913 5.813a2 2 0 0 1 1.275 1.275L12 21l5.813-1.912a2 2 0 0 1 1.275-1.275L21 12l-1.913-5.813a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>gene 层内容（提案面）</h4>
+        <p><b>5 个 Tier 1 组件：</b><code>prompt</code> · <code>skill</code> · <code>tool_set</code> · <code>compaction</code> · <code>graph_shape</code>（<code>genome_proposals.py:43</code>）。</p>
+        <p><b>定义源：</b>AGENTS.md 10 原则 + rules.md 20 规则 = <b>30 locus</b> + 2 结构块，带 <code>content_sha256</code>。</p>
+        <p><b>正文资产：</b>23 份 <code>.prompts</code> md（17 份 role prompt + <code>_common/principles.md</code> + 5 份 rules）+ 26 份 <code>.skills</code> md —— 裁决 4（复核后更正）：<b>与代码分层正交，不占层编号</b>（层表不登记 `agentnodes.templates`）。</p>
+        <p><b>装配口：</b><code>harness_resolver.resolve_harness</code> —— 实测生产侧 <b>6 处各自解析</b>：<code>prompt/builder.py:489</code>、<code>:511</code>、<code>tools/core.py:937</code>、<code>session_controller.py:844</code>、<code>expression.py:80</code>、<code>run_evals_llm.py:145</code>；而自称"唯一入口"的 <code>assemble()</code> <b>只被测试调用</b>（契约第 1 条要成立须先收敛这 6 处）。</p>
+      </div>
+    </div>
+
+    <h3>Tier 0 与 Tier 1 的权限差</h3>
+    <div class="scroll">
+    <table class="tbl">
+      <thead><tr><th>层</th><th>组件</th><th>提案权</th><th>验证</th><th>回滚</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag">Tier 0</span></td><td class="n">budget · stop_policy · state_machine · methodology</td><td>构造期硬拒</td><td>—</td><td>—</td></tr>
+        <tr><td><span class="tag g">Tier 1</span></td><td class="n">prompt · skill · tool_set · compaction · graph_shape</td><td>可提案</td><td>双集双门（held-in / held-out ±20%）</td><td>版本链 + <code>activate(proposal_id)</code></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="junction">
+      <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>接缝 ② 导入契约 —— <b>已裁决：契约 G-1 六条款</b></h4>
+      <p>这条要求<b>已经成立</b>——<code>resolve_harness</code> 就是唯一装配口。但实测：kernel <b>模块级</b> import 图里 <code>agent → evolution</code> 边数是 <b>0</b>，全部是<b>函数内 lazy</b>（如 <code>harness_resolver.py:69</code>），并且这条 lazy 环已登记在 <code>check_kernel_scc.py::KNOWN_LAZY_SCCS</code>（含 owner 与理由）。</p>
+      <p><b>因此导入必须是「装配期解析」，不能改成模块级 import</b>——那会让 <code>kernel/evolution</code> 变成 agent 的启动期硬依赖，与「RSI 未启用 ⇒ 空配置降级」的语义直接冲突，也会把已登记的 lazy 环变成模块级环。</p>
+      <p class="fix"><b>裁决 2（契约 G-1，可直接写进契约文档）：</b>① <b>唯一解析入口</b> —— Agent 运行域对基因域的读取只能经 <code>harness_resolver.py::resolve_harness(task_signature, *, workspace=None)</code>；② <b>装配期一次</b> —— 解析发生在装配期，结果随本次装配固定，<code>AgentLoop</code> 迭代路径内禁止再解析；③ <b>导入形态</b> —— 基因域模块一律<b>函数内 lazy import</b>，禁止模块级 import；④ <b>失败语义</b> —— 未启用 / 版本链缺失 / 解析异常 / workspace 归属不明 ⇒ 一律返回<b>空配置</b>（<code>is_empty() == True</code>），不抛错、不阻断启动；⑤ <b>归属显式</b> —— 多 workspace 进程必须显式传 <code>workspace</code>，未传且多槽 ⇒ 空配置，<b>不跨槽串用</b>；⑥ <b>生效边界 = 装配边界</b>（2026-12-08 增） —— 第②条的「一次」指<b>一次装配内</b>一次，不是进程一次：版本链升版后<b>下一个装配点</b>自动读到新值，<b>迭代内不做热更新</b>（破坏可复现性）；生效版本必须可观测（<code>EffectiveHarnessConfig.version_id</code>），否则「这次跑的是哪一版基因」无法回答。</p>
+    </div>
+
+    <div class="junction">
+      <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>接缝 ③ 正文资产归属 —— <b>已裁决：与代码分层正交，不占层编号</b></h4>
+      <p>机制在 kernel，但<b>正文不在</b>：<code>src/agentnodes/templates/</code>（.prompts 23 + .skills 26）在 <code>layer_matrix.py:48</code> 被登记为 <b>L2</b>，而 kernel 是<b>按路径</b>读它们的（<code>builder.py:50</code>、<code>skills/registry.py:18</code>）——不是 import，所以层门禁<b>看不见这条边</b>。</p>
+      <p>另发现：仓库根 <code>templates/.skills</code> 与 <code>src/</code> 那份<b>26 个文件里有 7 个已漂移</b>（bottleneck-hunter / event-driven / micro-cap-flow / report-generate / strategy-generate / thesis-tracker / tushare）。根目录那份已被 <code>.gitignore:117</code> 忽略、git 未跟踪，是历史残留。</p>
+      <p class="fix"><b>裁决 4（复核后更正）：</b>正文资产<b>与代码分层正交，不占层编号</b>——把 <code>agentnodes.templates</code> <b>移出层归属表</b>（<code>layer_matrix.py</code> 原位置留注释说明）。<b>更正依据</b>：正文资产被 <b>L1 / L2 / L3 三层</b>按路径读取（<code>interfaces/api/routers/agents.py:25</code>、<code>apps/workspace_setup.py:28</code>、<code>kernel/agent/prompt/builder.py:52</code> …），登记成任何单一 L 编号都会与「L1/L2 读 L3 资产」这类消费事实产生方向矛盾；且 <code>templates/</code> 下 <b>0 个 .py</b>、<b>无 <code>__init__.py</code></b> ⇒ 根本不是可导入包，层矩阵对它永远不生效。<b>门禁影响实测 = 0</b>：层门禁只统计 import 语句、体量统计只数 <code>.py</code> ⇒ 边数与文件数行数均不变。仓内已有口径：<code>apps/agent_plugins/quant_prompts.py:17</code>「资产层，与代码分层正交」。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>六、70 项环境变量全景</h2>
+    <p class="sub">按 domain 分组，标注归属层与主要消费点。<b>domain 只是展示分组，不等于归属</b>——归属由消费点决定。</p>
+    <details>
+      <summary>展开完整清单（70 项）</summary>
+      <div class="scroll" style="margin-top:12px">
+      <table class="tbl">
+        <thead><tr><th>环境变量</th><th>domain</th><th>层</th><th>主要消费点</th></tr></thead>
+        <tbody>
+          <tr><td class="n">AGENTNODES_ADMIN_PASSWORD</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">user_db:seed_admin_if_empty</td></tr>
+          <tr><td class="n">AGENTNODES_ADMIN_TOKEN</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">admin:_get_admin_token</td></tr>
+          <tr><td class="n">AGENTNODES_ALLOW_SHELL_TOOLS</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">policy:shell_tools_enabled</td></tr>
+          <tr><td class="n">AGENTNODES_API_ALLOW_DEV_SECRET</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">auth_tokens:_allow_dev_secret</td></tr>
+          <tr><td class="n">AGENTNODES_API_ALLOW_REGISTRATION</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">auth:_registration_enabled</td></tr>
+          <tr><td class="n">AGENTNODES_BACKTEST_STALL_TIMEOUT</td><td class="dim">engine</td><td><span class="tag">宿主</span></td><td class="dim">bg_proc:</td></tr>
+          <tr><td class="n">AGENTNODES_BLOB_TTL_DAYS</td><td class="dim">storage</td><td><span class="tag">宿主</span></td><td class="dim">src 内无消费点</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_AVG_TOKENS_FALLBACK</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_CHARS_PER_TOKEN</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_COMPACTION_LINKED</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_EVICTION</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_MAX_ENTRIES</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_MIN_ENTRIES</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_MIN_SAMPLES</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_RE_RESOLVE_SEC</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_SAFETY_FACTOR</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_TTL</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_WINDOW</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CACHE_WRITE_POLICY</td><td class="dim">cache</td><td><span class="tag g">Agent</span></td><td class="dim">cache:from_env</td></tr>
+          <tr><td class="n">AGENTNODES_CHAT_ATTEMPT_TIMEOUT</td><td class="dim">api</td><td><span class="tag g">Agent</span></td><td class="dim">session_controller:_resolve_attempt_timeout_s</td></tr>
+          <tr><td class="n">AGENTNODES_CHAT_WAIT_TIMEOUT</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">chat:_chat_wait_timeout</td></tr>
+          <tr><td class="n">AGENTNODES_CHECKPOINTS_DIR</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">slash_goal:_checkpoint_base_dir</td></tr>
+          <tr><td class="n">AGENTNODES_CLI_THEME</td><td class="dim">cli</td><td><span class="tag">宿主</span></td><td class="dim">theme:_is_dark_terminal</td></tr>
+          <tr><td class="n">AGENTNODES_COMPACT_INCLUDE_MESSAGES</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">loop_compaction:_persist_compaction_event</td></tr>
+          <tr><td class="n">AGENTNODES_COMPACT_KEEP_ALL</td><td class="dim">compact</td><td><span class="tag g">Agent</span></td><td class="dim">core:</td></tr>
+          <tr><td class="n">AGENTNODES_CORS_ORIGINS</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">app:_resolve_app_env</td></tr>
+          <tr><td class="n">AGENTNODES_DATA_DIR</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">paths:data_dir</td></tr>
+          <tr><td class="n">AGENTNODES_EDIT_BACKUP_TTL_DAYS</td><td class="dim">storage</td><td><span class="tag g">Agent</span></td><td class="dim">edit_backups:_prune</td></tr>
+          <tr><td class="n">AGENTNODES_ENFORCE_STUDY_IDOR</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">goal:_session_owned</td></tr>
+          <tr><td class="n">AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">src 内无消费点</td></tr>
+          <tr><td class="n">AGENTNODES_ENGINE</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">core:arun</td></tr>
+          <tr><td class="n">AGENTNODES_EVENT_LOG_READ</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">src 内无消费点</td></tr>
+          <tr><td class="n">AGENTNODES_GOAL_DB_PATH</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">server:cmd_webui_serve</td></tr>
+          <tr><td class="n">AGENTNODES_GOLDEN_HELDOUT_PATH</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">golden_sets:heldout_dir</td></tr>
+          <tr><td class="n">AGENTNODES_GOVERNANCE_AGENTS_PATH</td><td class="dim">paths</td><td><span class="tag g">Agent</span></td><td class="dim">governance:load_governance_block</td></tr>
+          <tr><td class="n">AGENTNODES_GOVERNANCE_MAX_BYTES</td><td class="dim">paths</td><td><span class="tag g">Agent</span></td><td class="dim">governance:load_governance_block</td></tr>
+          <tr><td class="n">AGENTNODES_HALT_PATH</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">halt:halt_path</td></tr>
+          <tr><td class="n">AGENTNODES_HYPOTHESES_PATH</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">app:_resolve_app_env</td></tr>
+          <tr><td class="n">AGENTNODES_ISOLATION_EXECUTION</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">_isolated_exec:</td></tr>
+          <tr><td class="n">AGENTNODES_ISOLATION_TOOLS</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">_isolated_exec:</td></tr>
+          <tr><td class="n">AGENTNODES_JWT_SECRET</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">app:configure_from_env</td></tr>
+          <tr><td class="n">AGENTNODES_LLM_CONFIG</td><td class="dim">llm</td><td><span class="tag">宿主</span></td><td class="dim">config:</td></tr>
+          <tr><td class="n">AGENTNODES_LLM_PROFILE</td><td class="dim">llm</td><td><span class="tag">宿主</span></td><td class="dim">config:_resolve_active_profile</td></tr>
+          <tr><td class="n">AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">loop_events:_offload_large_fields</td></tr>
+          <tr><td class="n">AGENTNODES_LLM_WALLCLOCK_TIMEOUT</td><td class="dim">llm</td><td><span class="tag">宿主</span></td><td class="dim">config:_env_to_overrides</td></tr>
+          <tr><td class="n">AGENTNODES_LOG_FILE</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">logging_setup:_resolve_log_file</td></tr>
+          <tr><td class="n">AGENTNODES_LOG_JSON</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">logging_setup:_json_requested</td></tr>
+          <tr><td class="n">AGENTNODES_LOG_LEVEL</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">logging_setup:resolve_level</td></tr>
+          <tr><td class="n">AGENTNODES_MEMORY_DIR</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">slash_memory:_memory_dir</td></tr>
+          <tr><td class="n">AGENTNODES_MODEL_CATALOG_DIR</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">model_catalog:_user_cache_dir</td></tr>
+          <tr><td class="n">AGENTNODES_ORCH_MAX_CONTINUES</td><td class="dim">orch</td><td><span class="tag g">Agent</span></td><td class="dim">text_guard:max_continues</td></tr>
+          <tr><td class="n">AGENTNODES_PERMISSIONS_PATH</td><td class="dim">paths</td><td><span class="tag g">Agent</span></td><td class="dim">rules_io:</td></tr>
+          <tr><td class="n">AGENTNODES_PERMISSION_MODE</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">chat_loop:build_default_permission_evaluator</td></tr>
+          <tr><td class="n">AGENTNODES_PLATFORM_STORE</td><td class="dim">api</td><td><span class="tag">宿主</span></td><td class="dim">singleton:_platform_data_dir</td></tr>
+          <tr><td class="n">AGENTNODES_PROFILE</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">paths:</td></tr>
+          <tr><td class="n">AGENTNODES_RSI_ROLE</td><td class="dim">orch</td><td><span class="tag g">Agent</span></td><td class="dim">task_signature:resolve_signature_scope</td></tr>
+          <tr><td class="n">AGENTNODES_RSI_STATE_PATH</td><td class="dim">paths</td><td><span class="tag g">Agent</span></td><td class="dim">cycle_driver:state_path</td></tr>
+          <tr><td class="n">AGENTNODES_RSI_TOOLSET</td><td class="dim">orch</td><td><span class="tag g">Agent</span></td><td class="dim">task_signature:resolve_signature_scope</td></tr>
+          <tr><td class="n">AGENTNODES_SESSION_DB</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">session_paths:resolve_session_db_path</td></tr>
+          <tr><td class="n">AGENTNODES_SKELETON</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">core:arun</td></tr>
+          <tr><td class="n">AGENTNODES_STATIC_DIR</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">app:_resolve_app_env</td></tr>
+          <tr><td class="n">AGENTNODES_TEST_CHAT</td><td class="dim">orch</td><td><span class="tag g">Agent</span></td><td class="dim">service:_run_with_agent</td></tr>
+          <tr><td class="n">AGENTNODES_TOOL_RESULT_MAX_CHARS</td><td class="dim">engine</td><td><span class="tag g">Agent</span></td><td class="dim">core:</td></tr>
+          <tr><td class="n">AGENTNODES_TRACE_PREVIEW_CHARS</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">trace:</td></tr>
+          <tr><td class="n">AGENTNODES_TRACE_TEXT_INLINE_LIMIT</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">trace:</td></tr>
+          <tr><td class="n">AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT</td><td class="dim">log</td><td><span class="tag">宿主</span></td><td class="dim">trace:</td></tr>
+          <tr><td class="n">AGENTNODES_WORKFLOWS_DIR</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">slash_goal:_user_workflows_dir</td></tr>
+          <tr><td class="n">AGENTNODES_WORKSPACE</td><td class="dim">paths</td><td><span class="tag">宿主</span></td><td class="dim">session_paths:resolve_session_db_path</td></tr>
+          <tr><td class="n">LLM_API_KEY</td><td class="dim">llm</td><td><span class="tag">宿主</span></td><td class="dim">llm_config_check:_read_dotenv_api_key</td></tr>
+          <tr><td class="n">OPENAI_API_KEY</td><td class="dim">llm</td><td><span class="tag">宿主</span></td><td class="dim">llm_config_check:_read_dotenv_api_key</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </details>
+  </section>
+
+  <section>
+    <h2>七、五条裁决（2026-12-07 · 第 3 条 2026-12-08 已拍板）</h2>
+    <p class="sub">五条<b>全部已定</b>：第 1、2、4、5 条可直接施工；第 3 条的<b>真值源归属</b>于 2026-12-08 拍板为<b>分轴</b>（见接缝 ①）。下面是裁决结果、落地形态与施工批次。</p>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:36px">#</th><th style="width:128px">议题</th><th>裁决</th><th style="width:236px">落地形态</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1</td><td><b>第三层命名</b></td><td><b>gene 层（基因域）</b>；「模型事实层」这个名字作废</td><td class="dim">外部模型能力事实 4 项移出层表，单列为外部供给；三词消歧：gene 层（第三层整体）/ locus（层内可寻址单元 30+2）/ genome（某版本上的 gene 集合）</td></tr>
+      <tr><td class="n">2</td><td><b>导入契约</b></td><td>装配期解析一次 · 失败降级为空配置 · 函数内 lazy import</td><td class="dim">契约 G-1 <b>六条款</b>（见接缝 ②）：第 6 款「生效边界 = 装配边界」于 2026-12-08 随 3c 补入</td></tr>
+      <tr><td class="n">3</td><td><b>CompactConfig 双写入口</b></td><td><b>✅ 2026-12-08 已拍板：分轴</b>——<b>行为轴 4 项</b>（<code>tail_turns</code> / <code>preserve_recent_tokens</code> / <code>quality_decay</code> / <code>summary_template</code>）归 <b>gene 侧唯一真值源</b>；<b>资源 / 预算 / 测量 / 护栏轴 19 项</b>仍归<b>宿主侧</b>（llm.json 直供）；<b>紧急开关</b>（<code>keep_all</code>）留宿主侧</td><td class="dim">行为轴走<b>显式一次性迁移</b>进基因域初始版本，迁移后旧键在 llm.json <b>退役</b>（读到即告警、不参与判定）；不一致<b>显式告警</b>，不得静默失效；详见接缝 ① 与设计文档 <code>compact-config-truth-source-20261208.md</code></td></tr>
+      <tr><td class="n">4</td><td><b>正文资产归属</b></td><td><b>与代码分层正交，不占层编号</b>（复核后更正）</td><td class="dim"><code>layer_matrix.py</code> —— <code>"agentnodes.templates"</code> <b>移出层归属表</b>；物理目录与读取点不动</td></tr>
+      <tr><td class="n">5</td><td><b>平台侧下沉</b></td><td><code>config_hub.py</code> + <code>PlatformConfig</code> 从 kernel 移到 <b>foundation/config</b></td><td class="dim">kernel→foundation 合法向下依赖（L3→L4）；kernel 侧兼容壳与门面 re-export 均已删除（实测零消费者）</td></tr>
+    </tbody>
+    </table>
+    </div>
+
+    <h3>施工批次</h3>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:64px">批次</th><th style="width:300px">内容</th><th>验收</th></tr></thead>
+    <tbody>
+      <tr><td class="n">0</td><td>本文 + 设计文档回写（仅 docs）</td><td class="dim"><code>check_doc_links.py</code> 通过</td></tr>
+      <tr><td class="n">1</td><td>裁决 4：templates 移出层归属表 + 三处文档同步</td><td class="dim">层门禁边数不变 · <code>check_framework_numbers</code> 仍 OK</td></tr>
+      <tr><td class="n">2</td><td>裁决 5：config_hub 下沉 + <b>删兼容壳 + 删门面 re-export</b> + 4 src / 6 tests 改路径 + 体量同步</td><td class="dim">pytest 5 文件 · 三个门禁脚本 · <code>sync_architecture_diagram --write</code></td></tr>
+      <tr><td class="n">3a</td><td>收敛唯一解析点：生效 CompactConfig 单一产出点 + chat/gateway 同值 + 提案字段白名单</td><td class="dim">chat 与 gateway 生效值一致 · 一次装配只解析一次 · 未知/DEPRECATED 字段被拒（新增 8 项测试）</td></tr>
+      <tr><td class="n">3b</td><td>裁决 3 的真值源归属 —— <b>已拍板（分轴）</b>，拆成三步施工：<b>M1</b> 堵宿主侧盲区 + 标注死字段 + <code>compact show</code> 标来源；<b>M2</b> <code>agentnodes gene migrate-compaction</code> 显式一次性迁移（只迁当前 workspace，装配期只读）；<b>M3</b> 旧键退役（装载层拦）</td><td class="dim">M1：未知键告警且不被采用 · M2：迁移后 4 项生效值 == 迁移前 llm.json 值、重复执行不产生重复版本 · M3：改行为轴告警且生效值不变、改资源轴生效值变</td></tr>
+      <tr><td class="n">3c</td><td>gene 层热更新边界落地（H1 装配点显式化 / H2 生效版本可观测 / H3 契约增第 6 款）—— <b>H2、H3 已落地</b>；H1 后置（4 个目标文件在并行会话在途改动中）</td><td class="dim">H2：<code>EffectiveHarnessConfig.version_id</code> 已落地（新增 6 项测试）· H3：契约 G-1 第 6 款已补 · H1：待并行改动收敛后再动</td></tr>
+      <tr><td class="n">4</td><td>清理（<b>删除排末位</b>，R-020）</td><td class="dim">根 <code>templates/.skills</code> 残留副本（兼容壳已在批次 2 删）</td></tr>
+    </tbody>
+    </table>
+    </div>
+
+    <div class="junction">
+      <h4><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>已知缺陷与遗留（不夹带本次施工）</h4>
+      <p><b>压缩「紧急开关」无效：</b><b>已修</b>——真值源移到 <code>foundation/compact_config.py</code>（L4：消费点在 kernel(L3) 与 apps(L2)，状态留在 L3 会逼出 L2→L3 上行 import），新增 <code>CompactConfig.effective_keep_all(config)</code> 供三个消费点共用；env 实时读 + admin 进程内立即生效，两个开关都只做加法（强制保留全部压缩历史），不会把配置里显式打开的值压回去。<b>2026-12-08 进一步删除 kernel 侧兼容镜像</b>（<code>_KEEP_ALL_COMPACTIONS_OVERRIDE</code>，原为「import 时 env 快照 + admin 写入值」，会与真值在 env 后设 / admin 关掉时分叉，且既有测试断言的正是它）⇒ 现在<b>写入口唯一</b>，全仓无残留（静态守卫测试锁住）。</p>
+      <p><b>基因域 compaction 提案无真实生效样例：</b><b>已修</b>（3a / C6）——提案层按 <code>CompactConfig</code> 真实字段集校验，未知字段与运行期忽略的 DEPRECATED 字段一律抛 <code>ChangeShapeError</code>，不再静默丢弃。</p>
+      <p><b>路径文案漂移：</b><code>compact_config.py</code> / <code>config_audit.py</code> 写的是 <code>~/.quantnodes/llm.json</code>，实测默认是 <code>~/.agentnodes/llm.json</code> ⇒ 随 <b>M1</b>（3b 的第一步）一并修。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>八、gene 层热更新：边界预留</h2>
+    <p class="sub">先纠正一个前提：<b>三层不是「都启动时固定」</b>。实测三层的<b>变更粒度</b>本来就不同，而 gene 层的热更新<b>今天就是通的</b>——需要的是把既有语义写进契约。</p>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:150px">层</th><th style="width:180px">变更粒度</th><th>实测依据</th></tr></thead>
+    <tbody>
+      <tr><td><b>宿主 / 平台侧</b></td><td><b>进程级</b>（启动即定）</td><td class="dim"><code>ENV_TABLE</code> 模块常量 + <code>PlatformConfig</code> 加载即定</td></tr>
+      <tr><td><b>Agent 运行侧</b></td><td><b>装配级</b>（每次 AgentLoop 装配时求值）+ <b>请求级</b>覆盖</td><td class="dim"><code>loop/core.py:671</code> 产出 <code>self.cc</code>；gateway 每轮 <code>_build_engine()</code> 重建（<code>session_controller.py:353</code>）；per-turn 覆盖 <code>_turn_max_iterations</code> / <code>_turn_model</code> / <code>_turn_allowed_tools</code> / <code>_turn_toolset</code>（<code>:482-501</code>）</td></tr>
+      <tr><td><b>gene 层</b></td><td><b>装配级热更新 —— 已天然成立</b></td><td class="dim"><code>resolve_harness</code> 每次都经 <code>skill_memory.resolve</code> → <code>get_active_genome(workspace)</code> 读<b>当前</b>版本链（<code>skill_memory.py:128,161</code>）；activate 立即改写 <code>tier1_active</code>（<code>genome_version.py:191-205</code>）</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <div class="verdict">
+      <p><b>结论：</b>gene 层不需要「新增热更新机制」。G-1 第 2 条说的「装配期一次」不是「进程一次」，而是「<b>一次装配内</b>一次」——版本链升版后，<b>下一个装配点</b>自动读到新值，这条链路今天就是通的。</p>
+    </div>
+    <h3>热更新边界（预留口径）</h3>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:44px">#</th><th style="width:250px">边界</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1</td><td><b>一次装配内冻结</b></td><td class="dim">同一轮 run 内参数不变 ⇒ 行为可复现、可归因（G-1 第 2 条已保证）</td></tr>
+      <tr><td class="n">2</td><td><b>下一个装配点读新版本</b></td><td class="dim">装配点 = AgentLoop 构造：gateway = 每轮、chat = 每请求、evals = 单次</td></tr>
+      <tr><td class="n">3</td><td><b>迭代内不热更新</b>（明确不做）</td><td class="dim">会破坏可复现性，且违反 G-1 第 2 条</td></tr>
+      <tr><td class="n">4</td><td><b>降级语义不变</b></td><td class="dim">未启用 / 版本链缺失 / 解析异常 ⇒ 空配置（不抛错、不阻断启动）</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <h3>三个接口位（施工项 3c · H2 / H3 已落地，H1 后置）</h3>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:44px">#</th><th style="width:190px">接口位</th><th>目的</th><th style="width:120px">状态</th></tr></thead>
+    <tbody>
+      <tr><td class="n">H1</td><td>装配点显式化</td><td class="dim"><code>harness_resolver.assemble()</code> 当前<b>只被测试调用</b> ⇒ 让「一次装配」成为可命名的对象，而不是散在 4 处调用点的隐含约定</td><td class="dim">⏸ 后置：4 个目标文件在并行会话在途改动中</td></tr>
+      <tr><td class="n">H2</td><td>生效版本可观测</td><td class="dim"><code>EffectiveHarnessConfig</code> 增 <code>version_id</code> ⇒ 回答「这次跑的是哪一版基因」——热更新的前提是可观测</td><td class="dim">✅ 已落地（2026-12-08）· 新增 6 项测试</td></tr>
+      <tr><td class="n">H3</td><td>生效边界声明</td><td class="dim">契约 G-1 增第 6 款，把「装配边界 = 热更新边界」写进契约，替代散落的 docstring</td><td class="dim">✅ 已落地（2026-12-08）</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <div class="verdict">
+      <p><b>H3 的第 6 款原文：</b>「生效边界 = 装配边界 —— 第 2 条的『一次』指<b>一次装配内</b>一次，不是进程一次。版本链升版后，<b>下一个装配点</b>自动读到新值；<b>迭代内不做热更新</b>（会破坏可复现性，且违反第 2 条）。生效版本必须可观测（<code>version_id</code>）—— 否则『这次跑的是哪一版基因』无法回答，热更新等于不可归因。」</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>九、归属裁决：哪些该放平台侧 / 运行侧 / gene 侧</h2>
+    <p class="sub">本节先给判据与实测证据，再给<b>四条裁决结果</b>（2026-12-07 已定并已落地），以及 <b>3b 真值源拍板</b>（2026-12-08 分轴）。对照设计文档 §12 与 <code>compact-config-truth-source-20261208.md</code>。</p>
+    <h3>判据（三条）</h3>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:44px">#</th><th style="width:280px">判据</th><th>归属</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1</td><td><b>谁能改</b>（部署者 / 每个装配点 / 每个请求）</td><td>平台侧 / 运行侧 / gene 侧</td></tr>
+      <tr><td class="n">2</td><td><b>改动粒度</b>（进程 / 装配 / 请求）</td><td class="dim">同侧内部再分层</td></tr>
+      <tr><td class="n">3</td><td><b>要不要版本化 + 可回滚</b></td><td class="dim">只有 gene 侧有版本链（activate / rollback + 落盘）</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <h3>CompactConfig 23 字段：实测出来的三类归属</h3>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:130px">类别</th><th style="width:330px">字段</th><th style="width:120px">建议归属</th><th>依据</th></tr></thead>
+    <tbody>
+      <tr><td><b>行为 / 内容倾向</b></td><td class="dim mono" style="font-size:11px">tail_turns · preserve_recent_tokens · quality_decay · summary_template</td><td><b>gene 侧</b><br>（唯一真值源）</td><td class="dim">改变「这次 agent 怎么读历史、怎么总结」= 行为倾向，与 prompt / skill 同族；<code>summary_template</code> 是方法论正文。<b>2026-12-08 拍板：这 4 项的 llm.json 键迁移后退役</b>，改由基因域版本链供给</td></tr>
+      <tr><td><b>资源 / 预算 / 测量 / 护栏</b></td><td class="dim mono" style="font-size:11px">threshold_tokens · compaction_buffer_tokens · fallback_threshold_tokens · summary_output_tokens · llm_summarize_ratio · overflow_ratio · chars_per_token · l4_min_messages</td><td><b>运行侧</b><br>（不进提案面）</td><td class="dim">与 Tier 0 <code>budget</code>（token/turn/time 上限）同族；<code>chars_per_token</code> 是 token 估算口径、<code>l4_min_messages</code> 是压缩安全下限 —— 度量 / 护栏轴，不该由 RSI 提案改</td></tr>
+      <tr><td><b>开关 / 紧急</b></td><td class="dim mono" style="font-size:11px">enabled · keep_all_compactions_in_history</td><td><b>运行侧</b></td><td class="dim">紧急开关语义（后者真值源已在 foundation）</td></tr>
+      <tr><td><b>死字段</b><br>（无运行期消费点）</td><td class="dim mono" style="font-size:11px">microcompact_ratio · hard_truncate_ratio · microcompact_tool_result_chars · tool_truncate_chars · collapse_keep_recent · enable_incremental_summary · harness_task_signature</td><td><b>不进任何<br>提案面</b></td><td class="dim"><b>7 项</b>（原 9 项：<code>serialize_tool_max_chars</code> 与 <code>goal_evidence_truncate_chars</code> 已于 2026-12-08 <b>接线</b>并移出 <code>RUNTIME_IGNORED_FIELDS</code>）；M1 会在 <code>compact show</code> 里标注「运行期不读」</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <h3>env 侧：domain 标签 ≠ 归属（实测分组 → 建议）</h3>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:170px">实测 domain</th><th style="width:56px">项数</th><th>混合情况与建议</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">paths</td><td class="n">17</td><td class="dim">存储/路径类（DATA_DIR / CHECKPOINTS_DIR / GOAL_DB_PATH / HALT_PATH…）= 平台侧；治理注入路径与上限（GOVERNANCE_ANTS_PATH / GOVERNANCE_MAX_BYTES）= 运行侧 ⇒ <b>拆</b></td></tr>
+      <tr><td class="mono">engine</td><td class="n">9</td><td class="dim">引擎选择（ENGINE / SKELETON）= 平台侧；TOOL_RESULT_MAX_CHARS / COMPACT_INCLUDE_MESSAGES / PERMISSION_MODE / ISOLATION_* / ALLOW_SHELL_TOOLS / BACKTEST_STALL_TIMEOUT ⇒ <b>拆</b></td></tr>
+      <tr><td class="mono">gene</td><td class="n">2</td><td class="dim"><b>RSI_ROLE / RSI_TOOLSET = gene 域自持</b>（决定「gene 域怎么工作」，既非平台侧也非运行侧）⇒ <b>已定</b></td></tr>
+      <tr><td class="mono">orch</td><td class="n">2</td><td class="dim">ORCH_MAX_CONTINUES / TEST_CHAT = 运行侧 ⇒ 保持</td></tr>
+      <tr><td class="mono">compact</td><td class="n">1</td><td class="dim">COMPACT_KEEP_ALL = 紧急开关（宿主侧，env ∨ admin，只做加法）⇒ 保持</td></tr>
+      <tr><td class="mono">api · log · cli · storage · llm</td><td class="n">27</td><td class="dim">宿主 / 平台侧 ⇒ 保持</td></tr>
+      <tr><td class="mono">cache</td><td class="n">12</td><td class="dim">缓存策略 = 运行侧 ⇒ 保持</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <h3>四点裁决（2026-12-07 已定）</h3>
+    <div class="scroll">
+    <table class="tbl">
+    <thead><tr><th style="width:36px">#</th><th style="width:220px">议题</th><th style="width:140px">裁决</th><th>落地</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1</td><td>compaction 整包还是按字段分轴</td><td><b>按字段分轴</b></td><td class="dim"><code>foundation/compact_config.py</code> 新增 <code>PROPOSABLE_COMPACTION_FIELDS</code>（行为轴 4 项）；<b>提案层与消费层双向过滤</b></td></tr>
+      <tr><td class="n">2</td><td>gene 域元参数放哪</td><td><b>gene 域自持</b></td><td class="dim"><code>AGENTNODES_RSI_ROLE</code> / <code>AGENTNODES_RSI_TOOLSET</code> 的声明表 domain 改为 <code>gene</code></td></tr>
+      <tr><td class="n">3</td><td><code>graph_shape</code> 有消费点吗</td><td><b>移出可提案面</b></td><td class="dim">从 <code>TIER1_COMPONENTS</code> 移除；<code>evolution_agent</code> 白名单改为引用该常量（消除漂移）</td></tr>
+      <tr><td class="n">4</td><td>平台侧要不要再分两级</td><td><b>保持两域</b></td><td class="dim">平台 = 部署者配；运行侧内部两级（装配级 / 请求级）见第八章</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <div class="verdict">
+      <p><b>分轴必须两侧都拦：</b>只在提案层拦不够——磁盘上<b>已存在</b>的旧版本链可能带着资源轴字段（分轴裁决前的提案）。因此 <code>harness_resolver.apply_compaction_overrides</code> 也按 <code>PROPOSABLE_COMPACTION_FIELDS</code> 过滤，且<b>丢字段必须打 warning</b>（静默丢弃 = 白改且无信号）。</p>
+    </div>
+  </section>
+
+  <footer>
+    <p><b>数据来源：</b>ENV_TABLE 70 项（AST 扫描消费点）、LLMConfig 27 字段、CompactConfig 23 字段、PlatformConfig <b>2 个顶层字段</b>（<code>gateway</code> + <code>mailbox</code>，展开为 <b>9 个叶子字段</b>：gateway 4 + mailbox 5）、locus 清单 30+2、<code>templates/</code> 49 md + 2 json（0 个 .py）。2026-12-07 裁决 4/5 + 3a + 归属四条落地，2026-12-08 两张卡 + 3b 拍板 + H2/H3 落地后的层体量实测：L1 121 文件 / 23075 行 · L2 51 文件 / 11970 行 · L3 240 文件 / 58437 行 · L4 67 文件 / 12894 行 · 合计 479 / 106376。</p>
+    <p><b>配套文档：</b>施工规格见 <a href="design/foundation-param-layers-20261207.md"><code>design/foundation-param-layers-20261207.md</code></a>——含 C1–C6 连带项、验证命令与遗留清单。<b>3b 真值源拍板与 M1–M3 迁移规格</b>见 <a href="design/compact-config-truth-source-20261208.md"><code>design/compact-config-truth-source-20261208.md</code></a>（含两方案对比、分轴推荐、迁移三步与验收）。</p>
+    <p><b>口径声明：</b>「层归属」按<b>实际消费点</b>判定，不按 ENV_TABLE 的 <code>domain</code> 标签（两者有出入，详见上文对照）。「19 / 20 / 24 / 3」这类字段计数以 <code>dataclasses.fields()</code> 为准。</p>
+  </footer>
+
+</div>
+</body>
+</html>

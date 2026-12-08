@@ -10,8 +10,9 @@ from providers when the LLM is called with an empty/invalid context.
 
 from __future__ import annotations
 
-import os
 from unittest.mock import MagicMock
+
+import pytest
 
 from agentnodes.kernel.agent.compact.core import (
     CompactConfig,
@@ -136,55 +137,56 @@ class TestCompactMessagesSafety:
 
 
 class TestEnvVarKillSwitch:
-    def test_default_no_override(self):
-        """Without env var, _KEEP_ALL_COMPACTIONS_OVERRIDE is False."""
-        # Clear env var
-        old = os.environ.pop("AGENTNODES_COMPACT_KEEP_ALL", None)
-        try:
-            # Re-import to re-evaluate
-            import importlib
+    """紧急开关的 env 源：判定读 foundation 的真值源（env 实时读）。
 
-            from agentnodes.kernel.agent.compact import core as compact
-            importlib.reload(compact)
-            assert compact._KEEP_ALL_COMPACTIONS_OVERRIDE is False
-        finally:
-            if old is not None:
-                os.environ["AGENTNODES_COMPACT_KEEP_ALL"] = old
+    2026-12-08：kernel 侧的历史兼容镜像已删除 ⇒ 这里断言**真值源的绝对值**
+    （``CompactConfig.get_keep_all_override()``）。旧断言锁的是「import 时快照」，而真值是
+    每次判定实时读环境 ⇒ 两者在 import 之后设 env 时会分叉。
+    """
 
-    def test_env_var_true_enables_override(self):
-        """AGENTNODES_COMPACT_KEEP_ALL=1 sets override to True."""
-        os.environ["AGENTNODES_COMPACT_KEEP_ALL"] = "1"
-        try:
-            import importlib
+    @pytest.fixture(autouse=True)
+    def _isolate_admin_switch(self, monkeypatch):
+        """隔离运行期开关状态 —— 它是**进程级**状态（``ClassVar``）。
 
-            from agentnodes.kernel.agent.compact import core as compact
-            importlib.reload(compact)
-            assert compact._KEEP_ALL_COMPACTIONS_OVERRIDE is True
-        finally:
-            del os.environ["AGENTNODES_COMPACT_KEEP_ALL"]
+        2026-12-08 class 化后，admin 开关从模块全局搬进了
+        ``CompactConfig._admin_keep_all``（``ClassVar``）⇒ **``importlib.reload``
+        不再清它**（旧实现靠 reload 重置模块全局，恰好掩盖了跨文件污染）。
+        同 worker 里上一个测试文件留下的 ``True`` 会漏进来 ⇒ 本类每个用例
+        前后都显式复位。
+        """
+        from agentnodes.foundation.compact_config import CompactConfig
 
-    def test_env_var_various_truthy_values(self):
+        monkeypatch.delenv("AGENTNODES_COMPACT_KEEP_ALL", raising=False)
+        CompactConfig.set_keep_all_override(False)
+        yield
+        CompactConfig.set_keep_all_override(False)
+
+    def test_default_no_override(self, monkeypatch):
+        """Without env var, the truth source is False."""
+        monkeypatch.delenv("AGENTNODES_COMPACT_KEEP_ALL", raising=False)
+        from agentnodes.foundation.compact_config import CompactConfig
+
+        assert CompactConfig.get_keep_all_override() is False
+
+    def test_env_var_true_enables_override(self, monkeypatch):
+        """AGENTNODES_COMPACT_KEEP_ALL=1 turns the switch on."""
+        monkeypatch.setenv("AGENTNODES_COMPACT_KEEP_ALL", "1")
+        from agentnodes.foundation.compact_config import CompactConfig
+
+        assert CompactConfig.get_keep_all_override() is True
+
+    def test_env_var_various_truthy_values(self, monkeypatch):
         """Various truthy values should enable override."""
+        from agentnodes.foundation.compact_config import CompactConfig
+
         for val in ("1", "true", "True", "yes", "on"):
-            os.environ["AGENTNODES_COMPACT_KEEP_ALL"] = val
-            try:
-                import importlib
+            monkeypatch.setenv("AGENTNODES_COMPACT_KEEP_ALL", val)
+            assert CompactConfig.get_keep_all_override() is True, f"Failed for {val}"
 
-                from agentnodes.kernel.agent.compact import core as compact
-                importlib.reload(compact)
-                assert compact._KEEP_ALL_COMPACTIONS_OVERRIDE is True, f"Failed for {val}"
-            finally:
-                del os.environ["AGENTNODES_COMPACT_KEEP_ALL"]
+    def test_env_var_falsy_values_disabled(self, monkeypatch):
+        """Falsy values should keep the switch off."""
+        from agentnodes.foundation.compact_config import CompactConfig
 
-    def test_env_var_falsy_values_disabled(self):
-        """Falsy values should keep override False."""
         for val in ("0", "false", "no", "off", ""):
-            os.environ["AGENTNODES_COMPACT_KEEP_ALL"] = val
-            try:
-                import importlib
-
-                from agentnodes.kernel.agent.compact import core as compact
-                importlib.reload(compact)
-                assert compact._KEEP_ALL_COMPACTIONS_OVERRIDE is False, f"Failed for {val!r}"
-            finally:
-                del os.environ["AGENTNODES_COMPACT_KEEP_ALL"]
+            monkeypatch.setenv("AGENTNODES_COMPACT_KEEP_ALL", val)
+            assert CompactConfig.get_keep_all_override() is False, f"Failed for {val!r}"

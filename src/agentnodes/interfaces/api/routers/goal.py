@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from agentnodes.foundation.compact_config import CompactConfig
 from agentnodes.foundation.config import settings as _settings
 
 router = APIRouter()
@@ -254,6 +255,27 @@ async def goal_complete(req: GoalCompleteRequest, request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _goal_evidence_truncate_chars() -> int:
+    """goal 事件证据文本的**生效截断长度**（真值源：llm.json 的 `compact` 段）。
+
+    取值链与 API 层其它 LLM 配置读取同源（``routers/chat.py::_build_llm_config``
+    → ``LLMConfig.load()``），读失败返回 ``None`` ⇒ 回落 ``CompactConfig`` 的
+    dataclass 默认值（100）⇒ **与 2026-12-08 接线前行为逐字一致**。
+
+    为什么在 router 读而不是在 ``apps/goal/events.py`` 读：apps(L2) 不 import
+    L4 之外的层、也不该知道 llm.json 的存在；apps 只负责「按给定长度截断」。
+    """
+    try:
+        from agentnodes.interfaces.api.routers.chat import _build_llm_config
+
+        cfg = _build_llm_config()
+        return CompactConfig.effective_goal_evidence_truncate_chars(
+            getattr(cfg, "compact_config", None)
+        )
+    except Exception:  # noqa: BLE001 —— 配置读不到 ⇒ 用默认值，不影响事件投递
+        return CompactConfig.effective_goal_evidence_truncate_chars(None)
+
+
 def _emit_goal_updated(
     request: Request,
     store,
@@ -280,6 +302,7 @@ def _emit_goal_updated(
             session_id,
             store,
             change_type,
+            truncate_chars=_goal_evidence_truncate_chars(),
             evidence_text=evidence_text,
         )
         if payload is not None:

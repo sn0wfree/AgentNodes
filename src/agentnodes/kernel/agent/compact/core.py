@@ -24,7 +24,7 @@ import re
 from contextlib import contextmanager
 from typing import Any
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.compact_config import CompactConfig as _CompactConfig
 
 logger = logging.getLogger(__name__)
 
@@ -97,10 +97,14 @@ def compaction_persister_registered(fn: Any):
 # keep_all_compactions_in_history=True without code changes or config edits.
 # Useful for emergency rollback if the new filter causes issues.
 # See docs/design/compaction-history-filter.md.
-# 批次 B：改用 get_bool（声明表 kind=bool），避免 None/False 上调 .lower()。
-_KEEP_ALL_COMPACTIONS_OVERRIDE: bool = _settings.get_bool(
-    "AGENTNODES_COMPACT_KEEP_ALL"
-)
+#
+# **真值在 foundation（L4）**（2026-12-08 删掉本模块的历史兼容镜像）：
+# 消费点分属 kernel/session(L3) 与 apps/chat(L2)，状态留在 L3 会逼 apps 侧
+# 反向 import kernel（L2→L3 上行 import，层门禁禁止）。
+# 镜像量是「import 时 env 快照 + admin 写入值」，与真值（env 实时读 ∨ admin
+# 运行期状态）会分叉——env 在 import 之后设置、或 admin 关掉时，镜像与真值
+# 不一致，而且既有测试断言的正是镜像 ⇒ 删掉镜像，写入口唯一。
+# 生产判定一律走 foundation.compact_config.CompactConfig.effective_keep_all()。
 
 
 # ── In-memory monitoring counters ────────────────────────────────────
@@ -154,13 +158,13 @@ def reset_compaction_metrics() -> None:
 
 
 def set_keep_all_override(enabled: bool) -> None:
-    """Runtime kill switch toggle (used by admin API)."""
-    global _KEEP_ALL_COMPACTIONS_OVERRIDE
-    _KEEP_ALL_COMPACTIONS_OVERRIDE = enabled
-    logger.warning(
-        "compaction kill switch: keep_all_compactions_in_history=%s",
-        enabled,
-    )
+    """Runtime kill switch toggle (used by admin API).
+
+    转发到 foundation 的真值源（L4，进程内立即生效，无需重启）。
+    本模块**不再持有任何状态**（历史兼容镜像已删）⇒ 写入口唯一，
+    不存在「镜像与真值分叉」的第二份判定。
+    """
+    _CompactConfig.set_keep_all_override(enabled)
 
 
 # ── Structured summary template (opencode-style) ─────────────────
@@ -569,7 +573,13 @@ def _llm_summarize_v2(
         return None
 
     # Serialize messages for LLM input
-    serialized = [_serialize_message(m) for m in head]
+    # 工具结果截断长度取自 CompactConfig.serialize_tool_max_chars（llm.json 的
+    # compact 段可配）。未配置 ⇒ dataclass 默认 2000 ⇒ 与模块常量
+    # TOOL_OUTPUT_MAX_CHARS 同值，行为与接线前逐字一致。
+    # 生效值解析集中在 foundation（见 CompactConfig.effective_serialize_tool_max_chars）：
+    # 「配置没写 / 写了非整数」两种情形都在那里归一 + 告警。
+    tool_max_chars = _CompactConfig.effective_serialize_tool_max_chars(config)
+    serialized = [_serialize_message(m, tool_max_chars=tool_max_chars) for m in head]
     conversation = "\n\n".join(s for s in serialized if s)
 
     if not conversation.strip():
@@ -614,7 +624,7 @@ def _llm_summarize_v2(
     # recent_text is pre-serialized here in compact (single source of
     # truth for "what's recent"). The loop no longer recomputes it.
     recent_text = "\n\n".join(
-        _serialize_message(m) for m in recent if m
+        _serialize_message(m, tool_max_chars=tool_max_chars) for m in recent if m
     )
 
     # ── Safety check: ensure L4 result is usable ──

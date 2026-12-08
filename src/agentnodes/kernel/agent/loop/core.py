@@ -603,6 +603,39 @@ class AgentLoop(
         # 覆盖既有的 2 次重试行为）。
         self._retry_policy_explicit = folded.capability.retry_policy is not None
 
+    @staticmethod
+    def _effective_compact_config(
+        base: Any,
+        *,
+        task_signature: str,
+        workspace: Any | None,
+    ) -> Any:
+        """把基因域的 compaction 覆盖施加到基线 CompactConfig 上（装配期一次）。
+
+        **生效 CompactConfig 的唯一产出口径**（3a / 契约 G-1 第 1、2 条）：
+        未启用 RSI / 版本链缺失 / 解析异常 ⇒ 原样返回基线
+        （空配置降级，不抛错、不阻断启动——G-1 第 4 条）。
+
+        **为什么必须收在这里**：此前 chat 路径直取 ``config.compact_config``、
+        gateway 路径才 ``apply_compaction_overrides`` ⇒ 同一个 agent 可能拿到
+        两套生效值。现在两条路径都经过本方法 ⇒ 同一份。
+
+        :param base: 基线 CompactConfig（显式给的 → LLMConfig → 默认值）
+        """
+        if not task_signature:
+            return base
+        try:
+            from agentnodes.kernel.agent.factory.harness_resolver import (
+                apply_compaction_overrides,
+            )
+
+            return apply_compaction_overrides(
+                base, task_signature, workspace=workspace,
+            )
+        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+            logger.debug("harness compaction override skipped", exc_info=True)
+            return base
+
     def _init_strategy_and_context(self, folded: Any, config: LLMConfig) -> None:
         """Resolve strategy, injectors, ContextHub and timeout bookkeeping."""
         # P1-5: build / resolve the LoopStrategy from the spec.
@@ -626,9 +659,19 @@ class AgentLoop(
         _inject_agent_loop(self._strategy, self)
         self._enable_claim_validation = folded.context.enable_claim_validation
         self._strict_claim_validation = folded.context.strict_claim_validation
-        self.cc = (
+        # **3a**：生效 CompactConfig 的**唯一产出点**（装配期一次）。
+        # 基线优先级不变：调用方显式给的 capability → LLMConfig.compact_config
+        # → 默认值；基因域覆盖（tier1_active["compaction"]）由
+        # _effective_compact_config **一次性**施加——此前 chat 路径直取
+        # config.compact_config、gateway 路径才查覆盖 ⇒ 两套生效值。
+        base_cc = (
             folded.capability.compact_config
             or config.compact_config or CompactConfig()
+        )
+        self.cc = self._effective_compact_config(
+            base_cc,
+            task_signature=folded.context.task_signature or "",
+            workspace=folded.scope.workspace,
         )
         self._previous_summary: str | None = None
         # M3 阶段 1 B1：最小形态旁路位（bare）——见 LoopSpec.minimal。

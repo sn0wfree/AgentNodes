@@ -38,9 +38,9 @@ def _mailbox_config() -> Any:
     装载失败一律回落到 dataclass 默认值——**但**只有显式配置了非法值时才
     会抛 ConfigError；那种情况按 fail-fast 直接冒泡（配错不能静默按默认跑）。
     """
-    from agentnodes.kernel.orchestration.config_hub import load_platform_config
+    from agentnodes.foundation.config.config_hub import PlatformConfig
 
-    return load_platform_config().mailbox
+    return PlatformConfig.load().mailbox
 
 
 class Gateway:
@@ -436,12 +436,9 @@ class Gateway:
         失败降级返回 None，不阻断启动。
         """
         try:
-            from agentnodes.kernel.orchestration.config_hub import (
-                config_fingerprint,
-                load_platform_config,
-            )
+            from agentnodes.foundation.config.config_hub import PlatformConfig
 
-            fp = config_fingerprint(load_platform_config())
+            fp = PlatformConfig.load().fingerprint()
             self._combined_sink("config.fingerprint", {"fingerprint": fp})
             return fp
         except Exception:  # noqa: BLE001 —— audit 事件失败不阻断启动

@@ -65,7 +65,7 @@ def test_skill_tool_compaction_changes_detected():
     base = _Tier1({
         "skill": ["a"],
         "tool_set": ["read"],
-        "compaction": {"collapse_keep_recent": 8},
+        "compaction": {"tail_turns": 3},
     })
     set_active_genome(base)
     try:
@@ -73,7 +73,7 @@ def test_skill_tool_compaction_changes_detected():
         for component, change in (
             ("skill", {"skills": ["a", "b"]}),
             ("tool_set", {"tools": ["read", "write"]}),
-            ("compaction", {"collapse_keep_recent": 4}),
+            ("compaction", {"tail_turns": 2}),
         ):
             candidate = _CandidateGenome(base, _proposal(component, change))
             set_active_genome(candidate)

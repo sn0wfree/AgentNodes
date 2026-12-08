@@ -121,9 +121,9 @@ class TestTierEnforcement:
         valid = {
             "prompt": _prompt_change("x"),
             "skill": ["skill-x"],
-            "graph_shape": {"nodes": []},
             "tool_set": {"tools": ["read"]},
-            "compaction": {"collapse_keep_recent": 8},
+            # 行为轴字段（2026-12-07 裁决：compaction 按字段分轴）。
+            "compaction": {"tail_turns": 3},
         }
         for comp in TIER1_COMPONENTS:
             p = GenomeProposal.new(comp, valid[comp])
@@ -173,7 +173,7 @@ class TestChangeSchema:
             validate_change("prompt", {"researcher": {"text": "  "}})
 
     def test_empty_change_rejected(self):
-        for comp in ("prompt", "tool_set", "compaction", "graph_shape"):
+        for comp in ("prompt", "tool_set", "compaction"):
             with pytest.raises(ChangeShapeError, match="must not be empty"):
                 validate_change(comp, {})
 

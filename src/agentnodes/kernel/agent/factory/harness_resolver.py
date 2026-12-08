@@ -112,7 +112,28 @@ def apply_compaction_overrides(
     if not overrides:
         return compact_config
     known = set(getattr(compact_config, "__dataclass_fields__", {}))
-    applicable = {k: v for k, v in overrides.items() if k in known}
+    # **轴过滤**（2026-12-07 裁决：compaction 按字段分轴）——只有**行为轴**
+    # 字段能被基因域覆盖。资源 / 预算 / 测量口径 / 护栏轴归 Agent 运行侧。
+    #
+    # **为什么要消费侧也过滤**：提案层（``genome_proposals``）已拒绝非行为轴字段，
+    # 但磁盘上**已存在**的旧版本链可能带着资源轴字段（分轴裁决前的提案）。
+    # 只在提案侧拦 ⇒ 旧数据仍能让 RSI 改预算 = 裁决被绕过。
+    from agentnodes.foundation.compact_config import PROPOSABLE_COMPACTION_FIELDS
+
+    applicable = {
+        k: v
+        for k, v in overrides.items()
+        if k in known and k in PROPOSABLE_COMPACTION_FIELDS
+    }
+    dropped = sorted(set(overrides) - set(applicable))
+    if dropped:
+        # **必须可见**：静默丢弃 = 白改且无信号（与 3a 的提案层同一条纪律）。
+        logger.warning(
+            "harness compaction overrides dropped (non-behavior-axis): %s "
+            "for %r — 资源/预算/测量/护栏轴归 Agent 运行侧",
+            dropped,
+            task_signature,
+        )
     if not applicable:
         return compact_config
     from dataclasses import replace

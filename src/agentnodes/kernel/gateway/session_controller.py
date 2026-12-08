@@ -789,9 +789,6 @@ class SessionController:
             import dataclasses
 
             from agentnodes.foundation.llm import LLMConfig
-            from agentnodes.kernel.agent.factory.harness_resolver import (
-                apply_compaction_overrides,
-            )
             from agentnodes.kernel.agent.loop.core import AgentLoop
             from agentnodes.kernel.runtimes.nodes.agent_loop_node import (
                 make_agent_loop_node,
@@ -832,14 +829,13 @@ class SessionController:
                 )
             self._turn_config = config
 
-            # 压缩配置：装配期按 task_signature 应用 harness 覆盖（施工方案
-            # §4.7，与原 ``_build_compactor`` 同一语义）；None 时 AgentLoop
-            # 会回落到 ``config.compact_config``——与 chat_loop 的取值序一致。
+            # 压缩配置：**不再在这里施加基因域覆盖**（3a）——覆盖统一由
+            # AgentLoop 装配期的唯一产出点施加
+            # （kernel/agent/loop/core.py::_effective_compact_config），
+            # 否则 chat 路径与 gateway 路径会拿到两套生效值。
+            # None 时 AgentLoop 回落到 ``config.compact_config``，
+            # 由同一处施加覆盖。
             compact_config = self._compact_config
-            if compact_config is not None:
-                compact_config = apply_compaction_overrides(
-                    compact_config, getattr(self, "_task_signature", "") or "",
-                )
 
             # **W3**：流式自适应——调用方要流式但 client 不支持（测试假件
             # 只有 ``chat``）时降级为非流式，而非在 LLM 调用时炸出
@@ -936,8 +932,8 @@ class SessionController:
 
     # **批次 V3-b**：``_build_compactor`` 已删——压缩器由 AgentLoop 内部
     # 构造（``loop_compaction._build_compactor``，同一 ``make_compactor``
-    # 实现），装配期 harness 覆盖在 ``_build_engine`` 里做
-    # （``apply_compaction_overrides``）。
+    # 实现）；装配期 harness 覆盖也移交给 AgentLoop 装配期的唯一产出点
+    # （``loop/core.py::_effective_compact_config``，3a）。
 
     def _resolve_system_prompt(self) -> str | None:
         """Render the system prompt via the shared assembly core.

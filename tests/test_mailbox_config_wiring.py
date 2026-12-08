@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import pytest
 
+from agentnodes.foundation.config.config_hub import ConfigError
 from agentnodes.kernel.gateway import reset_gateway
 from agentnodes.kernel.gateway.gateway import Gateway
-from agentnodes.kernel.orchestration.config_hub import ConfigError
 from agentnodes.kernel.orchestration.contracts import (
     QueueMode,
     WorkKind,

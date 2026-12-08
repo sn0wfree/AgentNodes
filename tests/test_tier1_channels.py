@@ -197,11 +197,12 @@ class TestSkillInjection:
 
 class TestCompactionApplies:
     def test_compaction_overrides_applied(self, genome):
-        genome.activate("p1", {"compaction": {"collapse_keep_recent": 7}})
+        # 行为轴字段（2026-12-07 裁决：compaction 按字段分轴）。
+        genome.activate("p1", {"compaction": {"tail_turns": 7}})
         cc = CompactConfig()
         out = apply_compaction_overrides(cc, SIG)
         assert out is not cc, "有覆盖时必须返回新对象"
-        assert out.collapse_keep_recent == 7
+        assert out.tail_turns == 7
 
     def test_compaction_unknown_field_ignored(self, genome):
         """字段名写错时静默丢弃（不崩，但也不生效）——由 policy 侧保证正确。"""
@@ -224,7 +225,7 @@ class TestAssembleAllFour:
             "prompt": {ROLE: {"text": "x"}},
             "tool_set": ["read"],
             "skill": ["factor-research"],
-            "compaction": {"collapse_keep_recent": 5},
+            "compaction": {"tail_turns": 5},
         })
         h = assemble(role=ROLE, compact_config=CompactConfig(), task_signature=SIG)
 
@@ -232,7 +233,7 @@ class TestAssembleAllFour:
         assert h.tool_set == frozenset({"read"})
         assert h.skill_set == frozenset({"factor-research"})
         assert h.compact_config is not None
-        assert h.compact_config.collapse_keep_recent == 5
+        assert h.compact_config.tail_turns == 5
 
     def test_partial_proposal_only_affects_its_component(self, genome):
         """只提 skill 时，其余三类保持原样。"""

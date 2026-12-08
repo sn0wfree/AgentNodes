@@ -14,6 +14,11 @@
 | 查命令 / MCP 工具 / swarm preset / 环境变量 | [`REFERENCE.md`](REFERENCE.md) |
 | 查提示词基因组研究专题（调研→设计→语言→决策队列） | [`prompt-genome/INDEX.md`](prompt-genome/INDEX.md) |
 | 看架构长什么样（含实测数字） | [`architecture-diagram.html`](architecture-diagram.html) |
+| 看 foundation 参数怎么分三层（宿主/平台 · Agent 运行 · gene 层） | [`foundation-param-layers-20261207.html`](foundation-param-layers-20261207.html)（可视化 · 裁决定稿） |
+| 看 foundation 参数三层的**施工规格**（五条裁决 + 契约 G-1 + C1–C6 连带项） | [`design/foundation-param-layers-20261207.md`](design/foundation-param-layers-20261207.md) |
+| 看三层参数体系的**讨论纪要与裁决台账**（10 条裁决 + 待办清单） | [`design/foundation-param-discussion-log-20261208.md`](design/foundation-param-discussion-log-20261208.md) |
+| 看 CompactConfig **真值源归属与 M1–M3 迁移**（分轴方案 + 两方案对比） | [`design/compact-config-truth-source-20261208.md`](design/compact-config-truth-source-20261208.md) |
+| 看配置域 **class 化**（值对象 + 组合式 ConfigHub） | [`design/config-domain-classification-20261208.md`](design/config-domain-classification-20261208.md) |
 | **理解框架理念与当前状态** | [`框架与理念 · v1.2.html`](框架与理念 · v1.2.html)（可读版）· [`design/framework-and-principles-v1.2.md`](design/framework-and-principles-v1.2.md)（md 底稿）|
 | 理解四层引擎为什么这样分 | [`design/layered-skeleton-design-20261103.md`](design/layered-skeleton-design-20261103.md) |
 | 知道现在拆到哪一步、接下来删什么 | [`design/subtraction-roadmap-v2-20261105.md`](design/subtraction-roadmap-v2-20261105.md) |

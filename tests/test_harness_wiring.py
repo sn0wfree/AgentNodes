@@ -166,11 +166,12 @@ class TestToolRegistryConsumes:
 
 class TestCompactConfigConsumes:
     def test_override_applied_via_replace(self, harness):
-        harness["cfg"] = _FakeHarness(compaction={"goal_evidence_truncate_chars": 7})
+        # 行为轴字段（2026-12-07 裁决：compaction 按字段分轴）。
+        harness["cfg"] = _FakeHarness(compaction={"tail_turns": 7})
         base = CompactConfig()
         out = apply_compaction_overrides(base, "sig")
-        assert out.goal_evidence_truncate_chars == 7
-        assert base.goal_evidence_truncate_chars == 100, "原对象不得被改"
+        assert out.tail_turns == 7
+        assert base.tail_turns == 2, "原对象不得被改"
 
     def test_unknown_field_dropped(self, harness):
         harness["cfg"] = _FakeHarness(compaction={"not_a_field": 1})
@@ -184,7 +185,7 @@ class TestCompactConfigConsumes:
 
     def test_disabled_path_unchanged(self, harness):
         """未给 compact_config 时 assemble 不产出覆盖。"""
-        harness["cfg"] = _FakeHarness(compaction={"goal_evidence_truncate_chars": 7})
+        harness["cfg"] = _FakeHarness(compaction={"tail_turns": 7})
         h = assemble(role="researcher", compact_config=None, task_signature="sig")
         assert h.compact_config is None
 
@@ -197,14 +198,14 @@ class TestAssemble:
         harness["cfg"] = _FakeHarness(
             prompt={"r": {"text": "T"}},
             tool_set=frozenset({"a"}),
-            compaction={"goal_evidence_truncate_chars": 3},
+            compaction={"tail_turns": 3},
         )
         base = CompactConfig()
         h = assemble(role="r", compact_config=base, task_signature="sig")
         assert isinstance(h, AssembledHarness)
         assert h.prompt_override == {"text": "T"}
         assert h.tool_set == frozenset({"a"})
-        assert h.compact_config.goal_evidence_truncate_chars == 3
+        assert h.compact_config.tail_turns == 3
 
     def test_empty_signature_short_circuits(self, harness):
         harness["cfg"] = _FakeHarness(

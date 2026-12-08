@@ -198,7 +198,7 @@ echo "" | agentnodes      → argparse help（无 TTY 不进 TUI）
 
 ## 7. 包内模板
 
-`src/agentnodes/templates/`（随包分发，`smart_init_workspace_templates` 复制到工作区）：
+`src/agentnodes/templates/`（随包分发，`smart_init_workspace_templates` 复制到工作区；**与代码分层正交**（正文资产，不占层编号））：
 
 | 路径 | 内容 |
 |---|---|

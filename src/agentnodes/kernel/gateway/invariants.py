@@ -39,7 +39,7 @@ class InvariantViolation(Exception):
 
 def _inv_workers_pinned() -> bool:
     """INV-1：ConfigHub 的 workers 字段不可配置且恒为 1。"""
-    from agentnodes.kernel.orchestration.config_hub import GatewayConfig
+    from agentnodes.foundation.config.config_hub import GatewayConfig
 
     try:
         GatewayConfig(workers=4)
@@ -109,10 +109,10 @@ def _inv_settle_passes_fence() -> bool:
 
 def _inv_config_fail_fast() -> bool:
     """INV-8：非法配置必须抛 ConfigError（不猜默认）。"""
-    from agentnodes.kernel.orchestration.config_hub import ConfigError, load_platform_config
+    from agentnodes.foundation.config.config_hub import ConfigError, PlatformConfig
 
     try:
-        load_platform_config(env={"QNODES_MAILBOX__CAP": "not-a-number"})
+        PlatformConfig.load(env={"QNODES_MAILBOX__CAP": "not-a-number"})
         return False
     except ConfigError:
         return True

@@ -53,7 +53,7 @@ def _score_trajectory(trajectory: Trajectory, proposal: GenomeProposal | None) -
     """给单条轨迹打分（0.0 ~ 1.0）。
 
     提案的作用体现为对分数的调整：Tier 1 提案改动 prompt/skill/tool_set/
-    graph_shape/compaction，理想情况下提高成功率。这里把提案的"改进强度"
+    compaction，理想情况下提高成功率。这里把提案的"改进强度"
     作为一个确定性的调制因子，使不同提案在**同一份 holdout** 上得到不同
     结果——否则任何提案都得到同一个分数，回滚闸就退化成常量判断。
 

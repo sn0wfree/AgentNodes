@@ -443,14 +443,13 @@ class PromptBuilderFactory:
 
         # skill 块与 prompt 覆盖**独立**：前者是追加方法论，后者是替换正文。
         # 任一为空都要清掉残留（同一 builder 实例跨调用复用）。
+        # **3a**：本次装配**只解析一次**——prompt 覆盖与 skill 块共用同一份
+        # harness 解析结果（此前两个方法各自 resolve_harness ⇒ 一次装配解析两次）。
+        harness_cfg = cls._resolve_harness_cfg(task_signature, workspace=workspace)
         if isinstance(builder, StaticFilePromptBuilder):
-            builder.apply_skill_block(
-                cls._resolve_skill_block(task_signature, workspace=workspace)
-            )
+            builder.apply_skill_block(cls._skill_block_from_cfg(harness_cfg))
 
-        override = cls.resolve_harness_for(
-            role, task_signature, workspace=workspace
-        )
+        override = cls._prompt_override_from_cfg(harness_cfg, role)
         if not override:
             # 同一个 builder 例会被多次 get 到（_BUILDERS / _discovered 是
             # 进程级缓存）。前一次装入的覆盖必须清掉，否则「这次没覆盖」
@@ -467,6 +466,51 @@ class PromptBuilderFactory:
             )
         return builder
 
+    @staticmethod
+    def _resolve_harness_cfg(
+        task_signature: str, *, workspace: Any | None = None
+    ) -> Any:
+        """装配期解析一次 harness（3a）。失败降级为空配置（不抛错）。
+
+        唯一解析点仍是 ``harness_resolver.resolve_harness``——本方法只是
+        **一次装配只问一次**的收敛点：prompt 覆盖与 skill 块共用同一份结果。
+        """
+        if not task_signature:
+            return None
+        try:
+            from agentnodes.kernel.agent.factory.harness_resolver import (
+                resolve_harness,
+            )
+
+            return resolve_harness(task_signature, workspace=workspace)
+        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+            return None
+
+    @staticmethod
+    def _prompt_override_from_cfg(cfg: Any, role: str) -> dict[str, Any]:
+        """从已解析的 harness 里取该 role 的 prompt 覆盖项（空 = 无覆盖）。"""
+        if cfg is None:
+            return {}
+        return dict(getattr(cfg, "prompt_version", {}) or {}).get(role, {}) or {}
+
+    @classmethod
+    def _skill_block_from_cfg(cls, cfg: Any) -> str | None:
+        """从已解析的 harness 里取 skill 方法论块（None = 不注入）。"""
+        if cfg is None:
+            return None
+        names = getattr(cfg, "skill_set", None)
+        if not names:
+            return None
+        try:
+            from agentnodes.kernel.agent.factory.harness_resolver import _load_skills
+
+            contents = _load_skills(sorted(names))
+        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+            return None
+        if not contents:
+            return None
+        return "\n\n".join(f"## 方法论：{n}\n\n{body}" for n, body in contents)
+
     @classmethod
     def resolve_harness_for(
         cls,
@@ -481,15 +525,8 @@ class PromptBuilderFactory:
         决定怎么用（当前实现是覆盖角色 prompt 文件的版本标记）；未启用
         RSI 时返回空 dict，``get()`` 的行为完全不变。
         """
-        try:
-            from agentnodes.kernel.agent.factory.harness_resolver import (
-                resolve_harness,
-            )
-
-            cfg = resolve_harness(task_signature, workspace=workspace)
-            return dict(getattr(cfg, "prompt_version", {}) or {}).get(role, {}) or {}
-        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
-            return {}
+        cfg = cls._resolve_harness_cfg(task_signature, workspace=workspace)
+        return cls._prompt_override_from_cfg(cfg, role)
 
     @classmethod
     def _resolve_skill_block(
@@ -502,24 +539,8 @@ class PromptBuilderFactory:
         从 kernel 的 SkillRegistry 读取——不在 prompt_builder 里直接读
         文件，避免两处各自实现一套查找逻辑。
         """
-        try:
-            from agentnodes.kernel.agent.factory.harness_resolver import (
-                _load_skills,
-                resolve_harness,
-            )
-
-            cfg = resolve_harness(task_signature, workspace=workspace)
-            names = getattr(cfg, "skill_set", None)
-            if not names:
-                return None
-            contents = _load_skills(sorted(names))
-            if not contents:
-                return None
-            return "\n\n".join(
-                f"## 方法论：{n}\n\n{body}" for n, body in contents
-            )
-        except Exception:  # noqa: BLE001 —— 装配期不得因 skill 崩溃
-            return None
+        cfg = cls._resolve_harness_cfg(task_signature, workspace=workspace)
+        return cls._skill_block_from_cfg(cfg)
 
     @classmethod
     def list_roles(cls) -> list[str]:

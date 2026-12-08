@@ -1,5 +1,9 @@
 """ConfigHub 骨架（E1 段：gateway / mailbox 两节）。
 
+**位置**：宿主/平台侧参数域的载体，物理归属 foundation（L4）。
+2026-12-07 裁决 5：由 kernel/orchestration 下沉至此（kernel→foundation
+是合法向下依赖）。对外公开名仍从 ``agentnodes.kernel.orchestration`` 转出。
+
 依据决策 17（ConfigHub 配置中心）与 roadmap 1b：
 - 分层装载：代码默认 < 配置文件 < 环境变量
 - 启动校验 fail-fast：未知键、错误类型直接拒启
@@ -53,8 +57,88 @@ class MailboxConfig:
 
 @dataclass(frozen=True)
 class PlatformConfig:
+    """宿主/平台侧参数域的**值对象 + 唯一入口**（2026-12-08 class 化）。
+
+    **类承载参数与功能**：参数是 ``gateway`` / ``mailbox`` 两节；
+    功能是「装载（文件 + env 分层）」「校验」「脱敏指纹」——
+    三件事以前是三个模块级函数（``load_platform_config`` /
+    ``config_fingerprint``），现在收进类里。
+
+    **为什么这样收**：
+
+    - 写入口唯一（P5：两个可写入口 = 不算中枢化）——
+      装载只有 ``PlatformConfig.load()`` 一条路径。
+    - 装载与被装载的对象同属一类 ⇒「这个值从哪来」不用跨模块查。
+    - 指纹是**实例**的事（依赖本实例的字段），不该是接受外部对象的自由函数。
+
+    旧的两个模块级函数已按 2026-12-08 裁决**彻底删除**（不留转发）。
+    """
+
     gateway: GatewayConfig = field(default_factory=GatewayConfig)
     mailbox: MailboxConfig = field(default_factory=MailboxConfig)
+
+    @classmethod
+    def load(
+        cls,
+        *,
+        file_path: str | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> "PlatformConfig":
+        """分层装载：默认 < 文件（yaml/json，按扩展名） < 环境变量（``QNODES_<节>__<键>``）。
+
+        **fail-fast**：未知键、错误类型、非法取值一律抛 ``ConfigError``
+        （配错不能静默按默认跑）。
+        """
+        import yaml
+
+        config = cls()
+
+        if file_path:
+            if not os.path.exists(file_path):
+                raise ConfigError(f"配置文件不存在: {file_path}")
+            with open(file_path, "r", encoding="utf-8") as fh:
+                if file_path.endswith((".yaml", ".yml")):
+                    raw = yaml.safe_load(fh) or {}
+                elif file_path.endswith(".json"):
+                    raw = json.load(fh)
+                else:
+                    raise ConfigError(f"不支持的配置文件格式: {file_path}")
+            if not isinstance(raw, dict):
+                raise ConfigError("配置文件顶层必须是映射")
+            for section_name, section_cls in _SECTIONS.items():
+                if section_name in raw:
+                    overrides = raw[section_name]
+                    if not isinstance(overrides, dict):
+                        raise ConfigError(f"{section_name}: 节必须是映射")
+                    current = getattr(config, section_name)
+                    config = _apply_section(config, section_name, section_cls, current, overrides)
+
+        env_map = env if env is not None else os.environ
+        for section_name, section_cls in _SECTIONS.items():
+            overrides: dict[str, Any] = {}
+            prefix = f"{_ENV_PREFIX}{section_name.upper()}__"
+            for env_key, env_val in env_map.items():
+                if not env_key.startswith(prefix):
+                    continue
+                field_name = env_key[len(prefix):].lower()
+                overrides[field_name] = env_val
+            if overrides:
+                current = getattr(config, section_name)
+                config = _apply_section(config, section_name, section_cls, current, overrides)
+
+        return _finalize(config)
+
+    def fingerprint(self) -> str:
+        """脱敏指纹：canonical JSON（排序键）的 sha256（16 位）。进事件流用于审计与对账。
+
+        指纹前剔除 ``SENSITIVE_KEYS``（本骨架两节无敏感项；
+        provider/密钥节加入后机制已在）。
+        """
+        payload = asdict(self)
+        for key in SENSITIVE_KEYS:
+            payload.pop(key, None)
+        canonical = json.dumps(payload, sort_keys=True, default=str)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
 # 指纹前必须剔除的键（本骨架两节暂无；provider 密钥节加入时登记于此）
@@ -126,52 +210,6 @@ def _coerce_str(value: Any, where: str) -> str:
     return value
 
 
-def load_platform_config(
-    *,
-    file_path: str | None = None,
-    env: Mapping[str, str] | None = None,
-) -> PlatformConfig:
-    """分层装载：默认 < 文件（yaml/json，按扩展名） < 环境变量（QNODES_<节>__<键>）。"""
-    import yaml
-
-    config = PlatformConfig()
-
-    if file_path:
-        if not os.path.exists(file_path):
-            raise ConfigError(f"配置文件不存在: {file_path}")
-        with open(file_path, "r", encoding="utf-8") as fh:
-            if file_path.endswith((".yaml", ".yml")):
-                raw = yaml.safe_load(fh) or {}
-            elif file_path.endswith(".json"):
-                raw = json.load(fh)
-            else:
-                raise ConfigError(f"不支持的配置文件格式: {file_path}")
-        if not isinstance(raw, dict):
-            raise ConfigError("配置文件顶层必须是映射")
-        for section_name, section_cls in _SECTIONS.items():
-            if section_name in raw:
-                overrides = raw[section_name]
-                if not isinstance(overrides, dict):
-                    raise ConfigError(f"{section_name}: 节必须是映射")
-                current = getattr(config, section_name)
-                config = _apply_section(config, section_name, section_cls, current, overrides)
-
-    env_map = env if env is not None else os.environ
-    for section_name, section_cls in _SECTIONS.items():
-        overrides: dict[str, Any] = {}
-        prefix = f"{_ENV_PREFIX}{section_name.upper()}__"
-        for env_key, env_val in env_map.items():
-            if not env_key.startswith(prefix):
-                continue
-            field_name = env_key[len(prefix):].lower()
-            overrides[field_name] = env_val
-        if overrides:
-            current = getattr(config, section_name)
-            config = _apply_section(config, section_name, section_cls, current, overrides)
-
-    return _finalize(config)
-
-
 def _apply_section(
     config: PlatformConfig, section_name: str, section_cls: type,
     current: Any, overrides: Mapping[str, Any],
@@ -201,11 +239,3 @@ def _finalize(config: PlatformConfig) -> PlatformConfig:
         raise ConfigError("mailbox.aging_s 必须 >= 0（0 = 禁用老化）")
     return config
 
-
-def config_fingerprint(config: PlatformConfig) -> str:
-    """脱敏指纹：canonical JSON（排序键）的 sha256。进事件流用于审计与对账。"""
-    payload = asdict(config)
-    for key in SENSITIVE_KEYS:
-        payload.pop(key, None)
-    canonical = json.dumps(payload, sort_keys=True, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]

@@ -37,6 +37,7 @@ from typing import Any, Callable
 
 from agentnodes.apps.chat.events import ChatEvent, translate_engine_event
 from agentnodes.apps.chat.messages import record_user_message
+from agentnodes.foundation.compact_config import CompactConfig
 from agentnodes.kernel.gateway import api_chat_request
 from agentnodes.kernel.orchestration import WorkKind
 from agentnodes.kernel.orchestration.contracts import QueueMode, RejectReason
@@ -524,9 +525,9 @@ def _precheck_history(inp: SendTurnInput, deps: HistoryDeps) -> list[dict]:
     """严格读契约：历史读取失败 → HistoryUnavailable，submit 不发生。"""
     try:
         cfg = deps.build_llm_config()
-        keep_all = bool(
-            cfg and getattr(cfg, "compact_config", None)
-            and cfg.compact_config.keep_all_compactions_in_history
+        # 紧急开关（env / admin）在这里生效——真值源见 foundation.compact_config。
+        keep_all = CompactConfig.effective_keep_all(
+            getattr(cfg, "compact_config", None)
         )
         history = deps.load_history(inp.session_id, keep_all)
     except Exception as exc:  # noqa: BLE001 —— 转为明确错误，不静默降级

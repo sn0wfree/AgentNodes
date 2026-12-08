@@ -274,10 +274,15 @@ _DECLARED: tuple[Setting, ...] = (
        "RSI 状态文件路径覆盖"),
     _s("AGENTNODES_HALT_PATH", "paths", "",
        "halt.json 路径覆盖"),
-    _s("AGENTNODES_RSI_ROLE", "orch", "",
-       "RSI ticket 签名用的 role"),
-    _s("AGENTNODES_RSI_TOOLSET", "orch", "",
-       "RSI ticket 签名用的 toolset"),
+    # ── gene 域自持（domain: gene）───────────────────────────────
+    # 这两项决定**基因域自己怎么工作**（RSI ticket 的签名口径：
+    # 证据归到哪个 role / 哪个工具集），既不是宿主/平台侧参数，
+    # 也不是 Agent 运行侧参数 ⇒ 2026-12-07 裁决：归 gene 域自持。
+    # 消费点唯一：kernel/orchestration/task_signature.py（基因域机制件）。
+    _s("AGENTNODES_RSI_ROLE", "gene", "",
+       "RSI ticket 签名用的 role（gene 域自持）"),
+    _s("AGENTNODES_RSI_TOOLSET", "gene", "",
+       "RSI ticket 签名用的 toolset（gene 域自持）"),
 
     # ── 日志与可观测（domain: log）─────────────────────────────
     _s("AGENTNODES_LOG_LEVEL", "log", "INFO", "日志级别"),

@@ -36,6 +36,12 @@ class EffectiveHarnessConfig:
     compaction_config: dict[str, Any] = field(default_factory=dict)
     skill_set: frozenset[str] | None = None
     task_signature: str = ""
+    #: 生效基因版本号（H2，2026-12-08）。空串 = 未启用 RSI，或 source 不提供版本。
+    #:
+    #: **不参与 ``is_empty()``**：它只是观测位，不代表有任何生效配置。
+    #: 把它算进 payload 会让「未启用 RSI」的空配置变成非空，
+    #: 直接破坏 G-1 第 4 条的降级语义。
+    version_id: str = ""
 
     def is_empty(self) -> bool:
         return not (
@@ -52,6 +58,25 @@ class Tier1Source(Protocol):
     def tier1_active(self) -> dict[str, Any]:
         """Return ``{component: value}`` for currently effective Tier 1 items."""
         ...
+
+
+def _version_id_of(source: Tier1Source) -> str:
+    """``source`` 当前生效的版本号；取不到就空串（未启用 RSI 时的正常值）。
+
+    **不改 ``Tier1Source`` Protocol**：加必填成员会让所有测试替身失效，
+    也会逼着改在途文件。``GenomeVersionStore`` 已有 ``current_version_id()``
+    （``genome_version.py:155``），鸭子类型取即可。
+
+    取版本失败只影响**观测**，不该影响装配 ⇒ 异常吞掉并返回空串。
+    """
+    getter = getattr(source, "current_version_id", None)
+    if not callable(getter):
+        return ""
+    try:
+        return str(getter() or "")
+    except Exception:  # noqa: BLE001 —— 观测失败不影响装配
+        logger.debug("version_id unavailable", exc_info=True)
+        return ""
 
 
 def _normalise_tool_set(raw: Any) -> frozenset[str] | None:
@@ -185,6 +210,7 @@ def resolve(
         compaction_config=dict(tier1.get("compaction") or {}),
         skill_set=skill_set,
         task_signature=task_signature,
+        version_id=_version_id_of(source),
     )
 
 
