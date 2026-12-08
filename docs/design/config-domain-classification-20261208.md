@@ -153,7 +153,7 @@ hub.compact.tail_turns
 - 不引入第三方配置库（pydantic-settings 等）—— 手写声明表 + 类型转换足够。
 - 不把构造参数并进 settings（`AgentLoop.__init__` 的参数是运行时对象，不是可序列化进程配置）。
 - 不改外部生态约定的 env。
-- 不在这一批里做 3b 的 M1–M3（真值源迁移）—— 两件事的边界不同，M1 要改 `compact show` 与装载层告警，class 化会动同一批文件 ⇒ **M1 排在 class 化全部批次之后**。
+- 不在这一批里做 3b 的 M1–M3（真值源迁移）—— 两件事的边界不同，M1 要改 `compact show` 与装载层告警，class 化会动同一批文件。**顺序（2026-12-08 晚 · 讨论纪要裁决 12）**：**H1 → 批次 3（`llm/config`）→ M1 → M2 → M3 → 批次 4/5 → facade** —— 冲突点已核实只在批次 3（M1/M3 都改 `llm/config.py::_build_compact_config`，批次 3 把该函数归位类方法），故先做批次 3 消冲突，M1–M3 改类方法、不返工；不必等批次 4/5 与 facade 全部完成。
 
 ### 批次 1 · `config_hub`（✅ 已完成）
 

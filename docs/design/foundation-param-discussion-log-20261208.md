@@ -1,7 +1,7 @@
 ---
 title: foundation 参数三层体系 · 讨论纪要与裁决台账（2026-12-08）
 type: 讨论纪要 / 决策台账
-status: 10 条裁决已定；M1–M3 与 class 化批次 3–5 待施工
+status: 14 条裁决已定；施工顺序见裁决 12；M1–M3 与 class 化批次 3–5 待施工
 ---
 
 # foundation 参数三层体系 · 讨论纪要与裁决台账
@@ -17,13 +17,13 @@ status: 10 条裁决已定；M1–M3 与 class 化批次 3–5 待施工
 
 ## 1. 一句话现状
 
-foundation 的 130 项配置已按**作用域**分成三层（宿主/平台侧 · Agent 运行侧 · gene 层）；
+foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 · Agent 运行侧 · gene 层）；
 **CompactConfig 的真值源归属已拍板为「分轴」**；基因层热更新的边界已写进契约（G-1 第 6 款）；
 配置域正在从「模块级函数」向「值对象 class」迁移（批次 1–2 已完成）。
 
 ---
 
-## 2. 裁决台账（10 条，全部已定）
+## 2. 裁决台账（14 条，全部已定）
 
 | # | 议题 | 裁决 | 状态 |
 |---|---|---|---|
@@ -37,6 +37,10 @@ foundation 的 130 项配置已按**作用域**分成三层（宿主/平台侧 �
 | 8 | 3c 排期 | **整个 3c 先做**（H2/H3 已落地，H1 后置） | ✅ 部分落地 |
 | 9 | 体量数字漂移 | 并行窗口 **warn**，提交前 **strict** | ⏸ 存卡 `6720fb25` |
 | 10 | 配置域 class 化 | **乙（值对象 class 化）+ 组合式 `ConfigHub`** | 🔄 批次 1–2 完成，3–5 待施工 |
+| 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**；§2 物理位置改标「L4 声明 + L3/L2 消费」 | ⏸ 文档回填 |
+| 12 | 施工顺序（3c / class 化 / M1–M3） | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade（冲突点先消：M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config`） | ⏸ 待施工 |
+| 13 | 废弃键告警档位 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：**装载层 warning + `compact show` 标注**；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85） | ⏸ M1 / 文档回填 |
+| 14 | M2 缓解手段 | **文字警告**（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举能力另立卡 `0678ad01` | ⏸ M2 / 另立卡 |
 
 ---
 
@@ -44,9 +48,9 @@ foundation 的 130 项配置已按**作用域**分成三层（宿主/平台侧 �
 
 | 层 | 谁配 | 生效边界 | 载体 | 项数 |
 |---|---|---|---|---|
-| **宿主 / 平台侧** | 部署者 | 进程级 | `llm.json` + env + admin API | 68 |
-| **Agent 运行侧** | 框架 / 调用方 | 装配级 + 请求级覆盖 | `CompactConfig` 实例 | 58（含 CompactConfig 23） |
-| **gene 层（基因域）** | RSI 提案 + 版本链 | 装配级（热更新已天然成立） | genome 版本链 → `resolve_harness` | 30 locus + 2 结构块 |
+| **宿主 / 平台侧** | 部署者 | 进程级 | `llm.json` + env + admin API | **85**（39 env + 18 LLMConfig 调用级 + 9 PlatformConfig + 19 资源轴） |
+| **Agent 运行侧** | 框架 / 调用方 | 装配级 + 请求级覆盖 | `llm.json` + per-turn 覆盖（`model_hub.resolve`） | **40**（32 env + 4 LLMConfig〔`max_iterations` / `agent_max_iterations` / `model` / `provider`〕+ 4 模型能力） |
+| **gene 层（基因域）** | RSI 提案 + 版本链 | 装配级（热更新已天然成立） | genome 版本链 → `resolve_harness` | 30 locus + 2 结构块 + **4 行为轴** |
 
 **三层不是都启动期固定**（实测）：宿主/平台侧 = 进程级；Agent 运行侧 = 装配级 + 请求级；
 gene 层 = **装配级热更新已天然成立**（`resolve_harness` 每次读 `get_active_genome()` 当前版本链）。
@@ -178,24 +182,26 @@ hub.compact.tail_turns
 
 | # | 事项 | 阻塞 |
 |---|---|---|
-| 1 | class 化批次 3（`llm/config`） | 与并行会话在途改动重叠 |
-| 2 | class 化批次 4（`paths`） | — |
-| 3 | class 化批次 5（`settings`） | 含 env 门禁适配 |
-| 4 | `ConfigHub` 组合式 facade | 依赖 1–5 全部完成 |
-| 5 | M1（宿主侧盲区） | class 化会动同一批文件 ⇒ 排在 class 化之后 |
-| 6 | M2（一次性迁移） | 依赖 M1 |
-| 7 | M3（旧键退役） | 依赖 M2 |
+| 1 | **H1**（装配点显式化） | ✅ 无阻塞（原 4 个在途文件 2026-12-08 已全部入库） |
+| 2 | class 化批次 3（`llm/config`） | 先做以消掉与 M1/M3 的冲突（都改 `_build_compact_config`） |
+| 3 | **M1**（宿主侧盲区：未知键告警 ✅ 已落地 + 废弃键 warning + `compact show` 标来源） | 依赖 2（改类方法而非模块级函数） |
+| 4 | **M2**（一次性迁移） | 依赖 3 |
+| 5 | **M3**（旧键退役） | 依赖 4 |
+| 6 | class 化批次 4（`paths`） | — |
+| 7 | class 化批次 5（`settings`） | 含 env 门禁适配 |
+| 8 | `ConfigHub` 组合式 facade | 依赖批次 3–5 全部完成 |
 
 ### 8.2 存卡（等你启动）
 
-| 卡 | 内容 |
-|---|---|
-| `3d2700be` | llm.json `compact` 段未知键静默丢弃（M1 的内容） |
-| `d79deb12` | `core.py` 零引用重复常量 `_TOOL_OUTPUT_MAX_CHARS` |
-| `6720fb25` | 体量数字门禁加 `--strict` 开关（并行窗口 warn / 提交前 strict） |
-| `c6460a22` | 簇内计数门禁只检查不修，仓内无写回工具 |
-| `0b357388` | `foundation-param-layers` 页面的体量数字无门禁覆盖 |
-| `01244613` | onboard 路径档位与 .env 显示不一致（并行会话在途问题） |
+| 卡 | 内容 | 状态（2026-12-08 晚复核） |
+|---|---|---|
+| `3d2700be` | llm.json `compact` 段未知键静默丢弃（M1 的内容） | ✅ **已落地**（提交 `97c5ded9`，`config.py:525`）⇒ 可 dismiss |
+| `d79deb12` | `core.py` 零引用重复常量 `_TOOL_OUTPUT_MAX_CHARS` | ⏸ **仍在**（`kernel/agent/compact/core.py:333`，仍零引用；2026-12-08 复核） |
+| `6720fb25` | 体量数字门禁加 `--strict` 开关（并行窗口 warn / 提交前 strict） | ⏸ 仍有效 |
+| `c6460a22` | 簇内计数门禁只检查不修，仓内无写回工具 | ⏸ 仍有效 |
+| `0b357388` | `foundation-param-layers` 页面的体量数字无门禁覆盖 | ⏸ 仍有效（`check_framework_numbers.py` 只钉框架 md + 框架 html） |
+| `01244613` | onboard 路径档位与 .env 显示不一致（并行会话在途问题） | ✅ **已覆盖**（onboard 的 llm.json 与 .env 已同源，`onboard.py:122-136`）⇒ 可 dismiss |
+| `0678ad01` | workspace 枚举能力（裁决 14 另立） | ⏸ 待启动 |
 
 ---
 
@@ -208,4 +214,22 @@ hub.compact.tail_turns
 | ruff | `ruff check src tests` 全过 |
 | 门禁 | 全部全绿（详见各设计文档 §6.2 / §7） |
 | 层体量 | L1 121/23265 · L2 51/11980 · L3 240/58616 · L4 67/13121 · 合计 479/106982 |
+
+---
+
+## 10. 2026-12-08 晚 · 四项补充裁决与回填
+
+> 承接 §2 台账的裁决 11–14。本节只记结论与回填位置；四项的实测证据与被否选项在本次讨论中逐条给出。
+
+| # | 议题 | 结论 | 回填位置 |
+|---|---|---|---|
+| 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**（130 → 129 的差额是 `compact_config` 容器字段的重复计数）；§2 物理位置改标「L4 声明 + L3/L2 消费」 | 三层文档 §0 / §1.3 / §2 + 页面图 1 |
+| 12 | 施工顺序 | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade。冲突点已核实：M1 与 M3 都要改 `llm/config.py::_build_compact_config`，而批次 3 正是把 LLMConfig 的 15 个模块级函数（含该函数）归位类方法 | 三层文档 §7、`compact-config-truth-source` §4.6、`config-domain-classification` §5 |
+| 13 | 废弃键告警 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：装载层 **warning** + `compact show` 标注；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85）。实测：客户端只对 `model` / `temperature` / `top_p` / `max_tokens` 支持 per-request 覆盖，其中只有 `model`（+`provider`，经 `model_hub`）有生产调用方 | `compact-config-truth-source` §4.7 裁决 ④ / §4.8 M1；本纪要 §3 表 |
+| 14 | M2 缓解手段 | 文字警告（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举另立卡 `0678ad01`。实测：无枚举能力（全仓零命中）、进程只绑一个 workspace ⇒ 文档原写的「同一进程内不同 workspace」不成立，真实后果是**不同进程之间** | `compact-config-truth-source` §4.7 / §4.8；存卡表 §8.2 |
+
+**本轮回填的文档**：三层设计文档（§0 速览、§1.3 合计、§2 三域终稿表、§4.1 过期「待拍板」段、§7 施工顺序、§12 标题与导语）、`compact-config-truth-source-20261208.md`（§4.6 顺序、§4.7 裁决 ④ 告警档位、§4.7/§4.8 后果表述）、`config-domain-classification-20261208.md`（§5 顺序）、展示页（图 1 三域项数与构成）。
+
+**本轮实测（2026-12-08 晚）**：全量 pytest **9745 passed / 185 skipped / 14 xfailed / 0 failed**；`ruff check src tests` 全过；batch_gate 18 步 ALL GREEN；层体量 L1 121/23287 · L2 51/11980 · L3 240/58616 · L4 67/13216 · 合计 **479 / 107099**。
+
 

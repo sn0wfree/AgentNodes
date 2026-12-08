@@ -61,7 +61,7 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 
 - 装载：`foundation/llm/config.py::_build_compact_config`（llm.json → `LLMConfig.compact_config`）。
 - **写入口：仅手改 llm.json**。实测 `src/agentnodes/interfaces/cli` 全目录只有 `compact show`（只读展示），`onboard.py` / `config_cmd.py` / `quantnodes_bridge.py` / `llm.py` 对 `compact` 段 **0 命中**。
-- **未知键静默丢弃**：`_build_compact_config` 只取 `valid_fields` 交集，多余键既不报错也不告警 ⇒ typo（实测 `threshhold_tokens`）= 静默失效。
+- **未知键已告警、值仍不生效**：`_build_compact_config` 只取 `valid_fields` 交集，多余键**在装载层发 warning**（`foundation/llm/config.py:546-550`，逐个列出键名）⇒ typo（实测 `threshhold_tokens`）= 有信号、但值仍失效。已随卡 `3d2700be` 落地（提交 `97c5ded9`）。
 
 ## 2. 卡 `24f6e718`：两个字段接线
 
@@ -133,7 +133,7 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 | 热更新 | **已天然成立**：装配边界读 `get_active_genome()` 当前版本链 | 进程级固定（llm.json 改完要重启或重建装配） |
 | 可回滚 / 可审计 | **有**：版本链含 activate/deactivate/落盘/按 workspace 分槽 | 只有 git 手工回滚 + 文件备份，无运行期审计 |
 | 提案闸门 | **有**：提案层拒未知字段与 `RUNTIME_IGNORED_FIELDS`，消费侧再过滤一次 | 不适用（提案不改生效值） |
-| typo 风险 | 高（手改 llm.json 且未知键静默丢弃）⇒ 需补告警 | **同高**（宿主侧就是手改 JSON，且现在无 CLI 写入口） |
+| typo 风险 | 高（手改 llm.json；未知键**已告警**但值仍不生效） | **同高**（宿主侧就是手改 JSON，且现在无 CLI 写入口） |
 | 覆盖面 | gene 侧现只放行**行为轴 4 项**，其余 19 项要么扩提案面、要么走 seed | 23 项全覆盖，零迁移成本 |
 | 部署者控制力 | 弱（部署者改 llm.json 不再直接生效，只作 seed） | **强**（部署者说了算） |
 
@@ -149,9 +149,9 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 
 **为什么不是纯方案 A**：gene 侧现只放行 4 个字段，把 23 个字段的真值源一次切到 gene 侧，要么扩提案面（等于让提案改预算，违反分轴裁决），要么靠一次性迁移把 19 个字段「灌进去」——那就既不是单一真值源，又多一个写入口（P5：两个可写入口 = 不算中枢化）。
 
-**为什么不是纯方案 B**：gene 侧提案要真能改生效值，就得有一条「提案 → 生效值」的通道；方案 B 把这条通道砍掉，RSI 对 compaction 只剩 4 个字段的「建议权」，进化链的价值被削掉一半，而宿主侧的能力并不比现在强（仍是手改 JSON + typo 静默丢弃）。
+**为什么不是纯方案 B**：gene 侧提案要真能改生效值，就得有一条「提案 → 生效值」的通道；方案 B 把这条通道砍掉，RSI 对 compaction 只剩 4 个字段的「建议权」，进化链的价值被削掉一半，而宿主侧的能力并不比现在强（仍是手改 JSON；typo 已有告警，但值仍不生效）。
 
-**推荐方案的额外前提**：宿主侧手改 llm.json 的 typo 静默丢弃必须先堵上（未知键告警），否则「宿主侧是资源轴真值源」= 部署者写错字而无人知晓。
+**推荐方案的额外前提**：宿主侧手改 llm.json 的 typo 必须有信号——未知键告警**已落地**（`foundation/llm/config.py:546-550`，卡 `3d2700be`，提交 `97c5ded9`），未知键会逐个列出；但 **M1 其余项仍未落地**：资源轴 7 个废弃字段的装载层 warning（`RUNTIME_IGNORED_FIELDS` 现只在 `foundation/compact_config.py:245` 与提案层使用）与 `compact show` 标注生效值来源。
 
 ### 4.5 已拍板的两个子决定（2026-12-08）
 
@@ -169,28 +169,31 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 | **E · 体量数字漂移** | **并行窗口降为 warn，提交前硬校** | 门禁加 strict 开关：默认 warn（打印漂移但不失败），`batch_gate` 打开 strict ⇒ 提交前仍是硬门禁。理由：并行会话每改一次 `src/` 文档就滞后，warn 保留可见性、不把真实滞后变成噪声阻塞 |
 | **F · llm.json 路径文案** | **并入 M1** | M1 本就要改 `compact show` 与配置装载文案，一并修 `~/.quantnodes/llm.json` → `~/.agentnodes/llm.json`（实测默认路径） |
 
-**施工顺序（已定）**：3c（H2 → H1 → H3）→ M1 → M2 → M3。每步独立可回滚、独立跑全量。
+**施工顺序（2026-12-08 晚 · 讨论纪要裁决 12 修订）**：**H1 → class 化批次 3 → M1 → M2 → M3 → class 化批次 4/5 → `ConfigHub` facade**。每步独立可回滚、独立跑全量。
+冲突点已核实：M1 与 M3 都要改 `foundation/llm/config.py::_build_compact_config`，而 class 化批次 3 正是把 LLMConfig 的
+15 个模块级函数（含该函数）归位类方法 ⇒ 先做批次 3 消掉冲突，M1/M3 直接改类方法、不返工。
+（原顺序「3c → M1 → M2 → M3」与 `config-domain-classification` §5 的「M1 排在 class 化全部批次之后」互相否定，本次统一为上述顺序。）
 ### 4.7 M1–M3 施工细则裁决（2026-12-08）
 
 | 议题 | 裁决 | 落地要点 |
 |---|---|---|
 | **M2 迁移命令落点** | **新建 `gene` 命名空间** | `agentnodes gene migrate-compaction`。仓内实测**无任何 `gene` CLI**（`interfaces/cli/__init__.py` 对 `gene` 零命中），现有子命令为 `session`/`skills`/`swarm`/`mcp`/`compact`/`api`/`webui`/`serve` ⇒ 本次新开命名空间 |
-| **M2 迁移的 workspace 范围** | **只迁当前 workspace** | `build_genome_store(workspace)` 有 workspace 时落盘 `<workspace>/.quantnodes/genome/`，无 workspace 时**退化为纯内存**（测试路径）；llm.json 是**全局单份**。只迁当前 workspace ⇒ 其余 workspace 保持旧行为（仍读写 llm.json），**workspace 间行为不一致是已知取舍**，须在命令输出与文档中写明 |
+| **M2 迁移的 workspace 范围** | **只迁当前 workspace** | `build_genome_store(workspace)` 有 workspace 时落盘 `<workspace>/.quantnodes/genome/`，无 workspace 时**退化为纯内存**（测试路径）；llm.json 是**全局单份**。只迁当前 workspace ⇒ 其余 workspace 保持旧行为（仍读写 llm.json），**workspace 间行为不一致是已知取舍**，须在命令输出与文档中写明（2026-12-08 晚裁决 14：缓解手段 = **文字警告**——命令输出说明本次迁移的是哪个 workspace + 其余需各自显式迁移；枚举能力另立卡 `0678ad01`） |
 | **M3 退役判定层次** | **装载层拦** | 放 `foundation/llm/config.py::_build_compact_config` —— 装载时就知道该键不在管辖范围，告警能**指名具体键**；构造层（`foundation/compact_config.py`）不知道键来源，只能笼统说「已被基因域接管」 |
-| **资源轴 7 个「写了也不生效」字段** | **M1 里标注为已废弃**（不删字段） | 实测：资源轴 19 项中有 **7 项**在 `RUNTIME_IGNORED_FIELDS`（`microcompact_ratio` / `hard_truncate_ratio` / `microcompact_tool_result_chars` / `tool_truncate_chars` / `collapse_keep_recent` / `enable_incremental_summary` / `harness_task_signature`）⇒ **资源轴实际只有 12 项是活的**。M1 在 `compact show` 里标出「该字段运行期不读」，让部署者知道写了没用 |
+| **资源轴 7 个「写了也不生效」字段** | **M1 里标注为已废弃**（不删字段） | 实测：资源轴 19 项中有 **7 项**在 `RUNTIME_IGNORED_FIELDS`（`microcompact_ratio` / `hard_truncate_ratio` / `microcompact_tool_result_chars` / `tool_truncate_chars` / `collapse_keep_recent` / `enable_incremental_summary` / `harness_task_signature`）⇒ **资源轴实际只有 12 项是活的**。这 7 个是**合法字段名**，未知键告警不覆盖它们 ⇒ M1 在装载层对它们 **warning**（2026-12-08 晚裁决 13；措辞与未知键区分：未知键 = 键名不在字段集，废弃键 = 字段在但运行期不读），并在 `compact show` 里标出「该字段运行期不读」 |
 
-**M2 只迁当前 workspace 的后果**（须在施工时写进命令输出）：多 workspace 部署下，未迁移的 workspace 仍从 llm.json 直供行为轴 4 项，迁移过的 workspace 从版本链取 ⇒ **同一进程内不同 workspace 的压缩行为可能不同**。缓解手段：迁移命令输出里列出「本次未迁移的 workspace」；后续若需一致性，另起一张卡做「枚举并逐个迁移」（仓内现无「列出所有 workspace」的现成能力）。
+**M2 只迁当前 workspace 的后果**（须在施工时写进命令输出）：多 workspace 部署下，未迁移的 workspace 仍从 llm.json 直供行为轴 4 项，迁移过的 workspace 从版本链取 ⇒ **不同进程（不同 workspace）之间的压缩行为可能不同**。实测口径更正（2026-12-08 晚）：**一个进程只绑一个 workspace**（`create_app(workspace_path=…)` / `Gateway(workspace=…)` / env 或 cwd；API 路由层无 per-request workspace 参数），因此不存在「同一进程内多 workspace 分叉」——原表述不成立。缓解手段（裁决 14）：迁移命令输出用**文字警告**说明本次迁移的 workspace 与「其余需各自显式迁移」；**枚举并逐个迁移**另立卡 `0678ad01`。
 ### 4.8 M1–M3 施工顺序与验收（2026-12-08 定）
 
 | 步 | 做什么 | 关键约束 | 验收 |
 |---|---|---|---|
-| **M1** | ① `foundation/llm/config.py::_build_compact_config` 对 `compact` 段**未知键**显式告警（含键名）；② 装载层标注**资源轴 7 个运行期忽略字段**（`RUNTIME_IGNORED_FIELDS`）为「已废弃，运行期不读」；③ `compact show` 标注每项生效值来源；④ 顺带修 llm.json 路径文案（`~/.quantnodes/` → `~/.agentnodes/`，实测默认路径） | 未知键**不被采用**（不静默丢弃） | 注入一个 typo 键 ⇒ 告警出现且值不生效；正常配置零告警；7 个废弃字段在 show 里可辨 |
+| **M1** | ① `foundation/llm/config.py::_build_compact_config` 对 `compact` 段**未知键**显式告警（含键名）；② 装载层对**资源轴 7 个运行期忽略字段**（`RUNTIME_IGNORED_FIELDS`）**warning**「已废弃，运行期不读」（2026-12-08 晚裁决 13：与未知键同档、措辞区分）；③ `compact show` 标注每项生效值来源；④ 顺带修 llm.json 路径文案（`~/.quantnodes/` → `~/.agentnodes/`，实测默认路径） | 未知键**不被采用**（不静默丢弃） | 注入一个 typo 键 ⇒ 告警出现且值不生效；正常配置零告警；7 个废弃字段在 show 里可辨 |
 | **M2** | 新建 **`gene` 命名空间**（`agentnodes gene migrate-compaction`），把 llm.json `compact` 段的**行为轴 4 项**写进**当前 workspace** 的基因域初始版本，并记审计（来源文件 + 迁移时间 + 迁移了哪些键） | **只迁当前 workspace**；**装配期全程只读**（不在 `resolve` 路径上写状态）；无 workspace ⇒ 退化为纯内存，命令须明确拒绝并说明原因 | 迁移后 4 项生效值 == 迁移前 llm.json 值；重复执行不产生重复版本；`set_active_genome` 调用点仍只在 wiring 层 |
 | **M3** | 行为轴 4 项在 llm.json `compact` 段**退役** | 判定放**装载层**（`_build_compact_config`），告警能指名具体键；资源轴 19 项**不动** | 改 llm.json 行为轴 ⇒ 告警 + 生效值不变；改资源轴 ⇒ 生效值变 |
 
 **已知取舍（写入命令输出与文档）**：
 
-- **只迁当前 workspace** ⇒ 多 workspace 部署下，未迁移的 workspace 仍从 llm.json 直供行为轴 4 项 ⇒ 同一进程内不同 workspace 的压缩行为可能不同。迁移命令输出须列出「本次未迁移的 workspace」；后续若需一致性，另起一张卡做「枚举并逐个迁移」（仓内现无「列出所有 workspace」的现成能力）。
+- **只迁当前 workspace** ⇒ 多 workspace 部署下，未迁移的 workspace 仍从 llm.json 直供行为轴 4 项 ⇒ **不同进程（不同 workspace）之间**的压缩行为可能不同（实测：一个进程只绑一个 workspace，不存在进程内分叉）。迁移命令输出用**文字警告**说明本次迁移的 workspace 与「其余需各自显式迁移」；枚举能力另立卡 `0678ad01`。
 - **M3 退役后** llm.json 里残留的行为轴键会被告警，但**文件里仍然留着**（不自动删用户的文件）⇒ 需要人工清理，命令输出里应给出清理提示。
 - **7 个废弃字段只标注不删**（§4.7 裁决 ④）⇒ `CompactConfig` 字段集合仍是 23 个，不变。
 
@@ -280,5 +283,78 @@ R-014 确认后实施；不能以初始化后覆盖 `loop.cc` 掩盖二次错误
 ### 6.4 已知但本次未修（提，不删）
 
 - `kernel/agent/compact/core.py` 里 `_TOOL_OUTPUT_MAX_CHARS = 2_000` 是**零引用**的重复常量（与同文件 `TOOL_OUTPUT_MAX_CHARS` 同值）。属并发编辑体在途产物，不在本卡授权范围 ⇒ 保留待其自行处置。
-- llm.json `compact` 段未知键**静默丢弃**（`foundation/llm/config.py::_build_compact_config`）—— 已在 §4.3 列为推荐方案的前置条件（M1），并单独存卡。
+- llm.json `compact` 段未知键**已在装载层告警**（`foundation/llm/config.py:548` 的 `logger.warning` 逐个列出键名）—— 值**仍被忽略、不生效**（加载结果不变），不再是「静默丢弃」；对应卡 `3d2700be` 已落地（提交 `97c5ded9`），讨论纪要 §8.2 已标为可 dismiss。
+
+
+## 7. workspace 集合来源与枚举能力（卡 `0678ad01`）
+
+> 性质：**决策 + 现状实测**。2026-12-08 用户裁决：**本卡只定来源与形态，不写代码**（阻塞事实见 §7.0）。
+> 与 §4.7 裁决 ④ 的关系：M2 侧的缓解手段仍是**文字警告**；本节只定「另立的那张枚举卡」的集合来源与只读形态。
+
+### 7.0 本卡为什么只写文档（阻塞实测，2026-12-08）
+
+| 阻塞 | 实测 |
+|---|---|
+| **M2 未施工** | `src/agentnodes/interfaces/cli/commands/gene.py` **不存在**（ENOENT）；`interfaces/cli/__init__.py` 的子命令为 `session`/`skills`/`swarm`/`mcp`/`api`/`webui`/`serve`/`compact`/`hangs`/`schedule` + registry 注册的核心命令，**无 `gene` 命名空间** |
+| **M2 前置未落地** | 裁决 12 要求 class 化批次 3 先做，但 `_build_compact_config` 仍是**模块级函数**（`foundation/llm/config.py:522`）；M1 只落了未知键告警（`foundation/llm/config.py:548`） |
+| **后果** | 本卡范围 3「`agentnodes gene migrate-compaction` 输出已迁/未迁清单」**没有可接线的对象** |
+
+⇒ 2026-12-08 裁决：本卡交付**设计文档**（集合来源 + 取舍 + 只读形态 + 退化语义），代码留给 M2 落地后的批次。
+
+### 7.1 现状实测（2026-12-08 本卡自查）
+
+| 候选来源 | 实测 | 结论 |
+|---|---|---|
+| 枚举能力 | 全仓 `list_workspace` / `iter_workspace` / `all_workspaces` / `list_workspaces` / `workspace_registry` / `known_workspaces` **零命中** | 无现成能力 |
+| `src/` 广义检索 | `workspaces` / `recent_workspace` / `workspace_registry` / `known_workspace` / `workspace_list` 仅 2 处命中：`genome_runtime.py:120`（日志文案）、`kernel/session/db.py:644`（连接缓存注释） | 均非枚举 |
+| 会话库 | `sessions` 表列为 `id`/`user_id`/`title`/`created_at`/`updated_at`/`starred`/`tags_json`/`message_count`/`archived`（`kernel/session/db.py:75-85`），**无 workspace 列** | 不能当注册表 |
+| env | `AGENTNODES_WORKSPACE`（`foundation/config/settings.py:164`）是**单根覆盖** | 只给一个 |
+| 进程绑定 | `interfaces/api/app.py:93` 的 `workspace_path` 形参与 `interfaces/api/app.py:234` 的 `app.state.workspace_path`；另有 `Gateway(workspace=…)` 与 singleton 的 env/cwd | 一个进程只绑一个 workspace |
+| genome 落盘位置 | `build_genome_store(workspace)` → `<workspace>/<profile.home_dir_name>/genome`（`interfaces/gateway_wiring.py:103-106`） | 可作只读**判定**入口，**不是集合来源** |
+
+### 7.2 裁决：集合来源 = 调用方显式 `--workspace` 列表
+
+- 形态：枚举入口接受**可重复**的 `--workspace <path>`；集合 = 显式给出的路径 **∪ 当前 workspace**（当前 workspace 恒在集合内——M2 只迁当前 workspace，见 §4.7）。
+- 未给 `--workspace` ⇒ 集合退化为「仅当前 workspace」= 枚举**不可用** ⇒ 走 §7.5 的文字警告。
+- 硬约束：**零扫盘**、**零写状态**、**零新配置面**。
+
+### 7.3 被否选项与理由
+
+**✗ 扫盘（哪怕带严格 genome 痕迹标记）**
+
+- **根仍要一个来源**：默认「当前 workspace 的父目录」= 隐式范围，扫到哪算哪，集合不可解释；
+- **判定依据从「声明」退化为「磁盘巧合」**：只认 `<ws>/<home>/genome` 存在的目录虽能挡掉普通手滑目录，但「磁盘上恰好有 genome 痕迹」仍被当成集合成员；
+- **只读但有 I/O 面**（权限 / 符号链接 / 深层遍历 / 慢盘），与「只读、**可解释**」中的可解释相悖；
+- **最关键**：扫盘解决不了「从未建过 genome 的 workspace 不可见」——那恰是最需要被告知「未迁移」的一类，扫盘给的是**虚假的安全感**。
+
+**✗ 新增配置面（env / 配置文件里的 workspace 列表）**
+
+- 违反体系约束「不引入新的配置来源」；R-002 要求 env 经 `ENV_TABLE` 声明，新增一个 env = 新增真值源，旧名诊断与 `config audit-legacy` 面跟着长；
+- workspace 列表是**每次迁移动作的输入**，不是进程配置；写进配置面会让「这次迁了哪些」与「配置说有哪些」分叉。
+
+**✗ 会话库当注册表**
+
+- `sessions` 无 workspace 列（§7.1 实测）；要当来源必须新增写入契约 = 改会话真值源，且历史行全空。
+
+### 7.4 只读枚举入口的形态（设计，**本卡不实现**）
+
+- **落点**：`foundation/storage/genome_store.py`（L4）新增纯只读函数，**不构造 `GenomeStore` 实例**——现有 `GenomeStore.__init__` 会 `mkdir(parents=True, exist_ok=True)`（`foundation/storage/genome_store.py:59-61`）⇒ 直接复用会给**不存在的 workspace 建目录**，违反「枚举不得写任何状态」。只读入口必须先判存在，再读 `chain.jsonl`。
+- **判定口径（依赖 M2，现阶段不可定死）**：M2 规格（§4.8）= 把行为轴 4 项写进基因域初始版本并记审计（来源文件 + 迁移时间 + 迁移了哪些键）⇒「是否已迁移」= 版本链里是否已有**携带该审计标记的初始版本**。M2 未落地 ⇒ 标记字段名/形态未定 ⇒ 现阶段只能判「**有无 genome 链**」，**不能**判「是否已迁移」。该口径须在 M2 定稿后回填本节。
+- **输出**：每个 workspace 一行（路径 / 有无 genome 链 / 是否已迁移 / 判定依据），并**显式打印**「集合由调用方给定，未列出的 workspace 不在本次判断范围」。
+
+### 7.5 退化语义（硬约束）
+
+- 枚举不可用（未给 `--workspace` / 判定标记未定 / 读取失败）⇒ M2 输出**文字警告**并**成功退出**（退出码 0）；
+- M2 **不得**因枚举缺失而失败，**不得**把「集合为空」当成「没有未迁移的 workspace」；
+- 不改 workspace 解析口径（env / cwd / 构造参数）；不改 `build_genome_store` 的落盘与纯内存退化语义。
+
+### 7.6 明确不做
+
+- 不实现代码（本卡）；不扫盘；不新增配置面；不建链 / 不写状态 / 不触碰版本链；不改 M1–M3 规格；不把枚举塞进 M2 的必需路径。
+
+### 7.7 验收（本卡 = 文档）
+
+- 本文写明集合来源、取舍、只读形态、退化语义与阻塞事实；
+- 跑文档门禁：`check_doc_links.py` / `check_doc_code_refs.py` / `gene_locus_inventory.py --check`；
+- **待 M2 定稿后回填**：审计标记字段名 ⇒ 才能定「是否已迁移」的判定实现。
 
