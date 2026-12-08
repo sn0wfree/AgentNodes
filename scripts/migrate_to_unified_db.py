@@ -57,7 +57,7 @@ def _row_count(conn: sqlite3.Connection, table: str) -> int:
 
 def _ensure_target_schema(target_path: Path) -> None:
     """Run the canonical schema setup on the target DB so all tables exist."""
-    from agentnodes.api.routers.web_session import _ensure_schema
+    from agentnodes.interfaces.api.routers.web_session import _ensure_schema
 
     conn = sqlite3.connect(str(target_path))
     try:

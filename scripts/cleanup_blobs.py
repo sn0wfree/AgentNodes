@@ -81,7 +81,7 @@ def main() -> int:
 
     conn = sqlite3.connect(str(db_path))
     try:
-        from agentnodes.core.storage.blob_schema import (
+        from agentnodes.foundation.storage.blob_schema import (
             ensure_blob_refs_schema,
             list_stale_blobs,
         )

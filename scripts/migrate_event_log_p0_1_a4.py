@@ -61,7 +61,7 @@ def main() -> int:
     logger.info("Opening DB at %s", db_path)
     conn = sqlite3.connect(str(db_path))
     try:
-        from agentnodes.core.storage.event_schema import (
+        from agentnodes.foundation.storage.event_schema import (
             ensure_event_log_schema,
             migrate_event_log_unique,
         )
@@ -71,7 +71,7 @@ def main() -> int:
         ensure_event_log_schema(conn)
 
         if args.dry_run:
-            from agentnodes.core.storage.event_schema import (
+            from agentnodes.foundation.storage.event_schema import (
                 _existing_unique_sets,
                 _table_exists,
             )

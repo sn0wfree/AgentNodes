@@ -53,7 +53,7 @@ def restore_session(db_path: Path, session_id: str) -> int:
 
     Returns the number of messages written.
     """
-    from agentnodes.api.session.projector import Projector
+    from agentnodes.interfaces.api.session.projector import Projector
 
     proj = Projector(str(db_path))
     state = proj.project(session_id)

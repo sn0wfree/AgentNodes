@@ -14,9 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.core.gateway import SessionController
-from agentnodes.core.llm import LLMConfig, OpenAICompatClient
-from agentnodes.core.orchestration import EntryPoint, SourceKind, WorkKind, WorkRequest
+from agentnodes.foundation.llm import LLMConfig, OpenAICompatClient
+from agentnodes.kernel.gateway import SessionController
+from agentnodes.kernel.orchestration import EntryPoint, SourceKind, WorkKind, WorkRequest
 
 
 def main() -> None:
