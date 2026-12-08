@@ -2,7 +2,7 @@
 
 > 日期：2026-11-22  
 > 状态：评估及实施依据；不代表所有界面或后端能力已实现。  
-> 视觉参考：[U-A 三视图示意](../../tmp/mockup/agentnodes-ui-mockup.html)；
+> 视觉参考：[U-A 三视图示意](../mockups/ui-mockup-20261115.html)；
 > 设计背景：[UI 工作台设计语言](./ui-workbench-design-20261115.md)；
 > 令牌方案：[U-A 令牌体系](./ui-a-token-system-design-20261114.md)。
 

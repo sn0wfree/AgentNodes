@@ -3,7 +3,7 @@
 > 日期：2026-11-22  
 > 性质：实施计划及验收清单；不是完成报告，不自动批准本计划中的后续代码改动。  
 > 范围：先交付会话 MVP，再分批实现完整前端；缺少契约的功能先明确依赖。  
-> 设计输入：[U-A 三视图示意](../../tmp/mockup/agentnodes-ui-mockup.html)、
+> 设计输入：[U-A 三视图示意](../mockups/ui-mockup-20261115.html)、
 > [UI 工作台设计语言](./ui-workbench-design-20261115.md)、
 > [U-A 复用评估及 MVP 边界](./ui-ua-reuse-assessment-20261122.md)、
 > [U-A 令牌方案](./ui-a-token-system-design-20261114.md)。

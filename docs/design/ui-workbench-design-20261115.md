@@ -5,7 +5,7 @@
 > 固化设计精髓，承载未决事项；后续讨论以本文档为锚点续接。
 > · 关联：`docs/ui_final_turn_001.md`（竞品预研）· `docs/ui-zcode-source-research-20261114.md`
 > （ZCode 源码级逆向 §1-§10）· `docs/design/ui-a-token-system-design-20261114.md`
-> （U-A 方案 v1，含 §9 五决策点）· `tmp/mockup/agentnodes-ui-mockup.html`（三视图示意图）
+> （U-A 方案 v1，含 §9 五决策点）· `docs/mockups/ui-mockup-20261115.html`（三视图示意图）
 
 ## §0 文档定位
 
@@ -82,7 +82,7 @@
 ### Step 3 · 三视图示意图（用户「画一个示意图我看看界面长啥样子」）
 
 - **输入**：两轮调研 + U-A v1；用户要看界面长什么样。
-- **动作**：单文件高保真 mockup（tmp/mockup/agentnodes-ui-mockup.html，纯 HTML/CSS，
+- **动作**：单文件高保真 mockup（docs/mockups/ui-mockup-20261115.html，纯 HTML/CSS，
   零依赖），浏览器实机核对两轮（浅色 + 深色 + 标注），修复 4 处
   （`.turnctl span` 覆盖 pin 的 display、composer 固定在滚动区外、
   v-chat 嵌套闭合遗漏、识别 fullPage 截图拼接伪影而非页面 bug）。
@@ -186,7 +186,7 @@ dark=白；primary light #171717 / dark #ffffff（反转让 CTA 恒中性）。
 | **Grok Bot 源码级调研（§11 依据）** | docs/ui-grok-bot-source-research-20261116.md | 未提交（本文档 §11 引用其全部实测） |
 | U-A 方案 v1 | docs/design/ui-a-token-system-design-20261114.md | 未提交（待 §6 确认后回写 v2） |
 | 本文档 | docs/design/ui-workbench-design-20261115.md | 未提交 |
-| 三视图示意图 | tmp/mockup/agentnodes-ui-mockup.html | 未入档（tmp 为 gitignore；如需入档移至 docs/mockups/） |
+| 三视图示意图 | docs/mockups/ui-mockup-20261115.html | 已入档（原在 tmp/ 受 gitignore 排除，2026-12-08 移入 docs/mockups/） |
 | probe 脚本群 | tmp/probe/* | gitignore，随用随弃 |
 
 ## §8 讨论时的既知事实备忘（防重新论证）
@@ -239,7 +239,7 @@ dark=白；primary light #171717 / dark #ffffff（反转让 CTA 恒中性）。
 
 ### 9.4 流程评审
 
-- 示意图在 tmp/（gitignore）→ 建议移 `docs/mockups/ui-mockup-20261115.html`
+- 示意图原在 tmp/（gitignore）→ 已移入 `docs/mockups/ui-mockup-20261115.html`
   入档（并入 §6.8 范围）。
 - **单一事实源边界**：主文档 = 哲学/蓝图/变迁/待决；U-A = 实施（值表/工序/
   验证/门）。回写 v2 时工序细节只留 U-A，本文 §5 改为引用，防双头维护。
@@ -478,7 +478,7 @@ roleForeground / roleForegroundHover / roleForegroundBright
 
 ## §12 U-A 示意与现有前端复用评估（2026-11-22）
 
-用户希望以 [U-A 三视图示意](../../tmp/mockup/agentnodes-ui-mockup.html) 的设计语言
+用户希望以 [U-A 三视图示意](../mockups/ui-mockup-20261115.html) 的设计语言
 实现前端，并标记不可直接复用的部分。可以采用中性主操作、蓝色品牌标记、语义状态色和
 双主题；示意是静态样稿，不能把其中的数据、交互和完成状态当作真实能力。示意采用墨色
 透明气泡，§2/§11.2 又提出浅色实心气泡：实施时以示意为视觉参考，同时验证双主题对比度，
