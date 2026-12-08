@@ -198,7 +198,7 @@ C:\Users\1\AppData\Local\Programs\Python\Python313\python.exe -m pytest tests\te
 scripts\batch_gate.cmd
 ```
 
-9 步（第 9 步可选）：
+17 个编号步骤（全部必跑）+ 2 个附加判定（graphify 可选 / coverage 锚点）：
 
 | 步 | 检查 | 失败含义 |
 |---|---|---|
@@ -210,7 +210,21 @@ scripts\batch_gate.cmd
 | 6 | `check_tool_refs.py` | 工具名引用了不存在的工具 |
 | 7 | `check_kernel_nouns.py` | kernel 层出现业务名词 |
 | 8 | `check_env_access.py` | 环境变量绕过 settings |
-| 9 | `graph_layer_audit.py`（需 `--graph`）| 符号级层级泄漏 |
+| 9 | `check_framework_numbers.py` | 框架文档里的体量数字与代码漂移 |
+| 10 | `check_logging_assembly.py` | observability 包外出现日志装配调用或裸 `getLogger()` |
+| 11 | `check_no_relative_imports.py` | `src/agentnodes` 里出现相对 import |
+| 12 | `check_kernel_scc.py` | kernel 子包存在模块级 import 环；懒环未在 `KNOWN_LAZY_SCCS` 登记同样算违规 |
+| 13 | `check_token_hygiene.py` | 前端 token 违规数超出基线（裸 hex / 离标字号 / 坏渐变）|
+| 14 | `check_doc_links.py` | `docs/` 里的相对链接出现死链 |
+| 15 | `gene_locus_inventory.py --check` | 位点清单漂移：`AGENTS.md` / `.rules/rules.md` 与 manifest 登记不符 |
+| 16 | `check_cluster_counts.py` | 架构图簇计数与代码漂移（L3 条带 / L4 分桶）|
+| 17 | `check_doc_code_refs.py` | `docs/` 里**新增**的 `file:line` 引用漂移（文件不存在 / 行号越界 / 符号漂移）；既存漂移记在 `tests/baselines/doc_code_refs.json`，只拦新增 |
+
+表里的步号按 `scripts/batch_gate.cmd` 的实际执行顺序；`.cmd` 里 17 个编号步骤的 echo 分母统一为 `/17`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
+
+**可选步（`--graph`）**：`graph_layer_audit.py` —— 符号级层级泄漏；不带 `--graph` 时该步 SKIP。
+
+**coverage 锚点判定**：读最近一次 coverage 日志与基线比对。**未达 90% 目标是已知缺口，不判失败**；跌破基线 = 回归，硬失败。无日志时 SKIP，需要重跑用 `scripts\cov_gate.py --run`（约 3–5 分钟）。
 
 **双解释器**：`PYTEST_PI` = Python 3.13（跑 pytest），`PROBE_PI` = `D:\tools\python312\python.exe`（跑 arch 门禁，3.13 缺 parser 依赖）。
 

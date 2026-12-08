@@ -16,6 +16,14 @@
     python scripts/dev/gene_locus_inventory.py            # 打印 JSON
     python scripts/dev/gene_locus_inventory.py --write    # 写入 docs/design/
     python scripts/dev/gene_locus_inventory.py --check    # 与已存清单比对，变了返回 1
+
+``--check`` 覆盖 manifest 的**全部登记条目**：30 条原则级 locus + 2 个结构区块
+（L0-S01 / L0-S02）+ ``counts`` + ``source``（两个源文件的 sha256 与行数），
+任一登记项与实际不符即返回 1。
+
+``--check`` **已接入自动门禁**：`scripts/batch_gate.cmd` 第 15 步与 CI
+（`.github/workflows/tests.yml` 的 `architecture-gates` job）都会调用它，
+清单一旦漂移即变红——不再只靠人手执行。
 """
 from __future__ import annotations
 
@@ -35,6 +43,14 @@ OUT_MD = OUT_DIR / "gene-locus-manifest-20261206.md"
 
 _PRINCIPLE_RE = re.compile(r"^### (\d+)\.\s*(.+?)\s*$")
 _RULE_RE = re.compile(r"^\*\*(R-\d{3})\.\s*(.+?)\*\*\s*·\s*(.+?)\s*$")
+
+# 结构区块锚点：id / 登记标题 / kind / 起始标题（不写死行号）。
+# 写死行号时，AGENTS.md 在标题之前任何一次增删都让窗口整体错位——
+# 顶部插一行，L0-S01 就丢掉第 6 条「用户确认了吗？」。
+_STRUCTURAL_BLOCKS = [
+    ("L0-S01", "Before Acting Checklist（操作前清单）", "checklist", "## Before Acting Checklist"),
+    ("L0-S02", "分层加载 + 晋升细则（元规则）", "meta_rule", "## 分层加载"),
+]
 
 
 def _read(path: Path) -> list[str]:
@@ -153,15 +169,30 @@ def collect_rules() -> list[dict]:
     return out
 
 
+def _find_heading(lines: list[str], heading: str) -> int:
+    """定位以 heading 开头的行号（1-based）；找不到直接报错。
+
+    结构区块按标题锚定，不依赖行号排布：AGENTS.md 在标题之前增删行时，
+    区块仍跟着标题走，而不是整体错位切错窗口。
+    """
+    for i, line in enumerate(lines, 1):
+        if line.startswith(heading):
+            return i
+    raise SystemExit(f"AGENTS.md 结构变化：找不到「{heading}」标题")
+
+
 def collect_structural() -> list[dict]:
-    """两个非原则结构区块：只登记，不计数。"""
+    """两个非原则结构区块：只登记，不计数。
+
+    边界按标题锚定：起点 = 区块自身的 ``## `` 标题，终点 = 下一个顶层 ``## `` 标题，
+    再由 ``_segment`` 修剪尾部结构行。写死行号时，AGENTS.md 顶部插一行就会让窗口
+    整体错位——L0-S01 丢掉第 6 条「用户确认了吗？」，标题本身也落在窗口外。
+    """
     lines = _read(AGENTS)
-    blocks = [
-        ("L0-S01", "Before Acting Checklist（操作前清单）", 68, 79, "checklist"),
-        ("L0-S02", "分层加载 + 晋升细则（元规则）", 82, 112, "meta_rule"),
-    ]
     out = []
-    for lid, title, start, end, kind in blocks:
+    for lid, title, kind, heading in _STRUCTURAL_BLOCKS:
+        start = _find_heading(lines, heading)
+        end = _next_top_section(lines, start + 1)
         seg = _segment(lines, start, end)
         text = _normalize(seg)
         out.append({
@@ -256,8 +287,57 @@ def render_md(data: dict) -> str:
               "git diff docs/design/gene-locus-manifest-20261206.json",
               "```",
               "",
-              "单条 locus 变化 → 对应 `content_sha256` 变；增删条目 → `loci` 长度与 `locus_set_sha256` 变。"]
+              "单条 locus 变化 → 对应 `content_sha256` 变；增删条目 → `loci` 长度与 `locus_set_sha256` 变。",
+              "",
+              "结构区块（L0-S01 / L0-S02）同样逐条比对：正文变了会打印「内容变化: <ID>」并返回 1；",
+              "`counts` 与条目对不上同样算漂移。"]
     return "\n".join(lines) + "\n"
+
+
+def _compare_entries(old_items: list[dict], new_items: list[dict]) -> list[str]:
+    """逐条比对两组登记条目的 content_sha256，打印变化行，返回变化条目的 ID。
+
+    逐条比而不是只比聚合指纹：聚合字段与条目可以不一致（R-011）。
+    """
+    old_map = {x["id"]: x["content_sha256"] for x in old_items}
+    new_map = {x["id"]: x["content_sha256"] for x in new_items}
+    changed: list[str] = []
+    for lid in sorted(set(old_map) | set(new_map)):
+        if old_map.get(lid) == new_map.get(lid):
+            continue
+        state = "新增" if lid not in old_map else "删除" if lid not in new_map else "内容变化"
+        print(f"{state}: {lid}")
+        changed.append(lid)
+    return changed
+
+
+def _compare_source(old_source: dict, new_source: dict) -> list[str]:
+    """比对 manifest 的 source 登记块：逐个源文件比 sha256 与行数。
+
+    source 是**文件级**指纹：改了不属于任何 locus 的区域（如末尾「变更日志」节）时，
+    loci 与结构区块的 content_sha256 全不变，只有这里的比对能抓到漂移——
+    登记了内容却没人比对它（R-011「门禁绿 ≠ 无违规」）。
+    """
+    changed: list[str] = []
+    for name in sorted(set(old_source) | set(new_source)):
+        old_entry = old_source.get(name) or {}
+        new_entry = new_source.get(name) or {}
+        diffs: list[str] = []
+        if old_entry.get("sha256") != new_entry.get("sha256"):
+            diffs.append(
+                f"sha256 {str(old_entry.get('sha256') or '未登记')[:12]} → "
+                f"{str(new_entry.get('sha256') or '未登记')[:12]}"
+            )
+        if old_entry.get("lines") != new_entry.get("lines"):
+            diffs.append(
+                f"行数 {old_entry.get('lines') if old_entry.get('lines') is not None else '未登记'} → "
+                f"{new_entry.get('lines') if new_entry.get('lines') is not None else '未登记'}"
+            )
+        if not diffs:
+            continue
+        print(f"源文件已变: {name}（{'；'.join(diffs)}）")
+        changed.append(name)
+    return changed
 
 
 def main() -> int:
@@ -274,19 +354,35 @@ def main() -> int:
         old = json.loads(OUT_JSON.read_text(encoding="utf-8"))
         # 逐条比对，不只信清单里的聚合指纹——否则改单条哈希会被漏掉
         # （R-011「门禁绿 ≠ 无违规」：聚合字段与条目可以不一致）。
-        old_map = {x["id"]: x["content_sha256"] for x in old.get("loci", [])}
-        new_map = {x["id"]: x["content_sha256"] for x in data["loci"]}
-        changed = False
-        for lid in sorted(set(old_map) | set(new_map)):
-            if old_map.get(lid) != new_map.get(lid):
-                state = "新增" if lid not in old_map else "删除" if lid not in new_map else "内容变化"
-                print(f"{state}: {lid}")
-                changed = True
+        changed = _compare_entries(old.get("loci", []), data["loci"])
+        # 结构区块（L0-S01 / L0-S02）同样是清单登记条目，必须逐条比对——
+        # 只比 loci 会漏掉「改了结构区块正文但 --check 仍绿」。
+        changed_blocks = _compare_entries(
+            old.get("structural_blocks", []), data["structural_blocks"]
+        )
+        # counts 是登记条目的汇总：条目一致但 counts 被手改，同样算漂移。
+        old_counts = old.get("counts") or {}
+        new_counts = data["counts"]
+        changed_counts = []
+        for key in sorted(set(old_counts) | set(new_counts)):
+            if old_counts.get(key) != new_counts.get(key):
+                print(f"计数变化: {key} {old_counts.get(key)} → {new_counts.get(key)}")
+                changed_counts.append(key)
         if changed:
             same_fp = old.get("locus_set_sha256") == data["locus_set_sha256"]
             note = "（清单内聚合指纹未同步，可能被手工改动）" if same_fp else ""
             print(f"locus 集合已变：{old.get('locus_set_sha256', '?')[:12]} → "
                   f"{data['locus_set_sha256'][:12]}{note}")
+        if changed_blocks:
+            print(f"结构区块已变：{'、'.join(changed_blocks)}")
+        # source 是 manifest 登记的**文件级**指纹，放在 loci / 结构区块 / counts
+        # 之后比：locus 变了先报主因，再报源文件漂移，输出不掩盖原因。
+        changed_source = _compare_source(old.get("source") or {}, data["source"])
+        if changed_source and not changed and not changed_blocks:
+            print("提示：源文件有改动但 locus 未变——改动可能落在 locus 之外"
+                  "（如变更日志节）；是否运行 --write 重新登记由你决定，"
+                  "locus 清单本身无需重新生成。")
+        if changed or changed_blocks or changed_counts or changed_source:
             return 1
         if old.get("locus_set_sha256") != data["locus_set_sha256"]:
             print("聚合指纹不一致（条目相同但指纹字段被改）："

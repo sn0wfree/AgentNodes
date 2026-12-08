@@ -226,4 +226,10 @@ python scripts/dev/tool_surface_budget.py --json             # 机器可读
 退出码对齐目录契约。迁移期间的 20+ 个一次性 fix_*.py 补丁未固化。
 
 ## batch_gate.cmd
-`scripts\batch_gate.cmd`: 默认跑 5 个必需步骤（collect 锚 / 悬空导入+层向 / 路径字面量 / capability requires / 语义归位），第 6 步 graphify 需 `--graph`（extract + graph_layer_audit），`--update-anchor` 回写 `tests/baselines/collect_anchor.json`。双解释器是环境现实：Python313 有 pytest 无 playwright（5 个 e2e 收集失败属基线，故只判数字不判 pytest 退出码），Python312 跑 `arch/` 门禁。
+`scripts\batch_gate.cmd`: 默认跑 **17 个编号必跑步骤**（collect 锚 / 悬空导入+层向 / 路径字面量 / capability requires / 语义归位 / 工具引用 / kernel 名词 / env 访问 / 框架文档数字 / 日志装配 / 相对 import / kernel SCC / token 卫生 / 文档链接 / 位点清单漂移 / 架构簇计数 / 文档 `file:line` 引用漂移），外加 1 个可选步（graphify 符号审计，需 `--graph`：extract + `graph_layer_audit.py`）与 1 个 coverage 锚点判定。逐步清单与失败含义见 `.rules/rules.md` §2.2；`.cmd` 里 17 个编号步骤的 echo 分母统一为 `/17`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
+
+coverage 锚点判定读最近一次 coverage 日志与基线比对：**未达 90% 目标是已知缺口，不判失败**；跌破基线 = 回归，硬失败。没有日志时 SKIP，需重跑用 `scripts\cov_gate.py --run`（约 3–5 分钟）。
+
+`scripts\arch\check_doc_code_refs.py`: 扫 `docs/**/*.md` 里的 `file:line` 引用，判**文件不存在 / 行号越界 / 符号漂移**三类漂移。既存漂移记在 `tests/baselines/doc_code_refs.json`（与 `collect_anchor.json` 同款方向性锚），**门禁只拦新增漂移**；基线缺失或损坏时检查失败，不自动建立基线。`--write-baseline` 显式重写基线，须先审查既存漂移。跳过 `docs/archive/` 与 `docs/design/adr/`（历史事实）。同一检查与架构簇计数检查也在 CI 的 `architecture-gates` 中运行。
+
+`--update-anchor` 回写 `tests/baselines/collect_anchor.json`，只在**有意**增减测试数时用（锚点是「收集数只许涨不许跌」的方向性闸）。双解释器是环境现实：Python313 有 pytest 无 playwright（e2e 模块已加 `importorskip` 守卫，缺 playwright 时降级为模块级 skip，收集错误数为 0，故只判数字不判 pytest 退出码），Python312 跑 `arch/` 门禁。

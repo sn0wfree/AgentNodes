@@ -119,6 +119,8 @@ jobs:
     # 潜伏 2 天：全量 pytest 一直绿，因为当时没有任何用例扫 kernel 名词。
     # 本 job 补齐「违反时会红」的自动化防线；pytest 侧另有
     # tests/test_scripts_arch.py 的同名断言作为第二道网。
+    # 位点清单漂移闸（scripts/dev/gene_locus_inventory.py --check）也在这里：
+    # 此前只有人手跑，AGENTS.md / .rules/rules.md 漂移能长期存活而不被发现。
     runs-on: ubuntu-latest
     needs: lint
     steps:
@@ -155,5 +157,36 @@ jobs:
       - name: Architecture diagram drift
         run: python scripts/arch/sync_architecture_diagram.py
 
+      - name: OpenAPI snapshot drift
+        # scripts/export_openapi.py 的 docstring 一直声明「CI 会重跑并 diff，
+        # 以发现陈旧 schema」，但此前没有任何 workflow 调用它 —— 声明与现实不符，
+        # 于是 openapi.json 双向漂移了几个月无人发现。--check 是只读的：
+        # 重导出后与已提交快照比对，有差异就打印路径并非零退出，不改写文件。
+        run: python scripts/export_openapi.py --check
+
       - name: Framework doc numbers (v1.2)
         run: python scripts/arch/check_framework_numbers.py
+
+      - name: Locus manifest drift (AGENTS.md / .rules/rules.md)
+        run: python scripts/dev/gene_locus_inventory.py --check
+
+      - name: Architecture cluster counts
+        run: python scripts/arch/check_cluster_counts.py
+
+      - name: Documentation code references
+        run: python scripts/arch/check_doc_code_refs.py
+
+      - name: Doc links reachable
+        run: python scripts/arch/check_doc_links.py
+
+      - name: Logging assembly discipline
+        run: python scripts/arch/check_logging_assembly.py
+
+      - name: No relative imports
+        run: python scripts/arch/check_no_relative_imports.py
+
+      - name: Kernel package SCC
+        run: python scripts/arch/check_kernel_scc.py
+
+      - name: Token hygiene
+        run: python scripts/arch/check_token_hygiene.py
