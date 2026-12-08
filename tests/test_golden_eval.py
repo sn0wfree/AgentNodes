@@ -199,6 +199,41 @@ class TestRunGoldenEval:
         r = run_golden_eval(_tasks(), seed=42, size=3, runner=_boom)
         assert len(r.errors) == 3
 
+    def test_harness_workspace_is_separate_from_task_workspace(
+        self, monkeypatch, tmp_path
+    ):
+        """任务文件落在临时目录，基因组覆盖仍按真实 workspace 解析。
+
+        两者混成一个参数会让候选评测读到基线配置（overlay 登记在真实
+        workspace 的槽上，而评测运行在临时任务目录）。
+        """
+        import agentnodes.evals.run_evals_llm as run_mod
+
+        captured: dict[str, object] = {}
+
+        def fake_run_one(
+            task, *, workspace, max_iterations=6, harness_workspace=None
+        ):
+            captured["task_workspace"] = workspace
+            captured["harness_workspace"] = harness_workspace
+            return RunRecord(
+                task_id=task.id, tools_used=list(task.expected_tools),
+                finished_reason="stop", answer="ok", success=True,
+            )
+
+        monkeypatch.setattr(run_mod, "_run_one", fake_run_one)
+        harness_ws = tmp_path / "genome-ws"
+
+        result = run_golden_eval(
+            _tasks(5), seed=42, size=3, harness_workspace=harness_ws,
+        )
+
+        assert not result.skipped
+        assert captured["harness_workspace"] == harness_ws
+        assert captured["task_workspace"] != harness_ws, (
+            "任务 workspace 必须是隔离临时目录，不能复用基因组 workspace"
+        )
+
 
 # ── replay 接口 ─────────────────────────────────────────────────────
 

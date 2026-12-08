@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -71,6 +72,22 @@ class TestPersistenceBasics:
 
 
 class TestRollbackPersistence:
+    def test_branch_rollback_after_restart_uses_actual_parent(self, store):
+        genome = GenomeVersionStore(store=store)
+        a = genome.activate("pA", {"prompt": {"text": "A"}})
+        b = genome.activate("pB", {"prompt": {"text": "B"}})
+        genome.rollback_to(a)
+        c = genome.activate("pC", {"prompt": {"text": "C"}})
+
+        restored = GenomeVersionStore(store=GenomeStore(store._root))
+        assert restored.current_version_id() == c
+        assert [v.version_id for v in restored.history()] == ["gv-0", a, c]
+        with pytest.raises(KeyError):
+            restored.rollback_to(b)
+        assert restored.rollback() == a
+        assert b not in [v.version_id for v in restored.history()]
+        assert GenomeVersionStore(store=GenomeStore(store._root)).current_version_id() == a
+
     def test_rollback_persists(self, store):
         g = GenomeVersionStore(store=store)
         v1 = g.activate("p1", {"tool_set": ["read"]})
@@ -149,20 +166,15 @@ class TestStoreRobustness:
         assert g2.current_version_id() == vid, "权威指针有效，不受历史游标损坏影响"
         assert g2.tier1_active() == {"x": 1}
 
-    def test_corrupt_chain_line_skipped(self, store):
-        """崩溃时的半写行必须被跳过，不能拖垮整体加载。"""
+    def test_corrupt_chain_line_fails_closed(self, store):
+        """崩溃残行可能影响血缘，必须保留文件并拒绝猜测。"""
         g = GenomeVersionStore(store=store)
-        vid = g.activate("p1", {"x": 1})
-        # 追加一条残行（模拟崩溃时的半写）
+        g.activate("p1", {"x": 1})
         with (store._root / "chain.jsonl").open("a", encoding="utf-8") as f:
             f.write('{"version_id": "gv-broken"\n')
 
-        # 关键：构造不抛异常
-        g2 = GenomeVersionStore(store=store)
-
-        # 残行前的内容完好可读
-        assert g2.current_version_id() in ("gv-0", vid)
-        assert g2.tier1_active() == {"x": 1} or g2.tier1_active() == {}
+        with pytest.raises(ValueError, match="corrupt line"):
+            GenomeVersionStore(store=store)
 
     def test_pointer_corruption_fails_startup_not_silent_downgrade(self, tmp_path):
         """指针损坏时**启动必须显式失败**，不能降级成纯内存或 None。
@@ -181,6 +193,19 @@ class TestStoreRobustness:
         (store._root / "active.json").write_text("{not json", encoding="utf-8")
 
         with pytest.raises(ValueError, match="active pointer"):
+            build_genome_store(tmp_path)
+
+    @pytest.mark.parametrize("operation", ["__init__", "load_chain"])
+    def test_workspace_storage_failure_does_not_disable_genome(
+        self, tmp_path, monkeypatch, operation
+    ):
+        from agentnodes.interfaces.gateway_wiring import build_genome_store
+
+        def fail(*args, **kwargs):
+            raise OSError("storage unavailable")
+
+        monkeypatch.setattr(GenomeStore, operation, fail)
+        with pytest.raises(OSError, match="storage unavailable"):
             build_genome_store(tmp_path)
 
     def test_rollback_then_activate_then_reload_restores_latest(self, store):
@@ -208,17 +233,176 @@ class TestStoreRobustness:
         )
 
     def test_legacy_cursor_migrates_to_active_pointer(self, store):
-        """旧库（只有整数游标）恢复后应立即回写权威指针。"""
-        g = GenomeVersionStore(store=store)
-        vid = g.activate("p1", {"x": 1})
-        # 模拟旧库：删掉权威指针，只留整数游标
-        (store._root / "active.json").unlink()
+        """仅一条旧记录时可确认当前版本并回写权威指针。"""
+        store.append({"version_id": "gv-old"})
+        store.set_cursor(0)
 
         g2 = GenomeVersionStore(store=store)
-        assert g2.current_version_id() == vid, "旧库应按游标恢复"
+        assert g2.current_version_id() == "gv-old"
         active_file = store._root / "active.json"
-        assert active_file.exists(), "恢复后必须回写权威指针"
-        assert vid in active_file.read_text(encoding="utf-8")
+        assert active_file.exists()
+        assert "gv-old" in active_file.read_text(encoding="utf-8")
+
+    def test_multi_version_legacy_cursor_is_not_trusted(self, store):
+        store.append({"version_id": "gv-a"})
+        store.append({"version_id": "gv-b"})
+        store.set_cursor(1)
+
+        with pytest.raises(ValueError, match="ambiguous"):
+            GenomeVersionStore(store=store)
+        assert not (store._root / "active.json").exists()
+
+    def test_legacy_record_without_id_does_not_create_active_pointer(self, store):
+        store.append({"tier1_active": {}})
+        with pytest.raises(ValueError, match="no ID"):
+            GenomeVersionStore(store=store)
+        assert not (store._root / "active.json").exists()
+
+    def test_legacy_unknown_ancestry_stops_rollback_without_guessing(self, store):
+        store.append({"version_id": "gv-a"})
+        store.append({"version_id": "gv-b"})
+        store.set_active("gv-b")
+        genome = GenomeVersionStore(store=store)
+
+        with pytest.raises(ValueError, match="ancestry is unknown"):
+            genome.rollback()
+        with pytest.raises(ValueError, match="ancestry is unknown"):
+            genome.rollback_to("gv-a")
+        with pytest.raises(ValueError, match="ancestry is unknown"):
+            genome.history()
+        genome.activate("p", {"x": 1})
+        restored = GenomeVersionStore(store=GenomeStore(store._root))
+        assert restored.rollback() == "gv-b"
+        with pytest.raises(ValueError, match="ancestry is unknown"):
+            restored.rollback()
+
+    @pytest.mark.parametrize(
+        "records,match",
+        [
+            ([{"version_id": "a", "parent_version_id": "missing"}], "parent version"),
+            ([{"version_id": "a", "parent_version_id": "a"}], "parent cycle"),
+            ([{"version_id": "a"}, {"version_id": "a"}], "duplicate"),
+        ],
+    )
+    def test_invalid_lineage_fails_closed(self, store, records, match):
+        for record in records:
+            store.append(record)
+        store.set_active("a")
+        with pytest.raises(ValueError, match=match):
+            GenomeVersionStore(store=store)
+
+    def test_stale_writer_rejected_even_after_aba(self, store):
+        first = GenomeVersionStore(store=store)
+        stale = GenomeVersionStore(store=GenomeStore(store._root))
+        first.activate("p", {"x": 1})
+        first.rollback()
+        with pytest.raises(RuntimeError, match="reload before writing"):
+            stale.activate("stale", {"x": 2})
+        assert GenomeVersionStore(store=GenomeStore(store._root)).tier1_active() == {}
+
+    def test_stale_noop_operations_do_not_report_success(self, store):
+        first = GenomeVersionStore(store=store)
+        stale = GenomeVersionStore(store=GenomeStore(store._root))
+        first.activate("p", {"x": 1})
+        with pytest.raises(RuntimeError, match="reload before writing"):
+            stale.rollback()
+        with pytest.raises(RuntimeError, match="reload before writing"):
+            stale.deactivate("missing")
+
+    def test_concurrent_processes_do_not_overwrite_each_other(self, tmp_path):
+        root = tmp_path / "concurrent-genome"
+        GenomeVersionStore(store=GenomeStore(root))
+        script = """
+import sys
+from agentnodes.foundation.storage.genome_store import GenomeStore
+from agentnodes.kernel.orchestration.genome_version import GenomeVersionStore
+genome = GenomeVersionStore(store=GenomeStore(sys.argv[1]))
+print("ready", flush=True)
+sys.stdin.readline()
+try:
+    genome.activate("p", {"x": sys.argv[2]})
+except RuntimeError as exc:
+    if "reload before writing" not in str(exc):
+        raise
+    sys.exit(3)
+"""
+        processes = [
+            subprocess.Popen(
+                [sys.executable, "-c", script, str(root), str(index)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+            )
+            for index in range(2)
+        ]
+        try:
+            for process in processes:
+                assert process.stdout is not None
+                assert process.stdout.readline().strip() == "ready"
+            for process in processes:
+                assert process.stdin is not None
+                process.stdin.write("go\n")
+                process.stdin.flush()
+            results = [process.communicate(timeout=15) for process in processes]
+            assert sorted(process.returncode for process in processes) == [0, 3], results
+            assert len(GenomeVersionStore(store=GenomeStore(root)).history()) == 2
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+
+    @pytest.mark.parametrize("operation", ["append", "set_active"])
+    def test_write_failure_does_not_publish_version(self, store, monkeypatch, operation):
+        genome = GenomeVersionStore(store=store)
+
+        def fail(*args, **kwargs):
+            raise OSError("write failed")
+
+        monkeypatch.setattr(store, operation, fail)
+        with pytest.raises(OSError, match="write failed"):
+            genome.activate("p", {"x": 1})
+        assert genome.current_version_id() == "gv-0"
+        assert GenomeVersionStore(store=GenomeStore(store._root)).current_version_id() == "gv-0"
+
+    def test_rollback_write_failure_keeps_current_version(self, store, monkeypatch):
+        genome = GenomeVersionStore(store=store)
+        active = genome.activate("p", {"x": 1})
+
+        def fail(*args, **kwargs):
+            raise OSError("write failed")
+
+        monkeypatch.setattr(store, "set_active", fail)
+        with pytest.raises(OSError, match="write failed"):
+            genome.rollback()
+        assert genome.current_version_id() == active
+        assert GenomeVersionStore(store=GenomeStore(store._root)).current_version_id() == active
+
+    def test_incomplete_tail_blocks_further_writes(self, store):
+        genome = GenomeVersionStore(store=store)
+        with (store._root / "chain.jsonl").open("a", encoding="utf-8") as file:
+            file.write('{"version_id":')
+        with pytest.raises(ValueError, match="incomplete trailing"):
+            genome.activate("p", {"x": 1})
+        assert genome.current_version_id() == "gv-0"
+
+    @pytest.mark.parametrize("operation", ["deactivate", "tier2", "backfill"])
+    def test_each_version_creation_records_actual_parent(self, store, operation):
+        genome = GenomeVersionStore(store=store)
+        a = genome.activate("pA", {"tool_set": ["read"]})
+        genome.activate("pB", {"prompt": {"text": "B"}})
+        genome.rollback_to(a)
+        if operation == "deactivate":
+            created = genome.deactivate("tool_set")
+        elif operation == "tier2":
+            created = genome.set_tier2("strategy", "value")
+        else:
+            created = GenomeVersionStore(
+                store=GenomeStore(store._root), tier0={"budget": {"limit": 1}}
+            ).current_version_id()
+
+        restored = GenomeVersionStore(store=GenomeStore(store._root))
+        assert restored.current_version_id() == created
+        assert restored.rollback() == a
 
     def test_legacy_cursor_out_of_range_raises(self, store):
         """旧库游标越界必须显式失败，不能猜一个版本。

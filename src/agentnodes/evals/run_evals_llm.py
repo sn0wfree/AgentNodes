@@ -12,9 +12,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def _repo_root() -> Path | None:
@@ -93,7 +98,41 @@ _DEFAULT_SYSTEM_PROMPT = (
 )
 
 
-def _run_one(task: GoldenTask, *, workspace: Path, max_iterations: int = 6) -> RunRecord:
+def _eval_rule_sink(
+    sink: Callable[[str, dict[str, Any]], None],
+) -> Callable[[str, dict[str, Any]], None]:
+    def emit(kind: str, data: dict[str, Any]) -> None:
+        if kind == "tool_call" and data.get("tool") == "shell":
+            payload = {key: data[key] for key in ("call_id", "tool", "iter") if key in data}
+        elif kind == "rule_check":
+            payload = {key: value for key, value in data.items() if key != "_observed_behavior"}
+        else:
+            return
+        try:
+            sink(kind, payload)
+        except Exception:  # noqa: BLE001 — observation must not block evaluation
+            logger.warning("eval rule event sink failed for %s", kind, exc_info=True)
+
+    return emit
+
+
+def _attach_eval_rule_observer(loop: Any) -> None:
+    try:
+        from agentnodes.kernel.evolution.rule_observer import RuleObserver
+
+        loop._rule_observer = RuleObserver()
+    except Exception:  # noqa: BLE001 — observation must not block evaluation
+        logger.warning("eval rule observer unavailable", exc_info=True)
+
+
+def _run_one(
+    task: GoldenTask,
+    *,
+    workspace: Path,
+    max_iterations: int = 6,
+    harness_workspace: Path | None = None,
+    rule_event_sink: Callable[[str, dict[str, Any]], None] | None = None,
+) -> RunRecord:
     from agentnodes.foundation.llm.config import LLMConfig
     from agentnodes.kernel.agent.builtin_tools import build_default_registry
     from agentnodes.kernel.agent.compact.core import CompactConfig
@@ -125,7 +164,10 @@ def _run_one(task: GoldenTask, *, workspace: Path, max_iterations: int = 6) -> R
         assembly = assemble_loop_parts(
             role=role,
             registry=registry,
-            workspace=workspace,
+            # 基因组覆盖按 **harness workspace** 解析；任务文件仍落在每条
+            # 任务自己的 workspace（见上面的 registry / AgentLoop）。
+            workspace=harness_workspace,
+            extra_context={"workspace": str(workspace)},
             task_signature=sig,
         )
         registry = assembly.registry
@@ -134,7 +176,7 @@ def _run_one(task: GoldenTask, *, workspace: Path, max_iterations: int = 6) -> R
         system_prompt = _DEFAULT_SYSTEM_PROMPT
     try:
         compact_config = apply_compaction_overrides(
-            CompactConfig(), sig, workspace=workspace
+            CompactConfig(), sig, workspace=harness_workspace
         )
     except Exception:  # noqa: BLE001
         compact_config = CompactConfig()
@@ -158,7 +200,11 @@ def _run_one(task: GoldenTask, *, workspace: Path, max_iterations: int = 6) -> R
         enable_memory_injection=False,
         enable_hypothesis_auto_create=False,
         strategy=None,
+        on_event=_eval_rule_sink(rule_event_sink) if rule_event_sink is not None else None,
     )
+    loop._harness_workspace = harness_workspace
+    if rule_event_sink is not None:
+        _attach_eval_rule_observer(loop)
     # Drive A1 budget via strategy config if present.
     try:
         loop._strategy.config = loop_cfg

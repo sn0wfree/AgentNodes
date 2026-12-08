@@ -144,7 +144,7 @@ def build_agent_loop(
         role=role,
         registry=None,
         extra_context={},
-        workspace=None,
+        workspace=workspace_path,
         loop_strategy=loop_strategy,
     )
     if not assembly.system_prompt:

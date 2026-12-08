@@ -236,6 +236,7 @@ def run_golden_eval(
     seed: int,
     size: int = DEFAULT_SAMPLE_SIZE,
     workspace: Path | None = None,
+    harness_workspace: Path | None = None,
     max_iterations: int = 6,
     runner: Callable[[Any, Path, int], Any] | None = None,
     min_valid_samples: int = MIN_VALID_SAMPLES,
@@ -247,6 +248,10 @@ def run_golden_eval(
     :param seed: 抽样种子（固定 → 可比）
     :param size: 抽样条数
     :param workspace: 工作区根；None = 每条任务用独立临时目录
+    :param harness_workspace: 读哪个 workspace 的基因组/harness 覆盖；
+        None = 默认槽。**与 ``workspace`` 分离**：任务文件必须落在隔离目录，
+        候选 overlay 却登记在真实 workspace 的槽上；把两者混成一个参数会让
+        候选评测读到基线配置（或相反）。
     :param runner: 单任务执行器 ``(task, workspace, max_iter) -> RunRecord``；
         None = 用 ``evals.run_evals_llm._run_one``
     :param max_iterations: 单任务最大迭代
@@ -288,7 +293,12 @@ def run_golden_eval(
             # ``_run_one`` 的签名是 ``(task, *, workspace, max_iterations)``
             # ——关键字限定。包一层统一成位置参数形式，方便注入替身测试。
             def runner(task: Any, ws: Path, max_iter: int) -> Any:  # noqa: F811
-                return _run_one(task, workspace=ws, max_iterations=max_iter)
+                return _run_one(
+                    task,
+                    workspace=ws,
+                    max_iterations=max_iter,
+                    harness_workspace=harness_workspace,
+                )
         except Exception as exc:  # noqa: BLE001
             logger.warning("golden eval runner unavailable: %s", exc)
             return GoldenEvalResult(
@@ -382,6 +392,7 @@ def make_golden_replay(
     seed: int = 0,
     size: int = DEFAULT_SAMPLE_SIZE,
     workspace: Path | None = None,
+    harness_workspace: Path | None = None,
     max_iterations: int = 6,
     runner: Callable[[Any, Path, int], Any] | None = None,
     apply_proposal: Callable[[GenomeProposal], Any] | None = None,
@@ -410,6 +421,7 @@ def make_golden_replay(
         try:
             result = run_golden_eval(
                 tasks, seed=seed, size=size, workspace=workspace,
+                harness_workspace=harness_workspace,
                 max_iterations=max_iterations, runner=runner,
             )
             if result.skipped:

@@ -1107,7 +1107,8 @@ class AgentLoop(
             return None
         if self._task_signature:
             return self.registry.get_definitions_for(
-                self._task_signature, workspace=self.workspace
+                self._task_signature,
+                workspace=getattr(self, "_harness_workspace", self.workspace),
             ) or None
         return self.registry.get_definitions() or None
 

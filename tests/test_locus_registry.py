@@ -220,3 +220,85 @@ def test_verify_text_sha256_normalizes_trailing_whitespace(registry):
 def test_missing_manifest_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_registry(tmp_path / "nope.json")
+
+
+# ── 坐标引用形态 ──────────────────────────────────────────────────
+
+def test_gene_ref_str_shows_hash_when_present():
+    """带哈希的引用 str() 要带短前缀（报告里能直接看出锚的是哪一版）。"""
+    assert str(GeneRef("R-002", "f6e53199d66e")) == "R-002@f6e53199"
+
+
+def test_gene_ref_str_without_hash_is_bare_id():
+    assert str(GeneRef("R-002")) == "R-002"
+
+
+def test_locus_text_sha_short_is_8_chars(registry):
+    locus = registry.get("R-002")
+    assert len(locus.text_sha_short) == 8
+    assert locus.text_sha256.startswith(locus.text_sha_short)
+
+
+def test_ref_for_returns_pinned_ref(registry):
+    """ref_for() 返回当前版本的坐标引用。"""
+    locus = registry.get("R-002")
+    assert registry.ref_for("R-002") == locus.ref()
+    assert registry.ref_for("R-002").startswith("R-002@")
+
+
+def test_resolve_strict_without_hash_accepts_any_version(registry):
+    """裸 gene_id（无版本锚）→ 只要求已登记，不校验版本（宽松模式）。"""
+    assert registry.resolve_strict("R-002").gene_id == "R-002"
+
+
+def test_resolve_strict_accepts_longer_hash_prefix(registry):
+    """长哈希前缀也算匹配（引用不必恰好 8 位）。"""
+    locus = registry.get("R-002")
+    assert registry.resolve_strict(f"R-002@{locus.text_sha256}").gene_id == "R-002"
+
+
+# ── 规范化口径（必须与清单生成器一致）─────────────────────────────
+
+def test_verify_text_sha256_ignores_leading_blank_lines(registry):
+    """前导空行不算内容变化（清单生成器同样去首尾空行）。"""
+    locus = registry.get("R-002")
+    source = (ROOT / ".rules" / "rules.md").read_text(encoding="utf-8")
+    lines = source.splitlines()
+    block = "\n".join(lines[locus.start_line - 1 : locus.end_line])
+    assert registry.verify_text_sha256("R-002", "\n\n\n" + block) is True
+
+
+def test_verify_text_sha256_ignores_crlf_line_endings(registry):
+    """CRLF 与 LF 是同一内容（跨平台哈希必须一致）。"""
+    locus = registry.get("R-002")
+    source = (ROOT / ".rules" / "rules.md").read_text(encoding="utf-8")
+    lines = source.splitlines()
+    block = "\n".join(lines[locus.start_line - 1 : locus.end_line])
+    assert registry.verify_text_sha256("R-002", block.replace("\n", "\r\n")) is True
+
+
+def test_verify_text_sha256_unknown_gene_id_raises(registry):
+    with pytest.raises(LocusNotFound):
+        registry.verify_text_sha256("R-999", "x")
+
+
+# ── 结构区块 ──────────────────────────────────────────────────────
+
+def test_structural_blocks_are_listed_but_not_counted(registry):
+    """结构区块登记但不计 30（口径与清单一致）。"""
+    assert len(registry.list_loci()) == 32
+    assert len(registry.loci) == 30
+    ids = {x.gene_id for x in registry.list_loci()}
+    assert "L0-S01" in ids and "L0-S02" in ids
+    assert "L0-S01" not in {x.gene_id for x in registry.loci}
+
+
+def test_find_returns_none_for_unknown_id(registry):
+    assert registry.find("R-999") is None
+    assert registry.find("R-002") is not None
+
+
+def test_registry_from_payload_rejects_missing_fields():
+    """缺字段必须显式失败（KeyError），不静默补默认值。"""
+    with pytest.raises(KeyError):
+        registry_from_payload({"loci": [{"id": "R-001"}]})

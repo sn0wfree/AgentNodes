@@ -70,7 +70,8 @@ class RsiLoop:
     ) -> Any | None:
         """D8-3：候选装配指纹与基线相同 → 返回 rejected 提案。
 
-        只对 prompt/skill/tool_set/compaction 生效；graph_shape 等暂不检查。
+        只对 prompt/skill/tool_set/compaction 生效（2026-12-07 裁决：
+        graph_shape 已移出可提案面，不再有"暂不检查"的分量）。
         检查在 LLM 之前，失败/无变化都不进入 gate replay。
         """
         from agentnodes.kernel.evolution.expression import (
@@ -514,6 +515,7 @@ def _build_replay(
         return (
             make_golden_replay(
                 tasks, seed=seed, size=DEFAULT_SAMPLE_SIZE,
+                harness_workspace=getattr(gw, "_workspace", None),
                 apply_proposal=_make_applier(gw),
             ),
             tasks,

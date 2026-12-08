@@ -104,9 +104,9 @@ def build_genome_store(workspace: Any | None = None) -> Any | None:
                     Path(workspace) / _paths.active_profile().home_dir_name
                     / "genome"
                 )
-            except Exception as exc:  # noqa: BLE001 —— 落盘不可用则纯内存
-                logger.warning("genome persistence unavailable: %s", exc)
-                store = None
+            except Exception as exc:  # noqa: BLE001
+                logger.error("genome persistence unavailable: %s", exc)
+                raise
         return GenomeVersionStore(store=store, tier0=tier0)
     except ValueError as exc:
         # **指针损坏/越界**：磁盘上的"当前生效版本"无法确定。这种情况
@@ -120,6 +120,9 @@ def build_genome_store(workspace: Any | None = None) -> Any | None:
         )
         raise
     except Exception as exc:  # noqa: BLE001
+        if workspace is not None:
+            logger.error("genome store unavailable: %s", exc)
+            raise
         logger.debug("genome store unavailable: %s", exc)
         return None
 
