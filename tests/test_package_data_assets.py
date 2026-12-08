@@ -82,12 +82,17 @@ def _manifest_in_lines() -> list[str]:
     return out
 
 
-def _covered_by_package_data(rel: str) -> bool:
+def _covered_by_package_data(rel: str, patterns: list[str] | None = None) -> bool:
     """某包内相对路径是否被 package-data 声明覆盖。
 
     口径与 setuptools 一致：pattern 相对包目录，`**` 跨目录、`*` 不跨。
+
+    `patterns` 可注入（反向检验用）——**刻意不落盘改写 pyproject.toml**：
+    全量 pytest 是多 worker 并行，别的 worker 可能同时读它
+    （`test_guardrail_anchors.py` 就读 pyproject 的 ruff 配置），
+    运行期改文件会造成偶发假红。
     """
-    for pattern in _package_data_patterns():
+    for pattern in (patterns if patterns is not None else _package_data_patterns()):
         if fnmatch.fnmatch(rel, pattern):
             return True
         if fnmatch.fnmatch(rel, pattern.replace("/**/", "/*/")):
@@ -134,7 +139,7 @@ def _asset_files(rel: str) -> list[str]:
     return [rel] if target.is_file() else []
 
 
-def _uncovered_assets() -> list[str]:
+def _uncovered_assets(patterns: list[str] | None = None) -> list[str]:
     """既没被 package-data 也没被 MANIFEST.in 覆盖的运行期资产。
 
     目录条目按**其中每个文件**逐个判定——目录被声明覆盖 ≠ 目录里每个文件都被覆盖
@@ -144,7 +149,7 @@ def _uncovered_assets() -> list[str]:
     for rel in RUNTIME_ASSETS:
         for file_rel in _asset_files(rel):
             if not (
-                _covered_by_package_data(file_rel)
+                _covered_by_package_data(file_rel, patterns)
                 and _covered_by_manifest_in(file_rel)
             ):
                 missing.append(file_rel)
@@ -171,19 +176,16 @@ def test_coverage_check_fails_when_declaration_removed():
 
     没有这条，主断言可能因检测器失效而恒真（R-009：禁止空集合通过）。
     """
-    original = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    stripped = original.replace("apps/swarm_presets/*.yaml", "")
-    assert stripped != original, "注入失败：pyproject.toml 里找不到目标声明"
-    # 用注入后的内容复算：swarm preset 必须变成未覆盖
-    saved = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    try:
-        (ROOT / "pyproject.toml").write_text(stripped, encoding="utf-8")
-        uncovered = _uncovered_assets()
-        assert any(rel.startswith("apps/swarm_presets/") for rel in uncovered), (
-            "注入后覆盖判定仍认为已覆盖——检测器失效"
-        )
-    finally:
-        (ROOT / "pyproject.toml").write_text(saved, encoding="utf-8")
+    patterns = _package_data_patterns()
+    assert "apps/swarm_presets/*.yaml" in patterns, (
+        "注入失败：pyproject.toml 里找不到目标声明"
+    )
+    # 注入（**只在内存里**，不改文件）：去掉 swarm preset 的声明
+    injected = [p for p in patterns if p != "apps/swarm_presets/*.yaml"]
+    uncovered = _uncovered_assets(injected)
+    assert any(rel.startswith("apps/swarm_presets/") for rel in uncovered), (
+        "注入后覆盖判定仍认为已覆盖——检测器失效"
+    )
 
 
 def test_no_heldout_plaintext_can_enter_the_package():
