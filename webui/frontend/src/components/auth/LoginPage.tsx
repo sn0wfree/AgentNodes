@@ -33,11 +33,18 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-app px-4 py-8">
       <div className="w-full max-w-sm rounded-2xl border border-subtle bg-surface p-6 shadow-soft sm:p-8">
         <div className="mb-8">
-          <div className="mb-5 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-surface-raised text-sm font-bold text-foreground">
-            AN
+          {/* 品牌锁定组合：v5 节点生物吉祥物 + 「AgentNodes」全称并排 */}
+          <div className="mb-3 flex items-center gap-3">
+            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-surface-raised">
+              <img
+                src="/brand/agentnodes-mascot-sm.png"
+                alt="AgentNodes 吉祥物"
+                className="h-9 w-9 object-contain"
+              />
+            </div>
+            <h1 className="text-xl font-semibold text-foreground">AgentNodes</h1>
           </div>
-          <h1 className="text-xl font-semibold text-foreground">AgentNodes</h1>
-          <p className="mt-1 text-sm text-muted">登录以进入会话工作台</p>
+          <p className="text-sm text-muted">登录以进入会话工作台</p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

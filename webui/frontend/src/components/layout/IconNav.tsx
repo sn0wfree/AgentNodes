@@ -47,8 +47,18 @@ export function IconNav() {
         {isHome && (
           <span className="absolute -left-[9px] top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-info" />
         )}
-        <span className="font-sans text-sm font-bold text-foreground">AN</span>
-        <span className="pointer-events-none absolute left-[52px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md border border-strong bg-surface-raised px-2 py-1 text-[11px] text-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+        {/* 品牌标记：v5 节点生物吉祥物（已裁掉 v5 原图四周留白） */}
+        <img
+          src="/brand/agentnodes-mascot-sm.png"
+          alt="AgentNodes 吉祥物"
+          className="h-8 w-8 object-contain"
+        />
+        <span className="pointer-events-none absolute left-[52px] top-1/2 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border border-strong bg-surface-raised px-2 py-1 text-[11px] text-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+          <img
+            src="/brand/agentnodes-mascot-sm.png"
+            alt=""
+            className="h-3.5 w-3.5 object-contain"
+          />
           {isHome ? 'AgentNodes · 首页' : 'AgentNodes'}
         </span>
       </button>
