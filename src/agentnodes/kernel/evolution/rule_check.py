@@ -34,10 +34,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterable
+
+from agentnodes.kernel.events.event_v2 import EventV2
 
 logger = logging.getLogger(__name__)
 
@@ -60,12 +63,88 @@ __all__ = [
     "VERDICTS",
     "Anchor",
     "BehaviorPoint",
+    "HitCounter",
     "RuleCheck",
     "build_rule_check",
+    "flatten_events",
     "normalize_iter",
     "read_tool_calls",
     "read_tool_results",
 ]
+
+
+def flatten_events(
+    events: Iterable[EventV2 | dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """把一个会话的账本事件摊平成归因条目。
+
+    **三种入参形状**（生产主路径是第一种）：
+
+    | 形状 | 来源 | 载荷取法 |
+    |---|---|---|
+    | ``EventV2`` | ``EventStore.replay()`` | ``event.data`` |
+    | ``{"type": ..., "data": {...}}`` | 信封行 | ``data`` 键 |
+    | ``{"type": ..., "data_json": "<json>"}`` | PlatformStore 账本行 | 解析 ``data_json`` |
+
+    三者摊平后的形状一致：**载荷键 + ``type``**（信封/列的 ``type``
+    优先于载荷内的同名键）。
+
+    **账本行为什么要单独处理**：它的载荷在 ``data_json`` 列里，不在
+    ``data`` 键里。此前 dict 分支只取 ``event.get("data", event)``，
+    账本行会退回整行本身——载荷留在 ``data_json`` 字符串里没展开，
+    产出缺 ``call_id`` 等字段的条目（**归因静默少算，比报错更难查**）。
+    现在载荷损坏 / 类型不符 / 缺 ``type`` 列一律抛 ``ValueError``。
+    """
+    entries: list[dict[str, Any]] = []
+    for event in events:
+        if not isinstance(event, (EventV2, dict)):
+            raise TypeError("event must be an EventV2 or a dictionary")
+        kind = event.type if isinstance(event, EventV2) else event.get("type")
+        if not isinstance(kind, str) or not kind:
+            raise ValueError("event type must be a non-empty string")
+        data = event.data if isinstance(event, EventV2) else _row_payload(event)
+        if isinstance(data, str):
+            data = json.loads(data)
+        if not isinstance(data, dict):
+            raise ValueError("event data must be an object")
+        entries.append({**data, "type": kind})
+    return entries
+
+
+def _row_payload(row: dict[str, Any]) -> Any:
+    """取出一行 dict 事件的载荷。
+
+    - ``data_json`` 列（PlatformStore 账本行）→ 解析 JSON 载荷；
+    - ``data`` 键（信封行）→ 原样；
+    - 其余 → 整行即载荷（``type`` 之外的键都是载荷字段）。
+    """
+    if "data_json" in row:
+        return _decode_ledger_payload(row["data_json"])
+    return row.get("data", row)
+
+
+def _decode_ledger_payload(raw: Any) -> dict[str, Any]:
+    """解析 PlatformStore 账本行的 ``data_json`` 列。
+
+    载荷损坏 / 类型不符一律抛 ``ValueError``——不产出缺字段的条目。
+    """
+    if isinstance(raw, str):
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"ledger row data_json is not valid JSON: {exc}"
+            ) from exc
+    elif isinstance(raw, dict):
+        payload = raw
+    else:
+        raise ValueError(
+            "ledger row data_json must be a JSON string, got "
+            f"{type(raw).__name__}"
+        )
+    if not isinstance(payload, dict):
+        raise ValueError("ledger row data_json must encode a JSON object")
+    return payload
 
 
 @dataclass(frozen=True)
@@ -191,6 +270,30 @@ class Anchor:
         return bool(re.search(self.trigger, point.arguments or ""))
 
 
+@dataclass
+class HitCounter:
+    """单会话的锚点命中计数（M2 细则 §4 的上限检查）。
+
+    **为什么要有**：锚点失控时（False positive 洪水）继续记账会污染遵守率
+    的分母。超过上限就**告警而不记账**（M2 细则 §4 第 4 条）。
+
+    **作用域是会话**：计数随会话结束而失效——跨会话累计会把正常的高频
+    触发误判成失控。
+    """
+
+    counts: dict[str, int] = field(default_factory=dict)
+
+    def record(self, anchor_id: str) -> int:
+        """记一次命中，返回累计命中数。"""
+        n = self.counts.get(anchor_id, 0) + 1
+        self.counts[anchor_id] = n
+        return n
+
+    def over_cap(self, anchor: "Anchor") -> bool:
+        """累计命中是否已超过该锚点的 `hit_cap`。"""
+        return self.counts.get(anchor.anchor_id, 0) > anchor.hit_cap
+
+
 def build_rule_check(
     anchor: Anchor,
     point: BehaviorPoint,
@@ -198,6 +301,7 @@ def build_rule_check(
     recorded_by: str = "kernel/regex_hook",
     registry_sha256: str = "",
     excerpt_chars: int = 200,
+    counter: HitCounter | None = None,
 ) -> RuleCheck | None:
     """对一个行为点跑锚点，产出判定记录。
 
@@ -213,9 +317,24 @@ def build_rule_check(
 
     **合规优先**：同时匹配合规与违规形态时判 complied——
     合规形态是「确实按规矩做了」的正面证据，违规形态可能只是子串误命中。
+
+    :param counter: 单会话命中计数。给出时启用 `hit_cap` 上限检查
+        （M2 细则 §4 第 4 条）：命中数超限 → 告警并**不记账**（返回 None）。
+        None = 不启用上限检查（单次调用的既有行为不变）。
     """
     if not anchor.triggered(point):
         return None
+
+    # 上限检查（M2 细则 §4 第 4 条）：命中数超过 hit_cap → 告警而不记账。
+    # 没有 counter 时不启用上限检查（单次调用的既有行为不变）。
+    if counter is not None:
+        hits = counter.record(anchor.anchor_id)
+        if hits > anchor.hit_cap:
+            logger.warning(
+                "rule_check anchor %r exceeded hit_cap (%d > %d); not recorded",
+                anchor.anchor_id, hits, anchor.hit_cap,
+            )
+            return None
 
     text = point.arguments or ""
     compliance_hit = (
@@ -294,13 +413,13 @@ def read_tool_calls(
 ) -> dict[str, BehaviorPoint]:
     """从 event_log 事件里抽请求侧行为点（按 call_id 索引）。
 
-    只取 `tool_call` 类型——请求侧参数只在这里。
+    取 `tool_call` 和脱敏的 `rule_behavior`；后者不含请求参数。
     """
     out: dict[str, BehaviorPoint] = {}
     for event in events:
         if not isinstance(event, dict):
             continue
-        if event.get("type") != "tool_call":
+        if event.get("type") not in ("tool_call", "rule_behavior"):
             continue
         call_id = event.get("call_id") or event.get("id")
         if not isinstance(call_id, str) or not call_id:

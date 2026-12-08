@@ -355,6 +355,23 @@ class LoopToolsMixin:
             "elapsed_ms": elapsed_ms,
             "output_preview": classified["preview"],
         })
+        observer = getattr(self, "_rule_observer", None)
+        if observer is not None:
+            try:
+                if not isinstance(tc.arguments, dict):
+                    raise ValueError("tool arguments are not an object")
+                for entry in observer.observe(
+                    tc.name, tc.arguments, tc.id, getattr(self, "_current_iter", 0),
+                ):
+                    self._emit("rule_check", {
+                        **entry,
+                        "_observed_behavior": {
+                            "call_id": tc.id, "tool": tc.name,
+                            "iter": getattr(self, "_current_iter", 0),
+                        },
+                    })
+            except Exception:  # noqa: BLE001 — observation must not block the tool
+                logger.warning("rule observation failed for %s", tc.name, exc_info=True)
         history_output = render_history_output(
             output, max_chars=_TOOL_RESULT_HISTORY_MAX or 0
         )

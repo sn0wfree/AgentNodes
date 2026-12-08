@@ -166,7 +166,10 @@ class RuleAttribution:
     uncertain: int = 0
     anchored: int = 0
     session_only: int = 0
+    unverified: int = 0
+    version_mismatch: int = 0
     behavior_points: tuple[str, ...] = ()
+    unverified_points: tuple[str, ...] = ()
     proposals: tuple[str, ...] = ()
     scores: tuple[ProposalScore, ...] = ()
 
@@ -189,6 +192,7 @@ class AttributionReport:
 
     rules: tuple[RuleAttribution, ...] = ()
     zero_expression: tuple[str, ...] = ()
+    unverified_rules: tuple[str, ...] = ()
     unknown_evidence_refs: tuple[str, ...] = ()
 
     def get(self, gene_id: str) -> RuleAttribution | None:
@@ -214,6 +218,30 @@ def parse_validation_summary(summary: str | None) -> tuple[float | None, float |
     after = float(m.group("after"))
     deg = m.group("deg")
     return (before, after, float(deg) if deg is not None else None)
+
+
+def _known_call_ids(behavior_points: Iterable[Any]) -> set[str]:
+    """抽出已知行为点的 call_id 集合（核验 anchored 的依据）。
+
+    接受三种形态：`call_id` 字符串、带 `call_id` 属性的对象
+    （`rule_check.BehaviorPoint`）、以及 dict（取 `call_id` 键）。
+
+    **空集合意味着「没有核验依据」**：此时任何携带 call_id 的判定都记为未核验——
+    没有行为点可比对时，无从证明它 join 上了。
+    """
+    out: set[str] = set()
+    for point in behavior_points or ():
+        if isinstance(point, str):
+            if point:
+                out.add(point)
+            continue
+        if isinstance(point, dict):
+            cid = point.get("call_id")
+        else:
+            cid = getattr(point, "call_id", None)
+        if isinstance(cid, str) and cid:
+            out.add(cid)
+    return out
 
 
 def _proposal_scores(events: Sequence[dict[str, Any]]) -> dict[str, ProposalScore]:
@@ -280,12 +308,23 @@ def build_attribution(
     registry: Any,
     rule_check_entries: Iterable[dict[str, Any]],
     proposal_events: Iterable[dict[str, Any]] = (),
+    behavior_points: Iterable[Any] = (),
 ) -> AttributionReport:
     """做四段 join，产出归因报告。
 
     :param registry: `LocusRegistry`（仪表①）。
     :param rule_check_entries: trace 里的 `rule_check` 条目。
     :param proposal_events: 提案事件账本（`ProposalStore.load_all()` 的形状）。
+    :param behavior_points: **已知行为点**（`rule_check.merge_points()` 的结果，
+        或任何带 `call_id` 的对象 / 字符串）。这是核验「真的 join 上」的依据。
+
+    **anchored 必须被核验过**：只有当 `rule_check.evidence.call_id`
+    **确实出现在已知行为点里**才算 `anchored`。仅仅「携带一个 call_id」
+    不构成锚定——那是「携带 ID」而非「证明已 join 到行为点」，
+    照着记会把不存在的证据点算成精确归因。核验不上的单列 `unverified`。
+
+    **规则版本也要核验**：条目带了 `registry_sha256` 而它与当前坐标系
+    指纹不一致 → 记 `version_mismatch`（判定是在别的版本上做的）。
 
     **零表达规则**（登记了但一条 rule_check 都没有）单独列出——
     它们是「候选降级评审名单」（上游 §4 表达谱）：零表达 × 零遵守。
@@ -296,9 +335,15 @@ def build_attribution(
     scores = _proposal_scores(events)
     links, unknown_refs = _proposal_rule_links(events)
 
+    # 已知行为点（核验 anchored 的依据）：接受 call_id 字符串或带 call_id 属性的对象。
+    known_points = _known_call_ids(behavior_points)
+    # 当前坐标系指纹（核验判定是不是在别的版本上做的）。
+    registry_sha = str(getattr(registry, "locus_set_sha256", "") or "")
+
     # 规则 → 观测
     per_rule: dict[str, dict[str, Any]] = {}
-    behavior_points: dict[str, list[str]] = {}
+    behavior_points_seen: dict[str, list[str]] = {}
+    unverified_points: dict[str, list[str]] = {}
     for entry in rule_check_entries:
         if not isinstance(entry, dict) or entry.get("type") != "rule_check":
             continue
@@ -313,14 +358,24 @@ def build_attribution(
             {
                 "observations": 0, "complied": 0, "violated": 0,
                 "uncertain": 0, "anchored": 0, "session_only": 0,
+                "unverified": 0, "version_mismatch": 0,
             },
         )
         bucket["observations"] += 1
         if verdict in ("complied", "violated", "uncertain"):
             bucket[verdict] += 1
+        # 规则版本核验：条目带的指纹与当前坐标系不一致 → 判定是在别的版本上做的。
+        entry_sha = str(entry.get("registry_sha256") or "")
+        if entry_sha and registry_sha and entry_sha != registry_sha:
+            bucket["version_mismatch"] += 1
         if call_id:
-            bucket["anchored"] += 1
-            behavior_points.setdefault(gene_id, []).append(str(call_id))
+            # **核验**：携带 call_id ≠ 已 join 到行为点。查不到就是未核验。
+            if str(call_id) in known_points:
+                bucket["anchored"] += 1
+                behavior_points_seen.setdefault(gene_id, []).append(str(call_id))
+            else:
+                bucket["unverified"] += 1
+                unverified_points.setdefault(gene_id, []).append(str(call_id))
         else:
             bucket["session_only"] += 1
 
@@ -333,11 +388,14 @@ def build_attribution(
     # 组装报告
     rows: list[RuleAttribution] = []
     zero_expression: list[str] = []
+    unverified_rules: list[str] = []
     for locus in registry.list_loci():
         bucket = per_rule.get(locus.gene_id)
         if bucket is None:
             zero_expression.append(locus.gene_id)
             continue
+        if bucket["unverified"]:
+            unverified_rules.append(locus.gene_id)
         pids = tuple(sorted(rule_proposals.get(locus.gene_id, ())))
         rows.append(
             RuleAttribution(
@@ -349,7 +407,10 @@ def build_attribution(
                 uncertain=bucket["uncertain"],
                 anchored=bucket["anchored"],
                 session_only=bucket["session_only"],
-                behavior_points=tuple(sorted(set(behavior_points.get(locus.gene_id, ())))),
+                unverified=bucket["unverified"],
+                version_mismatch=bucket["version_mismatch"],
+                behavior_points=tuple(sorted(set(behavior_points_seen.get(locus.gene_id, ())))),
+                unverified_points=tuple(sorted(set(unverified_points.get(locus.gene_id, ())))),
                 proposals=pids,
                 scores=tuple(scores[p] for p in pids if p in scores),
             )
@@ -358,5 +419,6 @@ def build_attribution(
     return AttributionReport(
         rules=tuple(rows),
         zero_expression=tuple(zero_expression),
+        unverified_rules=tuple(unverified_rules),
         unknown_evidence_refs=tuple(sorted(set(unknown_refs))),
     )
