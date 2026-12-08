@@ -49,6 +49,58 @@ def _mk_repo(root: Path, files: dict[str, str]) -> None:
         p.write_text(content, encoding="utf-8")
 
 
+@pytest.fixture
+def doc_refs_mod(tmp_path, monkeypatch):
+    mod = _load("check_doc_code_refs")
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    monkeypatch.setattr(mod, "DOCS", tmp_path / "docs")
+    monkeypatch.setattr(mod, "BASELINE", tmp_path / "baseline.json")
+    monkeypatch.setattr(sys, "argv", ["check_doc_code_refs.py"])
+    _mk_repo(tmp_path, {
+        "src/example.py": "def example():\n    pass\n",
+        "docs/example.md": "`example.py:1` `example`\n",
+    })
+    return mod
+
+
+def test_doc_refs_missing_or_invalid_baseline_fails_without_writing(doc_refs_mod, capsys):
+    assert doc_refs_mod.main() == 1
+    assert not doc_refs_mod.BASELINE.exists()
+    assert "cannot load" in capsys.readouterr().err
+    doc_refs_mod.BASELINE.write_text('{"known_drift": "bad"}', encoding="utf-8")
+    assert doc_refs_mod.main() == 1
+    assert "invalid" in capsys.readouterr().err
+
+
+def test_doc_refs_baseline_write_rejects_missing_docs(doc_refs_mod, tmp_path, monkeypatch):
+    monkeypatch.setattr(doc_refs_mod, "DOCS", tmp_path / "missing")
+    monkeypatch.setattr(sys, "argv", ["check_doc_code_refs.py", "--write-baseline"])
+    assert doc_refs_mod.main() == 1
+    assert not doc_refs_mod.BASELINE.exists()
+
+
+def test_doc_refs_detects_new_drift_but_allows_baselined_drift(doc_refs_mod, tmp_path):
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    assert doc_refs_mod.main() == 0
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:0` `example`\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 1
+    doc_refs_mod.BASELINE.write_text(
+        '{"known_drift": ["docs/example.md|example.py:0"]}', encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
+def test_cluster_count_detects_modified_value():
+    mod = _load("check_cluster_counts")
+    problems = []
+    mod._check_box("example", (1, 2), "2 文件 10", (2, 10), problems)
+    assert problems == []
+    mod._check_box("example", (1, 2), "2 文件 11", (2, 10), problems)
+    assert len(problems) == 1
+
+
 def test_dangling_module_exists_true_false(dangling_mod, tmp_path):
     _mk_repo(tmp_path, {
         "src/agentnodes/apps/db.py": "x = 1\n",
