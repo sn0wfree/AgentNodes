@@ -59,75 +59,87 @@ echo ============================================================
 echo  batch_gate  root: %CD%
 echo ============================================================
 
-REM --- step 1/6: pytest collect directional anchor -------------------------
+REM --- step 1/17: pytest collect directional anchor ------------------------
 echo.
-echo [1/12] pytest collect anchor
+echo [1/17] pytest collect anchor
 call :step_collect
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 2/6: cross-layer import direction ------------------------------
+REM --- step 2/17: cross-layer import direction -----------------------------
 echo.
-echo [2/12] dangling imports + layer direction
+echo [2/17] dangling imports + layer direction
 call :step_dangling
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 3/6: non-import path literals -----------------------------------
+REM --- step 3/17: non-import path literals ----------------------------------
 echo.
-echo [3/12] path literals
+echo [3/17] path literals
 call :step_path_literals
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 4/6: capability requires (W1, optional while landing) -----------
+REM --- step 4/17: capability requires (W1, optional while landing) ----------
 echo.
-echo [4/12] capability requires
+echo [4/17] capability requires
 call :step_capability
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 5/6: semantic placement (W1, optional while landing) ------------
+REM --- step 5/17: semantic placement (W1, optional while landing) -----------
 echo.
-echo [5/12] semantic placement
+echo [5/17] semantic placement
 call :step_semantics
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 6/7: tool name references (batch 4c) ---------------------------
+REM --- step 6/17: tool name references (batch 4c) --------------------------
 echo.
-echo [6/8] tool references
+echo [6/17] tool references
 call :step_tool_refs
 if errorlevel 1 set "FAILED=1"
 
-echo [7/12] kernel nouns
+echo [7/17] kernel nouns
 call :step_kernel_nouns
 if errorlevel 1 set "FAILED=1"
 
-echo [8/12] env access ^(settings read layer^)
+echo [8/17] env access ^(settings read layer^)
 call :step_env_access
 if errorlevel 1 set "FAILED=1"
 
-echo [9/12] framework doc numbers ^(v1.2^)
+echo [9/17] framework doc numbers ^(v1.2^)
 call :step_framework_numbers
 if errorlevel 1 set "FAILED=1"
 
-echo [10/12] logging assembly ^(discipline^)
+echo [10/17] logging assembly ^(discipline^)
 call :step_logging_entry
 if errorlevel 1 set "FAILED=1"
 
-echo [11/12] no relative imports
+echo [11/17] no relative imports
 call :step_no_relative_imports
 if errorlevel 1 set "FAILED=1"
 
-echo [12/12] kernel package SCC ^(module-level cycles^)
+echo [12/17] kernel package SCC ^(module-level cycles^)
 call :step_kernel_scc
 if errorlevel 1 set "FAILED=1"
 
-echo [13/13] token hygiene ^(bare hex / off-scale font / bad gradient^)
+echo [13/17] token hygiene ^(bare hex / off-scale font / bad gradient^)
 call :step_token_hygiene
 if errorlevel 1 set "FAILED=1"
 
-echo [14/14] doc links reachable ^(relative paths in docs/^)
+echo [14/17] doc links reachable ^(relative paths in docs/^)
 call :step_doc_links
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 10/10: graphify symbolic audit (optional, second dimension) ------
+echo [15/17] locus manifest drift ^(AGENTS.md / .rules/rules.md^)
+call :step_locus_inventory
+if errorlevel 1 set "FAILED=1"
+
+echo [16/17] architecture cluster counts ^(L3 strips / L4 buckets^)
+call :step_cluster_counts
+if errorlevel 1 set "FAILED=1"
+
+echo [17/17] doc code references ^(file:line drift under docs/^)
+call :step_doc_code_refs
+if errorlevel 1 set "FAILED=1"
+
+REM --- graphify symbolic audit (optional, second dimension) ------------------
 echo.
 echo [opt] graphify symbolic audit ^(optional^)
 if "%WANT_GRAPH%"=="1" (
@@ -444,6 +456,52 @@ echo   [OK] relative imports: 0
 exit /b 0
 
 
+:step_cluster_counts
+REM Diagram cluster counts (L3 strip titles + sub-boxes, L4 buckets) must
+REM match the code. Why this step: sync_architecture_diagram.py maintains layer
+REM totals / edge counts, but the in-layer cluster numbers were hand-refreshed
+REM with no gate -- the L3 strip titles sat on a 2026-12-02 snapshot for five
+REM working days (15.2k rows / 44 files vs the real 43 / 48 / 139), and the six
+REM L4 buckets summed to 11.1k against a 12.6k layer badge on the same page.
+if not exist "scripts\arch\check_cluster_counts.py" (
+    echo   [X] check_cluster_counts.py not present
+    exit /b 1
+)
+set "LOG=%TEMP%\batch_gate_step16.log"
+"%PROBE_PI%" scripts\arch\check_cluster_counts.py > "%LOG%" 2>&1
+if errorlevel 1 (
+    echo   [X] check_cluster_counts.py: cluster counts drifted
+    call :tail "%LOG%" 30
+    exit /b 1
+)
+echo   [OK] cluster counts: consistent
+exit /b 0
+
+
+:step_doc_code_refs
+REM Docs cite code by file:line as evidence ("current-state claims carry
+REM file:line, verifiable"). check_doc_links.py does not cover these: it
+REM strips inline code before scanning, so file.py:123 never reaches it, and
+REM check_framework_numbers.py only compares file/line counts. A parallel edit
+REM can therefore move a symbol and leave every citation silently stale --
+REM 2026-12-08 one drifted by a single line and only a manual re-read caught it.
+REM Only NEW drift fails: existing drift is baselined in
+REM tests/baselines/doc_code_refs.json (same shape as collect_anchor.json).
+if not exist "scripts\arch\check_doc_code_refs.py" (
+    echo   [X] check_doc_code_refs.py not present
+    exit /b 1
+)
+set "LOG=%TEMP%\batch_gate_step17.log"
+"%PROBE_PI%" scripts\arch\check_doc_code_refs.py > "%LOG%" 2>&1
+if errorlevel 1 (
+    echo   [X] check_doc_code_refs.py: new drifted code refs under docs/
+    call :tail "%LOG%" 30
+    exit /b 1
+)
+echo   [OK] doc code references: no new drift
+exit /b 0
+
+
 :step_kernel_scc
 REM Kernel sub-package import cycles (2026-11-18 order 4 / plan 11.4-K2).
 REM Module-level cycle = import-time init risk -> HARD fail. Lazy (in-function)
@@ -498,6 +556,28 @@ if errorlevel 1 (
     exit /b 1
 )
 echo   [OK] doc links: all reachable
+exit /b 0
+
+
+:step_locus_inventory
+REM Why this step: the locus manifest (docs/design/gene-locus-manifest-*.json)
+REM registers 30 loci + 2 structural blocks + counts + the source file hashes.
+REM Until this was wired in, only a human ran --check, so drift of AGENTS.md
+REM or .rules/rules.md stayed invisible - a green gate nobody runs is not a
+REM gate (R-011: a green gate does not mean no violation).
+REM Nonzero exit = any registered entry differs from the current sources.
+if not exist "scripts\dev\gene_locus_inventory.py" (
+    echo   [X] gene_locus_inventory.py not present
+    exit /b 1
+)
+set "LOG=%TEMP%\batch_gate_step15.log"
+"%PROBE_PI%" scripts\dev\gene_locus_inventory.py --check > "%LOG%" 2>&1
+if errorlevel 1 (
+    echo   [X] gene_locus_inventory.py --check: locus manifest drifted
+    call :tail "%LOG%" 30
+    exit /b 1
+)
+echo   [OK] locus manifest: no drift
 exit /b 0
 
 
