@@ -77,6 +77,16 @@ def build(out_dir: Path, builder: Any = None) -> int:
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    print("[0/4] 清理输出目录里的陈旧产物")
+    # dist/ 里的旧 wheel（上一版本/上一次构建）会被 `twine upload dist/*` 一并扫走
+    # ⇒ 发布出去的是陈旧产物。构建前只保留本次要发的两个文件。
+    stale_artifacts = [p for p in sorted(out_dir.glob("*")) if p.is_file()]
+    for path in stale_artifacts:
+        path.unlink()
+        print(f"  已清理陈旧产物：{path.name}")
+    if not stale_artifacts:
+        print("  无陈旧产物")
+
     print("[1/4] 清理 build/lib 残留")
     stale = find_stale_build_residue()
     if stale:
