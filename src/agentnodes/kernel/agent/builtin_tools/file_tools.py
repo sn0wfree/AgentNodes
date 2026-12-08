@@ -135,8 +135,8 @@ def _confirm_and_backup_path(
     except OSError as exc:
         return None, err_actionable(
             f"file written but version recording failed: {exc}",
-            fix="写入已生效；版本链未更新（staged 备份保留在 "
-                ".agentnodes/edit-backups，可人工恢复）",
+            fix="写入已生效；版本链或清理可能未完成（备份保留在 "
+                ".agentnodes/edit-backups，请检查后再操作）",
             tool=tool,
             extra={"staged_version": staged[0]},
         )

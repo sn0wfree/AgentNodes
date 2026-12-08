@@ -108,6 +108,8 @@ class EventType:
     TOOL_PROGRESS = "tool_progress"
     TOOL_HEARTBEAT = "tool_heartbeat"
     TOOL_INPUT = "tool.input"
+    RULE_CHECK = "rule_check"
+    RULE_BEHAVIOR = "rule_behavior"
 
     # Permission gate (Tier 1 A1) — emitted by PermissionGateway when
     # a tool call hits an ASK rule. The frontend answers via

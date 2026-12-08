@@ -324,7 +324,59 @@ class EventStore:
         event = self._create_and_persist(
             session_id, event_type, merged, parent_event_id, branch_id,
         )
+        self._dispatch_persisted(event)
+        return event
 
+    def emit_limited(
+        self,
+        session_id: str,
+        event_type: str,
+        data: dict[str, Any],
+        *,
+        group_field: str,
+        limit: int,
+        preceding_event: tuple[str, dict[str, Any]] | None = None,
+    ) -> EventV2 | None:
+        """Atomically append under a per-session event/group limit."""
+        if not group_field.isidentifier():
+            raise ValueError("group_field must be an identifier")
+        value = data.get(group_field)
+        if not isinstance(value, str) or not value:
+            raise ValueError("event group value must be a non-empty string")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            raise ValueError("event limit must be a positive integer")
+        if isinstance(self._backend, InMemoryStore) or self._ps is None:
+            raise RuntimeError("limited event emission requires durable storage")
+        event = EventV2.create(
+            session_id, 1, event_type, self._inject_trace_context(dict(data)),
+        )
+        row = event.to_row()
+        row["branch_id"] = event.branch_id
+        prior = None
+        prior_row = None
+        if preceding_event is not None:
+            prior_type, prior_data = preceding_event
+            prior = EventV2.create(
+                session_id, 1, prior_type, self._inject_trace_context(dict(prior_data)),
+            )
+            prior_row = prior.to_row()
+            prior_row["branch_id"] = prior.branch_id
+        assigned = self._ps.append_event_row_if_under_limit(
+            row, group_field=group_field, group_value=value, limit=limit,
+            preceding_row=prior_row,
+        )
+        if assigned is None:
+            return None
+        if prior is not None and prior_row is not None:
+            prior.seq = prior_row["seq"]
+            self._dispatch_persisted(prior)
+        event.seq = assigned
+        self._dispatch_persisted(event)
+        return event
+
+    def _dispatch_persisted(self, event: EventV2) -> None:
+        session_id = event.aggregate_id
+        event_type = event.type
         # Cache update
         self._cache.append(session_id, event)
 
@@ -343,8 +395,6 @@ class EventStore:
         self._fan_out_parent(session_id, event)
 
         self._flush_projector(session_id, event_type)
-
-        return event
 
     def publish(self, event: EventV2) -> None:
         """Lower-level publish: takes a pre-built EventV2.

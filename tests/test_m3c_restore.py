@@ -632,59 +632,35 @@ class TestLegacyBackupRetentionDefects:
         )
         assert f.read_text(encoding="utf-8") == "v2\n"
 
-    @pytest.mark.xfail(
-        strict=True, raises=AssertionError,
-        reason=(
-            "已知缺陷钉子（R-010）：当前实现 confirm_version 失败时按设计"
-            "「保留 staged 文件可诊断」（docstring :252），于是 index 回滚后"
-            "文件成孤儿。目标状态 = 要么保留 index、要么清理 .bak/.meta。"
-            "真修改 edit_backups.py 后本例 XPASS → strict 判红 → 摘 marker。"
-        ),
-    )
-    def test_confirm_failure_does_not_leave_orphan_snapshot(self, env, monkeypatch):
-        """confirm 失败时 index 回滚，但 .bak/.meta 已落盘 → 永不被清理的孤儿。"""
-        (env["ws"] / "a.txt").write_text("v1\n", encoding="utf-8")
-        meta = edit_backups.stage_backup(env["ws"], "a.txt", "v1\n")
+    def test_prune_failure_keeps_indexed_snapshot(self, env, monkeypatch):
+        target = env["ws"] / "a.txt"
+        target.write_text("v1\n", encoding="utf-8")
 
         def _boom(*args, **kwargs):
             raise OSError("prune failed")
 
         monkeypatch.setattr(edit_backups, "_prune", _boom)
-        with pytest.raises(OSError, match="prune failed"):
-            edit_backups.confirm_version(env["ws"], "a.txt", meta["version_id"])
+        result = json.loads(_write(env, "a.txt", "v2\n"))
 
-        index = json.loads(
-            (env["ws"] / edit_backups.BACKUP_ROOT / "index.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        indexed = meta["version_id"] in index.get("a.txt", [])
-        assert indexed or not Path(meta["content_path"]).exists(), (
-            "confirm 失败后版本已从 index 移除，但 .bak/.meta 留在盘上成为孤儿"
-        )
+        assert result["status"] == "error"
+        assert "prune failed" in result["error"]
+        assert target.read_text(encoding="utf-8") == "v2\n"
+        versions = edit_backups.list_versions(env["ws"], "a.txt")
+        assert versions[0]["version_id"] == result["staged_version"]
+        assert edit_backups.read_version_content(env["ws"], versions[0]) == "v1\n"
 
-    @pytest.mark.xfail(
-        strict=True, raises=AssertionError,
-        reason=(
-            "已知缺陷钉子（R-010）：_legacy_versions 按 relpath.replace('/', '%2F')"
-            " 精确匹配 legacy 名，于是字面量 a%2Fb.txt 与子目录 a/b.txt 都"
-            "映射到 'a%2Fb.txt' 同一文件名（编码歧义），两者互相串数据。"
-            "真修（编码转义消歧）后本例 XPASS → strict 判红 → 摘 marker。"
-        ),
-    )
-    def test_legacy_encoded_names_do_not_collide(self, env):
-        """字面量 a%2Fb.txt 与子目录 a/b.txt 不得映射到同一个 legacy 备份。"""
+    @pytest.mark.parametrize("relpath", ["a%2Fb.txt", "a/b.txt"])
+    def test_ambiguous_legacy_backup_cannot_be_restored(self, env, relpath):
         root = env["ws"] / edit_backups.BACKUP_ROOT
         root.mkdir(parents=True, exist_ok=True)
-        self._legacy(root, "20200101T000000__a%2Fb.txt", "literal-name\n")
-        self._legacy(root, "20200102T000000__a%2Fb.txt", "nested-path\n")
+        backup = self._legacy(root, "20200101T000000__a%2Fb.txt", "old\n")
+        target = env["ws"] / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("current\n", encoding="utf-8")
 
-        literal = edit_backups.list_versions(env["ws"], "a%2Fb.txt")
-        nested = edit_backups.list_versions(env["ws"], "a/b.txt")
+        result = json.loads(_restore(env, path=relpath, force=True))
 
-        assert [
-            edit_backups.read_version_content(env["ws"], v) for v in literal
-        ] == ["literal-name\n"]
-        assert [
-            edit_backups.read_version_content(env["ws"], v) for v in nested
-        ] == ["nested-path\n"]
+        assert result["status"] == "error"
+        assert "ambiguous legacy backup" in result["error"]
+        assert target.read_text(encoding="utf-8") == "current\n"
+        assert backup.read_text(encoding="utf-8") == "old\n"

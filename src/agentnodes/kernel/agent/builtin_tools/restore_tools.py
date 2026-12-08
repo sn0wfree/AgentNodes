@@ -61,8 +61,8 @@ def _confirm_pre_restore_snapshot(
     except OSError as exc:
         return None, err_actionable(
             f"restore applied but version recording failed: {exc}",
-            fix="回退已生效；版本链未更新（staged 备份保留在 "
-                ".agentnodes/edit-backups）",
+            fix="回退已生效；版本链或清理可能未完成（备份保留在 "
+                ".agentnodes/edit-backups，请检查后再操作）",
             tool="restore_file",
             extra={"staged_version": staged},
         )
@@ -159,8 +159,9 @@ class RestoreFileTool(BaseTool):
             versions = edit_backups.list_versions(workspace, rel)
         except OSError as exc:
             return err_actionable(
-                f"backup index unreadable: {exc}",
-                fix="repair the backup index before restoring",
+                f"backup versions unavailable: {exc}",
+                fix="repair the backup index or manually verify ambiguous legacy backups; "
+                    "force cannot resolve path ambiguity",
                 tool="restore_file",
             )
         if not versions:

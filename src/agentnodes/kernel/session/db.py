@@ -36,9 +36,9 @@ def _get_db_path() -> Path:
 
     Both web_session and EventStore route through the same resolver so
     they can never point at different files. See
-    ``core.agent.memory_manager.resolve_session_db_path`` for the
-    resolution order (AGENTNODES_SESSION_DB > AGENTNODES_WORKSPACE > cwd >
-    ~/.quantnodes fallback).
+    ``agentnodes.foundation.storage.session_paths.resolve_session_db_path``
+    for the resolution order (AGENTNODES_SESSION_DB > AGENTNODES_WORKSPACE >
+    cwd > ~/.agentnodes fallback).
     """
     from agentnodes.kernel.session.state.memory_manager import resolve_session_db_path
     return resolve_session_db_path()

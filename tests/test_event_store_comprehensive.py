@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -41,6 +43,142 @@ def _emit(s, sid, etype="test.event", data=None):
 
 
 class TestEventStoreEmit:
+    def test_limited_emit_is_session_scoped_and_only_publishes_persisted_events(self, store):
+        pushed = []
+        store._sse_pusher = lambda sid, event: pushed.append((sid, event))
+        payload = {"anchor_id": "commit"}
+        first = store.emit_limited("s1", "rule_check", payload, group_field="anchor_id", limit=1)
+        assert first is not None
+        assert store.emit_limited(
+            "s1", "rule_check", payload, group_field="anchor_id", limit=1,
+        ) is None
+        assert store.emit_limited(
+            "s2", "rule_check", payload, group_field="anchor_id", limit=1,
+        ) is not None
+        assert len(store.replay("s1", types=["rule_check"])) == 1
+        assert len(pushed) == 2
+        assert store.emit("s1", "other", {}).seq == first.seq + 1
+
+    def test_limited_emit_is_atomic_between_processes(self, tmp_path):
+        db_path = tmp_path / "concurrent.db"
+        initial = EventStore(db_path=db_path)
+        initial.replay("s1")
+        initial.close()
+        script = """
+import sys
+from agentnodes.kernel.session.state.event_store import EventStore
+store = EventStore(db_path=sys.argv[1])
+store.replay("s1")
+print("ready", flush=True)
+sys.stdin.readline()
+for _ in range(10):
+    store.emit_limited("s1", "rule_check", {"anchor_id": "a"},
+                       group_field="anchor_id", limit=7,
+                       preceding_event=("rule_behavior", {"call_id": "c1"}))
+    store.emit("s1", "normal", {})
+store.close()
+"""
+        processes = [
+            subprocess.Popen(
+                [sys.executable, "-c", script, str(db_path)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+            )
+            for _ in range(2)
+        ]
+        try:
+            for process in processes:
+                assert process.stdout.readline().strip() == "ready"
+            for process in processes:
+                process.stdin.write("\n")
+                process.stdin.flush()
+            for process in processes:
+                _, stderr = process.communicate(timeout=30)
+                assert process.returncode == 0, stderr
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+        reopened = EventStore(db_path=db_path)
+        try:
+            events = reopened.replay("s1")
+            assert len([event for event in events if event.type == "rule_check"]) == 7
+            assert len([event for event in events if event.type == "rule_behavior"]) == 7
+            assert len([event for event in events if event.type == "normal"]) == 20
+            assert [event.seq for event in events] == list(range(1, 35))
+            for index, event in enumerate(events):
+                if event.type == "rule_check":
+                    assert events[index - 1].type == "rule_behavior"
+            assert reopened.emit_limited(
+                "s1", "rule_check", {"anchor_id": "a"},
+                group_field="anchor_id", limit=7,
+            ) is None
+        finally:
+            reopened.close()
+
+    def test_limited_emit_rolls_back_preceding_event_on_write_failure(self, tmp_path):
+        db_path = tmp_path / "failure.db"
+        store = EventStore(db_path=db_path)
+        store.replay("s1")
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                "CREATE TRIGGER reject_rule_check BEFORE INSERT ON event_log "
+                "WHEN NEW.type = 'rule_check' BEGIN SELECT RAISE(ABORT, 'rejected'); END"
+            )
+        pushed = []
+        store._sse_pusher = lambda sid, event: pushed.append((sid, event))
+        try:
+            with pytest.raises(sqlite3.IntegrityError, match="rejected"):
+                store.emit_limited(
+                    "s1", "rule_check", {"anchor_id": "a"},
+                    group_field="anchor_id", limit=1,
+                    preceding_event=("rule_behavior", {"call_id": "c1"}),
+                )
+            assert store.replay("s1") == []
+            assert pushed == []
+        finally:
+            store.close()
+
+    def test_limited_emit_rejects_both_events_at_cap(self, store):
+        for _ in range(2):
+            store.emit_limited(
+                "s1", "rule_check", {"anchor_id": "a"},
+                group_field="anchor_id", limit=1,
+                preceding_event=("rule_behavior", {"call_id": "c1"}),
+            )
+        assert [event.type for event in store.replay("s1")] == [
+            "rule_behavior", "rule_check",
+        ]
+
+    def test_limited_emit_rejects_incomplete_historical_event(self, store):
+        store.emit("s1", "rule_check", {})
+        with pytest.raises(ValueError, match="group"):
+            store.emit_limited(
+                "s1", "rule_check", {"anchor_id": "a"},
+                group_field="anchor_id", limit=1,
+                preceding_event=("rule_behavior", {"call_id": "c1"}),
+            )
+        assert [event.type for event in store.replay("s1")] == ["rule_check"]
+
+    def test_limited_emit_rejects_incompatible_historical_event(self, tmp_path):
+        from agentnodes.foundation.protocol import ProtocolVersionError
+
+        db_path = tmp_path / "version.db"
+        store = EventStore(db_path=db_path)
+        store.emit("s1", "rule_check", {"anchor_id": "a"})
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("UPDATE event_log SET schema_v = '999'")
+        try:
+            with pytest.raises(ProtocolVersionError):
+                store.emit_limited(
+                    "s1", "rule_check", {"anchor_id": "a"},
+                    group_field="anchor_id", limit=2,
+                    preceding_event=("rule_behavior", {"call_id": "c1"}),
+                )
+        finally:
+            store.close()
+
     def test_emit_returns_event_with_seq(self, store):
         ev = _emit(store, "s1")
         assert ev.seq == 1

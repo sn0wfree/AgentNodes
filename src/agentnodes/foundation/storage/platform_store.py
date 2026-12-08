@@ -24,7 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agentnodes.foundation.protocol import check_event_version
 from agentnodes.foundation.storage.event_schema import ensure_event_log_schema
+from agentnodes.foundation.storage.sqlite import write_transaction
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +233,8 @@ class PlatformStore:
         }
         with self._lock:
             conn = self._get_session_conn(session_id)
-            self._append_event_row_locked(conn, row)
+            with write_transaction(conn):
+                self._append_event_row_locked(conn, row)
         return Event(
             seq=row["seq"],
             ts=row["time_created"],
@@ -252,8 +255,39 @@ class PlatformStore:
         aggregate = row["aggregate_id"]
         with self._lock:
             conn = self._get_session_conn(aggregate)
-            self._append_event_row_locked(conn, row)
+            with write_transaction(conn):
+                self._append_event_row_locked(conn, row)
         return row["seq"]
+
+    def append_event_row_if_under_limit(
+        self, row: dict[str, Any], *, group_field: str, group_value: str, limit: int,
+        preceding_row: dict[str, Any] | None = None,
+    ) -> int | None:
+        """Atomically count and append a grouped event across all session branches."""
+        with self._lock:
+            conn = self._get_session_conn(row["aggregate_id"])
+            with write_transaction(conn):
+                count = 0
+                rows = conn.execute(
+                    "SELECT data_json, schema_v FROM event_log WHERE aggregate_id = ? AND type = ?",
+                    (row["aggregate_id"], row["type"]),
+                )
+                for data_json, schema_v in rows:
+                    check_event_version(schema_v)
+                    data = json.loads(data_json)
+                    group = data.get(group_field) if isinstance(data, dict) else None
+                    if not isinstance(group, str) or not group:
+                        raise ValueError(f"historical event has invalid group field {group_field!r}")
+                    if group == group_value:
+                        count += 1
+                if count >= limit:
+                    return None
+                if preceding_row is not None:
+                    if preceding_row["aggregate_id"] != row["aggregate_id"]:
+                        raise ValueError("preceding event must share the aggregate")
+                    self._append_event_row_locked(conn, preceding_row)
+                self._append_event_row_locked(conn, row)
+                return row["seq"]
 
     def _append_event_row_locked(self, conn: sqlite3.Connection, row: dict[str, Any]) -> None:
         """seq 分配 + INSERT（调用方必须已持锁）。"""
@@ -275,7 +309,6 @@ class PlatformStore:
                 row.get("schema_v") or "1",
             ),
         )
-        conn.commit()
 
     def copy_prefix(
         self, src_aggregate: str, at_seq: int, new_aggregate: str

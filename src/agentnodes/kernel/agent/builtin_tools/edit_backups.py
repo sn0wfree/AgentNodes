@@ -249,7 +249,7 @@ def stage_backup(
 def confirm_version(workspace: Path, relpath: str, version_id: str) -> None:
     """C1 阶段二（成功点）：把 staged 版本纳入 index 并裁剪旧版本。
 
-    失败回滚 index 并**保留 staged 文件**（可诊断：目标可能已写入），
+    失败保留 staged 文件；索引已写入时不撤销，使快照仍可查询。
     抛 OSError——调用方按「写入已生效但版本记录失败」如实返回。
     """
     meta = _read_meta(workspace, relpath, version_id)
@@ -263,10 +263,6 @@ def confirm_version(workspace: Path, relpath: str, version_id: str) -> None:
         _write_index(workspace, index)
         _prune(workspace, relpath, protected_version=version_id)
     except (OSError, ValueError, TypeError) as exc:
-        current = _read_index(workspace)
-        if version_id in current.get(relpath, []):
-            current[relpath].remove(version_id)
-            _write_index(workspace, current)
         raise OSError(f"could not retain backup: {exc}") from exc
 
 
@@ -307,6 +303,8 @@ def _legacy_versions(workspace: Path, relpath: str) -> list[dict]:
         ts, _, name = p.name.partition("__")
         if name != quoted:
             continue
+        if "%2F" in name:
+            raise OSError(f"ambiguous legacy backup for {relpath}: {p.name}")
         try:
             content = p.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
