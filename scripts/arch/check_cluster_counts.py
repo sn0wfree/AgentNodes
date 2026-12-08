@@ -34,6 +34,22 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# 归属口径与实测在 cluster_layout（sync_architecture_diagram 也用它 ⇒
+# 「同步脚本写完的图」与「簇内门禁期望的图」用的是同一套定义，不会各写一份而漂移）。
+from cluster_layout import (  # noqa: E402
+    L3_STRIPS,
+    L4_BADGE_FILES,
+    L4_BADGE_LINES,
+    L4_BUCKETS,
+    count as _count,
+    hit as _hit,
+    k as _k,
+    rel as _rel,
+    source_lines as _source_lines,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 PKG = SRC / "agentnodes"
@@ -46,105 +62,6 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(errors="replace")
 
 
-# ── 实测口径 ──────────────────────────────────────────────────────────
-# 簇的归属用 (src/agentnodes 相对路径, 种类) 描述：
-#   dir  = 含子目录的目录
-#   file = 单个文件
-#   top  = 目录下直接子文件（不含子目录，如 foundation 顶层 *.py）
-
-
-def _d(*paths: str) -> tuple[tuple[str, str], ...]:
-    return tuple(("dir", p) for p in paths)
-
-
-def _f(*paths: str) -> tuple[tuple[str, str], ...]:
-    return tuple(("file", p) for p in paths)
-
-
-def _t(*paths: str) -> tuple[tuple[str, str], ...]:
-    return tuple(("top", p) for p in paths)
-
-
-#: L3 三条子带：标题坐标 + 子框（标签, 坐标, 归属, 排除）
-#:
-#: 口径：strip1 = session + gateway + orchestration + events；
-#: strip2 = runtimes + workflow + swarm + evolution；
-#: strip3 = agent + permission + context + memory + hooks + skills。
-L3_STRIPS: list[dict] = [
-    {
-        "label": "事实源与控制面",
-        "title": (196, 992),
-        "boxes": [
-            ("session", (206, 1092), _d("kernel/session"), ()),
-            ("gateway", (206, 1154), _d("kernel/gateway"), ()),
-            ("orchestration", (206, 1216), _d("kernel/orchestration"), ()),
-            ("events", (206, 1264), _d("kernel/events"), ()),
-        ],
-    },
-    {
-        "label": "执行面",
-        "title": (632, 992),
-        "boxes": [
-            ("runtimes", (642, 1056), _d("kernel/runtimes"), ()),
-            ("workflow", (642, 1118), _d("kernel/workflow"), ()),
-            ("swarm", (642, 1166), _d("kernel/swarm"), ()),
-            ("evolution", (642, 1242), _d("kernel/evolution"), ()),
-        ],
-    },
-    {
-        "label": "能力面",
-        "title": (1068, 992),
-        "boxes": [
-            (
-                "agent/loop+strategy",
-                (1078, 1096),
-                _d("kernel/agent/loop", "kernel/agent/strategy"),
-                (),
-            ),
-            (
-                "agent 其余",
-                (1078, 1182),
-                _d("kernel/agent"),
-                _d("kernel/agent/loop", "kernel/agent/strategy"),
-            ),
-            ("permission", (1078, 1244), _d("kernel/permission"), ()),
-            ("context", (1322, 1244), _d("kernel/context"), ()),
-            (
-                "memory+hooks+skills",
-                (1078, 1288),
-                _d("kernel/memory", "kernel/hooks", "kernel/skills"),
-                (),
-            ),
-        ],
-    },
-]
-
-#: L4 六个桶（标签, 坐标, 归属, 排除）
-#:
-#: 口径沿用 2026-11-04 v9.0 的原始分法：web·git = web/ + utils/git.py，
-#: utils 去掉 git.py，其余 = foundation 顶层 *.py + foundation/config/。
-L4_BUCKETS: list[tuple] = [
-    ("llm", (194, 1528), _d("foundation/llm"), ()),
-    ("storage", (418, 1528), _d("foundation/storage"), ()),
-    ("observability", (866, 1528), _d("foundation/observability"), ()),
-    (
-        "utils",
-        (642, 1528),
-        _d("foundation/utils"),
-        _f("foundation/utils/git.py"),
-    ),
-    (
-        "web·git",
-        (1090, 1528),
-        _d("foundation/web") + _f("foundation/utils/git.py"),
-        (),
-    ),
-    ("其余", (1314, 1528), _d("foundation/config") + _t("foundation"), ()),
-]
-
-#: L4 层徽标（层体量归 sync_architecture_diagram 维护，这里只当尺子用）
-L4_BADGE_FILES = (86, 1520)
-L4_BADGE_LINES = (86, 1538)
 
 
 # ── 架构图取值 ────────────────────────────────────────────────────────
@@ -173,59 +90,6 @@ def _svg_texts(text: str) -> dict[tuple[int, int], str]:
     return out
 
 
-def _source_lines() -> list[tuple[Path, int]]:
-    """实测：src/ 下所有 *.py 的 (路径, 行数)，跳过 __pycache__。"""
-    out: list[tuple[Path, int]] = []
-    for path in sorted(SRC.rglob("*.py")):
-        if "__pycache__" in path.parts:
-            continue
-        n = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
-        out.append((path, n))
-    return out
-
-
-def _rel(path: Path) -> str:
-    try:
-        return path.relative_to(PKG).as_posix()
-    except ValueError:
-        return ""
-
-
-def _hit(rel: str, groups: tuple[tuple[str, str], ...]) -> bool:
-    """rel 是否命中 groups 里的任一归属。"""
-    for kind, target in groups:
-        if kind == "dir":
-            if rel == target or rel.startswith(target + "/"):
-                return True
-        elif kind == "file":
-            if rel == target:
-                return True
-        else:  # top：目录下直接子文件，不含子目录
-            if rel.startswith(target + "/") and rel.count("/") == 1:
-                return True
-    return False
-
-
-def _count(
-    files: list[tuple[Path, int]],
-    include: tuple[tuple[str, str], ...],
-    exclude: tuple[tuple[str, str], ...] = (),
-) -> tuple[int, int]:
-    """按口径挑出文件集合，返回 (文件数, 行数)。"""
-    n_files = n_lines = 0
-    for path, n in files:
-        rel = _rel(path)
-        if not rel or _hit(rel, exclude):
-            continue
-        if _hit(rel, include):
-            n_files += 1
-            n_lines += n
-    return n_files, n_lines
-
-
-def _k(lines: int) -> str:
-    """行数 -> 图上的 k 写法（与 sync_architecture_diagram 同格式）。"""
-    return f"{lines / 1000:.1f}k"
 
 
 def _box_value(raw: str) -> tuple[int, int] | None:

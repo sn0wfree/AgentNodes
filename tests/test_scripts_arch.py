@@ -651,3 +651,60 @@ def test_rules_doc_step_table_matches_batch_gate():
     assert [int(x) for x in rows] == list(range(1, n + 1)), (
         f"rules.md 步表与 batch_gate 步数 {n} 不一致"
     )
+
+
+# ── sync_architecture_diagram 覆盖簇内计数 ────────────────────────────
+
+
+def test_sync_write_also_refreshes_cluster_bucket_counts(tmp_path, monkeypatch):
+    """``--write`` 必须同时回写 **L4 六桶**（不只是层体量）。
+
+    **回归锁**：sync 原先只回写层体量徽标 / 跨层边数 / 违规矩阵，
+    L4 六个桶的 k 值完全不管 —— 于是 check_cluster_counts 永远判红，
+    桶值只能靠人手改 HTML（2026-12-08 实测：sync --write 跑完，
+    桶值一字未变）。
+
+    本条把「sync 的覆盖面包含六桶」钉成可执行断言：
+    1. 合成一张桶值过时的图；
+    2. --write 应把桶值改成实测值；
+    3. 同一张图过 check_cluster_counts 应判 [OK]。
+    """
+    mod = _load("sync_architecture_diagram")
+    cl = _load("cluster_layout")
+    real = mod.DIAGRAM.read_text(encoding="utf-8")
+
+    # 挑一个桶，把图上它的 k 值改成错的
+    label, at, _include, _exclude = cl.L4_BUCKETS[0]
+    x, y = at
+    stale = re.sub(
+        rf'(<text\b[^>]*\bx="{x}"[^>]*\by="{y}"[^>]*>)[^<]*(</text>)',
+        r"\g<1>9.9k\g<2>",
+        real,
+        count=1,
+    )
+    assert stale != real, "合成失败：图上没找到该桶的坐标锚点"
+
+    tmp = tmp_path / "architecture-diagram.html"
+    tmp.write_text(stale, encoding="utf-8")
+    monkeypatch.setattr(mod, "DIAGRAM", tmp)
+
+    ok, report = mod.write()
+    assert ok, "\n".join(report)
+
+    fixed = tmp.read_text(encoding="utf-8")
+    # 桶值必须被改成实测值（不再是 9.9k）
+    _, n_lines = cl.count(cl.source_lines(), *_include_and_exclude(cl.L4_BUCKETS[0]))
+    assert "9.9k" not in fixed, "sync --write 没有回写 L4 桶的 k 值"
+    assert cl.k(n_lines) in fixed, f"桶值应被改成实测 {cl.k(n_lines)}"
+
+    # 同一张图过簇内门禁 ⇒ [OK]
+    gate = _load("check_cluster_counts")
+    assert gate.main(["--diagram", str(tmp)]) == 0, (
+        "sync --write 写完的图仍被簇内门禁判红"
+    )
+
+
+def _include_and_exclude(bucket) -> tuple:
+    """取 L4_BUCKETS 一项的 (include, exclude)。"""
+    _label, _at, include, exclude = bucket
+    return include, exclude

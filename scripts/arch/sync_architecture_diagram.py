@@ -37,6 +37,11 @@ DIAGRAM = ROOT / "docs" / "architecture-diagram.html"
 
 sys.path.insert(0, str(ROOT / "scripts" / "arch"))
 
+# 簇内计数（L3 子带 / L4 六桶）的归属口径与实测在 cluster_layout —— 与
+# check_cluster_counts.py 共用同一份定义，避免「同步脚本写完的图」与「簇内
+# 门禁期望的图」各写一套而漂移（此前六桶只能靠人手改 HTML）。
+import cluster_layout as cl  # noqa: E402
+
 # Windows 默认控制台是 GBK：任何不可编码字符（✅ 等）会让 print 直接抛
 # UnicodeEncodeError —— 门禁在「全部 [OK]」之后崩掉，退出码 1，看起来像
 # 检查失败。errors="replace" 把不可编码字符降级为 '?' 而不是抛异常。
@@ -329,7 +334,75 @@ def write() -> tuple[bool, list[str]]:
     sub(r"(＝上行违规（仅 )\d+( 条，棘轮锁定）)",
         rf"\g<1>{v_total}\g<2>", "图例违规数")
 
-    # ── 5. 回写后复核 ──
+    # ── 5. 簇内计数（L3 子带 / L4 六桶）──
+    # 归属口径与 check_cluster_counts.py 共用 cluster_layout —— 否则「同步脚本写完
+    # 的图」与「簇内门禁期望的图」各写一套口径而漂移（此前六桶只能人手改 HTML）。
+    # 按坐标锚定改写：图上别处也有 "N 文件 M" 形态的注解，只按坐标取才不误伤。
+    cluster_files = cl.source_lines()
+
+    def set_at(at: tuple[int, int], pattern: str, value: str, label: str) -> None:
+        """把图上 (x, y) 处 <text> 里的**计数部分**替换成 value。
+
+        只换数字、不动同一行里的其它文字 —— 有的簇计数行前面带说明
+        （如 swarm 的 "层循环退役 → 编译到 GraphEngine · 6 文件 1,563"），
+        整行替换会把说明删掉。门禁侧用 ``search`` 解析同样的形态，两边一致。
+        """
+        nonlocal text
+        x, y = at
+        pat = re.compile(
+            r'(<text\b[^>]*\bx="' + str(x) + r'"[^>]*\by="' + str(y) + r'"[^>]*>)(.*?)(</text>)',
+            re.S,
+        )
+
+        def repl(m: re.Match) -> str:
+            cnt = re.subn(pattern, value, m.group(2), count=1)
+            if cnt[1] == 0:
+                # 形态不符 → 原样保留，但**必须报出来**：静默跳过会留下
+                # 一个看着正常、实则过时的数字。
+                missed.append(label + "（行内计数形态不符）")
+                return m.group(0)
+            return m.group(1) + cnt[0] + m.group(3)
+
+        new, n = pat.subn(repl, text, count=1)
+        if n == 0:
+            missed.append(label)
+        text = new
+
+    for strip in cl.L3_STRIPS:
+        s_files = s_lines = 0
+        for box_label, at, include, exclude in strip["boxes"]:
+            n_files, n_lines = cl.count(cluster_files, include, exclude)
+            s_files += n_files
+            s_lines += n_lines
+            set_at(
+                at,
+                r"[0-9]+\s*文件\s*[0-9,]+",
+                f"{n_files} 文件 {n_lines:,}",
+                f"L3 子框 {strip['label']}/{box_label}",
+            )
+        set_at(
+            strip["title"],
+            r"[0-9.]+k\s*行\s*·\s*[0-9]+\s*文件",
+            f"{cl.k(s_lines)} 行 · {s_files} 文件",
+            f"L3 子带标题 {strip['label']}",
+        )
+
+    b_files = b_lines = 0
+    for bucket_label, at, include, exclude in cl.L4_BUCKETS:
+        n_files, n_lines = cl.count(cluster_files, include, exclude)
+        b_files += n_files
+        b_lines += n_lines
+        set_at(at, r"[0-9.]+k", cl.k(n_lines), f"L4 桶 {bucket_label}")
+
+    # 六桶之和必须等于 L4 层徽标 —— 桶漏算会让图自相矛盾（此前正发生过）。
+    l4 = stats.get("L4", {"files": 0, "lines": 0})
+    if b_files != l4["files"] or b_lines != l4["lines"]:
+        return False, [
+            f"[X] 六桶之和 {b_files} 文件 / {b_lines} 行 ≠ L4 层体量 "
+            f"{l4['files']} 文件 / {l4['lines']} 行 —— 归属口径有漏，已还原原图"
+        ]
+
+    # ── 6. 回写后复核 ──
     ok, check_report = check(text=text)
     if not ok:
         DIAGRAM.write_text(original, encoding="utf-8")
