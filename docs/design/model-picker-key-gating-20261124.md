@@ -6,7 +6,7 @@
 
 ## 1. 根因（已自证）
 
-- 后端 `system.py:300-343` `_provider_catalog()`：provider 名取自 `set(_REGISTRY) | set(profiles)`，返回全部内置 provider；每个带 `key_configured: bool(env or dotenv)`。**后端只标记、不过滤**。
+- 后端 `system.py:521-572` `_provider_catalog()`：provider 名取自 `set(_REGISTRY) | set(profiles)`，返回全部内置 provider；每个带 `key_configured: bool(env or dotenv)`。**后端只标记、不过滤**。
 - 前端 `stores/model.ts:48-56`：`loadProviders()` 从 `/api/system/llm` 拉取后原样存，无过滤。
 - Chat 下拉 `ComposerStatusBar.tsx:124-145`：`providers.map(p => p.models.map(...))` 直接渲染全部模型，**完全没读 `key_configured`**，无禁用、无提示。
 - 对照组：设置页 `LLMSection.tsx:110` 正确使用 `p.key_configured ? ' ✓' : '（未配置密钥）'`。数据字段齐全，只是 Chat 组件漏用。

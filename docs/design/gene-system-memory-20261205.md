@@ -196,8 +196,10 @@
 > - **[本轮实测]** F1、F3、F4、F5、F6、F8、F15 —— 本轮 grep / 读码 / 常量枚举直接确认；
 > - **[本轮实测复现]** F2 —— 本轮在临时目录跑出确定复现（见下）；
 > - **[本轮 grep 确认调用链]** F6 中「1 处经 `apply_compaction_overrides()` 间接调用」：本轮 grep 得
->   `session_controller.py:840` → `harness_resolver.py:103` → `resolve_harness()`，链路成立；
+>   `harness_resolver.py:158` → `resolve_harness()`，链路成立；
 >   该行号最初引自 §9 的 F6，本轮已独立核对。
+> - **[本轮复核发现需更正]** F6 原文的链首 `session_controller.py:840` 随 3a 已失效——该处今日不再施加基因域覆盖；
+>   覆盖统一由装配期 `loop/core.py::_effective_compact_config` 施加（见 `loop/core.py:631` 调 `assemble()`）。
 >
 > 其中 F1–F4 是 P0，直接使本文 §3.3 的 A1' 读数前提失效，故在此单列。
 
@@ -263,7 +265,7 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
 
 **[已确认 · 本轮读码] P0-4 · A1' 的 change 形状与 resolver 契约不匹配（F4）**
 
-- 文档写 `change={"text": ...}`；但 `PromptBuilder.resolve_harness_for()`（`builder.py:461-474`）
+- 文档写 `change={"text": ...}`；但 `PromptBuilder.resolve_harness_for()`（`builder.py:521-537`）
   期望的是 `prompt_version[role] = {"text": ...}` —— 前者取到的角色块是 `{}`。
 - ⇒ 按文档写法构造的提案是**静默 no-op**；gate 可能把 no-op 判为「无退化」并**激活**。
 - ⇒ 与 P0-1 叠加：A1' 既不改变候选、也可能被静默通过。
@@ -327,11 +329,14 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
 
 **[已确认] 两处需更正的既有表述**：
 
-1. **装配口**：`assemble()` 在 `src/` 内**无生产调用**（仅定义 + 测试调用）；生产侧**外部直调 `resolve_harness()` 3 处**
-   （`kernel/agent/prompt/builder.py:473`、`:493`、`kernel/agent/tools/core.py:933`；本轮 grep 直接确认）；
-   另有 **1 处经 `apply_compaction_overrides()` 间接调用**（`gateway/session_controller.py:840` →
-   `harness_resolver.py:103` → `resolve_harness()`；本轮 grep 确认调用链，行号引自 §9 的 F6）；
-   `harness_resolver.py:80/103/139/241` 是其**自身内部调用**，不计入外部直调。
+1. **装配口**：`assemble()` 在 `src/` 内**已有生产调用**（`kernel/agent/loop/core.py:631`、`kernel/agent/prompt/builder.py:486`、
+   `kernel/agent/tools/core.py:935`；本轮 grep 直接确认）；生产侧**外部直调 `resolve_harness()` 仅 1 处**
+   （`kernel/evolution/expression.py:83`；本轮 grep 直接确认）；
+   另有 **1 处经 `apply_compaction_overrides()` 间接调用**（`harness_resolver.py:158` →
+   `resolve_harness()`；本轮 grep 确认调用链，行号引自 §9 的 F6）；
+   `harness_resolver.py:85/158/184/303` 是其**自身内部调用**，不计入外部直调。
+   > **本轮更正**：原文称 `assemble()` 无生产调用、外部直调 3 处（`builder.py:473`/`:493`、`tools/core.py:933`），
+   > 那是 H1 口径 A 收口**之前**的状态；今日这三处已改走 `assemble()`，链首 `session_controller.py:840` 亦随 3a 失效。
 2. **`task_signature` 不参与选择**：`skill_memory.resolve()` 只把签名放进返回值，读的是**全局** `tier1_active()`，
    无按签名分支。=> 「同一 task_signature ⇒ 同一套配置」成立（同一份全局配置），但「**按签名选择性转录**」
    **名不副实**。

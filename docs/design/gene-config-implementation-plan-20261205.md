@@ -25,7 +25,7 @@
 | 运行期持有 | `genome_runtime` **按 workspace 分槽**（原为进程级单槽 `_active`）+ `set_active_genome/get_active_genome` | `kernel/orchestration/genome_runtime.py` |
 | 注册期封闭 | `CapabilityRegistry.register(requires=...)`，依赖不全则整组不注册 + emit `capability.skipped` | `kernel/agent/capability/registry.py:96-97、:133、:237-247` |
 | 提案验证 | 双集双门（held-in ±20% / held-out ±20%）、成本退化 >30% 硬拒、连续失败回滚 3 次 | `kernel/evolution/validation_gate.py:78、:84、:97、:103` |
-| 版本链 | `activate(proposal_id=...)` 强制挂提案；`rollback()` / `rollback_to()` | `kernel/orchestration/genome_version.py:159-160、:177` |
+| 版本链 | `activate(proposal_id=...)` 强制挂提案；`rollback()` / `rollback_to()` | `kernel/orchestration/genome_version.py:257-266` |
 
 **[已确认] 重要更正**：`harness_resolver.assemble()` 的 docstring 自称「四个装配点的**唯一**入口」，但全仓实测
 （`git grep "assemble("` 含 tests）**它只被测试调用**；生产侧**外部直接调用 `resolve_harness()` 3 处**

@@ -8,7 +8,7 @@
 - ~~`apps/builtin_tools` 包里只剩单文件模块 `goal_tools.py`~~ **已实施**：包已删除，`goal_tools.py` 平移至 `apps/goal_tools.py`（git mv 保留历史）。
 - **调用权不存在错位**（ADR-003 端口化，批次 6 归位时已设计好）：
   - 框架工具本体在 L3 `kernel/agent/builtin_tools`（11 模块 3145 行），由组合根 `kernel/gateway/singleton.py:92` 调 `build_default_registry` 装配 —— kernel 调用 ✓
-  - 业务工具在 L2 只提供**工厂**：`apps/capabilities.py` 注册为 `tool.goal` kind → kernel 侧 `_register_business_tools`（`kernel/agent/builtin_tools/__init__.py:51`）从 CapabilityRegistry 拉；`kernel/agent/capability/__init__.py:95` 经 sys.modules 读取 CAPABILITIES 表
+  - 业务工具在 L2 只提供**工厂**：`apps/capabilities.py` 注册为 `tool.goal` kind → kernel 侧 `_register_business_tools`（`kernel/agent/builtin_tools/__init__.py:63`）从 CapabilityRegistry 拉；`kernel/agent/capability/__init__.py:95` 经 sys.modules 读取 CAPABILITIES 表
   - `goal_tools.py` 与 `apps/goal` **零 import 耦合**（纯 `capability.resolve` 解耦，实测验证）
 - 问题本质是**名字说谎**：`builtin_tools` 描述的是批次 6 时的 6 个模块；批次 4/5 删底层能力后，W1 自检证明 5 个模块"永远注册不上"，批次 1 收尾（11-06）直删 5 文件 3091 行（考古锚 `5ebc7a12`），只剩 goal_tools。
 

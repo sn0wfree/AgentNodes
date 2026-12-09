@@ -119,7 +119,7 @@ E3（发射所有权迁进 FINALIZE）**U6 前不可行**（闸与 legacy 共享
   （U4 实测，见下）。改为构造注入 `halt_check: Callable[[], bool] | None`：
   - `None`（默认）= 无外部终止源，恒 `PROCEED`（**运行时零变化**，满足本批约束）；
   - 装配层（L3/L4 或测试）传入 `is_halted` 即启用。
-  这与仓库既有模式一致：`_make_approval_gate`（`modes.py:61`）也是闭包注入而非
+  这与仓库既有模式一致：`_make_approval_gate`（`modes.py:62`）也是闭包注入而非
   kernel 直读 interfaces。
 - **节流边界**：`is_halted()` 有跨进程 mtime 节流（0.5s）——同一进程内 trip 后
   0.5s 内立读可能 False。生产语义正确（跨进程 trip 靠文件可见性）；单测注入替身

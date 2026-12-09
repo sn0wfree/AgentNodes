@@ -8,8 +8,8 @@
 ## 1. 核心发现（agent 实测）
 
 **仓库已有完整可用的自动标题实现，但生产 Web 发送链路没接**：
-- `kernel/session/service.py:1560-1597` `auto_title_session(session_id, content)`：纯文本截断（30 字 + `…`），空内容跳过，哨兵 `if row["title"] != "新会话": return None`
-- `kernel/session/service.py:223-248` `SessionService.send_message`（legacy/TUI）已在首条消息调用它，并 emit `session_meta_updated` SSE
+- `kernel/session/service.py:1913-1950` `auto_title_session(session_id, content)`：纯文本截断（30 字 + `…`），空内容跳过，哨兵 `if row["title"] != "新会话": return None`
+- `kernel/session/service.py:158-190` `SessionService.auto_title_and_emit`（legacy/TUI 与生产 Web 共用的单点）在首条消息调用 `auto_title_session`、回读完整 meta，并 emit `session_meta_updated` SSE（`send_message` 于 `kernel/session/service.py:590` 调它）
 - 前端 `hooks/sse/metaHandlers.ts:62-79` 已消费该事件，patch `sessions[].title`（`useSSE.ts:126-131`）
 - 生产链路 `POST /api/chat/send_async`（`chat.py:165-316`）**绕开了这一切**——所以三个 tab 都叫「新会话」
 - 6 处前端调用点全部显式传 `'新会话'`（`SessionSidebar:62`、`SessionTabs:59`、`CommandPalette:107`、`AppShell:112`、`useKeyboardShortcuts:47`、`session.ts:405`），时间戳默认标题从未生效
@@ -20,7 +20,7 @@
 
 ### 批 B：自动标题接回 send_async（后端为主，前端零改动）
 
-1. **抽单点**：在 `SessionService` 新增 `auto_title_and_emit(session_id, content)`，封装 `service.py:223-248` 的逻辑（调用 `auto_title_session` → 回读完整 meta → emit `session_meta_updated`）；legacy `send_message` 改为调用它（消除两份实现漂移风险）
+1. **抽单点**：在 `SessionService` 新增 `auto_title_and_emit(session_id, content)`，封装 `service.py:158-190` 的逻辑（调用 `auto_title_session` → 回读完整 meta → emit `session_meta_updated`）；legacy `send_message` 改为调用它（消除两份实现漂移风险）
 2. **接线**：`chat.py::send_async` 在拿到 `service` 后（`:208` 附近）、创建 attempt 前调用 `service.auto_title_and_emit(session_id, body.content)`；异常只 warning 不阻断（与 legacy 一致）
 3. **前端零改动**：`metaHandlers.ts` 已 patch title → tab/侧栏自动显示新标题
 

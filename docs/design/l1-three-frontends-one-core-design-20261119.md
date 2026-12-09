@@ -245,7 +245,7 @@
 - `44411950` fix(goal/tui/mcp)：#2 resume lease 两段式（工厂参数缺省 None 保持旧行为 + `resume_and_continue` 补 0.25s 自旋 acquire / finally release，acquire 前置于 `workflow_resumed` emit）+ CLI 接线 + #3 worker 状态机（immediate→CANCELLED、run() 完成守卫、runner.name property）+ #4 弹窗首条消息改 post `SynthesizeInput`（删 enqueue 死缓冲）+ #5 mcp 删 timeout 契约欺骗；+8 用例、2 用例改写
 
 **核实记录（§2.1 之外的实施期发现）**：
-- `start_sub_workflow`（workflow.py:767）不独立 acquire 也不死锁——同 runner 同 session，在父 `start()` 的 lease 生命周期内执行；无新增缺口，记档不改
+- `start_sub_workflow`（workflow.py:806）不独立 acquire 也不死锁——同 runner 同 session，在父 `start()` 的 lease 生命周期内执行；无新增缺口，记档不改
 - #4 的既有用例 `test_resume_modal_callback_pending_input_enqueues` 断言的正是 bug 行为（`_pending_input == "hi there"`），随修复改写为断言 `SynthesizeInput` 发布
 - #5 实施细节：新描述不得含「超时」字样（会打脸自身的"不承诺"断言）
 - 测试教训：`threading.Event.wait()` 不能放在事件循环线程里等 `asyncio.to_thread` 的结果——阻塞 loop 使被测任务永远无法推进（lease 自旋测试初版死锁，改非阻塞轮询）

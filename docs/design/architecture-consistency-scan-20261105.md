@@ -157,7 +157,7 @@ L4      0      0      0      0
 | B2 | `interfaces/api/schemas/study.py`（400 行 / 32 符号） | 扇入 32 全部来自 `interfaces/api/schemas/__init__.py` 自身的 re-export；study 域已删 |
 | B2b | `tests/test_dead_code_no_imports.py:37` | 守卫名单里仍有 `StudyDirectiveComposer` —— 它守的东西已经不存在 |
 | B3 | `EventType` 的 26 个 `STUDY_*` 常量 | 25 个零外部引用；唯一有引用的是 `STUDY_STARTED`，且只在 `tests/attic/` |
-| B4 | `_baseline_from_source()`（`rsi_wiring.py:368`） | 无调用方 |
+| B4 | `_baseline_from_source()`（`rsi_wiring.py:610`） | 无调用方 |
 | B5 | `hypothesis.registry` / `hypothesis.auto_creator` 注入钩子 | `context_injector.py:355` / `loop.py:1227`，kind 永不注册 |
 | B6 | `templates/.prompts/study_reviewer.md` / `study_collector.md` | `builtin_plugins.py:173,182` 仍引用，study 域已删 |
 | B7 | `src/agentnodes/scripts/backfill_agent_id.py`（104 行） | 不在成员表、也不在门禁 walk 范围（目录名 `scripts` 被硬跳过）|
@@ -222,7 +222,7 @@ hypothesis.registry  hypothesis.auto_creator
 
 ### 4.2 为什么注释里的降级没生效
 
-`_register_business_tools()`（`builtin_tools/__init__.py:47`）的逻辑是：
+`_register_business_tools()`（`builtin_tools/__init__.py:63`）的逻辑是：
 
 ```python
 tools = resolve(kind)          # 拿到 list[BaseTool] —— 这里成功了

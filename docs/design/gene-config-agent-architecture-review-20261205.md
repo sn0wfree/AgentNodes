@@ -65,7 +65,7 @@ RSI 与其他 genome 设定一并纳入）与仓内现状**不是冲突，而是
 
 设计稿 §1「配置是对已有能力的选择与组合，不是任意新能力的生成器」判断正确，且仓内**已有代码级证据**：
 
-- `apply_tool_set()`（`harness_resolver.py:72`）只做减法，注释明写「RSI 不能凭空启用未注册的工具，否则等于
+- `apply_tool_set()`（`harness_resolver.py:77`）只做减法，注释明写「RSI 不能凭空启用未注册的工具，否则等于
   绕过权限闸」。
 - `CapabilityRegistry.register(requires=...)`（`registry.py:96-97`）：能力依赖不全 → 整组不注册 →
   emit `capability.skipped`。
