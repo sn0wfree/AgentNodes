@@ -287,6 +287,36 @@ llm.json 没有行为轴任一键 → 报告「无需迁移」，exit 0，**不�
 
 ---
 
+### 4.10 M3 施工细则（实施设计，2026-12-09）
+
+**目标**：行为轴 4 项（`tail_turns` / `preserve_recent_tokens` / `quality_decay` /
+`summary_template`）在 llm.json `compact` 段**退役**；资源轴 19 项**不动**。
+
+| 议题 | 裁决 | 落地要点 |
+|---|---|---|
+| **退役判定层次** | **装载层拦**（§4.7 裁决 ②） | 改 `foundation/llm/config.py::LLMConfig.build_compact_config`：读到行为轴键 ⇒ 告警（**指名具体键**）+ **不参与判定**（不进 `CompactConfig` 构造） |
+| **告警措辞** | 第三类，与未知键 / 废弃键**都**不同 | 未知键 = 键名不在字段集；废弃键 = 字段存在但运行期不读；**退役键 = 行为轴字段，真值源已迁往基因域，此值被忽略** |
+| **不自动改用户文件** | 文件里的键**留着** | 告警里给人工清理提示；系统不删、不改用户文件 |
+| **`compact show` 必须同步** | 来源标注跟着变 | 行为轴 4 项来源改为「gene domain」；原文件里有该键 ⇒ 追加「ignored in file」；表注写明真值源已迁往基因域 |
+| **show 的读入口** | 与装载层**同一条** `resolve_bridge_path` | M1 的 `_raw_compact_section` 自己遍历 `CONFIG_PATHS`，与装载层（`AGENTNODES_LLM_CONFIG` 单文件覆盖优先）分叉 ⇒ 设了覆盖的用户会「show 读 A、装载读 B」，来源标注成假保证。M3 一并对齐（M2 迁移命令已按同口径对齐） |
+| **迁移命令的输出** | 必须给清理提示 | `gene migrate-compaction` 成功后提示：M3 起 llm.json 的这些键已退役、此值被忽略、可手动删除；未迁移的 workspace 会**回落默认**而非继续直供 |
+
+**已知后果（必须写进告警与文档）**：未迁移的 workspace（基因域无版本）原先由
+llm.json 直供行为轴 4 项，M3 后回落 dataclass 默认值 —— 这是**一次性**可见变化
+（迁移后由基因域给出真值）。告警文本与 §6.7 回填都要点名这一条。
+
+**回滚**：恢复「行为轴也可由 llm.json 直供」的兼容期（去掉退役分支即可，键仍留在
+`CompactConfig` 构造里）⇒ 代码级可回滚，不涉及数据迁移。
+
+**验收**（对应 §4.8 M3 行）：
+
+1. llm.json 写行为轴键 ⇒ 装载层告警指名该键 + 生效 `CompactConfig` 不含该键（取默认）；
+2. llm.json 写资源轴键 ⇒ 生效值**变**（资源轴仍归宿主侧）；
+3. `compact show` 对行为轴 4 项不再标 `<file> (explicit)`，改标基因域 +（文件里有则）ignored；
+4. `gene migrate-compaction` 仍能从 llm.json 读到行为轴键并迁移（M3 不砍迁移入口）。
+
+---
+
 ## 5. 验收
 
 | 卡 | 验收点 |
