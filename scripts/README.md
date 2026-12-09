@@ -207,6 +207,7 @@ python scripts/arch/check_framework_numbers.py           # 复核（应全 [OK]�
 | `codebase_stats.py` | 代码体量盘点（层体量 / 子包分解 / 大文件榜 / 测试与文档规模），**非门禁** |
 | `tool_surface_budget.py` | 工具面上下文预算盘点（工具 schema 占多少 tokens / 装载形态对照 / 快照对比），**非门禁** |
 | `inspect_package.py` | 装包产物普查：构建一份 wheel 并报告它里面到底有什么（条目分布 + 与源码树的两个方向差集：漏打包候选 / 幽灵条目），**非门禁** |
+| `remap_doc_refs.py` | doc 引用重锚：代码移动后给出 docs 里 file:line 引用该改成的新行号（复用 doc-refs 门禁的判定逻辑），**非门禁** |
 | `build_package.py` | 构建入口：清陈旧产物 → 构建 sdist → **从 sdist 构建 wheel**（结构性免疫陈旧 `build/` 残留）→ 复核产物无幽灵条目 |
 
 ### `codebase_stats.py` — 口径钉死的体量盘点
