@@ -214,6 +214,79 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 
 **代价**：M1 多一处告警路径（要接 `config_audit` 的既有告警通道）；M2 需要一条**全新 CLI 入口**（实测仓内目前没有任何 `gene` CLI，`interfaces/cli/__init__.py` 对 `gene` 零命中），且「没跑迁移 = 用默认值而不是老值」这个行为变化必须靠告警说清；M3 之后宿主改行为轴不再生效，**部署者的心理预期会变**，需要在 llm.json 里写清「这几项由进化链接管」。
 
+### 4.9 M2 施工细则（实施设计，2026-12-09）
+
+**命令形态**
+
+```
+agentnodes gene migrate-compaction [--workspace PATH] [--dry-run]
+```
+
+`gene` 是**新命名空间**（仓内此前无任何 gene CLI，裁决见 §4.7）。子命令只有一个：
+`migrate-compaction`。
+
+**workspace 语义（只迁当前 workspace）**
+
+- `--workspace` 缺省 = **当前工作目录**（`os.getcwd()`），命令输出**必须写明**本次迁的是哪个
+  workspace，并追加一句「其余 workspace 需各自显式迁移」（裁决 14 的文字警告）。
+- 解析不出绝对路径（含非法值）→ **拒绝执行**并说明原因（`build_genome_store` 无 workspace 时
+  退化纯内存，迁移无落点，故不许静默跑）。
+
+**迁移什么**
+
+llm.json `compact` 段 ∩ `PROPOSABLE_COMPACTION_FIELDS`（行为轴 4 项：`tail_turns` /
+`preserve_recent_tokens` / `quality_decay` / `summary_template`），且值非 `None` 才迁。
+资源轴 19 项**一律不动**（分轴裁决 §4.3）。
+
+**落到哪**
+
+`GenomeVersion.tier1_active["compaction"]`。这是 `skill_memory.resolve()` 实际读的键——
+它把该 dict 直接给 `EffectiveHarnessConfig.compaction_config`
+（`kernel/evolution/skill_memory.py:210`），随后 `harness_resolver.apply_compaction_overrides`
+施加到 `compact_config` 上。写别的形状等于写进黑洞。
+
+**幂等与拒覆盖**
+
+| 当前版本 `tier1_active["compaction"]` | 行为 |
+|---|---|
+| 不存在 | 建**新版本**（`activate("migrate-compaction", {...})`） |
+| 与待迁值**相同** | 报告「已迁移过」，**不建新版本**，exit 0 |
+| 存在但**不同** | **拒绝**（exit 1）：基因域已有提案落地的行为轴值，迁移不得覆盖进化结果 |
+
+第三条是刻意收紧的：M2 是「一次性交接」，不是「以 llm.json 为准的同步器」。若允许覆盖，
+每次重跑都会把提案改过的值打回旧值。
+
+**审计**
+
+`<workspace>/<profile-home>/genome/compaction-migration.jsonl`，每行一条：
+
+```json
+{"migrated_at": "...Z", "workspace": "...", "source_file": "llm.json",
+ "keys": ["tail_turns", "summary_template"], "values": {...}, "version_id": "gv-xxxxxxxx"}
+```
+
+**为什么单独文件而不是塞进版本**：`GenomeVersion` 是 frozen dataclass、字段集合固定；
+往里加审计元数据会污染基因组语义（Tier 分层里没有「迁移日志」这一层）。审计要求
+「来源文件 + 迁移时间 + 迁了哪些键」三者可追溯，JSONL 追加即可满足，且不破坏版本不可变性。
+
+**装配期只读（硬约束）**
+
+命令**不调用** `set_active_genome`（该函数仍只在 wiring 层调用）。它只写盘；运行中的进程
+下次装配时由 `build_genome_store` 从 `chain.jsonl` 读回，天然生效。
+
+**空迁移**
+
+llm.json 没有行为轴任一键 → 报告「无需迁移」，exit 0，**不建版本**、不写审计。
+
+**明确不做**
+
+- 不删 llm.json 里的行为轴键（那是 M3）。
+- 不迁移资源轴 19 项。
+- 不枚举其它 workspace（枚举能力另立卡 `0678ad01`）。
+- 不改 `resolve()` 的任何读取逻辑。
+
+---
+
 ## 5. 验收
 
 | 卡 | 验收点 |

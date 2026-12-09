@@ -92,6 +92,7 @@ class TestBuildParser:
         assert parser.prog == "agentnodes"
         assert set(named) == {
             "session", "skills", "swarm", "mcp", "api", "webui", "compact",
+            "gene",
         }
 
     @pytest.mark.parametrize("argv,expected", [

@@ -538,6 +538,24 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         help=f"llm.json 路径 (默认 {default_llm_json_display()})",
     )
 
+    # ── gene migrate-compaction（M2：行为轴 4 项迁入基因域）──────
+    gene_parser = subparsers.add_parser("gene", help="基因组域命令")
+    gene_subparsers = gene_parser.add_subparsers(
+        dest="gene_command", help="基因命令"
+    )
+    gene_migrate_parser = gene_subparsers.add_parser(
+        "migrate-compaction",
+        help="把 llm.json 行为轴 4 项迁入当前 workspace 的基因域（一次性）",
+    )
+    _platform_arg(
+        gene_migrate_parser, "--an-workspace", "--workspace",
+        dest="workspace", short="-w", default=".", help_text="工作区路径",
+    )
+    gene_migrate_parser.add_argument(
+        "--dry-run", action="store_true",
+        help="只打印将迁移的内容，不写版本",
+    )
+
     # ── Wire registered commands (Phase 2.2) ──────────────
     # All @cli_command-decorated commands (init/status/reproduce/run/
     # evaluate/preflight/validate/list/import) are registered via
@@ -557,6 +575,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         "api": api_parser,
         "webui": webui_parser,
         "compact": compact_parser,
+        "gene": gene_parser,
     }
 
 
@@ -594,6 +613,7 @@ def main() -> int:
         "api": _dispatch_api,
         "webui": _dispatch_webui,
         "compact": _dispatch_compact,
+        "gene": _dispatch_gene,
         "serve": _dispatch_serve,
         # engine / accept / backtest / check 已随批次 4 移除（2026-11-05）
     }
@@ -700,6 +720,18 @@ def _dispatch_mcp(args, parsers) -> int:
     else:
         parsers["mcp"].print_help()
         return 0
+
+
+def _dispatch_gene(args, parsers) -> int:
+    """Dispatch the gene subcommand（基因组域；当前只有 migrate-compaction）。"""
+    if getattr(args, "gene_command", None) == "migrate-compaction":
+        from agentnodes.interfaces.cli.commands.gene import (
+            cmd_gene_migrate_compaction,
+        )
+
+        return cmd_gene_migrate_compaction(args)
+    parsers["gene"].print_help()
+    return 0
 
 
 def _dispatch_schedule(args, parsers) -> int:
