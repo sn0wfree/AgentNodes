@@ -3,11 +3,11 @@
 Shared helpers used by ValidatorStrategy / MinimalStrategy when their
 default ReAct behaviour needs to differ from the regular flow:
 
-- ``ClaimValidationFinalizationStep`` — runs the legacy claim-validation
-  hook (mirrors ``AgentLoop._run_claim_validation`` semantics) before
-  returning. The actual call is deferred to L7 (AgentLoop rewrite); v0.1
-  marks ``ctx.metadata["claim_validation_ran"] = True`` so tests can
-  assert the strategy asked for the validation.
+- ``ClaimValidationFinalizationStep`` — extends ``DefaultFinalizationStep``:
+  it keeps the default finalization work (metrics / claim validation /
+  ``after_run`` hook) and only **adds** the ``claim_validation_ran`` marker.
+  It used to *replace* the slot with a marker-only step, which silently
+  dropped all three behaviours ("named validator, never validates").
 
 - ``NoOpToolExecutionStep`` — runs no tool calls; the assistant's
   response is recorded as a final answer. Used by MinimalStrategy to
@@ -20,35 +20,49 @@ default ReAct behaviour needs to differ from the regular flow:
 **B2-① 变化**（step-protocol-migration-20261112.md）：
 
 - ``execute(ctx, *, async_mode)`` → ``handle(input, ctx) → StepResult``
-- ``ClaimValidationFinalizationStep``：纯副作用 → ``output=None``
+- ``ClaimValidationFinalizationStep``：纯副作用 → ``output=None``；同步入口
+  + awaitable 产出（``_call_step`` 经 ``maybe_await`` 统一）
 - ``NoOpToolExecutionStep``：替换 ``tool_execution`` 槽位 → output 与
   ``DefaultToolExecutionStep`` **同形**（引擎 after_act 闸读
   ``r.output["tool_hashes"]``，loop_engine.py:429）
-- 两者都是**同步实现**——``_call_step`` 的 duck-type 分派经
-  ``maybe_await`` 统一处理 awaitable/裸返回
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from typing import Any
 
 from agentnodes.kernel.agent._core_types import StepHandler, StepResult
 from agentnodes.kernel.agent.strategy.loop_context import LoopContext
+from agentnodes.kernel.agent.strategy.steps.finalization import DefaultFinalizationStep
 
 
-class ClaimValidationFinalizationStep(StepHandler):
-    """Marks ``ctx.metadata["claim_validation_ran"] = True``.
+class ClaimValidationFinalizationStep(DefaultFinalizationStep):
+    """Default finalization **plus** the ``claim_validation_ran`` marker.
 
-    Real call lands in L7 alongside the AgentLoop rewrite.
+    **为什么继承而不是重写**（2026-12-09 修复）：本 step 此前**替换**了默认
+    finalization 槽位、且只写标志位，于是默认收尾的三项真实行为（metrics
+    汇总 / claim 校验 / ``after_run`` hook）全部丢失——策略名叫 validator
+    却不校验。继承默认实现 ⇒ 三项行为与 react 同源，本 step 只多写一个标志位。
     """
 
     @property
     def name(self) -> str:
         return "finalization.claim_validation"
 
-    def handle(self, input: Any, ctx: LoopContext) -> StepResult:
+    def handle(
+        self, input: Any, ctx: LoopContext,
+    ) -> StepResult | Awaitable[StepResult]:
+        """写标志位，然后跑默认收尾的那三件事。
+
+        **同步入口 + awaitable 产出**：绑了 loop 时返回父类的 async 产出
+        （`_call_step` 的 duck-type 分派经 ``maybe_await`` 统一 await）；
+        未绑 loop 时返回与父类同形的空结果——标志位语义与旧实现一致。
+        """
         ctx.metadata["claim_validation_ran"] = True
-        return StepResult.ok(None)
+        if self._loop is None:
+            return StepResult.ok(None)
+        return super().handle(input, ctx)
 
 
 class NoOpToolExecutionStep(StepHandler):
