@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, NewType, Optional
+
+from agentnodes.foundation.storage.sqlite import now_iso
 
 # ── Typed IDs ────────────────────────────────────────────────────────
 # NewType creates distinct types at compile time with zero runtime cost.
@@ -17,7 +18,15 @@ AttemptId = NewType("AttemptId", str)
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    """兼容委托 → :func:`agentnodes.foundation.storage.sqlite.now_iso`。
+
+    **名字与归属必须留在本模块**（不是删掉、也不是别名）：
+    ``tests/test_session_kernel_migration.py`` 钉死
+    ``_utc_now_iso.__module__`` 以 ``agentnodes.kernel.session`` 开头，且 L1 垫片
+    ``interfaces/api/session/models.py`` 必须与本模块**同一对象**。
+    实现本身已收敛到公共件 ``now_iso``（全仓只此一份）。
+    """
+    return now_iso()
 
 
 class SessionStatus(str, Enum):
@@ -56,8 +65,8 @@ class Session:
     session_id: SessionId = field(default_factory=lambda: SessionId(uuid.uuid4().hex[:12]))
     title: str = ""
     status: SessionStatus = SessionStatus.ACTIVE
-    created_at: str = field(default_factory=_utc_now_iso)
-    updated_at: str = field(default_factory=_utc_now_iso)
+    created_at: str = field(default_factory=now_iso)
+    updated_at: str = field(default_factory=now_iso)
     last_attempt_id: Optional[AttemptId] = None
     config: Dict[str, Any] = field(default_factory=dict)
 
@@ -110,7 +119,7 @@ class Message:
     role: str = "user"
     content: str = ""
     tool_call_id: Optional[str] = None
-    created_at: str = field(default_factory=_utc_now_iso)
+    created_at: str = field(default_factory=now_iso)
     linked_attempt_id: Optional[AttemptId] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
     message_type: str = "user"  # user / assistant / tool / compaction / error
@@ -164,7 +173,7 @@ class Attempt:
     run_dir: Optional[str] = None
     summary: Optional[str] = None
     react_trace: List[Dict[str, Any]] = field(default_factory=list)
-    created_at: str = field(default_factory=_utc_now_iso)
+    created_at: str = field(default_factory=now_iso)
     completed_at: Optional[str] = None
     message_id: Optional[MessageId] = None  # assistant message ID for SSE event correlation
     error: Optional[str] = None
@@ -211,7 +220,7 @@ class Attempt:
             summary: Execution summary.
         """
         self.status = AttemptStatus.COMPLETED
-        self.completed_at = _utc_now_iso()
+        self.completed_at = now_iso()
         if summary:
             self.summary = summary
 
@@ -222,10 +231,10 @@ class Attempt:
             error: Error message.
         """
         self.status = AttemptStatus.FAILED
-        self.completed_at = _utc_now_iso()
+        self.completed_at = now_iso()
         self.error = error
 
     def mark_cancelled(self) -> None:
         """Mark the attempt as cancelled."""
         self.status = AttemptStatus.CANCELLED
-        self.completed_at = _utc_now_iso()
+        self.completed_at = now_iso()

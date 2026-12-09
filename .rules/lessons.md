@@ -649,3 +649,46 @@ Application Control 拦，Windows 全量 129 failed / 127 errors（A/B 判定非
    别等测试报 SyntaxError 才发现。
 4. 同类事故提醒：内联 `python -c "..."` 写**多行**脚本在本机会被 cmd 引号吃掉
    而**静默无输出**——凡多行脚本，一律落成 `.py` 文件再跑（`tmp/probe/*.py`）。
+
+---
+
+## 2026-12-09 · worktree 里跑 pytest 测的是主仓代码 —— editable 安装污染隔离
+
+**背景**：提交前用 `git worktree add <path> HEAD --detach` 检出干净树跑门禁做隔离
+验证（AGENTS.md「验证『我的改动没引入回归』用 `git worktree`，不要 `git stash`」）。
+本批实测发现：worktree 里 `pytest` 跑出来的结果**与 worktree 的代码无关**——被测代码
+import 的是**主仓的 `src/`**。
+
+**证据**：在 worktree 里执行 `python -c "import agentnodes; print(agentnodes.__file__)"`：
+
+```
+D:\Github\AgentNodes\src\agentnodes\__init__.py     ← 主仓，不是 worktree
+```
+
+根因：本仓 `agentnodes` 是 **editable 安装**（`pip show agentnodes` → 0.7.0，指向主仓
+`src/`）。worktree 只改了 git 的检出位置，**没有改变 `sys.path` 上 editable 安装指向
+的那个包**。
+
+**代价**：本批据此**归因错了一次**——把「并行会话在途改动导致的失败」误判成「我的改动
+引入的回归」，差点动别人的代码。决定性验证：在 worktree 里设
+`$env:PYTHONPATH='<worktree>\src'` 后重跑，结论翻转。
+
+**防法**：
+
+1. **包级测试（import `agentnodes` 的用例）在 worktree 里跑，必须设
+   `PYTHONPATH=<worktree>\src`**，否则隔离是假的。
+2. **脚本类门禁不受影响**——`scripts/arch/*.py` 的
+   `ROOT = Path(__file__).resolve().parents[2]` 按**脚本自身位置**解析，天然指向
+   worktree ⇒ 直接跑就是真隔离。本批的 `check_framework_numbers.py` /
+   `check_cluster_counts.py` 数字就是这么取的，**有效**。
+3. **worktree 路径不要放在含 `tmp` 的目录下**。`scripts/arch/check_doc_code_refs.py`
+   的 `_SKIP_DIRS` 含 `"tmp"`，且判定用**绝对路径分量**（`p.parts`）⇒ 仓根一旦位于
+   `tmp/` 下，**整个代码索引被跳过**（实测 index size=0），该门禁会报出上千处假的
+   `file_not_found`，真实漂移被淹没。本批因此一度以为待提交树有 1695 处新增漂移。
+   仓根含 `tmp`/`build`/`dist`/`venv` 时同理 ⇒ 检出到 `.worktrees/` 下即可避开。
+   （**门禁自身的缺陷需另行修正**：`check_doc_code_refs.py::_iter_code_files` 的跳过判定
+   应改用**相对仓库根**的路径分量，即 `p.relative_to(ROOT).parts` —— 这样「仓根本身
+   位于 tmp/ 下」不会连带跳过真实源码，而仓内的 `tmp/`、`build/` 产物仍照跳。）
+4. **归因失败前先验证「隔离本身是否成立」**：一条
+   `python -c "import agentnodes; print(agentnodes.__file__)"` 就能证伪，省掉一整轮
+   错误归因。

@@ -15,10 +15,10 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
+from agentnodes.foundation.storage.sqlite import now_iso
 from agentnodes.kernel.session.models import Attempt, AttemptStatus, Message
 
 logger = logging.getLogger(__name__)
@@ -229,7 +229,7 @@ class SessionStore:
     # Label retracted (2026-10-08): live caller at session/service.py:215.
     def create_attempt(self, attempt: Attempt) -> Attempt:
         """Persist a new Attempt in pending status."""
-        created_at = attempt.created_at or _utc_now_iso()
+        created_at = attempt.created_at or now_iso()
         with self._conn() as conn:
             conn.execute(
                 """
@@ -373,7 +373,15 @@ def _row_to_attempt(row: sqlite3.Row) -> Attempt:
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    """兼容委托 → :func:`agentnodes.foundation.storage.sqlite.now_iso`。
+
+    **名字与归属必须留在本模块**（不是删掉、也不是别名）：
+    ``tests/test_session_kernel_migration.py`` 钉死
+    ``_utc_now_iso.__module__`` 以 ``agentnodes.kernel.session`` 开头，且 L1 垫片
+    ``interfaces/api/session/store.py`` 必须与本模块**同一对象**。
+    实现本身已收敛到公共件 ``now_iso``（全仓只此份）。
+    """
+    return now_iso()
 
 
 __all__ = ["SessionStore"]

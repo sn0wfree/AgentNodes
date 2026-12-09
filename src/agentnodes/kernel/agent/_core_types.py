@@ -63,10 +63,37 @@ class StepResult:
         return StepResult(success=False, error=error, events=events or [])
 
 
+# ─── AgentLoopBound — L7 绑定协议（与 step 形状正交）─────────────────
+
+
+class AgentLoopBound:
+    """L7 绑定协议：step 持有被注入的 AgentLoop——**单一实现**。
+
+    **为什么独立成 mixin 而不只放在** ``StepHandler`` **上**：绑定协议与
+    step 的**形状**正交——执行型（``handle(input, ctx)``）与判定型
+    （``evaluate`` / ``record_hash`` / ``is_open``）两族都要它，但两族基类
+    不同（``StepHandler`` vs ``strategy/protocol.py`` 的四枚 Protocol）。
+    只放 ``StepHandler`` 上只能覆盖执行型，判定型仍要各抄一份。
+
+    **语义（与迁移前逐字一致）**：
+
+    - ``_loop`` 未绑定时为 ``None``（类属性默认，**不需要** ``__init__``）；
+    - ``bind_agent_loop(loop)`` 覆盖式赋值，**可重复调用**（旧协议同语义——
+      ``loop/core.py::_inject_agent_loop`` 与 ``policy/modes.py`` 都会调）。
+    """
+
+    #: 绑定的 AgentLoop；未绑定时为 None。
+    _loop: Any = None
+
+    def bind_agent_loop(self, agent_loop: Any) -> None:
+        """把 AgentLoop 绑到本 step（覆盖式；重复调用幂等）。"""
+        self._loop = agent_loop
+
+
 # ─── StepHandler — 无状态步骤接口 ────────────────────────────────────
 
 
-class StepHandler(ABC):
+class StepHandler(AgentLoopBound, ABC):
     """无状态、单次调用的步骤。
 
     适用于：LLM 调用、提取、校验、字段检查、数据转换、**停止判定**
@@ -76,6 +103,9 @@ class StepHandler(ABC):
     **sync/async 双栖**：``handle`` 可为普通函数或 ``async def``——
     返回 ``StepResult`` 或 ``Awaitable[StepResult]``，调用方经
     :func:`maybe_await` 统一。
+
+    **携带 L7 绑定槽位**：继承 :class:`AgentLoopBound`——``self._loop``
+    + ``bind_agent_loop`` 由基类提供（子类不再各抄一遍）。
     """
 
     @abstractmethod

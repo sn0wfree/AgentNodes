@@ -34,13 +34,6 @@ from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 class DefaultPreRunStep(StepHandler):
     """PreRunStep that delegates to ``agent_loop._prepare_run``."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        """L7 wiring — AgentLoop injects itself after strategy creation."""
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "pre_run"

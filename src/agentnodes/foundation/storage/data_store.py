@@ -23,9 +23,15 @@ Protocols and broaden DI; this file stays focused on persistence.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
 
-import pandas as pd
+if TYPE_CHECKING:
+    # pandas 只用于本文件 Protocol 的**类型注解**。本模块有
+    # `from __future__ import annotations`（注解运行期不求值），因此 pandas
+    # **不需要在运行期导入** —— 顶层 import 会把 pandas 拖进
+    # `agentnodes.foundation.storage` 包的导入链（该包 `__init__` re-export
+    # 本模块），进而拖进所有 import `foundation.storage.sqlite` 的模块。
+    import pandas as pd
 
 
 @runtime_checkable

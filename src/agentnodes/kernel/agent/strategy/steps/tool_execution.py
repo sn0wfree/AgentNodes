@@ -39,12 +39,6 @@ logger = logging.getLogger(__name__)
 class DefaultToolExecutionStep(StepHandler):
     """Runs tools and fires tool lifecycle hooks."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "tool_execution"

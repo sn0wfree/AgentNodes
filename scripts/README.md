@@ -209,6 +209,7 @@ python scripts/arch/check_framework_numbers.py           # 复核（应全 [OK]�
 | `inspect_package.py` | 装包产物普查：构建一份 wheel 并报告它里面到底有什么（条目分布 + 与源码树的两个方向差集：漏打包候选 / 幽灵条目），**非门禁** |
 | `remap_doc_refs.py` | doc 引用重锚：代码移动后给出 docs 里 file:line 引用该改成的新行号（复用 doc-refs 门禁的判定逻辑），**非门禁** |
 | `build_package.py` | 构建入口：清陈旧产物 → 构建 sdist → **从 sdist 构建 wheel**（结构性免疫陈旧 `build/` 残留）→ 复核产物无幽灵条目 |
+| `reuse_probe.py` | 代码复用 / class 化候选的只读测量（层体量 / 重复组 / class 化候选 / file:line 核对），配 `docs/design/code-reuse-and-class-refactoring-survey-20261209.md`；**接受仓库根路径入参**，可在固定 commit 的干净树上复现同一组数字，**非门禁** |
 
 ### `codebase_stats.py` — 口径钉死的体量盘点
 

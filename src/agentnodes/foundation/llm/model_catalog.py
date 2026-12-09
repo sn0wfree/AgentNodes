@@ -38,6 +38,7 @@ from typing import Any, Literal
 import httpx
 
 from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.storage.sqlite import now_iso
 
 if sys.version_info >= (3, 11):
     import tomllib  # type: ignore[import-not-found]
@@ -293,7 +294,7 @@ def _from_user_config(
         model=model,
         models_dev_id=dev_id,
         source="fetched",  # treat as authoritative
-        fetched_at=_now_iso(),
+        fetched_at=now_iso(),
     )
 
 
@@ -404,10 +405,6 @@ def _write_cache(cache: dict[str, Any]) -> None:
         tmp.replace(cache_file)
     except OSError as exc:
         logger.warning("Failed to write model catalog cache: %s", exc)
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _is_cache_fresh(entry: dict[str, Any]) -> bool:
@@ -556,7 +553,7 @@ class ModelCatalog:
                     model=model,
                     models_dev_id=dev_id,
                     source="fetched",
-                    fetched_at=_now_iso(),
+                    fetched_at=now_iso(),
                 )
                 # Merge user_config overrides on top of fetched —— **只对声明侧
                 # 那个模型生效**。刷的是别的模型时套用，等于把 A 的窗口写成 B

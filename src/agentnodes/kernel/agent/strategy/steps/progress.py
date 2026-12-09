@@ -14,19 +14,12 @@ without touching AgentLoop.
 
 from __future__ import annotations
 
-from typing import Any
-
+from agentnodes.kernel.agent._core_types import AgentLoopBound
 from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 
-class DefaultProgressStep:
+class DefaultProgressStep(AgentLoopBound):
     """Hash-window no-progress detection backed by AgentLoop state."""
-
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
 
     @property
     def name(self) -> str:

@@ -118,7 +118,13 @@ def _write_marker(target: Path) -> None:
 
 
 def now_iso() -> str:
-    """UTC ISO-8601 timestamp for ledger columns."""
+    """UTC ISO-8601 timestamp for ledger columns.
+
+    **仓内唯一的 tz-aware ISO 时间戳实现**（微秒精度、``+00:00`` 后缀）。
+    原先有 5 份各自抄写的同款实现（session models / session store /
+    workflow store / model catalog / 本模块），现已收敛到此处；其余调用方直接
+    import 本函数。见 ``docs/design/timestamp-helper-consolidation-20261209.md``。
+    """
     return datetime.now(timezone.utc).isoformat()
 
 

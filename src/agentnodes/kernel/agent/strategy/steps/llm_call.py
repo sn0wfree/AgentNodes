@@ -33,12 +33,6 @@ logger = logging.getLogger(__name__)
 class DefaultLLMCallStep(StepHandler):
     """LLMCallStep that delegates to ``agent_loop._get_response``."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "llm_call"

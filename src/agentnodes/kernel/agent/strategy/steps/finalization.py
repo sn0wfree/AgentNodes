@@ -29,12 +29,6 @@ from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 class DefaultFinalizationStep(StepHandler):
     """FinalizationStep that runs metrics + claim validation + after_run."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "finalization"

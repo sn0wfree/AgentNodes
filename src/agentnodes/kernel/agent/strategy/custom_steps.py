@@ -86,12 +86,6 @@ class NoOpCompactionStep(StepHandler):
     （trace writer / on_event 均为 None）。
     """
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "compaction.noop"

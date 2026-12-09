@@ -28,12 +28,6 @@ from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 class DefaultCompactionStep(StepHandler):
     """Context compression + per-iteration observability."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "compaction"
