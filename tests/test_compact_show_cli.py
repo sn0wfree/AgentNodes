@@ -56,6 +56,37 @@ class TestCompactShow:
         assert "4,096" in output
         assert "2,000" in output
 
+    def test_sources_table_marks_explicit_default_and_deprecated(self, monkeypatch):
+        """M1 · 每项标出生效值来源（显式配置 / 代码默认 / 运行期不读）。"""
+        import agentnodes.interfaces.cli.commands.compact_show as mod
+
+        monkeypatch.setattr(
+            mod,
+            "_raw_compact_section",
+            lambda: ("llm.json", {"tail_turns": 5, "collapse_keep_recent": 3}),
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cmd_compact_show()
+        output = buf.getvalue()
+        assert "Effective value sources" in output
+        assert "llm.json (explicit)" in output       # 用户写了的
+        assert "code default" in output               # 没写的
+        assert "deprecated — not read at runtime" in output  # 废弃键
+
+    def test_sources_marks_behavior_axis(self, monkeypatch):
+        """行为轴 4 项标出「M2/M3 后归基因域」，M1 阶段仍是配置文件直供。"""
+        import agentnodes.interfaces.cli.commands.compact_show as mod
+
+        monkeypatch.setattr(mod, "_raw_compact_section", lambda: ("llm.json", {}))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cmd_compact_show()
+        output = buf.getvalue()
+        assert "behavior-axis" in output
+        # 归属说明在表注里（不进 Source 列，避免折行）
+        assert "M2/M3" in output
+
     def test_threshold_tokens_none_shows_derived(self):
         """When threshold_tokens is None, the derived value is shown."""
         buf = io.StringIO()

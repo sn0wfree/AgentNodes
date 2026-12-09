@@ -4,7 +4,7 @@ Contains:
 - _LLM_PARENT (argparse parent parser for --llm-* flags)
 - _cli_overrides_from_args
 - build_llm_config
-- _cmd_llm_list_profiles (always prints "no profile system; edit ~/.quantnodes/llm.json")
+- _cmd_llm_list_profiles (always prints "profile system retired; config lives at <active profile's llm.json>")
 """
 
 from __future__ import annotations
@@ -69,7 +69,8 @@ def build_llm_config(args: argparse.Namespace | None = None,
     """Build an LLMConfig from CLI args + 4-layer merge.
 
     Profile concept was retired in v0.5.0 (config now lives in
-    ``~/.quantnodes/llm.json``). For backward compatibility, callers
+    the active profile's ``llm.json``, default ``~/.agentnodes/llm.json``).
+    For backward compatibility, callers
     passing ``profile=`` should drop the kwarg.
 
     Args:
@@ -85,13 +86,13 @@ def build_llm_config(args: argparse.Namespace | None = None,
 
 
 def _cmd_llm_list_profiles() -> int:
-    """Print a notice pointing users to ``~/.quantnodes/llm.json``.
+    """Print a notice pointing users to the active profile's ``llm.json``.
 
     The yaml/profile system was retired in v0.5.0. This command is kept
     for backward compatibility with any user muscle memory / scripts.
     """
-    from agentnodes.foundation.llm.config import LLMConfig
-    p = LLMConfig.find_config_path()
-    print(f"# LLM config now lives at: {p}")
+    from agentnodes.foundation.config.paths import display_llm_json_path
+
+    print(f"# LLM config now lives at: {display_llm_json_path()}")
     print("# (profile system retired; use `agentnodes init` to reconfigure)")
     return 0

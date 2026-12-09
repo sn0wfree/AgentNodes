@@ -46,7 +46,7 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-from agentnodes.foundation.compact_config import CompactConfig
+from agentnodes.foundation.compact_config import RUNTIME_IGNORED_FIELDS, CompactConfig
 from agentnodes.foundation.config import paths as _paths
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.llm.quantnodes_bridge import (
@@ -486,6 +486,11 @@ class LLMConfig:
         与 ``_merge_flat`` 对未知键的「静默忽略、向后兼容」约定一致：**只告警、
         不硬失败** —— llm.json 是用户手写文件，未知键可能来自新版配置下沉，不得
         因此让整个配置加载失败。
+
+        **已废弃键同样必须可见，但措辞要与未知键区分**（讨论纪要裁决 13）：
+        未知键 = 键名不在字段集（多半是 typo）；废弃键 = 字段**存在**但在
+        ``RUNTIME_IGNORED_FIELDS`` 里、运行期根本不读 —— 用户改它「看起来生效了」
+        其实毫无作用，这比 typo 更难自查。两类都只 warning，不硬失败。
         """
         compact_raw = raw.get("compact")
         if not isinstance(compact_raw, dict):
@@ -493,16 +498,24 @@ class LLMConfig:
         valid_fields = {f.name for f in dataclasses.fields(CompactConfig)}
         compact_kwargs: dict[str, Any] = {}
         unknown_keys: list[str] = []
+        deprecated_keys: list[str] = []
         for k, v in compact_raw.items():
             if k not in valid_fields:
                 unknown_keys.append(k)
                 continue
+            if k in RUNTIME_IGNORED_FIELDS:
+                deprecated_keys.append(k)
             if v is not None:
                 compact_kwargs[k] = v
         if unknown_keys:
             logger.warning(
                 "llm.json compact 段含未知键（已忽略，疑似拼写错误）: %s",
                 ", ".join(sorted(unknown_keys)),
+            )
+        if deprecated_keys:
+            logger.warning(
+                "llm.json compact 段含已废弃键（字段存在但运行期不读，改它不生效）: %s",
+                ", ".join(sorted(deprecated_keys)),
             )
         if compact_kwargs:
             out["compact_config"] = CompactConfig(**compact_kwargs)

@@ -55,8 +55,9 @@ def cmd_run_onboarding(args: argparse.Namespace) -> int:
     """`agentnodes init` — 5 步凭证 TTY 向导。
 
     写入：
-    - LLM 结构化字段 → ``~/.quantnodes/llm.json``（保留其它顶层 key）
-    - 凭证 token → ``~/.quantnodes/.env``（chmod 0600）
+    - LLM 结构化字段 → 当前 profile 的 ``llm.json``（默认 ``~/.agentnodes/llm.json``；
+      保留其它顶层 key）
+    - 凭证 token → 当前 profile 的 ``.env``（默认 ``~/.agentnodes/.env``，chmod 0600）
     """
     from rich.panel import Panel
     from rich.prompt import Confirm

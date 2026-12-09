@@ -32,6 +32,20 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+
+def _llm_json_display() -> str:
+    """当前 profile 下 llm.json 的用户可见路径（默认档 ``~/.agentnodes/llm.json``）。
+
+    **为什么运行时求值**：本模块的 note 会回给前端展示；硬编码 ``~/.quantnodes/``
+    时用户按提示去那个目录排查会白跑一趟（实测默认档是 ``~/.agentnodes``）。
+    """
+    try:
+        from agentnodes.foundation.config.paths import display_llm_json_path
+
+        return display_llm_json_path()
+    except Exception:  # noqa: BLE001 —— 文案降级，不得影响开关本身
+        return "the active profile's llm.json"
+
 # ── Admin token validation ────────────────────────────────────────────
 
 
@@ -127,7 +141,7 @@ async def toggle_keep_all_compactions(
         "status": "ok",
         "keep_all_compactions": enabled,
         "effective_keep_all": effective,
-        "note": "Runtime toggle. Persist by setting in ~/.quantnodes/llm.json or AGENTNODES_COMPACT_KEEP_ALL env var.",
+        "note": f"Runtime toggle. Persist by setting in {_llm_json_display()} or AGENTNODES_COMPACT_KEEP_ALL env var.",
     }
 
 

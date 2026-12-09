@@ -362,3 +362,20 @@ class TestMetricsIntegration:
         # 3 compactions: 1 kept, 2 hidden
         assert compact_mod._compaction_metrics["total_kept"] == 1
         assert compact_mod._compaction_metrics["total_hidden"] == 2
+
+
+# ── 路径文案（M1 · 讨论纪要裁决 F）────────────────────────────────────
+
+
+def test_keep_all_note_points_at_active_profile_path():
+    """admin 响应的 note 必须指向**实际** llm.json 位置。
+
+    回归：note 曾硬编码 ``~/.quantnodes/llm.json``，而实测默认档是
+    ``~/.agentnodes/`` —— 用户照提示去那个目录排查会白跑一趟。
+    """
+    from agentnodes.foundation.config.paths import display_llm_json_path
+    from agentnodes.interfaces.api.routers.admin import _llm_json_display
+
+    shown = _llm_json_display()
+    assert shown == display_llm_json_path()
+    assert "quantnodes" not in shown, f"note 仍指向 legacy 目录: {shown}"

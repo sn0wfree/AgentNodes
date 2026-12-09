@@ -531,6 +531,40 @@ class TestDotenvLoadingFollowsProfile:
 # ── compact 段未知键：必须可见（typo 不能静默失效）────────────────────
 
 
+class TestCompactSectionDeprecatedKeys:
+    """compact 段写了**已废弃键**（字段存在但运行期不读）⇒ 告警，措辞与未知键区分。
+
+    回归（讨论纪要裁决 13）：这 7 个字段在 ``RUNTIME_IGNORED_FIELDS`` 里，改它们
+    「看起来生效了」其实毫无作用 —— 比 typo 更难自查。未知键 = 键名不在字段集；
+    废弃键 = 字段名合法但运行期不读。两类都要可见，且必须能分辨。
+    """
+
+    def test_deprecated_key_warns_with_distinct_wording(
+        self, clear_env, fake_llm_json, caplog
+    ):
+        """废弃键告警含键名，且**不**被说成未知键。"""
+        fake_llm_json.write_text(
+            json.dumps({"llm": {"compact": {"collapse_keep_recent": 3}}}),
+        )
+        with caplog.at_level("WARNING", logger="agentnodes.foundation.llm.config"):
+            cfg = LLMConfig.load()
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any("已废弃" in m and "collapse_keep_recent" in m for m in messages)
+        assert not any("未知键" in m for m in messages)
+        # 字段存在 ⇒ 值仍被接受（本批只标注、不删字段）
+        assert cfg.compact_config is not None
+        assert cfg.compact_config.collapse_keep_recent == 3
+
+    def test_active_field_does_not_warn(self, clear_env, fake_llm_json, caplog):
+        """活字段（如 tail_turns）不产生废弃键告警。"""
+        fake_llm_json.write_text(
+            json.dumps({"llm": {"compact": {"tail_turns": 5}}}),
+        )
+        with caplog.at_level("WARNING", logger="agentnodes.foundation.llm.config"):
+            LLMConfig.load()
+        assert not any("已废弃" in rec.getMessage() for rec in caplog.records)
+
+
 class TestCompactSectionUnknownKeys:
     """llm.json 的 compact 段写了未知键 ⇒ 告警（但仍忽略，不硬失败）。
 

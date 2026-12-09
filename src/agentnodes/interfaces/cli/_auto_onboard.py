@@ -2,10 +2,10 @@
 
 Mirrors ``vibe-trading/cli/main.py:268 _maybe_run_onboarding``. Provides:
 
-* :data:`_QUANTNODES_LLM_JSON_PATH` — canonical LLM config location
-  (``~/.quantnodes/llm.json``). The wizard writes here.
-* :data:`_QUANTNODES_DOTENV_PATH` — canonical token store
-  (``~/.quantnodes/.env``). Tokens (LLM_API_KEY, TUSHARE_TOKEN) live here.
+* canonical LLM config location — the active profile's ``llm.json``
+  (default ``~/.agentnodes/llm.json``). The wizard writes here.
+* canonical token store — the active profile's ``.env``
+  (default ``~/.agentnodes/.env``). Tokens (LLM_API_KEY, TUSHARE_TOKEN) live here.
 * :data:`_PROJECT_DOTENV_PATH` — package install dir fallback
   (``<pkg_root>/.env``).
 * :data:`_CWD_DOTENV_PATH` — current working directory fallback.
