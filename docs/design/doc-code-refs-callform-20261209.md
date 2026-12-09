@@ -135,7 +135,7 @@ class 化批次 3 把 `llm/config.py` 的 17 个模块级函数改名归入 `LLM
 | 门禁自检 | `[OK] docs code references: 1809 file:line reference(s) resolve (268 md files scanned, 1538 skipped, 182 known drift)`，exit 0 |
 | 基线 | **182** 条；`NEW: 0` / `STALE: 0`（与当前树完全一致） |
 | **注入违规（R-019）· 调用形态** | `test_doc_refs_callform_injection_goes_red`：注入「引用行不在定义体内 + `target()`」→ 门禁 exit 1，输出含 `symbol_drift` 与符号名 |
-| **注入违规（R-019）· 反向形态** | `test_doc_refs_prev_symbol_injection_goes_red`：注入「`| `target` | `example.py:1` |`」→ 门禁 exit 1，输出含 `symbol_drift` 与符号名 |
+| **注入违规（R-019）· 反向形态** | `test_doc_refs_prev_symbol_injection_goes_red`：注入「表格行 `<sym>` 在左、`<file>:1` 在右」形态的假引用 → 门禁 exit 1，输出含 `symbol_drift` 与符号名 |
 | 新增测试 | 12 条（`tests/test_scripts_arch.py`）：调用形态 7 条 + 反向形态 5 条；`-k doc_refs` **15 passed** |
 | 全量 pytest | **9840 passed / 185 skipped / 14 xfailed / 0 failed**（104.65s） |
 | batch_gate | **19 步 ALL GREEN**，exit 0 |
@@ -199,6 +199,6 @@ class 化批次 3 把 `llm/config.py` 的 17 个模块级函数改名归入 `LLM
 |---|---|---|
 | 装配口 | 「`assemble()` 在 `src/` 内**无生产调用**」 | 已有生产调用：`loop/core.py:631`、`prompt/builder.py:486`、`tools/core.py:935` |
 | 外部直调 | 「外部直调 `resolve_harness()` **3 处**（`builder.py:473`/`:493`、`tools/core.py:933`）」 | 仅剩 **1 处**：`expression.py:83`（H1 口径 A 收口后，那三处已改走 `assemble()`） |
-| 链首 | 「`session_controller.py:840` → `harness_resolver.py:103` → `resolve_harness()`」 | 链首已随 3a 失效：该处今日不再施加基因域覆盖；覆盖统一由装配期 `loop/core.py::_effective_compact_config` 施加 |
+| 链首 | 原文写 `session_controller.py`（旧 L840）→ `harness_resolver.py`（旧 L103）→ `resolve_harness()` | 链首已随 3a 失效：该处今日不再施加基因域覆盖；覆盖统一由装配期 `loop/core.py::_effective_compact_config` 施加 |
 
 已按今日真相改写，并在文中标注「本轮更正」说明原文对应的是 H1 收口**之前**的状态。
