@@ -177,6 +177,59 @@ def test_doc_refs_callform_renamed_symbol_is_drift(doc_refs_mod, tmp_path):
     assert doc_refs_mod.main() == 1
 
 
+def test_doc_refs_prev_symbol_detects_moved_symbol(doc_refs_mod, tmp_path):
+    """符号写在引用左侧（表格形态）且已移位 -> 判漂移。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "| `target` | `example.py:1` |\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 1
+
+
+def test_doc_refs_prev_symbol_injection_goes_red(doc_refs_mod, tmp_path, capsys):
+    """R-019：反向取符号路径也要能注入违规变红。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "| `target` | `example.py:1` |\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 1
+    out = capsys.readouterr().out
+    assert "symbol_drift" in out
+    assert "target" in out
+
+
+def test_doc_refs_prev_symbol_accepts_correct_line(doc_refs_mod, tmp_path):
+    """左侧符号正落在被引行上 -> 不判漂移。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "| `target` | `example.py:4` |\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
+def test_doc_refs_prev_symbol_not_adjacent_is_skipped(doc_refs_mod, tmp_path):
+    """左侧符号与引用之间夹正文 -> 不是同一个断言，跳过。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "| `target` 这里说明 | `example.py:1` |\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
+def test_doc_refs_prev_symbol_stops_at_next_citation(doc_refs_mod, tmp_path):
+    """左侧紧邻的是另一处引用 -> 那个符号不归本引用，跳过。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:2` `example.py:1`\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
 def test_cluster_count_detects_modified_value():
     mod = _load("check_cluster_counts")
     problems = []
