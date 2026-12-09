@@ -28,7 +28,7 @@
   <h1>架构 v10.3 · 四层堆叠 · 功能模块化 · Loop step 化</h1>
   <p class="sub">
     依赖只向下流：<b>L1 interfaces → L2 apps → L3 kernel → L4 foundation</b>。
-    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（480 文件 / 107,567 行，AST 实测；L2/L3 簇内容 2026-12-02 按当日实测刷新）。
+    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（480 文件 / 107,623 行，AST 实测；L2/L3 簇内容 2026-12-02 按当日实测刷新）。
     违规仅剩 0 条（<code>L3→L1</code> 0 · <code>L2→L1</code> 0），<code>L3→L2</code> 已清零。
     <b>2026-11-05 做减法批次 5</b>：移除数据域（data_source · compute_factor · db ·
     tools · data_import · data_readiness · preflight，22 文件 6,822 行），
@@ -259,7 +259,7 @@
   <text x="1078" y="1042" class="sm">loop 14/4,929：core 1,780（含 legacy 270）· engine 562</text>
   <text x="1078" y="1060" class="sm">strategy 21/1,615：9 默认 step + 4 判定 Protocol + 注册表</text>
   <text x="1078" y="1078" class="sm">step 化进行中 → 见本图下方「Loop step 化」专节</text>
-  <text x="1078" y="1096" class="loc">34 文件 6,801</text>
+  <text x="1078" y="1096" class="loc">34 文件 6,817</text>
   <rect x="1066" y="1110" width="476" height="76" rx="6" class="mod"/>
   <text x="1078" y="1130" class="st" font-weight="600">agent 其余 16 项</text>
   <text x="1078" y="1148" class="sm">builtin_tools 4,356 · tools 3,157 · compact 1,444</text>
@@ -597,7 +597,7 @@
 </table>
 
 <footer>
-  数据：AST 实测 2026-12-02（480 文件 / 107,567 行 · L2/L3 簇内容按当日实测刷新，矩阵边数同日复验）· 门禁：<code>check_dangling_imports.py --layers</code> ·
+  数据：AST 实测 2026-12-02（480 文件 / 107,623 行 · L2/L3 簇内容按当日实测刷新，矩阵边数同日复验）· 门禁：<code>check_dangling_imports.py --layers</code> ·
   版本史：<code>docs/architecture-diagram-changelog.md</code> · 设计：<code>docs/layered-skeleton-design-20261103.md</code>
 </footer>
 </div>
