@@ -1,14 +1,14 @@
 ---
 title: CompactConfig 真值源归属与字段接线（2026-12-08）
 type: 实施设计 + 决策记录
-status: 3b 已拍板「分轴 + 显式一次性迁移 + warning+show 告警」（2026-12-08）；M1–M3 未施工
+status: 3b 已拍板「分轴 + 显式一次性迁移 + warning+show 告警」（2026-12-08）；**M1 ✅ / M2 ✅ 已施工并入库（2026-12-09）**，M3 未施工
 ---
 
 # CompactConfig 真值源归属与字段接线
 
 > 性质：**实施设计**（两张已启动卡的改法与验收）+ **决策记录**（3b 真值源归属）。
 > **2026-12-08 裁决：3b 走「分轴真值源」**（§4.3）——行为轴 4 项归 gene 侧，资源/预算/测量/护栏轴 19 项归宿主侧。
-> 迁移三步（M1→M2→M3，§4.4）**尚未施工**；M1 的告警强度与 M2 的冲突判据仍待定（§4.5）。
+> 迁移三步（M1→M2→M3，§4.4）：**M1、M2 已施工并入库**（§4.9 / §6.5），**M3 未施工**；M1 的告警强度与 M2 的冲突判据已在施工中定案（§4.7 / §4.9）。
 
 ## 0. 本文档要回答
 
@@ -117,7 +117,7 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 2. 再删镜像 + 改断言 + 加静态守卫。
 3. 删完重跑全量 + batch_gate。
 
-## 4. 3b：真值源放 gene 侧还是宿主侧（**待拍板，本轮只讨论**）
+## 4. 3b：真值源放 gene 侧还是宿主侧（✅ 2026-12-08 已拍板：分轴，见 §4.3）
 
 ### 4.1 两个方案
 
@@ -293,6 +293,7 @@ llm.json 没有行为轴任一键 → 报告「无需迁移」，exit 0，**不�
 |---|---|---|
 | `24f6e718` | ① `serialize_tool_max_chars` 非默认值的截断在 L4 序列化里可见；② `goal_evidence_truncate_chars` 非默认值时 goal 事件 `evidence_text_llm` 长度随之变化；③ 未配置时行为与接线前逐字一致 |
 | `cc2052ee` | ① 3 个生产消费点的 keep_all 判定 == `CompactConfig.effective_keep_all()`；② env/admin 两条开关都真实生效；③ 全仓无 `_KEEP_ALL_COMPACTIONS_OVERRIDE` 残留 |
+| M1 / M2（§4.8） | 验收点逐条见 §4.8 表；M2 回填见 §6.5，当前树复核见 §6.6 |
 
 回填实测数字见 §6。
 
@@ -345,6 +346,24 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 
 **体量**：480 文件 / 107,555 行（M2 前 479/107,340；新增 `interfaces/cli/commands/gene.py`）。
 
+### 6.6 当前树复核（2026-12-09）
+
+| 项 | 实测 |
+|---|---|
+| HEAD | `d592c80c`（工作区干净） |
+| M1 提交 | `6f75165b`（未知键告警另计：卡 `3d2700be` / 提交 `97c5ded9`） |
+| M2 提交 | `3252d2f2`（数字同步 `e4d7a7ed`） |
+| 层体量 | 480 文件 / 107,623 行（L1 122/23,706 · L2 51/11,980 · L3 240/58,705 · L4 67/13,232） |
+| M1/M2 目标测试 | **166 passed**（gene / compact show / llm_config / admin 开关 / 命令面快照 共 5 个文件） |
+| 全量 pytest | **9940 passed / 185 skipped / 14 xfailed / 0 failed**（Python 3.13，`-n 8 --dist loadgroup`，含 `tests/test_scripts_arch.py`） |
+| 三道门禁 | 架构图 `[OK]` / 框架数字 `[OK]`（体量 + 跨层边数）/ 文档引用 `[OK]`（1958 条引用，0 新增漂移） |
+| ruff | `All checks passed!` |
+| `scripts\batch_gate.cmd` | **ALL GREEN**（19/19） |
+
+覆盖率判定已按当前树刷新（`scripts\cov_gate.py --run`）：A 93.3% / B 88.6% / C 92.6% / H 86.9%，
+合计 89.7%（锚 89.4%）⇒ 无回归；B 与 H 未达 90% 目标线属已登记缺口（见
+`docs/design/test-coverage-audit-and-plan-20261203.md`）。
+
 ### 6.1 测试
 
 | 范围 | 结果 |
@@ -388,7 +407,7 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 ### 6.4 已知但本次未修（提，不删）
 
 - `kernel/agent/compact/core.py` 里 `_TOOL_OUTPUT_MAX_CHARS = 2_000` 是**零引用**的重复常量（与同文件 `TOOL_OUTPUT_MAX_CHARS` 同值）。属并发编辑体在途产物，不在本卡授权范围 ⇒ 保留待其自行处置。
-- llm.json `compact` 段未知键**已在装载层告警**（`foundation/llm/config.py:548` 的 `logger.warning` 逐个列出键名）—— 值**仍被忽略、不生效**（加载结果不变），不再是「静默丢弃」；对应卡 `3d2700be` 已落地（提交 `97c5ded9`），讨论纪要 §8.2 已标为可 dismiss。
+- llm.json `compact` 段未知键**已在装载层告警**（`foundation/llm/config.py:511` 的 `logger.warning` 逐个列出键名）—— 值**仍被忽略、不生效**（加载结果不变），不再是「静默丢弃」；对应卡 `3d2700be` 已落地（提交 `97c5ded9`），讨论纪要 §8.2 已标为可 dismiss。
 
 
 ## 7. workspace 集合来源与枚举能力（卡 `0678ad01`）

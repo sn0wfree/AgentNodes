@@ -1,7 +1,7 @@
 ---
 title: foundation 参数三层体系 · 讨论纪要与裁决台账（2026-12-08）
 type: 讨论纪要 / 决策台账
-status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；M1–M3 与 class 化批次 3–5 待施工
+status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；**class 化批次 3、M1、M2 已施工（2026-12-09）**，M3 与 class 化批次 4/5、`ConfigHub` facade 待施工
 ---
 
 # foundation 参数三层体系 · 讨论纪要与裁决台账
@@ -29,19 +29,19 @@ foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 �
 |---|---|---|---|
 | 1 | 第三层命名 | **gene 层（基因域）** | ✅ 已落地 |
 | 2 | 导入契约 | **G-1 六条款**（2026-12-08 增第 6 款） | ✅ 已落地 |
-| 3 | CompactConfig 真值源归属 | **分轴**：行为轴 4 项归 gene，资源/预算/测量/护栏轴 19 项归宿主 | ⏸ M1–M3 待施工 |
+| 3 | CompactConfig 真值源归属 | **分轴**：行为轴 4 项归 gene，资源/预算/测量/护栏轴 19 项归宿主 | ⏸ M3 待施工（M1 / M2 ✅） |
 | 4 | 正文资产归属 | 与代码分层**正交，不占层编号** | ✅ 已落地 |
 | 5 | 平台侧下沉 | `config_hub.py` + `PlatformConfig` → foundation | ✅ 已落地 |
-| 6 | 3b 的交接方式 | **甲 · 显式一次性迁移**（装配期全程只读） | ⏸ M2 待施工 |
-| 7 | 告警强度 | **warning + `compact show` 标注生效值来源** | ⏸ M1 待施工 |
+| 6 | 3b 的交接方式 | **甲 · 显式一次性迁移**（装配期全程只读） | ✅ M2 已施工 |
+| 7 | 告警强度 | **warning + `compact show` 标注生效值来源** | ✅ M1 已施工 |
 | 8 | 3c 排期 | **整个 3c 先做**（H2/H3 已落地，H1 后置） | ✅ 部分落地 |
 | 9 | 体量数字漂移 | 并行窗口 **warn**，提交前 **strict** | ⏸ 存卡 `6720fb25` |
-| 10 | 配置域 class 化 | **乙（值对象 class 化）+ 组合式 `ConfigHub`** | 🔄 批次 1–2 完成，3–5 待施工 |
-| 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**；§2 物理位置改标「L4 声明 + L3/L2 消费」 | ⏸ 文档回填 |
-| 12 | 施工顺序（3c / class 化 / M1–M3） | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade（冲突点先消：M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config`） | ⏸ 待施工 |
-| 13 | 废弃键告警档位 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：**装载层 warning + `compact show` 标注**；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85） | ⏸ M1 / 文档回填 |
-| 14 | M2 缓解手段 | **文字警告**（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举能力另立卡 `0678ad01` | ⏸ M2 / 另立卡 |
-| 15 | H1 的 CompactConfig 产出点 | **A · 装配点名副其实**：`_effective_compact_config` 改为消费 `assemble()` 的结果 ⇒ 单一入口 + 结构化冻结（`AssembledHarness.compact_config` 即生效值、与 loop 同源；`version_id` 随它走） | ⏸ H1 待施工 |
+| 10 | 配置域 class 化 | **乙（值对象 class 化）+ 组合式 `ConfigHub`** | 🔄 批次 1–3 完成，4–5 待施工 |
+| 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**；§2 物理位置改标「L4 声明 + L3/L2 消费」 | ✅ 文档已回填（三层文档 §1.3 / §2：85 + 40 + 基因域 4 = 129） |
+| 12 | 施工顺序（3c / class 化 / M1–M3） | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade（冲突点先消：M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config`） | 🔄 H1 ✅ → 批次 3 ✅ → M1 ✅ → M2 ✅ → M3 ⏸ → 批次 4/5 ⏸ → facade ⏸ |
+| 13 | 废弃键告警档位 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：**装载层 warning + `compact show` 标注**；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85） | ✅ M1 已施工（提交 `6f75165b`）+ 文档已回填 |
+| 14 | M2 缓解手段 | **文字警告**（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举能力另立卡 `0678ad01` | ✅ M2 已施工；枚举卡 `0678ad01` ⏸ 待启动 |
+| 15 | H1 的 CompactConfig 产出点 | **A · 装配点名副其实**：`_effective_compact_config` 改为消费 `assemble()` 的结果 ⇒ 单一入口 + 结构化冻结（`AssembledHarness.compact_config` 即生效值、与 loop 同源；`version_id` 随它走） | ✅ 已施工（`loop/core.py` 消费 `assemble()` 的结果；`AssembledHarness` 在 `kernel/agent/factory/harness_resolver.py`） |
 
 ---
 
@@ -196,7 +196,7 @@ hub.compact.tail_turns
 
 | 卡 | 内容 | 状态（2026-12-08 晚复核） |
 |---|---|---|
-| `3d2700be` | llm.json `compact` 段未知键静默丢弃（M1 的内容） | ✅ **已落地**（提交 `97c5ded9`，`config.py:525`）⇒ 可 dismiss |
+| `3d2700be` | llm.json `compact` 段未知键静默丢弃（M1 的内容） | ✅ **已落地**（提交 `97c5ded9`，`config.py:511`）⇒ 可 dismiss |
 | `d79deb12` | `core.py` 零引用重复常量 `_TOOL_OUTPUT_MAX_CHARS` | ⏸ **仍在**（`kernel/agent/compact/core.py:333`，仍零引用；2026-12-08 复核） |
 | `6720fb25` | 体量数字门禁加 `--strict` 开关（并行窗口 warn / 提交前 strict） | ⏸ 仍有效 |
 | `c6460a22` | 簇内计数门禁只检查不修，仓内无写回工具 | ⏸ 仍有效 |
@@ -206,7 +206,9 @@ hub.compact.tail_turns
 
 ---
 
-## 9. 本轮实测数字
+## 9. 本轮实测数字（2026-12-08 批次口径）
+
+> 本节为 2026-12-08 批次口径；M1 / M2 施工后的当前树数字见 `compact-config-truth-source-20261208.md` §6.6。
 
 | 项 | 实测 |
 |---|---|
