@@ -30,14 +30,14 @@ AUDIT   llm.json missing field 'max_retries' (will default to 2).
 
 | 数字 | 位置 | 语义 |
 |---|---|---|
-| `timeout_s: float = 60.0` | `foundation/llm/config.py:155` | **运行时真正生效**的默认值 |
-| `max_retries: int = 3` | `foundation/llm/config.py:163` | **运行时真正生效**的默认值 |
+| `timeout_s: float = 60.0` | `foundation/llm/config.py:135` | **运行时真正生效**的默认值 |
+| `max_retries: int = 3` | `foundation/llm/config.py:143` | **运行时真正生效**的默认值 |
 | `"timeout": 300` / `"max_retries": 2` | `foundation/llm/config_audit.py:52-56`（`_REQUIRED_LLM_FIELDS`，注释写 "init wizard default"） | init 向导的建议值 |
 
 ### 1.3 为什么这是"错"的（不只是"另一个值"）
 
 - `_REQUIRED_LLM_FIELDS` 一张表同时承担**两个语义**：① 报告给用户的"缺了会取什么"；② `_fix_c4` 落盘写什么。两者恰好都取向导建议值，于是**报告口径被 fix 口径绑架**。
-- 运行时取值链路（实测）：llm.json 无 `timeout` 键 → 桥接层 `_load_bridge_dict`（`config.py:424`）不做 `_coerce_int` → `_merge_flat` 不覆盖该字段 → 保留 dataclass 默认 `60.0`。
+- 运行时取值链路（实测）：llm.json 无 `timeout` 键 → 桥接层 `LLMConfig.load_bridge_dict`（`config.py:423`）不做 `coerce_int` → `_merge_flat` 不覆盖该字段 → 保留 dataclass 默认 `60.0`。
 - 所以用户读到的 "will default to 300" 与真实行为**直接矛盾**：不改任何配置时超时是 60s，不是 300s。
 
 ### 1.4 该缺陷对用户可见
@@ -73,7 +73,7 @@ llm.json missing field 'max_retries' (runtime default 3; auto-fix would write 2)
 
 ### 2.2 llm.json 键名 ↔ dataclass 字段名不是同名（记录在此，避免后人重踩）
 
-llm.json 的 `timeout` 对应 dataclass 的 `timeout_s`（桥接层 `config.py:424` 的 `_coerce_int(out, "timeout_s", raw.get("timeout"))` 做改名）。因此"缺这个键会取到什么值"必须跟着这张映射走，不能假设同名 —— 这张映射落在 `config.py`（唯一知道该改名的地方），审计侧只引用结果。
+llm.json 的 `timeout` 对应 dataclass 的 `timeout_s`（桥接层 `config.py:423` 的 `LLMConfig.coerce_int(out, "timeout_s", raw.get("timeout"))` 做改名）。因此"缺这个键会取到什么值"必须跟着这张映射走，不能假设同名 —— 这张映射落在 `config.py`（唯一知道该改名的地方），审计侧只引用结果。
 
 ---
 
@@ -153,4 +153,4 @@ AUDIT   llm.json missing field 'max_retries' (runtime default 3; auto-fix would 
 ### §6.2 未回填/未纳入本批的事项
 
 - `docs/INDEX.md` §2 的 design 份数自述（195）与 `docs/design/` 实测（211 份）本就不符 —— 属**既有**文档治理欠账（见 `docs/design/docs-consolidation-plan-20261204.md` 的 G6–G9 批次），本批只登记新文档、不改那份自述数字。
-- `_coerce_int(out, "timeout_s", ...)`（`config.py:424`）把 llm.json 的 `timeout` 截断为整数：实测 `timeout: 0.5` → `timeout_s = 0`。本批**不改读取路径链**（约束明令），该问题单独跟踪。
+- `LLMConfig.coerce_int(out, "timeout_s", ...)`（`config.py:423`）把 llm.json 的 `timeout` 截断为整数：实测 `timeout: 0.5` → `timeout_s = 0`。本批**不改读取路径链**（约束明令），该问题单独跟踪。
