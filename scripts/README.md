@@ -206,6 +206,8 @@ python scripts/arch/check_framework_numbers.py           # 复核（应全 [OK]�
 | `diff_pytest_failures.py` | 两份全量日志失败集差分（差分验证制度固化版） |
 | `codebase_stats.py` | 代码体量盘点（层体量 / 子包分解 / 大文件榜 / 测试与文档规模），**非门禁** |
 | `tool_surface_budget.py` | 工具面上下文预算盘点（工具 schema 占多少 tokens / 装载形态对照 / 快照对比），**非门禁** |
+| `inspect_package.py` | 装包产物普查：构建一份 wheel 并报告它里面到底有什么（条目分布 + 与源码树的两个方向差集：漏打包候选 / 幽灵条目），**非门禁** |
+| `build_package.py` | 构建入口：清陈旧产物 → 构建 sdist → **从 sdist 构建 wheel**（结构性免疫陈旧 `build/` 残留）→ 复核产物无幽灵条目 |
 
 ### `codebase_stats.py` — 口径钉死的体量盘点
 
