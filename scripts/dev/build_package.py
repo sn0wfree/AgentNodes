@@ -47,10 +47,14 @@ DEFAULT_OUT = ROOT / "dist"
 
 sys.path.insert(0, str(ROOT / "scripts" / "arch"))
 from check_packaging_hygiene import (  # noqa: E402
+    PACKAGE_NAME,
     clean_stale_build_residue,
     find_ghost_entries_in_wheel,
     find_stale_build_residue,
 )
+
+#: 输出目录里属于本项目的构建产物（可安全清理的陈旧产物）。
+_ARTIFACT_SUFFIXES = (".whl", ".tar.gz", ".zip")
 
 
 def ghost_entries_in_wheel(wheel: Path, src: Path = SRC) -> list[str]:
@@ -60,6 +64,27 @@ def ghost_entries_in_wheel(wheel: Path, src: Path = SRC) -> list[str]:
     只查 `.py` 会让数据文件幽灵逃过复核。
     """
     return find_ghost_entries_in_wheel(wheel, src)
+
+
+def find_stale_output_artifacts(out_dir: Path) -> list[Path]:
+    """输出目录里属于本项目的**陈旧构建产物**（可安全删除）。
+
+    **只认本项目的产物**：`agentnodes-*.whl` / `agentnodes-*.tar.gz` 这类。
+    输出目录里的其它文件（说明、笔记、别的项目的产物）**一律不碰** ——
+    `--out-dir` 指错时不能把无辜文件删掉。
+    """
+    if not out_dir.is_dir():
+        return []
+    stale: list[Path] = []
+    for path in sorted(out_dir.glob("*")):
+        if not path.is_file():
+            continue
+        if not path.name.startswith(PACKAGE_NAME + "-"):
+            continue
+        if not path.name.endswith(_ARTIFACT_SUFFIXES):
+            continue
+        stale.append(path)
+    return stale
 
 
 def build(out_dir: Path, builder: Any = None) -> int:
@@ -75,7 +100,9 @@ def build(out_dir: Path, builder: Any = None) -> int:
     print("[0/4] 清理输出目录里的陈旧产物")
     # dist/ 里的旧 wheel（上一版本/上一次构建）会被 `twine upload dist/*` 一并扫走
     # ⇒ 发布出去的是陈旧产物。构建前只保留本次要发的两个文件。
-    stale_artifacts = [p for p in sorted(out_dir.glob("*")) if p.is_file()]
+    # **只删本项目的产物**（agentnodes-*.whl / *.tar.gz）：--out-dir 指错时
+    # 不能把输出目录里的无辜文件删掉。
+    stale_artifacts = find_stale_output_artifacts(out_dir)
     for path in stale_artifacts:
         path.unlink()
         print(f"  已清理陈旧产物：{path.name}")

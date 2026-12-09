@@ -214,6 +214,32 @@ def test_clean_removes_only_stale_residue(hygiene, tmp_path, monkeypatch):
     )
 
 
+def test_build_entry_cleans_only_own_artifacts(builder_mod, tmp_path):
+    """**安全前提**：构建入口清理输出目录时，**只删本项目的产物**。
+
+    原实现清掉输出目录里的**所有**文件 ⇒ `--out-dir` 指错（比如指到有别的
+    文件的目录）就会把无辜文件删掉。收紧成只删 `agentnodes-*.whl` /
+    `agentnodes-*.tar.gz` 这类本项目产物。
+    """
+    out_dir = tmp_path / "dist"
+    out_dir.mkdir()
+    stale_wheel = out_dir / "agentnodes-0.6.0-py3-none-any.whl"
+    stale_wheel.write_bytes(b"old")
+    bystander = out_dir / "notes.md"
+    bystander.write_text("keep me", encoding="utf-8")
+    other_project = out_dir / "otherpkg-1.0.0-py3-none-any.whl"
+    other_project.write_bytes(b"not ours")
+
+    stale = builder_mod.find_stale_output_artifacts(out_dir)
+    assert stale == [stale_wheel], f"只应认出自己的陈旧产物，实际：{stale}"
+
+    for path in stale:
+        path.unlink()
+    assert not stale_wheel.exists()
+    assert bystander.is_file(), "清理误删了输出目录里的无关文件"
+    assert other_project.is_file(), "清理误删了别的项目的产物"
+
+
 def test_build_entry_builds_wheel_from_sdist(builder_mod, tmp_path):
     """**核心契约**：构建入口的 wheel 是**从 sdist 解包目录**构建的。
 
