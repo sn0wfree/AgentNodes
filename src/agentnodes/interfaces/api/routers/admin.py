@@ -17,6 +17,7 @@ Audit log: in-memory ring buffer of last 100 admin actions.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import time
@@ -217,13 +218,23 @@ async def get_session_metrics(
     from agentnodes.kernel.session.state.event_store import EventStore
     from agentnodes.kernel.session.state.memory_manager import resolve_session_db_path
 
-    store = EventStore(
-        resolve_session_db_path(), flush_to_messages=False,
-    )
-    try:
-        health = store.health_report()
-    finally:
-        store.close()
+    def _collect_health() -> dict[str, Any]:
+        """构造 + 自报 + close 整段放工作线程。
+
+        ``EventStore`` 构造会打开 SQLite 后端、``close()`` 释放它（其 docstring：
+        "Release the SQLite backend handle"）。都是阻塞 I/O；async 端点里直调会
+        卡住事件循环（仓库惯例同 routers/search.py:47 的 ``asyncio.to_thread``）。
+        ``try/finally`` 一并搬进来 —— close 必须与构造在同一线程成对发生。
+        """
+        store = EventStore(
+            resolve_session_db_path(), flush_to_messages=False,
+        )
+        try:
+            return store.health_report()
+        finally:
+            store.close()
+
+    health = await asyncio.to_thread(_collect_health)
     return {"status": "ok", "health": health, "recent": []}
 
 
