@@ -33,6 +33,7 @@ import argparse
 import io
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -208,8 +209,20 @@ def main() -> int:
             *args.pytest_args,
         ]
         print("→ " + " ".join(cmd), file=sys.stderr)
+        # 子进程要自己拿到 src：pytest 的 conftest 直接 import agentnodes，
+        # 缺 PYTHONPATH 会 ModuleNotFoundError（pytest 退出码 4），覆盖率段为空。
+        # 与 batch_gate.cmd 的 `set "PYTHONPATH=%ROOT%\src"` 同一口径。
+        run_env = dict(os.environ)
+        src_dir = str(ROOT / "src")
+        run_env["PYTHONPATH"] = (
+            src_dir + os.pathsep + run_env["PYTHONPATH"]
+            if run_env.get("PYTHONPATH")
+            else src_dir
+        )
         with tmp_log.open("w", encoding="utf-8") as fh:
-            rc = subprocess.call(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=str(ROOT))
+            rc = subprocess.call(
+                cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=str(ROOT), env=run_env
+            )
         log_path = str(tmp_log)
         if rc != 0:
             print(f"注意：pytest 退出码 {rc}（见 {log_path}）——覆盖率仍会解析，"
