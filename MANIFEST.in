@@ -10,7 +10,3 @@ include src/agentnodes/evals/golden_tasks.jsonl
 include src/agentnodes/evals/golden_tasks_heldin.jsonl
 include src/agentnodes/evals/golden_sets_manifest.json
 recursive-include src/agentnodes/interfaces/cli/tui *.tcss
-# 构建缓存与产物目录**不得**进 sdist：build/lib 里可能残留着源码已删除的模块
-# （setuptools 的 build_py 不清理它）⇒ sdist → wheel 会把幽灵模块带进包。
-prune build
-prune dist
