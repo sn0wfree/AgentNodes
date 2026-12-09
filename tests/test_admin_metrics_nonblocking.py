@@ -1,4 +1,4 @@
-"""admin.get_session_metrics 的 EventStore 必须让出事件循环（2026-12-09）。
+"""admin 的 metrics / hangs 端点不得在事件循环上摸 sqlite（2026-12-09）。
 
 **这个缺陷是什么**：该端点是 ``async def``，却在事件循环线程上直接
 ``EventStore(...)`` 构造（打开 SQLite 后端）、``store.health_report()``、
@@ -124,3 +124,108 @@ def test_response_shape_unchanged(monkeypatch):
     assert set(data) == {"status", "health", "recent"}
     assert data["status"] == "ok"
     assert data["recent"] == []
+
+
+# ── get_hangs_report：HangingEventsStore 同一类漏点 ──────────────────────
+#
+# HangingEventsStore.__init__ 直接 sqlite3.connect(...)（hanging_events.py:79），
+# __exit__ 再 close()。端点用 with 块包着，所以构造 / 查询 / close 三段必须
+# **同一线程内成对发生** —— 这也是为什么修法是整段 to_thread，而不是拆开包。
+
+
+def _patch_hanging(monkeypatch, delay=0.0, boom=None):
+    """把 HangingEventsStore 换成受控版本；admin 鉴权置为 no-op。"""
+    from agentnodes.foundation.observability import hanging_events as he_mod
+
+    holder = {}
+
+    class _Store:
+        def __init__(self, *args, **kwargs):
+            self.events = [("init", threading.get_ident())]
+            holder["store"] = self
+
+        def __enter__(self):
+            self.events.append(("enter", threading.get_ident()))
+            return self
+
+        def __exit__(self, *exc_info):
+            self.close()
+
+        def report(self, hours, limit):
+            self.events.append(("report", threading.get_ident()))
+            if delay:
+                time.sleep(delay)
+            if boom is not None:
+                raise boom
+            return {"total": 7, "hours": hours, "limit": limit}
+
+        def close(self):
+            self.events.append(("close", threading.get_ident()))
+
+    monkeypatch.setattr(he_mod, "HangingEventsStore", _Store)
+    monkeypatch.setattr(admin_mod, "_verify_admin", lambda token: None)
+    return holder
+
+
+def test_hangs_report_runs_store_off_event_loop_thread(monkeypatch):
+    """构造 / 查询 / close 三件事都不在事件循环线程上。"""
+    holder = _patch_hanging(monkeypatch)
+    main = threading.get_ident()
+
+    data = asyncio.run(admin_mod.get_hangs_report(24, 50, "tok"))
+
+    events = holder["store"].events
+    kinds = [k for k, _ in events]
+    assert kinds[0] == "init"
+    assert "report" in kinds, events
+    assert "close" in kinds, events
+    assert all(t != main for _, t in events), (
+        "HangingEventsStore 仍在事件循环线程上操作：" + str(events)
+    )
+    assert data["report"]["total"] == 7
+
+
+def test_hangs_report_does_not_block_event_loop(monkeypatch):
+    """**并发证据**：report 阻塞 0.15s 期间，事件循环仍能推进别的协程。"""
+    _patch_hanging(monkeypatch, delay=0.15)
+    ticks = {"n": 0}
+
+    async def scenario():
+        async def ticker():
+            while True:
+                ticks["n"] += 1
+                await asyncio.sleep(0.01)
+
+        task = asyncio.create_task(ticker())
+        try:
+            await admin_mod.get_hangs_report(24, 50, "tok")
+        finally:
+            task.cancel()
+
+    asyncio.run(scenario())
+
+    assert ticks["n"] >= 5, (
+        "事件循环在 HangingEventsStore 操作期间被阻塞（ticker 推进次数不足）：" + str(ticks)
+    )
+
+
+def test_hangs_report_closes_when_report_raises(monkeypatch):
+    """**行为不变**：report 抛错时 close 仍被调用（with 的清理语义保留）。"""
+    holder = _patch_hanging(monkeypatch, boom=RuntimeError("db down"))
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(admin_mod.get_hangs_report(24, 50, "tok"))
+
+    kinds = [k for k, _ in holder["store"].events]
+    assert "close" in kinds, "close 没有在异常路径上执行：" + str(kinds)
+
+
+def test_hangs_report_response_shape_unchanged(monkeypatch):
+    """**行为不变**：返回结构仍是 status / window_hours / report。"""
+    _patch_hanging(monkeypatch)
+
+    data = asyncio.run(admin_mod.get_hangs_report(24, 50, "tok"))
+
+    assert set(data) == {"status", "window_hours", "report"}
+    assert data["status"] == "ok"
+    assert data["window_hours"] == 24

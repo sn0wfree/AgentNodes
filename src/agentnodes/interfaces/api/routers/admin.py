@@ -256,8 +256,18 @@ async def get_hangs_report(
     _verify_admin(x_admin_token)
     from agentnodes.foundation.observability.hanging_events import HangingEventsStore
 
-    with HangingEventsStore() as store:
-        rep = store.report(hours=hours, limit=limit)
+    def _collect_report() -> dict[str, Any]:
+        """构造 + 聚合查询 + close 整段放工作线程（``with`` 语义整体搬迁）。
+
+        ``HangingEventsStore.__init__`` 直接 ``sqlite3.connect(...)`` 打开 SQLite，
+        ``__exit__`` 再 ``close()`` 释放**同一个**句柄 —— 三段必须在同一线程内
+        成对发生，因此不能拆成多次 ``to_thread``。都是阻塞 I/O；async 端点里直调
+        会卡住事件循环（仓库惯例同 routers/search.py:47 的 ``asyncio.to_thread``）。
+        """
+        with HangingEventsStore() as store:
+            return store.report(hours=hours, limit=limit)
+
+    rep = await asyncio.to_thread(_collect_report)
     return {
         "status": "ok",
         "window_hours": hours,
