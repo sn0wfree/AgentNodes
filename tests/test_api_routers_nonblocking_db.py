@@ -32,9 +32,10 @@ from agentnodes.interfaces.api.routers import workflow as wf
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUTERS = ROOT / "src" / "agentnodes" / "interfaces" / "api" / "routers"
-TARGETS = tuple(ROUTERS / n for n in ("admin_users.py", "web_session.py", "workflow.py"))
 
-DIRECT = ("sqlite3.connect", "conn.execute", "conn.executemany")
+#: 会阻塞事件循环的 sqlite 方法。只认**方法名** —— 接收者变量名不固定
+#: （conn / cur / db / self._conn 都可能），旧的 conn.execute 字面匹配会漏。
+SQLITE_METHODS = frozenset({"execute", "executemany", "executescript"})
 
 
 class _Cursor:
@@ -76,45 +77,115 @@ def _req(user_id="u1"):
     return SimpleNamespace(state=SimpleNamespace(user_id=user_id))
 
 
-def _direct_calls_in_async(node):
-    """async 函数体里直接在事件循环上执行的调用。
+def _dotted(node):
+    """a.b.c 形式的调用名；取不到返回 None。"""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return None
 
-    不下钻嵌套的 FunctionDef/Lambda：那些函数体只在被调用时才执行；被
-    asyncio.to_thread 调用时不在事件循环线程上（正是本次修复的形态）。
+
+def _sqlite_aliases(tree):
+    """本文件里 sqlite3 的本地别名。
+
+    import sqlite3 as s  ->  mods 里有 s
+    from sqlite3 import connect as c  ->  funcs 里有 c
+    只认字面 sqlite3 会漏掉这两种写法。
     """
-    out = []
+    mods, funcs = set(), set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name == "sqlite3":
+                    mods.add(a.asname or "sqlite3")
+        elif isinstance(n, ast.ImportFrom) and (n.module or "") == "sqlite3":
+            for a in n.names:
+                funcs.add(a.asname or a.name)
+    return mods, funcs
 
-    def visit(n):
-        for child in ast.iter_child_nodes(n):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                continue
-            if isinstance(child, ast.Call):
-                f = child.func
-                if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
-                    name = f.value.id + "." + f.attr
-                    if name in DIRECT:
-                        out.append((child.lineno, name))
-            visit(child)
 
-    visit(node)
+def _blocking_sqlite_call(call, mods, funcs):
+    """这次调用是否是一次会阻塞的 sqlite 调用（返回调用名或 None）。"""
+    name = _dotted(call.func)
+    if not name:
+        return None
+    head, tail = name.split(".")[0], name.split(".")[-1]
+    if head in mods and tail in ("connect", "Connection"):
+        return name
+    if name in funcs:
+        return name
+    if "." in name and tail in SQLITE_METHODS:
+        return name
+    return None
+
+
+def _offloaded(fn):
+    """本 async 函数里交给 to_thread / run_in_executor 的目标名。
+
+    它们的函数体跑在**工作线程**上，其中的 sqlite 调用不算违规。
+    """
+    out = set()
+    for sub in ast.walk(fn):
+        if isinstance(sub, ast.Call):
+            nm = _dotted(sub.func) or ""
+            if nm.endswith("to_thread") or nm.endswith("run_in_executor"):
+                for a in sub.args:
+                    if isinstance(a, ast.Name):
+                        out.add(a.id)
+                    elif isinstance(a, ast.Attribute):
+                        out.add(a.attr)
     return out
+
+
+def _walk_loop_scope(node, mods, funcs, offloaded, out):
+    """遍历**在事件循环上执行**的作用域。
+
+    遇到嵌套函数：已交给 to_thread 的整块跳过（跑在工作线程）；
+    否则下钻——它仍会在循环线程上被调用执行。
+    """
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if child.name in offloaded:
+                continue
+            _walk_loop_scope(child, mods, funcs, offloaded, out)
+            continue
+        if isinstance(child, ast.Lambda):
+            continue
+        if isinstance(child, ast.Call):
+            hit = _blocking_sqlite_call(child, mods, funcs)
+            if hit:
+                out.append((child.lineno, hit))
+        _walk_loop_scope(child, mods, funcs, offloaded, out)
 
 
 def _scan(path):
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    mods, funcs = _sqlite_aliases(tree)
     hits = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.AsyncFunctionDef):
-            for lineno, name in _direct_calls_in_async(node):
-                hits.append((path.name, node.name, lineno, name))
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.AsyncFunctionDef):
+            continue
+        found = []
+        _walk_loop_scope(fn, mods, funcs, _offloaded(fn), found)
+        for lineno, name in found:
+            hits.append((path.name, fn.name, lineno, name))
     return hits
 
 
 def test_no_direct_sync_sqlite_in_async_endpoints():
-    """验收口径：三个 router 的 async 端点里直调同步 sqlite 的站点数 = 0。"""
+    """验收口径：routers/ **整个目录**的 async 端点里直调同步 sqlite 站点数 = 0。
+
+    2026-12-09 起口径从「三个文件」扩到整个目录 —— 新增 router 自动被同一道
+    门禁覆盖，不必等有人记得把它加进名单。
+    """
+    files = sorted(ROUTERS.glob("*.py"))
+    assert files, "routers/ 下没有 .py，空集合不得通过（R-009）"
     hits = []
-    for path in TARGETS:
-        assert path.is_file(), "目标文件不存在：" + str(path)
+    for path in files:
         hits.extend(_scan(path))
     assert hits == [], (
         "async 端点里仍有直调同步 sqlite（会阻塞事件循环）：" + str(hits)
