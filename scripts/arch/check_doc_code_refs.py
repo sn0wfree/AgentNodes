@@ -53,6 +53,7 @@ docs/**/*.md，**不含**：
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 import sys
@@ -88,6 +89,18 @@ _SPAN = re.compile(BT + "([^" + BT + "]*)" + BT)
 
 #: 纯标识符（不含点 / 斜杠 —— 排掉 a.b 与 pkg/mod.py，避免误判）
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+#: 调用形态：name(...) / Cls.name(...)
+#: 引用后紧跟这种形态时，纯标识符取不到期望符号（_IDENT 不匹配含括号的片段），
+#: 引用会退化成「只查存在性与越界」——即门禁对该引用半盲。
+_CALL_EXPR = re.compile(
+    r"^\s*(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(.*\)\s*$"
+)
+
+#: 引用与调用形态之间的「邻接」：只允许空白 / 箭头 / 开括号。
+#: 夹了正文说明两者不是同一个断言（实测：同一行多个断言时，
+#: 夹着正文的符号多属下一处引用）——不猜，跳过。
+_ADJACENT = re.compile(r"^[\s\u2192\u2190\uff08\(\[]*$")
 
 #: 带点的名字（事件名 fork.created 这类）——无法归因到唯一标识符，跳过符号判定
 _DOTTED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")
@@ -150,6 +163,92 @@ def _def_sites(lines, symbol):
     return sites
 
 
+def _call_symbol(line, c_start, c_end):
+    """取引用**紧邻**之后的调用形态符号（`name(...)` / `Cls.name(...)`）。
+
+    返回 (符号名, 接收者名或 None)；取不到返回 None（调用方不猜）。
+
+    为什么单独一路：`_expected_symbol` 只认纯标识符，引用后紧跟
+    `symbol(args)` 时取不到期望符号，引用退化为「只查存在性与越界」——
+    门禁对它半盲（批次 3 改名后就真实踩到：旧符号消失，引用静默跳过，
+    基线条目随之失效）。
+
+    三条硬约束（实测筛出，不是推测）：
+    - **邻接**：引用与调用形态之间只允许空白/箭头/开括号；夹正文说明
+      不是同一个断言，跳过。
+    - **遇下一个 path:line 引用即停**：那个符号多半属于下一处引用。
+    - **表格列不跨**：中间有 `|` 说明不在同一列，跳过。
+    """
+    cite_span_end = c_end
+    for m in _SPAN.finditer(line):
+        if m.start() < c_end and m.end() > c_start:
+            cite_span_end = m.end()  # 引用所在片段的末尾（间隔从这里算起）
+            break
+    for m in _SPAN.finditer(line):
+        s, e, text = m.start(), m.end(), m.group(1)
+        if e <= cite_span_end:
+            continue  # 只取引用之后的
+        if s < c_end and e > c_start:
+            continue  # 这个片段就是引用本身
+        if _CITE.search(text):
+            return None  # 下一个 path:line 引用 -> 本引用的符号不明
+        if text.startswith(("http://", "https://")):
+            continue
+        if _DOTTED.match(text):
+            return None  # 事件名（fork.created）-> 无法归因
+        mc = _CALL_EXPR.match(text)
+        if mc is None:
+            return None  # 不是调用形态
+        gap = line[cite_span_end:s]
+        if "|" in gap:
+            return None  # 表格不同列，不是本引用的符号
+        if not _ADJACENT.match(gap):
+            return None  # 与引用之间夹了正文 -> 不是同一个断言
+        return mc.group(2), mc.group(1)
+    return None
+
+
+def _def_ranges(tlines, symbol):
+    """用 AST 取符号在文件内的定义行区间 [(start, end), ...]。
+
+    比缩进启发式准：多行签名、装饰器、嵌套函数都不会算错。
+    解析失败时返回空列表（调用方按「取不到」处理，不猜）。
+    """
+    try:
+        tree = ast.parse("\n".join(tlines))
+    except (SyntaxError, ValueError):
+        return []
+    out = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if node.name == symbol:
+            out.append((node.lineno, node.end_lineno or node.lineno))
+    return out
+
+
+def _local_names(tlines):
+    """文件内定义过的名字（类 / 函数 / 顶格赋值）。
+
+    用于判定 `Cls.name(...)` 的接收者 `Cls` 是否属于本文件——
+    属于别的对象（别的模块的实例）时，`name` 不归本文件，不判漂移。
+    """
+    names = set()
+    try:
+        tree = ast.parse("\n".join(tlines))
+    except (SyntaxError, ValueError):
+        tree = None
+    if tree is not None:
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(node.name)
+    for t in tlines:
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*[:=]", t)
+        if m:
+            names.add(m.group(1))
+    return names
+
+
 def _expected_symbol(line, c_start, c_end):
     """取引用**之后**的第一个纯标识符作为期望符号；遇到下一个 path:line 引用即停。
 
@@ -193,16 +292,53 @@ def _check_reference(line, match, doc, lineno, index, doc_map):
         return {"doc": doc, "line": lineno, "ref": f"{cited}:{start}-{end}",
                 "kind": "range_truncated"}, False
     sym = _expected_symbol(line, match.start(), match.end())
-    if sym is None:
+    if sym is not None:
+        # 纯标识符路径（原有行为，不变）
+        sites = _def_sites(tlines, sym)
+        if len(sites) != 1:
+            return None, True
+        window = "\n".join(tlines[start - 1:end])
+        if re.search(r"\b" + re.escape(sym) + r"\b", window):
+            return None, True
+        return {"doc": doc, "line": lineno, "ref": f"{cited}:{start}",
+                "kind": "symbol_drift", "symbol": sym, "defined_at": sites[0]}, False
+
+    # 调用形态路径：`symbol(args)`
+    return _check_call_reference(line, match, doc, lineno, tlines, start, end, cited)
+
+
+def _check_call_reference(line, match, doc, lineno, tlines, start, end, cited):
+    """判定 `symbol(args)` 形态的引用（见设计文档 §2）。"""
+    call = _call_symbol(line, match.start(), match.end())
+    if call is None:
         return None, True
-    sites = _def_sites(tlines, sym)
-    if len(sites) != 1:
-        return None, True
+    sym, receiver = call
+    if receiver is not None and receiver not in _local_names(tlines):
+        return None, True  # 接收者是别的对象 -> 符号不归本文件
     window = "\n".join(tlines[start - 1:end])
     if re.search(r"\b" + re.escape(sym) + r"\b", window):
+        return None, True  # 被引区间含该符号 -> 引用正确
+    ranges = _def_ranges(tlines, sym)
+    if len(ranges) == 1:
+        d_start, d_end = ranges[0]
+        if d_start <= end and start <= d_end:
+            return None, True  # 被引区间落在定义体内 -> 引用正确
+        return {"doc": doc, "line": lineno, "ref": f"{cited}:{start}",
+                "kind": "symbol_drift", "symbol": sym,
+                "defined_at": d_start}, False
+    if len(ranges) == 0:
+        # 改名：旧符号在本文件无定义，但去掉前导下划线后的名字在本文件唯一存在
+        # （批次 3 的改名就是这种形状：_coerce_int -> coerce_int）。
+        # 只认**本文件内**——跨文件的定义不归本引用管。
+        stripped = sym.lstrip("_")
+        if stripped != sym:
+            renamed = _def_ranges(tlines, stripped)
+            if len(renamed) == 1:
+                return {"doc": doc, "line": lineno, "ref": f"{cited}:{start}",
+                        "kind": "symbol_drift", "symbol": sym,
+                        "defined_at": renamed[0][0]}, False
         return None, True
-    return {"doc": doc, "line": lineno, "ref": f"{cited}:{start}",
-            "kind": "symbol_drift", "symbol": sym, "defined_at": sites[0]}, False
+    return None, True  # 本文件多处定义 -> 无法归因，不猜
 
 
 def _scan(docs_root):
