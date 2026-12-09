@@ -52,11 +52,11 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（231 份，2026-12-09 刷新）
+## 2. design/ — 仍生效的设计与契约（232 份，2026-12-09 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-09 实测）**：本节 **231 份** = `design/` 顶层 md **228** + `adr/` md **3**；
+> **份数口径（2026-12-09 实测）**：本节 **232 份** = `design/` 顶层 md **229** + `adr/` md **3**；
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
 
@@ -152,6 +152,7 @@
 | [`crewai-design-borrow-20261116.md`](design/crewai-design-borrow-20261116.md) | crewAI 可借鉴项取舍（P0 节点产物契约；7 个开放问题） |
 | [`reason-network-p2p-agent-messaging-research-20261207.md`](design/reason-network-p2p-agent-messaging-research-20261207.md) | Reason Network 调研（跨机 Agent 团队目录 + 端到端加密消息总线）——iroh 1.4 传输 / push·turn·pull 三档投递 / 15+ Agent 适配 / 名册签名准入；**与本仓对照：跨机寻址层本仓为空白**；含遥测限定与「main 领先 release 三周」评估口径；**2026-12-08 决策：只借设计、不立项**（§9）|
 | [`reason-network-design-borrow-20261208.md`](design/reason-network-design-borrow-20261208.md) | Reason Network 可借鉴设计**落位**（只借设计、不立项）——D1 被动采集活动状态（复用 todo/title 底座，`reader.list_sessions` 加派生 doing）/ D2 投递层级分档（tier 由 `AgentStatus` 派生）/ D3 禁广播（工具契约层堵死）；逐条落位 + 触发条件 + 不做清单；已同步路线图阶段 3/6 与能力清单 A9/A11 |
+| [`minimax-bunny-ai-butler-pattern-research-20261209.md`](design/minimax-bunny-ai-butler-pattern-research-20261209.md) | MiniMax Code「Bunny」调研（桌面端 AI 管家：一手来源为本机 `agent.md` 600+ 行行为契约 + `bunny.sqlite` 运行时表）——事项/任务/项目三层对象 + 调度闭环 7 步 + 2 轮自调查询/3 轮核验的硬约束；**深挖核对闭环**：核验对象是「用户会看到的东西」（内容级）而非「文件在不在」，不通过即退回原任务；**与本仓对照**：本仓 verified 机制是 SHA256 字节级完整性而非内容级正确性，且 agent 侧的 `complete_goal` 走 lite 弱闸绕开强闸，无「退回」路径、缺 done_when 与交付物角色二分（§4） |
 | [`plug-in-contract-design.md`](design/plug-in-contract-design.md) | 插件契约 |
 | [`truthfulness-common-rules-design.md`](design/truthfulness-common-rules-design.md) | 真实性通用规则 |
 | [`phase3-dual-factory-design.md`](design/phase3-dual-factory-design.md) | 双工厂 |
