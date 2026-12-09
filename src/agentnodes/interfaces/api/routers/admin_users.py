@@ -14,6 +14,7 @@ account rather than only a shared static token.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 from typing import Any
 
@@ -216,33 +217,43 @@ async def user_data(user_id: str, admin: str = Depends(require_admin)):
     )
     from agentnodes.kernel.session.db import _get_db_path
 
-    data: dict[str, Any] = {"user_id": user_id}
-    try:
-        conn = sqlite3.connect(str(_get_db_path()))
+    def _collect_counts() -> dict[str, Any]:
+        """同步采集三组聚合计数（在 to_thread 里跑，不占事件循环）。
+
+        ``sqlite3.connect`` / ``execute`` 都是阻塞调用；async 端点里直调会把
+        事件循环整个卡住（仓库惯例见 routers/search.py:47 的 ``asyncio.to_thread``）。
+        连接在**本线程内**创建与关闭——``_get_db`` 是 per-thread 连接，
+        不能把事件循环线程的 conn 传进来（sqlite3 有线程亲和性）。
+        """
+        data: dict[str, Any] = {"user_id": user_id}
         try:
-            data["sessions"] = conn.execute(
-                "SELECT COUNT(*) FROM sessions WHERE user_id = ?", (user_id,)
-            ).fetchone()[0]
-        finally:
-            conn.close()
-    except Exception:
-        data["sessions"] = None
-    try:
-        conn = sqlite3.connect(str(_ticket_db_path()))
+            conn = sqlite3.connect(str(_get_db_path()))
+            try:
+                data["sessions"] = conn.execute(
+                    "SELECT COUNT(*) FROM sessions WHERE user_id = ?", (user_id,)
+                ).fetchone()[0]
+            finally:
+                conn.close()
+        except Exception:
+            data["sessions"] = None
         try:
-            data["tickets"] = conn.execute(
-                "SELECT COUNT(*) FROM tickets WHERE origin_session_key IN "
-                "(SELECT id FROM sessions WHERE user_id = ?)",
-                (user_id,),
-            ).fetchone()[0]
-            data["assignments"] = conn.execute(
-                "SELECT COUNT(*) FROM assignments WHERE worker_session_id IN "
-                "(SELECT id FROM sessions WHERE user_id = ?)",
-                (user_id,),
-            ).fetchone()[0]
-        finally:
-            conn.close()
-    except Exception:
-        data["tickets"] = None
-        data["assignments"] = None
-    return data
+            conn = sqlite3.connect(str(_ticket_db_path()))
+            try:
+                data["tickets"] = conn.execute(
+                    "SELECT COUNT(*) FROM tickets WHERE origin_session_key IN "
+                    "(SELECT id FROM sessions WHERE user_id = ?)",
+                    (user_id,),
+                ).fetchone()[0]
+                data["assignments"] = conn.execute(
+                    "SELECT COUNT(*) FROM assignments WHERE worker_session_id IN "
+                    "(SELECT id FROM sessions WHERE user_id = ?)",
+                    (user_id,),
+                ).fetchone()[0]
+            finally:
+                conn.close()
+        except Exception:
+            data["tickets"] = None
+            data["assignments"] = None
+        return data
+
+    return await asyncio.to_thread(_collect_counts)

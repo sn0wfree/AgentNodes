@@ -12,6 +12,7 @@ Schema:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -202,21 +203,34 @@ async def create_session(body: WebSessionCreate, request: Request):
     user_id = getattr(request.state, "user_id", "anonymous")
     session_id = body.id or str(uuid.uuid4())
     now = time.time()
-    conn = _get_db()
-    existing = conn.execute(
-        "SELECT * FROM sessions WHERE id = ?", (session_id,)
-    ).fetchone()
+
+    def _upsert() -> Any:
+        """查 + 插一次完成（幂等 upsert；同一线程、同一事务）。
+
+        ``_get_db`` 是 **per-thread** 连接 ⇒ 必须在工作线程内取；把事件循环
+        线程的 conn 传进来会撞 sqlite3 的线程亲和性。
+        查与插**不拆**成两次 to_thread —— 那会把「先查后插」的原子性打散。
+        """
+        conn = _get_db()
+        existing = conn.execute(
+            "SELECT * FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if existing is not None:
+            return existing
+        conn.execute(
+            "INSERT INTO sessions (id, user_id, title, created_at, updated_at, "
+            "starred, tags_json, message_count, archived) "
+            "VALUES (?, ?, ?, ?, ?, 0, '[]', 0, 0)",
+            (session_id, user_id, body.title, now, now),
+        )
+        conn.commit()
+        return None
+
+    existing = await asyncio.to_thread(_upsert)
     if existing is not None:
         if existing["user_id"] != user_id:
             raise HTTPException(status_code=403, detail="Forbidden")
         return _row_to_session(existing)
-    conn.execute(
-        "INSERT INTO sessions (id, user_id, title, created_at, updated_at, "
-        "starred, tags_json, message_count, archived) "
-        "VALUES (?, ?, ?, ?, ?, 0, '[]', 0, 0)",
-        (session_id, user_id, body.title, now, now),
-    )
-    conn.commit()
     return {
         "id": session_id,
         "user_id": user_id,
@@ -234,13 +248,17 @@ async def create_session(body: WebSessionCreate, request: Request):
 async def list_sessions(request: Request, limit: int = 50, include_archived: bool = False):
     """List sessions for current user, most recent first."""
     user_id = getattr(request.state, "user_id", "anonymous")
-    conn = _get_db()
-    sql = (
-        "SELECT * FROM sessions WHERE user_id = ? "
-        + ("" if include_archived else "AND archived = 0 ")
-        + "ORDER BY updated_at DESC LIMIT ?"
-    )
-    rows = conn.execute(sql, (user_id, limit)).fetchall()
+
+    def _fetch() -> Any:
+        conn = _get_db()
+        sql = (
+            "SELECT * FROM sessions WHERE user_id = ? "
+            + ("" if include_archived else "AND archived = 0 ")
+            + "ORDER BY updated_at DESC LIMIT ?"
+        )
+        return conn.execute(sql, (user_id, limit)).fetchall()
+
+    rows = await asyncio.to_thread(_fetch)
     return {"sessions": [_row_to_session(r) for r in rows]}
 
 
@@ -256,8 +274,7 @@ async def get_session(session_id: str, request: Request):
 @router.patch("/{session_id}")
 async def update_session(session_id: str, body: WebSessionUpdate, request: Request):
     """Update session metadata: title, starred, archived, tags."""
-    conn = _get_db()
-    row = enforce_session_owned(request, session_id)
+    enforce_session_owned(request, session_id)
     now = time.time()
     fields: dict[str, Any] = {"updated_at": now}
     if body.title is not None:
@@ -269,14 +286,21 @@ async def update_session(session_id: str, body: WebSessionUpdate, request: Reque
     if body.tags is not None:
         fields["tags_json"] = json.dumps(body.tags, ensure_ascii=False)
 
-    if len(fields) > 1:  # has at least one user-supplied change
-        set_clause = ", ".join(f"{k} = ?" for k in fields)
-        params = list(fields.values()) + [session_id]
-        conn.execute(f"UPDATE sessions SET {set_clause} WHERE id = ?", params)
-        conn.commit()
+    def _apply() -> Any:
+        """写 + 回读同线程完成（避免两次跨线程、也避免读到别人的中间态）。"""
+        conn = _get_db()
+        if len(fields) > 1:  # has at least one user-supplied change
+            set_clause = ", ".join(f"{k} = ?" for k in fields)
+            params = list(fields.values()) + [session_id]
+            conn.execute(f"UPDATE sessions SET {set_clause} WHERE id = ?", params)
+            conn.commit()
 
-    # Re-read
-    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        # Re-read
+        return conn.execute(
+            "SELECT * FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+
+    row = await asyncio.to_thread(_apply)
     return _row_to_session(row)
 
 
@@ -348,61 +372,70 @@ async def list_messages(
     accept a unix ts; we map it to the maximum seq seen before that ts
     via a subquery for cursor-pagination compatibility.
     """
-    conn = _get_db()
     enforce_session_owned(request, session_id)
-    params: list[Any] = [session_id]
-    cursor_sql = ""
-    if before is not None:
-        # Convert unix-ts cursor into a seq cursor by finding the
-        # smallest seq with created_at > before. This preserves the
-        # external API while using seq internally for ordering.
-        cursor_sql = (
-            "AND seq > COALESCE("
-            "(SELECT MIN(seq) - 1 FROM messages "
-            "WHERE session_id = ? AND created_at >= ?), 0)"
-        )
-        params.extend([session_id, before])
-    params.append(limit + 1)  # +1 to detect has_more
-    rows = conn.execute(
-        f"SELECT * FROM messages WHERE session_id = ? {cursor_sql} "
-        "ORDER BY seq ASC LIMIT ?",
-        params,
-    ).fetchall()
-    has_more = len(rows) > limit
 
-    # Batch-fetch parts for all messages in one query (avoids N+1).
-    # Level 2 / Phase 2 commit 4: parts are now in the message_parts
-    # table. Read from there; fall back to parts_json only if no
-    # message_parts rows exist (pre-migration rows).
-    if rows:
-        message_ids = [r["id"] for r in rows[:limit]]
-        placeholders = ",".join("?" * len(message_ids))
-        parts_rows = conn.execute(
-            f"SELECT message_id, data_json FROM message_parts "
-            f"WHERE message_id IN ({placeholders}) ORDER BY message_id, seq",
-            message_ids,
+    def _fetch() -> Any:
+        """一次取齐三样：消息行、parts 分组、总数（同线程同连接）。
+
+        分页游标与 parts 预取都在这里算完 —— 这是本端点最重的两段 I/O，
+        留在事件循环上会把并发请求一起拖住。
+        """
+        conn = _get_db()
+        params: list[Any] = [session_id]
+        cursor_sql = ""
+        if before is not None:
+            # Convert unix-ts cursor into a seq cursor by finding the
+            # smallest seq with created_at > before. This preserves the
+            # external API while using seq internally for ordering.
+            cursor_sql = (
+                "AND seq > COALESCE("
+                "(SELECT MIN(seq) - 1 FROM messages "
+                "WHERE session_id = ? AND created_at >= ?), 0)"
+            )
+            params.extend([session_id, before])
+        params.append(limit + 1)  # +1 to detect has_more
+        rows_local = conn.execute(
+            f"SELECT * FROM messages WHERE session_id = ? {cursor_sql} "
+            "ORDER BY seq ASC LIMIT ?",
+            params,
         ).fetchall()
-        # Group by message_id, preserving seq order. Only include
-        # messages that have at least one message_parts row; missing
-        # keys (via .get) signal to _row_to_message that the caller
-        # didn't pre-fetch (so it falls back to parts_json).
-        parts_by_msg: dict[str, list[Any]] = {}
-        for mid, data_json in parts_rows:
-            try:
-                part = json.loads(data_json)
-                if isinstance(part, dict):
-                    parts_by_msg.setdefault(mid, []).append(part)
-            except (json.JSONDecodeError, TypeError):
-                pass
-    else:
-        parts_by_msg = {}
+
+        # Batch-fetch parts for all messages in one query (avoids N+1).
+        # Level 2 / Phase 2 commit 4: parts are now in the message_parts
+        # table. Read from there; fall back to parts_json only if no
+        # message_parts rows exist (pre-migration rows).
+        parts_by_msg_local: dict[str, list[Any]] = {}
+        if rows_local:
+            message_ids = [r["id"] for r in rows_local[:limit]]
+            placeholders = ",".join("?" * len(message_ids))
+            parts_rows = conn.execute(
+                f"SELECT message_id, data_json FROM message_parts "
+                f"WHERE message_id IN ({placeholders}) ORDER BY message_id, seq",
+                message_ids,
+            ).fetchall()
+            # Group by message_id, preserving seq order. Only include
+            # messages that have at least one message_parts row; missing
+            # keys (via .get) signal to _row_to_message that the caller
+            # didn't pre-fetch (so it falls back to parts_json).
+            for mid, data_json in parts_rows:
+                try:
+                    part = json.loads(data_json)
+                    if isinstance(part, dict):
+                        parts_by_msg_local.setdefault(mid, []).append(part)
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+        total_local = conn.execute(
+            "SELECT COUNT(*) AS c FROM messages WHERE session_id = ?", (session_id,)
+        ).fetchone()["c"]
+        return rows_local, parts_by_msg_local, total_local
+
+    rows, parts_by_msg, total = await asyncio.to_thread(_fetch)
+    has_more = len(rows) > limit
     messages = [
         _row_to_message(r, parts=parts_by_msg.get(r["id"]))
         for r in rows[:limit]
     ]
-    total = conn.execute(
-        "SELECT COUNT(*) AS c FROM messages WHERE session_id = ?", (session_id,)
-    ).fetchone()["c"]
     return {"messages": messages, "has_more": has_more, "total": total}
 
 
@@ -498,7 +531,6 @@ async def search_sessions(body: SearchRequest, request: Request):
     sessions table to filter by current user_id.
     """
     user_id = getattr(request.state, "user_id", "anonymous")
-    conn = _get_db()
     if not body.query or not body.query.strip():
         return {"hits": [], "query": body.query}
 
@@ -524,25 +556,30 @@ async def search_sessions(body: SearchRequest, request: Request):
         like_clauses.append("m.content LIKE ? ESCAPE '\\'")
         params.append(f"%{escaped}%")
 
-    rows = conn.execute(
-        f"""
-        SELECT
-            m.id AS message_id,
-            m.session_id,
-            m.role,
-            m.content,
-            m.created_at,
-            s.title AS session_title
-        FROM messages m
-        JOIN sessions s ON s.id = m.session_id
-        WHERE {' AND '.join(like_clauses)}
-          AND s.user_id = ?
-          AND s.archived = 0
-        ORDER BY m.created_at DESC
-        LIMIT ?
-        """,
-        (*params, user_id, body.limit),
-    ).fetchall()
+    def _search() -> Any:
+        """LIKE 全表扫描是阻塞 I/O（见下方为何不用 FTS 的注释）。"""
+        conn = _get_db()
+        return conn.execute(
+            f"""
+            SELECT
+                m.id AS message_id,
+                m.session_id,
+                m.role,
+                m.content,
+                m.created_at,
+                s.title AS session_title
+            FROM messages m
+            JOIN sessions s ON s.id = m.session_id
+            WHERE {' AND '.join(like_clauses)}
+              AND s.user_id = ?
+              AND s.archived = 0
+            ORDER BY m.created_at DESC
+            LIMIT ?
+            """,
+            (*params, user_id, body.limit),
+        ).fetchall()
+
+    rows = await asyncio.to_thread(_search)
 
     hits = []
     for r in rows:

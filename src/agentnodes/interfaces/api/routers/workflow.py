@@ -477,20 +477,27 @@ async def draft_put(body: DraftRequest, request: Request):
     shared-legacy: readable and claimable by the next writer.
     """
     user_id = getattr(request.state, "user_id", None) or "anonymous"
-    conn = _draft_db()
-    try:
-        conn.execute(
-            "INSERT INTO drafts (dag_id, nodes_json, edges_json, updated_at, owner) "
-            "VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(dag_id) DO UPDATE SET nodes_json=excluded.nodes_json, "
-            "edges_json=excluded.edges_json, updated_at=excluded.updated_at, "
-            "owner=excluded.owner",
-            (body.dag_id, json.dumps(body.nodes, ensure_ascii=False),
-             json.dumps(body.edges, ensure_ascii=False), time.time(), user_id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    nodes_json = json.dumps(body.nodes, ensure_ascii=False)
+    edges_json = json.dumps(body.edges, ensure_ascii=False)
+    now = time.time()
+
+    def _upsert() -> None:
+        """整段写入放工作线程（``_draft_db`` 的 upsert + commit 是一次的）。"""
+        conn = _draft_db()
+        try:
+            conn.execute(
+                "INSERT INTO drafts (dag_id, nodes_json, edges_json, updated_at, owner) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(dag_id) DO UPDATE SET nodes_json=excluded.nodes_json, "
+                "edges_json=excluded.edges_json, updated_at=excluded.updated_at, "
+                "owner=excluded.owner",
+                (body.dag_id, nodes_json, edges_json, now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    await asyncio.to_thread(_upsert)
     return {"status": "ok"}
 
 
@@ -498,14 +505,18 @@ async def draft_put(body: DraftRequest, request: Request):
 async def draft_get(dag_id: str, request: Request):
     """Return the saved canvas draft, or {dag: null} when absent/foreign."""
     user_id = getattr(request.state, "user_id", None) or "anonymous"
-    conn = _draft_db()
-    try:
-        row = conn.execute(
-            "SELECT nodes_json, edges_json, owner FROM drafts WHERE dag_id = ?",
-            (dag_id,),
-        ).fetchone()
-    finally:
-        conn.close()
+
+    def _fetch() -> Any:
+        conn = _draft_db()
+        try:
+            return conn.execute(
+                "SELECT nodes_json, edges_json, owner FROM drafts WHERE dag_id = ?",
+                (dag_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+    row = await asyncio.to_thread(_fetch)
     if row is None:
         return {"dag": None}
     owner = row[2]
@@ -518,17 +529,22 @@ async def draft_get(dag_id: str, request: Request):
 async def draft_delete(dag_id: str, request: Request):
     """Clear the draft (after the definition is explicitly saved)."""
     user_id = getattr(request.state, "user_id", None) or "anonymous"
-    conn = _draft_db()
-    try:
-        row = conn.execute(
-            "SELECT owner FROM drafts WHERE dag_id = ?", (dag_id,),
-        ).fetchone()
-        if row is not None and row[0] is not None and row[0] != user_id:
-            raise HTTPException(status_code=404, detail="Draft not found")
-        conn.execute("DELETE FROM drafts WHERE dag_id = ?", (dag_id,))
-        conn.commit()
-    finally:
-        conn.close()
+
+    def _delete() -> None:
+        """权限校验 + 删除同线程完成（校验与写入之间不留跨线程窗口）。"""
+        conn = _draft_db()
+        try:
+            row = conn.execute(
+                "SELECT owner FROM drafts WHERE dag_id = ?", (dag_id,),
+            ).fetchone()
+            if row is not None and row[0] is not None and row[0] != user_id:
+                raise HTTPException(status_code=404, detail="Draft not found")
+            conn.execute("DELETE FROM drafts WHERE dag_id = ?", (dag_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    await asyncio.to_thread(_delete)
     return {"status": "ok", "cleared": dag_id}
 
 
