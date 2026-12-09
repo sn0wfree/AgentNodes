@@ -94,6 +94,89 @@ def test_doc_refs_detects_new_drift_but_allows_baselined_drift(doc_refs_mod, tmp
     assert doc_refs_mod.main() == 0
 
 
+def _write_callform_repo(root: Path) -> None:
+    """造一个最小仓库：src/example.py 里 def target() 在第 4 行。"""
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "docs").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "example.py").write_text(
+        "import os\n\n\ndef target():\n    return os.getcwd()\n",
+        encoding="utf-8",
+    )
+
+
+def test_doc_refs_callform_detects_moved_symbol(doc_refs_mod, tmp_path):
+    """引用后紧跟 `target(...)`，但被引行不在定义体内 -> 判漂移。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:1` `target()`\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 1
+
+
+def test_doc_refs_callform_accepts_correct_line(doc_refs_mod, tmp_path):
+    """被引行正落在定义体内 -> 不判漂移。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:4` `target()`\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
+def test_doc_refs_callform_injection_goes_red(doc_refs_mod, tmp_path, capsys):
+    """R-019：门禁的价值 = 注入违规后会不会红。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:1` `target()`\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 1
+    out = capsys.readouterr().out
+    assert "symbol_drift" in out
+    assert "target" in out
+
+
+def test_doc_refs_callform_skips_cross_file_symbol(doc_refs_mod, tmp_path):
+    """符号在被引文件内无定义 -> 跳过（不猜），不判漂移。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:1` `elsewhere()`\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
+def test_doc_refs_callform_not_adjacent_is_skipped(doc_refs_mod, tmp_path):
+    """引用与调用形态之间夹正文 -> 不是同一个断言，跳过。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:1` 这里说明 `target()` 的用法\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
+def test_doc_refs_callform_table_column_is_skipped(doc_refs_mod, tmp_path):
+    """表格不同列的符号不归本引用 -> 跳过。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "| `example.py:1` | `target()` |\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 0
+
+
+def test_doc_refs_callform_renamed_symbol_is_drift(doc_refs_mod, tmp_path):
+    """改名漂移：`_target` 已无定义，但 `target` 在同文件内唯一存在。"""
+    _write_callform_repo(tmp_path)
+    doc_refs_mod.BASELINE.write_text('{"known_drift": []}', encoding="utf-8")
+    (tmp_path / "docs" / "example.md").write_text(
+        "`example.py:1` `_target()`\n", encoding="utf-8"
+    )
+    assert doc_refs_mod.main() == 1
+
+
 def test_cluster_count_detects_modified_value():
     mod = _load("check_cluster_counts")
     problems = []
