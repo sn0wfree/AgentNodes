@@ -193,8 +193,6 @@ def check(verbose: bool = True, text: str | None = None) -> tuple[bool, list[str
         ("L2", "L3", "L2→L3"), ("L2", "L4", "L2→L4"), ("L3", "L4", "L3→L4"),
     ]:
         n = edges.get((a, b), 0)
-        marker = f"{label.split('→')[1]}"  # 只比数字出现
-        appears = re.search(rf"{label[2:]}\s*{n}\b", text.replace(" ", ""))
         hit = str(n) in text
         mark = "[OK]" if hit else "[X] "
         if not hit:
@@ -248,7 +246,157 @@ def _edge_file_count(src_layer: str, tgt_layer: str) -> int:
     return len(touched)
 
 
+
+def _dirty_src_files() -> list[str]:
+    """返回 src/ 下有未提交改动的文件列表（空 = 干净）。
+
+    **为什么需要这道护栏**：--write 的实测口径取自**当前工作树**
+    （_layer_stats 走 PKG.rglob、簇内计数走 cluster_layout.source_lines，
+    都是直接扫工作树）。若 src/ 脏着，写进图里的数字就含并行会话
+    **尚未提交**的改动 —— 与「先提交代码、再按提交树口径刷数字」的顺序
+    正好相反：随后只提交图、不提交 src，图就会比提交树多出若干行。
+    上一提交 bd93747a 的 6 行漂移正是这一族（数字在探针仍在树上时同步、
+    提交前探针被移除）。
+
+    判据复用仓内既有模式（scripts/zcode_batch_gate_hook.py）：
+    ``git status --porcelain -- src/`` 输出非空 ⇒ src/ 是脏的。
+
+    读不到 git（不在仓库里 / git 不可用）时**不拦** —— 门禁不该因为环境
+    缺工具而误报；此时按「干净」处理。
+    """
+    import subprocess  # 局部导入：避免挪动下方常量的行号（docs 里有 file:line 钉死）
+
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain", "--", "src/"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return []
+    if proc.returncode != 0:
+        return []
+    out: list[str] = []
+    for line in proc.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        path_part = line[3:].strip().strip(chr(34)).replace(chr(92), "/")
+        if " -> " in path_part:
+            path_part = path_part.split(" -> ", 1)[1].strip(chr(34))
+        if path_part:
+            out.append(path_part)
+    return out
+
+
+def _dirty_refusal_lines(dirty: list[str]) -> list[str]:
+    """src/ 脏时的拒写报告行（说清为什么拒写、该怎么走）。"""
+    return (
+        [f"[X] src/ 有未提交改动（{len(dirty)} 个文件），拒绝回写："]
+        + [f"    · {p}" for p in dirty]
+        + [
+            "",
+            "  写入的数字会包含这些**未提交**的改动，与提交树口径不一致 ——",
+            "  随后只提交图、不提交 src，图就会比提交树多出/少掉若干行。",
+            "→ 先把 src/ 的改动提交（或 stash）后再回写。",
+        ]
+    )
+
+
+def _dirty_hint_lines(dirty: list[str]) -> list[str]:
+    """src/ 脏时的提示行（只读检查模式用）。"""
+    if not dirty:
+        return []
+    return [
+        "",
+        f"[!] src/ 有未提交改动（{len(dirty)} 个文件）—— 上面「实测」含在途改动，"
+        "不等同于提交树的值：",
+    ] + [f"    · {p}" for p in dirty]
+
 def write() -> tuple[bool, list[str]]:
+    """把 AST 实测数字**回写**进架构图。返回 (是否成功, 报告行)。
+
+    这是**受护栏保护的入口**：src/ 脏时直接拒写（一个文件都不写），
+    实际的回写逻辑在 _write_numbers()。
+    """
+    dirty = _dirty_src_files()
+    if dirty:
+        return False, _dirty_refusal_lines(dirty)
+    return _write_numbers()
+
+
+def _rewrite_cluster_counts(
+    text: str, missed: list[str],
+) -> tuple[str, int, int]:
+    """把 L3 子带 / L4 六桶的簇内计数写回图上。返回 (新文本, 桶文件数, 桶行数)。
+
+    归属口径与 check_cluster_counts.py 共用 cluster_layout —— 否则「同步脚本写完
+    的图」与「簇内门禁期望的图」各写一套口径而漂移（此前六桶只能人手改 HTML）。
+    按坐标锚定改写：图上别处也有 "N 文件 M" 形态的注解，只按坐标取才不误伤。
+    """
+    # ── 5. 簇内计数（L3 子带 / L4 六桶）──
+    # 归属口径与 check_cluster_counts.py 共用 cluster_layout —— 否则「同步脚本写完
+    # 的图」与「簇内门禁期望的图」各写一套口径而漂移（此前六桶只能人手改 HTML）。
+    # 按坐标锚定改写：图上别处也有 "N 文件 M" 形态的注解，只按坐标取才不误伤。
+    cluster_files = cl.source_lines()
+
+    def set_at(at: tuple[int, int], pattern: str, value: str, label: str) -> None:
+        """把图上 (x, y) 处 <text> 里的**计数部分**替换成 value。
+
+        只换数字、不动同一行里的其它文字 —— 有的簇计数行前面带说明
+        （如 swarm 的 "层循环退役 → 编译到 GraphEngine · 6 文件 1,563"），
+        整行替换会把说明删掉。门禁侧用 ``search`` 解析同样的形态，两边一致。
+        """
+        nonlocal text
+        x, y = at
+        pat = re.compile(
+            r'(<text\b[^>]*\bx="' + str(x) + r'"[^>]*\by="' + str(y) + r'"[^>]*>)(.*?)(</text>)',
+            re.S,
+        )
+
+        def repl(m: re.Match) -> str:
+            cnt = re.subn(pattern, value, m.group(2), count=1)
+            if cnt[1] == 0:
+                # 形态不符 → 原样保留，但**必须报出来**：静默跳过会留下
+                # 一个看着正常、实则过时的数字。
+                missed.append(label + "（行内计数形态不符）")
+                return m.group(0)
+            return m.group(1) + cnt[0] + m.group(3)
+
+        new, n = pat.subn(repl, text, count=1)
+        if n == 0:
+            missed.append(label)
+        text = new
+
+    for strip in cl.L3_STRIPS:
+        s_files = s_lines = 0
+        for box_label, at, include, exclude in strip["boxes"]:
+            n_files, n_lines = cl.count(cluster_files, include, exclude)
+            s_files += n_files
+            s_lines += n_lines
+            set_at(
+                at,
+                r"[0-9]+\s*文件\s*[0-9,]+",
+                f"{n_files} 文件 {n_lines:,}",
+                f"L3 子框 {strip['label']}/{box_label}",
+            )
+        set_at(
+            strip["title"],
+            r"[0-9.]+k\s*行\s*·\s*[0-9]+\s*文件",
+            f"{cl.k(s_lines)} 行 · {s_files} 文件",
+            f"L3 子带标题 {strip['label']}",
+        )
+
+    b_files = b_lines = 0
+    for bucket_label, at, include, exclude in cl.L4_BUCKETS:
+        n_files, n_lines = cl.count(cluster_files, include, exclude)
+        b_files += n_files
+        b_lines += n_lines
+        set_at(at, r"[0-9.]+k", cl.k(n_lines), f"L4 桶 {bucket_label}")
+
+    return text, b_files, b_lines
+def _write_numbers() -> tuple[bool, list[str]]:
     """把 AST 实测数字**回写**进架构图。返回 (是否成功, 报告行)。
 
     设计约束：
@@ -258,6 +406,9 @@ def write() -> tuple[bool, list[str]]:
        宁可不动，也不能写出一张半路坏掉的图。
     3. 任何一条替换**零命中**都报出来 —— 说明图的结构变了（版式改过），
        需要人工核对，而不是静默跳过。
+    4. **src/ 脏则拒写**（先判脏、后落盘，一个文件都不写）—— 实测口径取自
+       当前工作树，src/ 有未提交改动时写进去的数字含在途改动，与提交树口径
+       不一致（见 write() 入口处的护栏）。
     """
     stats = _layer_stats()
     viol, edges = _edges()
@@ -335,64 +486,7 @@ def write() -> tuple[bool, list[str]]:
         rf"\g<1>{v_total}\g<2>", "图例违规数")
 
     # ── 5. 簇内计数（L3 子带 / L4 六桶）──
-    # 归属口径与 check_cluster_counts.py 共用 cluster_layout —— 否则「同步脚本写完
-    # 的图」与「簇内门禁期望的图」各写一套口径而漂移（此前六桶只能人手改 HTML）。
-    # 按坐标锚定改写：图上别处也有 "N 文件 M" 形态的注解，只按坐标取才不误伤。
-    cluster_files = cl.source_lines()
-
-    def set_at(at: tuple[int, int], pattern: str, value: str, label: str) -> None:
-        """把图上 (x, y) 处 <text> 里的**计数部分**替换成 value。
-
-        只换数字、不动同一行里的其它文字 —— 有的簇计数行前面带说明
-        （如 swarm 的 "层循环退役 → 编译到 GraphEngine · 6 文件 1,563"），
-        整行替换会把说明删掉。门禁侧用 ``search`` 解析同样的形态，两边一致。
-        """
-        nonlocal text
-        x, y = at
-        pat = re.compile(
-            r'(<text\b[^>]*\bx="' + str(x) + r'"[^>]*\by="' + str(y) + r'"[^>]*>)(.*?)(</text>)',
-            re.S,
-        )
-
-        def repl(m: re.Match) -> str:
-            cnt = re.subn(pattern, value, m.group(2), count=1)
-            if cnt[1] == 0:
-                # 形态不符 → 原样保留，但**必须报出来**：静默跳过会留下
-                # 一个看着正常、实则过时的数字。
-                missed.append(label + "（行内计数形态不符）")
-                return m.group(0)
-            return m.group(1) + cnt[0] + m.group(3)
-
-        new, n = pat.subn(repl, text, count=1)
-        if n == 0:
-            missed.append(label)
-        text = new
-
-    for strip in cl.L3_STRIPS:
-        s_files = s_lines = 0
-        for box_label, at, include, exclude in strip["boxes"]:
-            n_files, n_lines = cl.count(cluster_files, include, exclude)
-            s_files += n_files
-            s_lines += n_lines
-            set_at(
-                at,
-                r"[0-9]+\s*文件\s*[0-9,]+",
-                f"{n_files} 文件 {n_lines:,}",
-                f"L3 子框 {strip['label']}/{box_label}",
-            )
-        set_at(
-            strip["title"],
-            r"[0-9.]+k\s*行\s*·\s*[0-9]+\s*文件",
-            f"{cl.k(s_lines)} 行 · {s_files} 文件",
-            f"L3 子带标题 {strip['label']}",
-        )
-
-    b_files = b_lines = 0
-    for bucket_label, at, include, exclude in cl.L4_BUCKETS:
-        n_files, n_lines = cl.count(cluster_files, include, exclude)
-        b_files += n_files
-        b_lines += n_lines
-        set_at(at, r"[0-9.]+k", cl.k(n_lines), f"L4 桶 {bucket_label}")
+    text, b_files, b_lines = _rewrite_cluster_counts(text, missed)
 
     # 六桶之和必须等于 L4 层徽标 —— 桶漏算会让图自相矛盾（此前正发生过）。
     l4 = stats.get("L4", {"files": 0, "lines": 0})
@@ -417,7 +511,7 @@ def write() -> tuple[bool, list[str]]:
     except ValueError:
         shown = DIAGRAM  # 合成仓库测试时图不在仓库内
     report.append(f"[OK] 已回写 {shown}")
-    report.append(f"  层体量：" + " · ".join(
+    report.append("  层体量：" + " · ".join(
         f"{ly} {stats.get(ly, {}).get('files', 0)} 文件/"
         f"{stats.get(ly, {}).get('lines', 0):,} 行" for ly in ("L1", "L2", "L3", "L4")))
     report.append(f"  总计：{total_files} 文件 / {total_lines:,} 行")
@@ -448,6 +542,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
 
     ok, report = check()
+    dirty_lines = _dirty_hint_lines(_dirty_src_files())
+    if dirty_lines:
+        report = report + dirty_lines
     if not ok or not args.quiet:
         print("\n".join(report))
     if ok:

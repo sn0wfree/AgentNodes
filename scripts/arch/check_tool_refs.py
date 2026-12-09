@@ -287,6 +287,53 @@ def _is_exempt(surface: str, ref: str) -> bool:
     )
 
 
+
+def _check_plugins(
+    rep: Report,
+    plugins: list[tuple[str, set[str], str]],
+    installed: set[str],
+    gated: set[str],
+    pending_all: set[str],
+    py_exec: set[str],
+    evaluators: set[str],
+    pending_fn: set[str],
+) -> None:
+    """② 插件：工具与 python_function 的悬空检查。
+
+    **已登记在 PENDING_TOOLS 里的悬空是预期的**：那是显式的「待恢复清单」，
+    写着"这些工具第三步会恢复"。门禁只拦**没登记的**悬空——那才是
+    忘了写的、真会静默失败的东西。这个豁免不是通配：每一条都必须在
+    插件模块的 ``PENDING_TOOLS`` 里逐名登记，且 ④ 会反向检查清单是否陈旧。
+    """
+    for plugin_id, tools, fn in plugins:
+        rep.refs[f"plugin:{plugin_id}"] = set(tools)
+        missing = sorted(t for t in tools if t not in installed and t not in gated)
+        unregistered = [t for t in missing if t not in pending_all]
+        if unregistered:
+            rep.violations.append(Violation(
+                surface="plugins",
+                where=f"apps/agent_plugins/*.py::plugin[{plugin_id!r}].tools",
+                detail=(
+                    f"{len(unregistered)} 个工具既未实现、也未登记在 "
+                    f"PENDING_TOOLS（真悬空）"
+                ),
+                missing=unregistered,
+            ))
+        if fn:
+            # python_function 可能是执行器或评估器，任一命中即可。
+            # 已登记在 PENDING_EXECUTORS 里的悬空是预期的（待恢复清单）。
+            if fn not in py_exec and fn not in evaluators and fn not in pending_fn:
+                rep.violations.append(Violation(
+                    surface="plugins",
+                    where=f"apps/agent_plugins/*.py::plugin[{plugin_id!r}]"
+                          f".python_function",
+                    detail=(
+                        f"执行器/评估器 {fn!r} 既未注册、也未登记在 "
+                        f"PENDING_EXECUTORS（真悬空）"
+                    ),
+                    missing=[fn],
+                ))
+
 def check(
     *,
     installed: set[str] | None = None,
@@ -342,34 +389,10 @@ def check(
     for names in pending.values():
         pending_all |= names
 
-    for plugin_id, tools, fn in plugins:
-        rep.refs[f"plugin:{plugin_id}"] = set(tools)
-        missing = sorted(t for t in tools if t not in installed and t not in gated)
-        unregistered = [t for t in missing if t not in pending_all]
-        if unregistered:
-            rep.violations.append(Violation(
-                surface="plugins",
-                where=f"apps/agent_plugins/*.py::plugin[{plugin_id!r}].tools",
-                detail=(
-                    f"{len(unregistered)} 个工具既未实现、也未登记在 "
-                    f"PENDING_TOOLS（真悬空）"
-                ),
-                missing=unregistered,
-            ))
-        if fn:
-            # python_function 可能是执行器或评估器，任一命中即可。
-            # 已登记在 PENDING_EXECUTORS 里的悬空是预期的（待恢复清单）。
-            if fn not in py_exec and fn not in evaluators and fn not in pending_fn:
-                rep.violations.append(Violation(
-                    surface="plugins",
-                    where=f"apps/agent_plugins/*.py::plugin[{plugin_id!r}]"
-                          f".python_function",
-                    detail=(
-                        f"执行器/评估器 {fn!r} 既未注册、也未登记在 "
-                        f"PENDING_EXECUTORS（真悬空）"
-                    ),
-                    missing=[fn],
-                ))
+    _check_plugins(
+        rep, plugins, installed, gated, pending_all, py_exec, evaluators, pending_fn,
+    )
+
 
     # ③ 模板
     for tpl_name, tools in sorted(templates.items()):

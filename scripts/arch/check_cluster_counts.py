@@ -43,12 +43,10 @@ from cluster_layout import (  # noqa: E402
     L4_BADGE_FILES,
     L4_BADGE_LINES,
     L4_BUCKETS,
-    count as _count,
-    hit as _hit,
-    k as _k,
-    rel as _rel,
-    source_lines as _source_lines,
 )
+from cluster_layout import count as _count
+from cluster_layout import k as _k
+from cluster_layout import source_lines as _source_lines
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"

@@ -156,7 +156,7 @@ parity 文档（v3）与 p5-1b 保留，总览补三行映射。
 
 | 档 | 数量 | 内容 | 移动后 |
 |---|---|---|---|
-| **A1. 路径常量 + 在 CI 链路上** | **2 脚本 + 1 测试 = 3 处** | `scripts/arch/sync_architecture_diagram.py:36`（`DIAGRAM` 常量；`.github/workflows/tests.yml:156` 直接执行，`tests/test_scripts_arch.py` 亦加载）、`scripts/arch/check_framework_numbers.py:27`（`HTML` 常量；`tests.yml:159` 直接执行，`batch_gate.cmd` 第 9 步 + `tests/test_codebase_stats.py`）、`tests/test_arch_layered_html.py:21`（`HTML` 常量） | **不改就红**（架构图 / 体量数字门禁失效） |
+| **A1. 路径常量 + 在 CI 链路上** | **2 脚本 + 1 测试 = 3 处** | `scripts/arch/sync_architecture_diagram.py:36`（`DIAGRAM` 常量；`.github/workflows/tests.yml:156` 直接执行，`tests/test_scripts_arch.py` 亦加载）、`scripts/arch/check_framework_numbers.py:33`（`HTML` 常量；`tests.yml:159` 直接执行，`batch_gate.cmd` 第 9 步 + `tests/test_codebase_stats.py`）、`tests/test_arch_layered_html.py:21`（`HTML` 常量） | **不改就红**（架构图 / 体量数字门禁失效） |
 | **A2. 路径常量 + 仅手动工具** | 3 脚本 | `scripts/check_diagram.py:5`、`scripts/check_html.py:4`、`scripts/export_svg.py:6,7`（`HTML`/`OUT` 常量）——三者**不被任何 workflow / 测试调用** | 手动跑会指向不存在的路径（**CI 不红**） |
 | **B. 本地服务 URL（手动调试脚本）** | 3 脚本 | `scripts/debug_svg.py:8`、`scripts/debug_svg2.py:5`、`scripts/shot_diagram.py:10` —— 指向 `http://127.0.0.1:8765/architecture-diagram.html` | 手动跑指向 404（**CI 不红**） |
 | **C. 仅注释 / docstring 提及** | 4 处 | `scripts/arch/layer_matrix.py:79`、`scripts/arch/check_framework_numbers.py:4`、`tests/test_scripts_arch.py:440`、`scripts/README.md:100` | 只是注释里的路径描述失效（**CI 不红**） |
@@ -177,7 +177,7 @@ parity 文档（v3）与 p5-1b 保留，总览补三行映射。
 | `docs/architecture-diagram.svg` | `scripts/export_svg.py:7`（`OUT` 常量） |
 | `docs/architecture-layered.html` | `tests/test_arch_layered_html.py:1`（docstring）+ `:21`（`HTML = ROOT / "docs" / "architecture-layered.html"`） |
 | `docs/architecture-v2-summary.html` | `scripts/check_html.py:4` |
-| `docs/框架与理念 · v1.2.html` | `scripts/arch/check_framework_numbers.py:27`（`HTML` 常量） |
+| `docs/框架与理念 · v1.2.html` | `scripts/arch/check_framework_numbers.py:33`（`HTML` 常量） |
 | `docs/框架与理念 · v1.1.html` | **仅注释提及**，**不算钉死**：`scripts/arch/check_framework_numbers.py:4` 是模块 docstring、`tests/test_scripts_arch.py:440` 是 `#` 注释；两处代码读的都是 `mod.DIAGRAM` / `tmp_path`，**无 docs 路径常量** ⇒ 移动不需改代码，只是注释里的路径描述会失效 |
 
 ### 6.3 自由可迁（无代码硬编码，但有文档引用需同步）
@@ -202,7 +202,7 @@ parity 文档（v3）与 p5-1b 保留，总览补三行映射。
 
 1. 建 `docs/architecture/`，把 `architecture-reviews/` 8 份并入并**给该文件夹建 INDEX**（先例：`prompt-genome/`）
 2. 迁入 §6.2 的 6 个 + §6.3 的 11 个根级文件
-3. 改 **5 个脚本 + 1 个测试**的路径常量（**纯路径替换，行为不变**）：`scripts/arch/sync_architecture_diagram.py:36`、`scripts/check_diagram.py:5`、`scripts/export_svg.py:6,7`、`scripts/check_html.py:4`、`scripts/arch/check_framework_numbers.py:27` + `tests/test_arch_layered_html.py:21`。其中 **A1 档 3 处（`sync_architecture_diagram.py`、`check_framework_numbers.py`、`test_arch_layered_html.py`）在 CI 链路上，改错即红**；A2 档 3 处（`check_diagram.py`、`check_html.py`、`export_svg.py`）只影响手动工具
+3. 改 **5 个脚本 + 1 个测试**的路径常量（**纯路径替换，行为不变**）：`scripts/arch/sync_architecture_diagram.py:36`、`scripts/check_diagram.py:5`、`scripts/export_svg.py:6,7`、`scripts/check_html.py:4`、`scripts/arch/check_framework_numbers.py:33` + `tests/test_arch_layered_html.py:21`。其中 **A1 档 3 处（`sync_architecture_diagram.py`、`check_framework_numbers.py`、`test_arch_layered_html.py`）在 CI 链路上，改错即红**；A2 档 3 处（`check_diagram.py`、`check_html.py`、`export_svg.py`）只影响手动工具
 4. 同步**不属 CI 的路径描述**（B 档 3 个调试脚本 + C 档 4 处注释/docstring）：`scripts/debug_svg.py:8`、`scripts/debug_svg2.py:5`、`scripts/shot_diagram.py:10`（本地服务 URL）、`scripts/README.md:100`、`scripts/arch/layer_matrix.py:79`、`scripts/arch/check_framework_numbers.py:4`、`tests/test_scripts_arch.py:440`
 4. 同步 17 处文档引用（`README.md`、`docs/guides/code-map.md`、`docs/structure.md`、若干 `design/` 文档正文）
 5. 更新 `docs/INDEX.md`：§5「根目录保留的文件」改为指向新目录；新增 `docs/architecture/INDEX.md` 入口

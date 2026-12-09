@@ -87,6 +87,13 @@ python scripts/arch/graph_layer_audit.py tmp/graphify2/graphify-out/graph.json
   报告会点名让人核对，而不是静默跳过。
 - **幂等**：写两次不产生差异（`tests/test_scripts_arch.py::
   test_architecture_diagram_write_is_idempotent` 断言）。
+- **src/ 脏则拒写**（前置条件）：实测口径取自**当前工作树**，若 `src/` 有未提交
+  改动，写进图里的数字会含在途改动，与提交树口径不一致 —— 随后只提交图、
+  不提交 src，图就会比提交树多出/少掉若干行（`bd93747a` 那次 6 行漂移同族）。
+  此时 `--write` 直接拒写（一个文件都不写）并点名脏文件；先把 `src/` 的改动
+  提交（或 stash）后再回写。
+  只读检查模式不受影响：仍照常报告偏差（那是事实），仅在末尾多一行提示
+  「`src/` 有未提交改动，实测含在途改动」。
 
 流程从「量实测 → 手改图 → 验证」变成：
 
@@ -94,6 +101,44 @@ python scripts/arch/graph_layer_audit.py tmp/graphify2/graphify-out/graph.json
 python scripts/arch/sync_architecture_diagram.py --write   # 回写
 python scripts/arch/sync_architecture_diagram.py            # 复核（应全 [OK]）
 ```
+
+### `--write`：框架文档体量数字自动回写（2026-12-09 落地）
+
+「每批源码改完，框架 md + 框架 html 里的体量数字要跟着改」这条规则此前
+**只有检查没有回写** —— 仓内没有任何写回工具，能改这两个文件的脚本在
+gitignore 的 `tmp/` 下（不在版本控制内，且多数带硬编码旧数字，误跑会静默
+写坏文档）。数字因此只能人手改，而人改的数字没有口径保证：上一提交
+`bd93747a` 就是「在探针代码仍在树上时」同步的数字，提交前移除探针 ⇒
+tip 上文档比提交树多 6 行。
+
+现在 `check_framework_numbers.py --write` 把实测值直接写回：
+
+- **只改数字，不动版式与文案结构**。每条替换都用带上下文的正则锚定
+  （md 层体量表行 / md 合计行 / HTML 5 个 `data-fw` 锚点分别锚定），
+  避免误伤页面上历史对照表里的同形态数字。
+- **数字格式沿用该处原有写法**（带不带千分位逗号）—— 只换数字，不顺手统一格式。
+- **写前写后各复核一次**：用**与检查模式完全相同**的口径判定新文本与
+  落盘内容，不过就**还原原文件**并报错。宁可不动，也不能写坏文件。
+- **零命中即报**：任何一条替换没命中，说明文档结构变了（版式改过），
+  报告点名让人核对，而不是静默跳过。
+- **幂等**：写两次不产生差异。
+- **保留换行风格**：以字节为单位读写，CRLF 原样保留，不产生整文件行尾 diff。
+- **src/ 脏则拒写**（前置条件）：实测口径取自**当前工作树**，若 `src/` 有未提交
+  改动，写进去的数字会含在途改动，与提交树口径不一致 —— 随后只提交文档、
+  不提交 src，文档就会比提交树多出/少掉若干行（`bd93747a` 那次 6 行漂移同族）。
+  此时 `--write` 直接拒写（一个文件都不写）并点名脏文件；先把 `src/` 的改动
+  提交（或 stash）后再回写。
+  只读检查模式不受影响：仍照常报告偏差（那是事实），仅在末尾多一行提示
+  「`src/` 有未提交改动，实测列含在途改动」。
+
+流程从「量实测 → 手改文档 → 验证」变成：
+
+```bash
+python scripts/arch/check_framework_numbers.py --write   # 回写
+python scripts/arch/check_framework_numbers.py           # 复核（应全 [OK]）
+```
+
+默认（不带 `--write`）仍是**只读检查**，不改任何文档。
 
 ### ⚠ 架构图更新规则（用户要求，2026-11-04）
 
@@ -233,3 +278,38 @@ coverage 锚点判定读最近一次 coverage 日志与基线比对：**未达 9
 `scripts\arch\check_doc_code_refs.py`: 扫 `docs/**/*.md` 里的 `file:line` 引用，判**文件不存在 / 行号越界 / 符号漂移**三类漂移。既存漂移记在 `tests/baselines/doc_code_refs.json`（与 `collect_anchor.json` 同款方向性锚），**门禁只拦新增漂移**；基线缺失或损坏时检查失败，不自动建立基线。`--write-baseline` 显式重写基线，须先审查既存漂移。跳过 `docs/archive/` 与 `docs/design/adr/`（历史事实）。同一检查与架构簇计数检查也在 CI 的 `architecture-gates` 中运行。
 
 `--update-anchor` 回写 `tests/baselines/collect_anchor.json`，只在**有意**增减测试数时用（锚点是「收集数只许涨不许跌」的方向性闸）。双解释器是环境现实：Python313 有 pytest 无 playwright（e2e 模块已加 `importorskip` 守卫，缺 playwright 时降级为模块级 skip，收集错误数为 0，故只判数字不判 pytest 退出码），Python312 跑 `arch/` 门禁。
+
+### lint 覆盖范围（2026-12-09 起）
+
+CI 的 Ruff 步骤跑 `ruff check src scripts/arch` —— **`scripts/arch/` 是门禁本体**
+（判定仓库结构是否合规的那 20 个脚本），此前只 lint `src/`，门禁脚本自身零覆盖：
+未用 import、import 顺序错乱、复杂度超限都不会让 CI 响。`scripts/` 下其它目录
+暂不纳入（要先单独清掉那批既存违规，是另一件事）。
+
+**本地也跑**：batch_gate.cmd 第 **19** 步（`[19/19] ruff lint (src + scripts/arch)`）
+用 `%PROBE_PI% -m ruff check src scripts/arch`，范围与 CI 的 lint job **完全一致**
+——否则本地说绿、CI 说红就失去意义。此前本地 18 步里**没有任何 lint 步骤**：lint
+违规要推到 CI 才红，而 rules.md §2.4 把 batch_gate ALL GREEN 列为提交前提。
+注：本地 PROBE_PI 的 ruff 版本可能与 CI 不同（CI 装 pyproject 的 `ruff>=0.4`），
+规则集若有差异**以 CI 为准**；本地这一步是快速反馈。
+
+lint 违规时该步判 `[X]` 并让 batch_gate 整体 FAIL（与其它步骤同型）。
+
+### openapi 快照与「前端是否已构建」无关（2026-12-09 起）
+
+`scripts/export_openapi.py --check`（batch_gate 第 18 步 / CI 的 OpenAPI snapshot
+drift 步）比对 committed `webui/frontend/openapi.json` 与实时导出的 API 面。
+**两者必须与前端有没有构建无关**，否则门禁在「只装了包、没构建前端」的 CI 上必红。
+
+根因：`src/agentnodes/interfaces/api/app.py` 的根路由有**两个**注册点，对同一路径
+`/` 的 schema 参与性必须一致 ——
+- 有前端（`webui/static` 存在）⇒ SPA 分支 `_mount_static_files` 内的
+  `@app.get("/", include_in_schema=False)`；
+- 无前端 ⇒ else 分支的根路由，此前是裸的 `@app.get("/")` ⇒ `/` **进** schema。
+
+⇒ 无前端时导出的 paths 比 committed 快照多一条 `/`，门禁判红（实测 76 vs 77）。
+现在 else 分支也是 `include_in_schema=False`，两种环境导出结果完全一致，
+committed 快照**无需重生成**。
+回归钉在 `tests/test_scripts_arch.py::
+test_openapi_export_is_independent_of_frontend_build`（显式用临时 static_dir
+指两个分支，不依赖本机有没有前端产物）。

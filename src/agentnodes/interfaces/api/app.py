@@ -347,7 +347,7 @@ def create_app(
     if static_path.exists():
         _mount_static_files(app, static_path)
     else:
-        @app.get("/")
+        @app.get("/", include_in_schema=False)  # 与 SPA 分支同名路由一致（见 scripts/README.md）
         async def root():
             return {
                 "service": "strategy-research-api",

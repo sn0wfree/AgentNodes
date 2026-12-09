@@ -59,89 +59,94 @@ echo ============================================================
 echo  batch_gate  root: %CD%
 echo ============================================================
 
-REM --- step 1/18: pytest collect directional anchor ------------------------
+REM --- step 1/19: pytest collect directional anchor ------------------------
 echo.
-echo [1/18] pytest collect anchor
+echo [1/19] pytest collect anchor
 call :step_collect
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 2/18: cross-layer import direction -----------------------------
+REM --- step 2/19: cross-layer import direction -----------------------------
 echo.
-echo [2/18] dangling imports + layer direction
+echo [2/19] dangling imports + layer direction
 call :step_dangling
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 3/18: non-import path literals ----------------------------------
+REM --- step 3/19: non-import path literals ----------------------------------
 echo.
-echo [3/18] path literals
+echo [3/19] path literals
 call :step_path_literals
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 4/18: capability requires (W1, optional while landing) ----------
+REM --- step 4/19: capability requires (W1, optional while landing) ----------
 echo.
-echo [4/18] capability requires
+echo [4/19] capability requires
 call :step_capability
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 5/18: semantic placement (W1, optional while landing) -----------
+REM --- step 5/19: semantic placement (W1, optional while landing) -----------
 echo.
-echo [5/18] semantic placement
+echo [5/19] semantic placement
 call :step_semantics
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 6/18: tool name references (batch 4c) --------------------------
+REM --- step 6/19: tool name references (batch 4c) --------------------------
 echo.
-echo [6/18] tool references
+echo [6/19] tool references
 call :step_tool_refs
 if errorlevel 1 set "FAILED=1"
 
-echo [7/18] kernel nouns
+echo [7/19] kernel nouns
 call :step_kernel_nouns
 if errorlevel 1 set "FAILED=1"
 
-echo [8/18] env access ^(settings read layer^)
+echo [8/19] env access ^(settings read layer^)
 call :step_env_access
 if errorlevel 1 set "FAILED=1"
 
-echo [9/18] framework doc numbers ^(v1.2^)
+echo [9/19] framework doc numbers ^(v1.2^)
 call :step_framework_numbers
 if errorlevel 1 set "FAILED=1"
 
-echo [10/18] logging assembly ^(discipline^)
+echo [10/19] logging assembly ^(discipline^)
 call :step_logging_entry
 if errorlevel 1 set "FAILED=1"
 
-echo [11/18] no relative imports
+echo [11/19] no relative imports
 call :step_no_relative_imports
 if errorlevel 1 set "FAILED=1"
 
-echo [12/18] kernel package SCC ^(module-level cycles^)
+echo [12/19] kernel package SCC ^(module-level cycles^)
 call :step_kernel_scc
 if errorlevel 1 set "FAILED=1"
 
-echo [13/18] token hygiene ^(bare hex / off-scale font / bad gradient^)
+echo [13/19] token hygiene ^(bare hex / off-scale font / bad gradient^)
 call :step_token_hygiene
 if errorlevel 1 set "FAILED=1"
 
-echo [14/18] doc links reachable ^(relative paths in docs/^)
+echo [14/19] doc links reachable ^(relative paths in docs/^)
 call :step_doc_links
 if errorlevel 1 set "FAILED=1"
 
-echo [15/18] locus manifest drift ^(AGENTS.md / .rules/rules.md^)
+echo [15/19] locus manifest drift ^(AGENTS.md / .rules/rules.md^)
 call :step_locus_inventory
 if errorlevel 1 set "FAILED=1"
 
-echo [16/18] architecture cluster counts ^(L3 strips / L4 buckets^)
+echo [16/19] architecture cluster counts ^(L3 strips / L4 buckets^)
 call :step_cluster_counts
 if errorlevel 1 set "FAILED=1"
 
-echo [17/18] doc code references ^(file:line drift under docs/^)
+echo [17/19] doc code references ^(file:line drift under docs/^)
 call :step_doc_code_refs
 if errorlevel 1 set "FAILED=1"
 
-REM --- step 18/18: openapi snapshot drift (contract vs live routes) -------------
-echo [18/18] openapi snapshot drift ^(committed snapshot vs live routes^)
+REM --- step 18/19: openapi snapshot drift (contract vs live routes) -------------
+echo [18/19] openapi snapshot drift ^(committed snapshot vs live routes^)
 call :step_openapi
+if errorlevel 1 set "FAILED=1"
+
+REM --- step 19/19: ruff lint (src + scripts/arch) ---------------------------
+echo [19/19] ruff lint ^(src + scripts/arch^)
+call :step_ruff
 if errorlevel 1 set "FAILED=1"
 
 REM --- graphify symbolic audit (optional, second dimension) ------------------
@@ -605,6 +610,23 @@ if errorlevel 1 (
     exit /b 1
 )
 echo   [OK] openapi snapshot: no drift
+exit /b 0
+
+
+:step_ruff
+REM Ruff lint over the same scope CI checks (src + scripts/arch). 2026-12-09: the
+REM local gate had NO lint step at all -- lint violations only turned CI red after
+REM push, while rules.md 2.4 defines batch_gate ALL GREEN as the pre-commit bar.
+REM Scope must match CI (tests.yml lint job) exactly, else local and CI disagree.
+REM NOTE: PROBE_PI ruff version may differ from CI; CI is the authority.
+set "LOG=%TEMP%\batch_gate_step19.log"
+"%PROBE_PI%" -m ruff check src scripts\arch > "%LOG%" 2>&1
+if errorlevel 1 (
+    echo   [X] ruff: lint violations in src/ or scripts/arch/
+    call :tail "%LOG%" 30
+    exit /b 1
+)
+echo   [OK] ruff: no lint violations (src + scripts/arch)
 exit /b 0
 
 

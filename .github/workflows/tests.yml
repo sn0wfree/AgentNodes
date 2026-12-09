@@ -19,7 +19,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev,api]"
       - name: Ruff
-        run: ruff check src
+        # scripts/arch/ 是**门禁本体**（判定仓库结构是否合规的那 20 个脚本）。
+        # 此前只 lint src/ ⇒ 门禁脚本自身零 lint 覆盖：未用 import、import
+        # 顺序错乱、复杂度失控都不会让 CI 响。scripts/ 下其它目录暂不纳入
+        # （要先单独清掉那批既存违规，是另一件事）。
+        run: ruff check src scripts/arch
 
       - name: Pyright (regressions-gate)
         run: |

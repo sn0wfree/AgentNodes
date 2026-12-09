@@ -11,6 +11,7 @@ monkeypatch 工具模块的 ROOT/PKG_DIR 指向它，隔离且可控；同时各
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -336,12 +337,15 @@ def test_architecture_diagram_structurally_valid():
     assert "[X] rect 越界" not in text, text
 
 
-def test_architecture_diagram_write_is_idempotent():
+def test_architecture_diagram_write_is_idempotent(monkeypatch):
     """``--write`` 回写后图必须与代码一致，且**再写一次不改任何字节**。
 
     幂等是 --write 可信的前提：每次大改后无脑跑一次即可，不该越写越乱。
     """
     mod = _load("sync_architecture_diagram")
+    # 脏树护栏由独立用例覆盖；这里固定成「干净」，
+    # 免得本用例的结果取决于跑测试时工作树的状态。
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
     before = mod.DIAGRAM.read_text(encoding="utf-8")
     try:
         ok, report = mod.write()
@@ -371,6 +375,7 @@ def test_architecture_diagram_write_fixes_stale_numbers(tmp_path, monkeypatch):
     tmp = tmp_path / "architecture-diagram.html"
     tmp.write_text(stale, encoding="utf-8")
     monkeypatch.setattr(mod, "DIAGRAM", tmp)
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
 
     ok, report = mod.write()
     assert ok, "\n".join(report)
@@ -379,6 +384,55 @@ def test_architecture_diagram_write_fixes_stale_numbers(tmp_path, monkeypatch):
     assert "L1→L2 7 " not in fixed
     ok2, report2 = mod.check(text=fixed)
     assert ok2, "\n".join(report2)
+
+
+def test_sync_write_refuses_when_src_dirty(tmp_path, monkeypatch):
+    """src/ 有未提交改动时，架构图 --write 必须**拒写**：图一个字节都不许动。
+
+    **回归锁**：--write 的实测口径取自当前工作树。若 src/ 脏着还照写，
+    写进图里的数字含并行会话尚未提交的改动 —— 随后只提交图、不提交 src，
+    图就会比提交树多出若干行（bd93747a 那次 6 行漂移的同族问题）。
+    """
+    mod = _load("sync_architecture_diagram")
+    tmp = tmp_path / "architecture-diagram.html"
+    tmp.write_text(
+        mod.DIAGRAM.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    monkeypatch.setattr(mod, "DIAGRAM", tmp)
+    monkeypatch.setattr(
+        mod, "_dirty_src_files",
+        lambda: ["src/agentnodes/kernel/agent/loop/core.py"],
+    )
+
+    before = tmp.read_bytes()
+    ok, report = mod.write()
+    assert not ok, "src/ 脏却报告写成功"
+    text = "\n".join(report)
+    assert "拒绝回写" in text, text
+    assert "src/agentnodes/kernel/agent/loop/core.py" in text, (
+        f"报错未点名脏文件：{text}"
+    )
+    assert tmp.read_bytes() == before, "拒写却动了架构图"
+
+
+def test_sync_check_mode_still_reports_when_src_dirty(monkeypatch, capsys):
+    """src/ 脏时，只读检查仍要**照常报告**（那是事实），只多一行提示。
+
+    退出码语义不变；提示只是提醒读者「实测」含在途改动，别把它当成提交树的值。
+    """
+    mod = _load("sync_architecture_diagram")
+    monkeypatch.setattr(
+        mod, "_dirty_src_files",
+        lambda: ["src/agentnodes/kernel/agent/loop/core.py"],
+    )
+
+    rc = mod.main([])
+    out = capsys.readouterr().out
+    assert "src/ 有未提交改动" in out, f"缺脏树提示：{out}"
+    assert "src/agentnodes/kernel/agent/loop/core.py" in out, out
+    # 退出码语义不变：图与代码是否一致仍由 check() 决定
+    expected = 0 if mod.check()[0] else 1
+    assert rc == expected, f"退出码语义变了：rc={rc} 期望 {expected}"
 
 
 # ── check_path_literals ──────────────────────────────────────────────
@@ -530,6 +584,287 @@ def test_framework_numbers_html_anchors_present():
         assert files > 0 and lines > 0, f"HTML {key} 读到了 0：{files}/{lines}"
 
 
+# ── check_framework_numbers --write（仓内回写路径）──────────────────────────
+#
+# 为什么需要：框架 md + 框架 html 的体量数字原先**只查不修** —— 仓内没有任何
+# 写回工具，能改这两个文件的脚本在 gitignore 的 tmp/ 下（不在版本控制内，
+# 且多数带硬编码旧数字，误跑会静默写坏文档）。数字因此只能靠人手改，
+# 而人改的数字没有任何口径保证：上一提交 bd93747a 就是「在探针代码仍在树上
+# 时」同步的数字，提交前移除探针 ⇒ tip 上文档比提交树多 6 行。
+#
+# 本组把「仓内有可复现的写回路径」钉成可执行断言。
+
+
+def _framework_md_fixture() -> str:
+    """合成一份层体量表（数字是错的，等 --write 改成实测值）。"""
+    return (
+        "| L1 | `interfaces/` | 1 | 1,000 | a|\n"
+        "| L2 | `apps/` | 1 | 1,000 | b|\n"
+        "| L3 | `kernel/` | 1 | 1,000 | c|\n"
+        "| L4 | `foundation/` | 1 | 1,000 | d|\n"
+        "| — | **合计** | **4** | **4000** | e|\n"
+    )
+
+
+def _framework_html_fixture() -> str:
+    """合成 5 个 data-fw 锚点（数字是错的）。"""
+    rows = "".join(
+        f'<span class="st" data-fw="{k}">1 文件 · 1000 行</span>\n'
+        for k in ("L1", "L2", "L3", "L4")
+    )
+    return rows + '<b data-fw="total">4 文件 · 4000 行</b>\n'
+
+
+def _digits_only(s: str) -> str:
+    """去掉所有数字 —— 用于证明两个版本只差在数字上。"""
+    return "".join(ch for ch in s if not ch.isdigit())
+
+
+def test_framework_numbers_write_refreshes_stale_numbers(tmp_path, monkeypatch):
+    """--write 必须把 md 表格行、md 合计行、HTML 5 个锚点全部刷成实测值。
+
+    **回归锁**：写回路径存在之前，这 9 处数字只能人手改 —— 手改没有口径保证
+    （bd93747a 那次 6 行漂移就是这么来的）。本条断言「写完 = 实测」。
+    """
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_text(_framework_md_fixture(), encoding="utf-8")
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    # 脏树护栏由独立用例覆盖；这里固定成「干净」，
+    # 免得本用例的结果取决于跑测试时工作树的状态。
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
+
+
+    ok, report = mod.write()
+    assert ok, "\n".join(report)
+
+    actual = mod._layer_totals()
+    total_files = sum(v["files"] for v in actual.values())
+    total_lines = sum(v["lines"] for v in actual.values())
+    expect = {k: (v["files"], v["lines"]) for k, v in actual.items()}
+
+    rows = mod._doc_rows(doc.read_text(encoding="utf-8"))
+    assert rows is not None
+    assert {k: rows[k] for k in expect} == expect, (
+        f"md 层体量行未刷成实测值：{rows}"
+    )
+
+    text = doc.read_text(encoding="utf-8")
+    assert f"**{total_files}**" in text and f"**{total_lines}**" in text, (
+        "md 合计行未刷成实测值"
+    )
+
+    anchors = mod._html_rows(html.read_text(encoding="utf-8"))
+    assert anchors["total"] == (total_files, total_lines), (
+        f"HTML total 锚点未刷成实测值：{anchors['total']}"
+    )
+    assert {k: anchors[k] for k in expect} == expect, (
+        f"HTML 层锚点未刷成实测值：{anchors}"
+    )
+
+
+def test_framework_numbers_write_changes_only_digits(tmp_path, monkeypatch):
+    """--write 只许换数字：版式、文案、其它表格行一字不动。"""
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_text(_framework_md_fixture(), encoding="utf-8")
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    # 脏树护栏由独立用例覆盖；这里固定成「干净」，
+    # 免得本用例的结果取决于跑测试时工作树的状态。
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
+
+
+    before_doc = doc.read_text(encoding="utf-8")
+    before_html = html.read_text(encoding="utf-8")
+    ok, report = mod.write()
+    assert ok, "\n".join(report)
+
+    after_doc = doc.read_text(encoding="utf-8")
+    after_html = html.read_text(encoding="utf-8")
+
+    assert len(before_doc.splitlines()) == len(after_doc.splitlines())
+    assert len(before_html.splitlines()) == len(after_html.splitlines())
+    for old, new in zip(before_doc.splitlines(), after_doc.splitlines()):
+        if old != new:
+            assert _digits_only(old) == _digits_only(new), (
+                f"md 改动不只涉及数字：\n  旧 {old}\n  新 {new}"
+            )
+    for old, new in zip(before_html.splitlines(), after_html.splitlines()):
+        if old != new:
+            assert _digits_only(old) == _digits_only(new), (
+                f"HTML 改动不只涉及数字：\n  旧 {old}\n  新 {new}"
+            )
+
+
+def test_framework_numbers_write_is_idempotent(tmp_path, monkeypatch):
+    """连续两次 --write，第二次必须零改动（幂等）。"""
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_text(_framework_md_fixture(), encoding="utf-8")
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    # 脏树护栏由独立用例覆盖；这里固定成「干净」，
+    # 免得本用例的结果取决于跑测试时工作树的状态。
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
+
+
+    ok, _ = mod.write()
+    assert ok
+    doc_once = doc.read_bytes()
+    html_once = html.read_bytes()
+
+    ok2, report2 = mod.write()
+    assert ok2, "\n".join(report2)
+    assert doc.read_bytes() == doc_once, "第二次 --write 又改了 md"
+    assert html.read_bytes() == html_once, "第二次 --write 又改了 html"
+
+
+def test_framework_numbers_write_preserves_crlf(tmp_path, monkeypatch):
+    """写回不得把文件的换行风格改掉（整文件行尾 diff = 污染）。"""
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_bytes(_framework_md_fixture().replace("\n", "\r\n").encode("utf-8"))
+    html.write_bytes(_framework_html_fixture().replace("\n", "\r\n").encode("utf-8"))
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    # 脏树护栏由独立用例覆盖；这里固定成「干净」，
+    # 免得本用例的结果取决于跑测试时工作树的状态。
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
+
+
+    ok, report = mod.write()
+    assert ok, "\n".join(report)
+    for path in (doc, html):
+        raw = path.read_bytes()
+        assert raw.count(b"\n") - raw.count(b"\r\n") == 0, (
+            f"{path.name} 出现了 lone LF —— 换行风格被写坏了"
+        )
+
+
+def test_framework_numbers_write_refuses_when_row_shape_changed(tmp_path, monkeypatch):
+    """层体量行的形态变了（改过版式）时，--write 必须**拒写**，不能写半路坏文件。
+
+    数字改不动时最容易的下场是「写了一半」：一半是新的、一半还是旧的，
+    门禁照样判红，还白改一版。本条要求：形态不符 ⇒ 不写、报错。
+    """
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    # L3 行的目录名带连字符 ⇒ 不再是 `[a-z_]+/` 形态 ⇒ 这一行改不动
+    doc.write_text(
+        _framework_md_fixture().replace("`kernel/`", "`kernel-core/`"),
+        encoding="utf-8",
+    )
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    # 脏树护栏由独立用例覆盖；这里固定成「干净」，
+    # 免得本用例的结果取决于跑测试时工作树的状态。
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
+
+
+    before = doc.read_bytes()
+    before_html = html.read_bytes()
+    ok, report = mod.write()
+    assert not ok, "形态不符却报告写成功"
+    assert any("复核" in line for line in report), "\n".join(report)
+    assert doc.read_bytes() == before, "拒写却动了 md"
+    assert html.read_bytes() == before_html, "拒写却动了 html"
+
+
+def test_framework_numbers_check_mode_is_read_only(tmp_path, monkeypatch):
+    """默认（无 --write）必须是只读的：数字有偏差也不许改文档。"""
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_text(_framework_md_fixture(), encoding="utf-8")
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    # 脏树护栏由独立用例覆盖；这里固定成「干净」，
+    # 免得本用例的结果取决于跑测试时工作树的状态。
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
+
+
+    before = doc.read_bytes()
+    before_html = html.read_bytes()
+    rc = mod.main()
+    assert rc == 1, "数字明显是错的，检查模式却判绿"
+    assert doc.read_bytes() == before, "检查模式竟改了 md"
+    assert html.read_bytes() == before_html, "检查模式竟改了 html"
+
+def test_framework_numbers_write_refuses_when_src_dirty(tmp_path, monkeypatch):
+    """src/ 有未提交改动时，--write 必须**拒写**：一个文件都不许动。
+
+    **回归锁**：--write 的实测口径取自当前工作树。若 src/ 脏着还照写，
+    写进去的数字含并行会话尚未提交的改动 —— 随后只提交文档、不提交 src，
+    文档就会比提交树多出若干行（bd93747a 那次 6 行漂移的同族问题）。
+    """
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_text(_framework_md_fixture(), encoding="utf-8")
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    monkeypatch.setattr(
+        mod, "_dirty_src_files",
+        lambda: ["src/agentnodes/kernel/agent/loop/core.py"],
+    )
+
+    before = doc.read_bytes()
+    before_html = html.read_bytes()
+    ok, report = mod.write()
+    assert not ok, "src/ 脏却报告写成功"
+    text = "\n".join(report)
+    assert "拒绝回写" in text, text
+    assert "src/agentnodes/kernel/agent/loop/core.py" in text, (
+        f"报错未点名脏文件：{text}"
+    )
+    assert doc.read_bytes() == before, "拒写却动了 md"
+    assert html.read_bytes() == before_html, "拒写却动了 html"
+
+
+def test_framework_numbers_check_mode_still_reports_when_src_dirty(
+    tmp_path, monkeypatch, capsys
+):
+    """src/ 脏时，只读检查仍要**照常报告偏差**（那是事实），只多一行提示。
+
+    退出码语义不变（数字不对就是 1）；提示只是提醒读者「实测」列含在途改动，
+    别把它当成提交树的值。
+    """
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_text(_framework_md_fixture(), encoding="utf-8")
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    monkeypatch.setattr(
+        mod, "_dirty_src_files",
+        lambda: ["src/agentnodes/kernel/agent/loop/core.py"],
+    )
+
+    before = doc.read_bytes()
+    before_html = html.read_bytes()
+    rc = mod.main()
+    out = capsys.readouterr().out
+    assert rc == 1, "数字明显是错的，检查模式却判绿"
+    assert "体量数字与代码不一致" in out, out
+    assert "src/ 有未提交改动" in out, f"缺脏树提示：{out}"
+    assert doc.read_bytes() == before, "检查模式竟改了 md"
+    assert html.read_bytes() == before_html, "检查模式竟改了 html"
+
+
 # ── graph_layer_audit ────────────────────────────────────────────────
 
 
@@ -628,6 +963,53 @@ def test_batch_gate_wires_openapi_drift_check():
     assert ":step_openapi" in text
 
 
+def test_openapi_export_is_independent_of_frontend_build(tmp_path):
+    """导出的 API 面不得随「前端是否已构建」而变。
+
+    **回归锁**：else 分支（无 webui/static，即 CI 的条件）的根路由曾缺少
+    @@include_in_schema=False@@，于是「无前端构建」比「前端已构建」多一条
+    @@"/"@@；committed openapi.json 是「前端已构建」时生成的，于是 openapi
+    门禁（batch_gate 第 18 步 / CI）在 CI 上必红。
+
+    本条把两条分支都导一遍，断言：
+    1. 两条分支导出的 paths 完全相同（与构建状态无关）；
+    2. 且与 committed 快照的 paths 相同。
+
+    注意 static_dir 要**显式**指向临时目录，不能依赖仓库里有没有前端产物 ——
+    否则这条测试只在本机构建过前端时才绿，在 CI 上反而测不到目标分支。
+    """
+    from agentnodes.interfaces.api.app import create_app
+
+    committed = json.loads(
+        (SCRIPTS.parent / "webui" / "frontend" / "openapi.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    committed_paths = set(committed["paths"])
+
+    # 无前端构建（CI 条件）：static_dir 指向不存在的目录 ⇒ 走 else 分支
+    no_frontend = create_app(static_dir=str(tmp_path / "absent"))
+    # 前端已构建：static_dir 指向一个存在的目录 ⇒ 走 SPA 分支
+    built = tmp_path / "static"
+    built.mkdir()
+    (built / "index.html").write_text("<html></html>", encoding="utf-8")
+    with_frontend = create_app(static_dir=str(built))
+
+    paths_no_frontend = set(no_frontend.openapi()["paths"])
+    paths_with_frontend = set(with_frontend.openapi()["paths"])
+
+    assert paths_no_frontend == paths_with_frontend, (
+        "导出的 API 面随「前端是否已构建」而变："
+        f"仅无前端时多 {sorted(paths_no_frontend - paths_with_frontend)}，"
+        f"仅前端时多 {sorted(paths_with_frontend - paths_no_frontend)}"
+    )
+    assert paths_no_frontend == committed_paths, (
+        "导出的 paths 与 committed openapi.json 不一致："
+        f"多 {sorted(paths_no_frontend - committed_paths)}，"
+        f"少 {sorted(committed_paths - paths_no_frontend)}"
+    )
+
+
 def test_batch_gate_referenced_scripts_exist():
     """步骤里引用的脚本必须真实存在（路径写错 = 该步静默跳过）。"""
     root = SCRIPTS.parent
@@ -687,6 +1069,7 @@ def test_sync_write_also_refreshes_cluster_bucket_counts(tmp_path, monkeypatch):
     tmp = tmp_path / "architecture-diagram.html"
     tmp.write_text(stale, encoding="utf-8")
     monkeypatch.setattr(mod, "DIAGRAM", tmp)
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
 
     ok, report = mod.write()
     assert ok, "\n".join(report)

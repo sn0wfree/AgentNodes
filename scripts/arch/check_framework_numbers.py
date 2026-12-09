@@ -8,12 +8,18 @@ L2 15 / L3 189 / L4 59 文件）在 3 周内全部被现实推翻，而**没有�
 职责边界：
   - 只核对**体量类**数字（层文件数 / 层行数 / 总计），因为这些是自动可算的
   - W/R 完成度、理念检查栏这类**语义**断言不在本脚本范围（它们需要人判断）
-  - 不修改任何文档；只报告偏差（与 sync_architecture_diagram 的 --write 分工不同）
+  - 默认只报告偏差、**不修改任何文档**；`--write` 才回写数字（回写后自动复核，
+    不过则还原）—— 与 `sync_architecture_diagram.py --write` 同款契约
+
+**用法**：
+    python scripts/arch/check_framework_numbers.py          # 只检查，报告差异
+    python scripts/arch/check_framework_numbers.py --write  # 检查并回写数字
 
 退出码：0 = 一致 / 1 = 有偏差（与 scripts/arch/ 其余门禁一致）。
 """
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -34,12 +40,33 @@ LAYERS: dict[str, str] = {
     "L4": "foundation",
 }
 
+#: md 层体量表行：`| L1 | `interfaces/` | 121 | 23,287 | ... |`
+#: 匹配范围与 `_doc_rows` 完全一致 —— 换数与读数走同一套行形。
+_DOC_ROW_RE = re.compile(
+    r"(?m)^(?P<head>\|\s*(?P<layer>L[1-4])\s*\|\s*\x60[a-z_]+/\x60\s*\|\s*)"
+    r"(?P<files>[\d,]+)(?P<mid>\s*\|\s*)(?P<lines>[\d,]+)(?P<tail>\s*\|)"
+)
+
+#: md 合计行：`| — | **合计** | **479** | **107142** | ...`
+_DOC_TOTAL_RE = re.compile(
+    r"(?P<head>\|\s*—\s*\|\s*\*\*合计\*\*\s*\|\s*\*\*)"
+    r"(?P<files>[\d,]+)(?P<mid>\*\*\s*\|\s*\*\*)(?P<lines>[\d,]+)(?P<tail>\*\*)"
+)
+
+#: HTML 锚点：`<span class="st" data-fw="L1">121 文件 · 23287 行</span>`
+#: 只认「文件 · 行」形态 —— 页面上另一处 data-fw 是历史对照表里的文件数，
+#: 形态不同不会被误伤。
+_HTML_ANCHOR_RE = re.compile(
+    r'(?P<head>data-fw="(?P<key>L[1-4]|total)"[^>]*>)'
+    r"(?P<files>[\d,]+)(?P<mid>\s*文件\s*·\s*)(?P<lines>[\d,]+)(?P<tail>\s*行)"
+)
+
 
 def _layer_totals() -> dict[str, dict[str, int]]:
     """按 layer_matrix 的判定原语算每层文件数/行数（与架构图同一算法）。
 
-    口径必须与 ``sync_architecture_diagram._layer_stats`` 完全一致：从 ``src/``
-    起算（含 ``agentnodes`` 包前缀），``__init__.py`` 归到其父包。
+    口径必须与 `sync_architecture_diagram._layer_stats` 完全一致：从 `src/`
+    起算（含 `agentnodes` 包前缀），`__init__.py` 归到其父包。
     """
     out: dict[str, dict[str, int]] = {k: {"files": 0, "lines": 0} for k in LAYERS}
     src = ROOT / "src"
@@ -71,7 +98,7 @@ def _doc_rows(text: str) -> dict[str, tuple[int, int]] | None:
     """
     rows: dict[str, tuple[int, int]] = {}
     pat = re.compile(
-        r"^\|\s*(L[1-4])\s*\|\s*`([a-z_]+)/`\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|",
+        r"^\|\s*(L[1-4])\s*\|\s*\x60([a-z_]+)/\x60\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|",
         re.M,
     )
     for m in pat.finditer(text):
@@ -83,9 +110,9 @@ def _doc_rows(text: str) -> dict[str, tuple[int, int]] | None:
 
 
 def _html_rows(text: str) -> dict[str, tuple[int, int]]:
-    """从 HTML 的 ``data-fw`` 锚点里抽出 (文件, 行数)。
+    """从 HTML 的 `data-fw` 锚点里抽出 (文件, 行数)。
 
-    HTML 侧用 ``<span class="st" data-fw="L1">118 文件 · 27,337 行</span>``
+    HTML 侧用 `<span class="st" data-fw="L1">118 文件 · 27,337 行</span>`
     这类锚点承载数字 —— 与 md 的表格是同一批数字的两种呈现，两边都要核。
     """
     rows: dict[str, tuple[int, int]] = {}
@@ -100,31 +127,110 @@ def _html_rows(text: str) -> dict[str, tuple[int, int]]:
     return rows
 
 
-def _check_html(actual: dict[str, dict[str, int]], total_files: int,
-                total_lines: int) -> list[str]:
-    """核对 HTML 的 data-fw 锚点（若 HTML 存在）。"""
-    if not HTML.exists():
-        return []
-    text = HTML.read_text(encoding="utf-8", errors="replace")
+def _show(path: Path) -> Path | str:
+    """尽量给出仓库内相对路径；文件不在仓库内时退回绝对路径。"""
+    try:
+        return path.relative_to(ROOT)
+    except ValueError:
+        return path  # 合成仓库测试时文件不在仓库内
+
+
+def _fmt_like(old: str, value: int) -> str:
+    """按原字面量的分隔风格写新值（原值带千分位逗号则带，否则不带）。
+
+    页面上的数字格式不统一（md 层行带逗号、合计行不带、HTML 全不带），
+    回写时沿用**该处原有**的写法 —— 只换数字，不顺手统一格式。
+    """
+    return f"{value:,}" if "," in old else str(value)
+
+
+def _doc_problems(
+    text: str,
+    doc_rows: dict[str, tuple[int, int]],
+    actual: dict[str, dict[str, int]],
+    total_files: int,
+    total_lines: int,
+    quiet: bool = False,
+) -> list[str]:
+    """核对 md 的层体量表与合计行。返回偏差列表（quiet=True 时不打印）。"""
+    problems: list[str] = []
+
+    if not quiet:
+        print(f"{'层':4s} {'目录':12s} {'文档':>18s} {'实测':>18s}")
+    for layer, dirname in LAYERS.items():
+        doc_files, doc_lines = doc_rows.get(layer, (-1, -1))
+        act = actual[layer]
+        mark = "OK " if (doc_files, doc_lines) == (act["files"], act["lines"]) else "BAD"
+        if not quiet:
+            print(
+                f"{layer:4s} {dirname:12s} "
+                f"{doc_files:8d} 文件 {doc_lines:7,d} 行 "
+                f"{act['files']:8d} 文件 {act['lines']:7,d} 行   [{mark}]"
+            )
+        if (doc_files, doc_lines) != (act["files"], act["lines"]):
+            problems.append(
+                f"{layer} {dirname}/: 文档写 {doc_files} 文件 / {doc_lines:,} 行，"
+                f"实测 {act['files']} 文件 / {act['lines']:,} 行"
+            )
+
+    # 总计行（文档写 `| — | **合计** | **418** | **91,340** |`）
+    m = _DOC_TOTAL_RE.search(text)
+    if m:
+        doc_tf = int(m.group("files").replace(",", ""))
+        doc_tl = int(m.group("lines").replace(",", ""))
+        mark = "OK " if (doc_tf, doc_tl) == (total_files, total_lines) else "BAD"
+        if not quiet:
+            print(f"{'—':4s} {'合计':12s} {doc_tf:8d} 文件 {doc_tl:7,d} 行 "
+                  f"{total_files:8d} 文件 {total_lines:7,d} 行   [{mark}]")
+        if (doc_tf, doc_tl) != (total_files, total_lines):
+            problems.append(
+                f"合计：文档写 {doc_tf} 文件 / {doc_tl:,} 行，"
+                f"实测 {total_files} 文件 / {total_lines:,} 行"
+            )
+    else:
+        problems.append("缺少「合计」行（期望 `| — | **合计** | **N** | **M** |`）")
+
+    return problems
+
+
+def _check_html(
+    actual: dict[str, dict[str, int]],
+    total_files: int,
+    total_lines: int,
+    text: str | None = None,
+    quiet: bool = False,
+) -> list[str]:
+    """核对 HTML 的 data-fw 锚点（若 HTML 存在）。
+
+    `text` 缺省读 HTML 文件；传入字符串则核对**给定文本**（`--write` 用它
+    验证回写结果，避免"写坏了才发现"）。
+    """
+    if text is None:
+        if not HTML.exists():
+            return []
+        text = HTML.read_text(encoding="utf-8", errors="replace")
     rows = _html_rows(text)
     if not rows:
-        return ["HTML 里找不到 data-fw 锚点（期望 `data-fw=\"L1\"` + `N 文件 · M 行`）"]
+        return ["HTML 里找不到 data-fw 锚点（期望 data-fw=\"L1\" + N 文件 · M 行）"]
 
     problems: list[str] = []
     expect = {k: (v["files"], v["lines"]) for k, v in actual.items()}
     expect["total"] = (total_files, total_lines)
-    print()
-    print(f"{'锚点':6s} {'HTML':>20s} {'实测':>20s}")
+    if not quiet:
+        print()
+        print(f"{'锚点':6s} {'HTML':>20s} {'实测':>20s}")
     for key in ["L1", "L2", "L3", "L4", "total"]:
         got = rows.get(key)
         want = expect[key]
         if got is None:
             problems.append(f'HTML 缺 data-fw="{key}" 锚点')
-            print(f"{key:6s} {'(缺失)':>20s} {want[0]:8d} 文件 {want[1]:7,d} 行   [BAD]")
+            if not quiet:
+                print(f"{key:6s} {'(缺失)':>20s} {want[0]:8d} 文件 {want[1]:7,d} 行   [BAD]")
             continue
         mark = "OK " if got == want else "BAD"
-        print(f"{key:6s} {got[0]:8d} 文件 {got[1]:7,d} 行 "
-              f"{want[0]:8d} 文件 {want[1]:7,d} 行   [{mark}]")
+        if not quiet:
+            print(f"{key:6s} {got[0]:8d} 文件 {got[1]:7,d} 行 "
+                  f"{want[0]:8d} 文件 {want[1]:7,d} 行   [{mark}]")
         if got != want:
             problems.append(
                 f'HTML data-fw="{key}"：写 {got[0]} 文件 / {got[1]:,} 行，'
@@ -133,7 +239,283 @@ def _check_html(actual: dict[str, dict[str, int]], total_files: int,
     return problems
 
 
-def main() -> int:
+def _problems_for(
+    doc_text: str,
+    html_text: str | None,
+    actual: dict[str, dict[str, int]],
+    total_files: int,
+    total_lines: int,
+) -> list[str]:
+    """用与检查模式**完全相同**的口径判断一份文本是否与实测一致。
+
+    `--write` 回写前与落盘后各调一次 —— 写进去的数字若过不了这个判定，
+    说明口径或替换有 bug，宁可还原也不能留下写坏的文件。
+    """
+    doc_rows = _doc_rows(doc_text)
+    if doc_rows is None:
+        return ["文档里找不到层体量表（期望形如 `| L1 | `interfaces/` | 118 | 27,337 |`）"]
+    problems = _doc_problems(
+        doc_text, doc_rows, actual, total_files, total_lines, quiet=True
+    )
+    if html_text is not None:
+        problems += _check_html(
+            actual, total_files, total_lines, text=html_text, quiet=True
+        )
+    return problems
+
+
+def _rewrite_doc(
+    text: str,
+    actual: dict[str, dict[str, int]],
+    total_files: int,
+    total_lines: int,
+    missed: list[str],
+) -> str:
+    """把 md 的层体量表与合计行换成实测值。返回新文本。"""
+    seen: set[str] = set()
+
+    def row_repl(m: re.Match) -> str:
+        layer = m.group("layer")
+        seen.add(layer)
+        act = actual[layer]
+        return (
+            m.group("head")
+            + _fmt_like(m.group("files"), act["files"])
+            + m.group("mid")
+            + _fmt_like(m.group("lines"), act["lines"])
+            + m.group("tail")
+        )
+
+    text = _DOC_ROW_RE.sub(row_repl, text)
+    for layer in LAYERS:
+        if layer not in seen:
+            missed.append(f"md 层行 {layer}")
+
+    def total_repl(m: re.Match) -> str:
+        return (
+            m.group("head")
+            + _fmt_like(m.group("files"), total_files)
+            + m.group("mid")
+            + _fmt_like(m.group("lines"), total_lines)
+            + m.group("tail")
+        )
+
+    new_text, n = _DOC_TOTAL_RE.subn(total_repl, text)
+    if n == 0:
+        missed.append("md 合计行")
+    return new_text
+
+
+def _rewrite_html(
+    text: str,
+    actual: dict[str, dict[str, int]],
+    total_files: int,
+    total_lines: int,
+    missed: list[str],
+) -> str:
+    """把 HTML 的 5 个 data-fw 锚点换成实测值。返回新文本。"""
+    expect = {k: (v["files"], v["lines"]) for k, v in actual.items()}
+    expect["total"] = (total_files, total_lines)
+    seen: set[str] = set()
+
+    def anchor_repl(m: re.Match) -> str:
+        key = m.group("key")
+        seen.add(key)
+        want_files, want_lines = expect[key]
+        return (
+            m.group("head")
+            + _fmt_like(m.group("files"), want_files)
+            + m.group("mid")
+            + _fmt_like(m.group("lines"), want_lines)
+            + m.group("tail")
+        )
+
+    text = _HTML_ANCHOR_RE.sub(anchor_repl, text)
+    for key in ["L1", "L2", "L3", "L4", "total"]:
+        if key not in seen:
+            missed.append(f'HTML data-fw="{key}" 锚点')
+    return text
+
+
+
+def _dirty_src_files() -> list[str]:
+    """返回 src/ 下有未提交改动的文件列表（空 = 干净）。
+
+    **为什么需要这道护栏**：--write 的实测口径取自**当前工作树**
+    （_layer_totals 直接 rglob src/）。若 src/ 脏着，写进文档的数字就
+    含并行会话**尚未提交**的改动 —— 与「先提交代码、再按提交树口径刷数字」
+    的顺序正好相反：随后只提交文档、不提交 src，文档就会比提交树多出
+    若干行。上一提交 bd93747a 的 6 行漂移正是这一族（数字在探针仍在树上时
+    同步、提交前探针被移除）。
+
+    判据复用仓内既有模式（scripts/zcode_batch_gate_hook.py）：
+    ``git status --porcelain -- src/`` 输出非空 ⇒ src/ 是脏的。
+
+    读不到 git（不在仓库里 / git 不可用）时**不拦** —— 门禁不该因为环境
+    缺工具而误报；此时按「干净」处理。
+    """
+    import subprocess  # 局部导入：避免挪动下方常量的行号（docs 里有 file:line 钉死）
+
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain", "--", "src/"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return []
+    if proc.returncode != 0:
+        return []
+    out: list[str] = []
+    for line in proc.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        path_part = line[3:].strip().strip(chr(34)).replace(chr(92), "/")
+        if " -> " in path_part:
+            path_part = path_part.split(" -> ", 1)[1].strip(chr(34))
+        if path_part:
+            out.append(path_part)
+    return out
+
+def write() -> tuple[bool, list[str]]:
+    """把实测体量数字**回写**进框架 md 与 HTML。返回 (是否成功, 报告行)。
+
+    设计约束（与 `sync_architecture_diagram.write()` 同款）：
+    1. 只改**数字**，不动版式与文案结构 —— 每条替换都用带上下文的正则锚定，
+       避免误伤同名数字（页面上还有历史对照表里的同形态数字）。
+    2. 数字格式沿用**该处原有**写法（带不带千分位逗号）—— 只换数字，不统一格式。
+    3. 写前先核对**新文本**、写后再核对**落盘内容**；任一次不过就还原原文件，
+       宁可不动，也不能留下写坏的文件。
+    4. 任何一条替换**零命中**都报出来 —— 说明文档结构变了（版式改过），
+       需要人工核对，而不是静默跳过。
+    5. 以**字节**为单位读写（不走 read_text/write_text 的换行转换），
+       原文件的 CRLF / LF 风格原样保留，不产生整文件行尾 diff。
+    6. **src/ 脏则拒写**（先判脏、后落盘，一个文件都不写）—— 实测口径取自
+       当前工作树，src/ 有未提交改动时写进去的数字含在途改动，与提交树口径
+       不一致（见 _dirty_src_files）。
+    """
+    dirty = _dirty_src_files()
+    if dirty:
+        return False, (
+            [f"[X] src/ 有未提交改动（{len(dirty)} 个文件），拒绝回写："]
+            + [f"    · {p}" for p in dirty]
+            + [
+                "",
+                "  写入的数字会包含这些**未提交**的改动，与提交树口径不一致 ——",
+                "  随后只提交文档、不提交 src，文档就会比提交树多出/少掉若干行。",
+                "→ 先把 src/ 的改动提交（或 stash）后再回写。",
+            ]
+        )
+
+    actual = _layer_totals()
+    total_files = sum(v["files"] for v in actual.values())
+    total_lines = sum(v["lines"] for v in actual.values())
+
+    if not DOC.exists():
+        return False, [f"[X] 找不到 {_show(DOC)}"]
+
+    doc_raw = DOC.read_bytes()
+    doc_text = doc_raw.decode("utf-8")
+    html_raw: bytes | None = None
+    html_text: str | None = None
+    if HTML.exists():
+        html_raw = HTML.read_bytes()
+        html_text = html_raw.decode("utf-8")
+
+    report: list[str] = []
+    missed: list[str] = []
+
+    new_doc = _rewrite_doc(doc_text, actual, total_files, total_lines, missed)
+    new_html = (
+        _rewrite_html(html_text, actual, total_files, total_lines, missed)
+        if html_text is not None
+        else None
+    )
+
+    # ── 写前核对：同一套口径判定新文本 ──
+    problems = _problems_for(new_doc, new_html, actual, total_files, total_lines)
+    if problems:
+        return False, (
+            ["[X] 回写内容复核未通过 —— 未写入任何文件，请人工核对："] + problems
+        )
+
+    # ── 落盘 ──
+    DOC.write_bytes(new_doc.encode("utf-8"))
+    if new_html is not None and HTML.exists():
+        HTML.write_bytes(new_html.encode("utf-8"))
+
+    # ── 写后核对：落盘内容仍须与实测一致，否则还原 ──
+    disk_problems = _problems_for(
+        DOC.read_bytes().decode("utf-8"),
+        HTML.read_bytes().decode("utf-8") if HTML.exists() else None,
+        actual,
+        total_files,
+        total_lines,
+    )
+    if disk_problems:
+        DOC.write_bytes(doc_raw)
+        if html_raw is not None and HTML.exists():
+            HTML.write_bytes(html_raw)
+        return False, (
+            ["[X] 落盘后复核未通过 —— 已还原原文件，请人工核对："] + disk_problems
+        )
+
+    for path, old, new in [
+        (DOC, doc_raw, new_doc.encode("utf-8")),
+        (HTML, html_raw, new_html.encode("utf-8") if new_html is not None else None),
+    ]:
+        if new is None:
+            continue
+        shown = _show(path)
+        if old == new:
+            report.append(f"[OK] {shown} 已是最新（无改动）")
+        else:
+            report.append(f"[OK] 已回写 {shown}")
+    report.append("  层体量：" + " · ".join(
+        f"{ly} {actual[ly]['files']} 文件/{actual[ly]['lines']:,} 行" for ly in LAYERS
+    ))
+    report.append(f"  总计：{total_files} 文件 / {total_lines:,} 行")
+    if missed:
+        report.append("[!] 以下替换**零命中**（文档结构可能变了，需人工核对）：")
+        report += [f"    - {m}" for m in missed]
+    return True, report
+
+
+def _print_dirty_hint(dirty: list[str]) -> None:
+    """只读检查模式下，若 src/ 脏，提示实测值含在途改动。
+
+    检查本身照常报告偏差（那是事实）；但读者容易把「实测」列当成提交树的
+    值。这行提示说清：当前实测取自工作树，src/ 未提交 ⇒ 含在途改动。
+    """
+    if not dirty:
+        return
+    print()
+    print(f"[!] src/ 有未提交改动（{len(dirty)} 个文件）—— 上面「实测」列含在途改动，"
+          "不等同于提交树的值：")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="框架文档体量数字核对")
+    ap.add_argument(
+        "--write",
+        action="store_true",
+        help="把实测数字回写进框架 md 与 HTML（回写后自动复核，不过则还原）",
+    )
+    # argv 缺省为 []（而不是 None）：测试里直接调 main() 时不该去吃 pytest 的
+    # 命令行参数；命令行入口在 __main__ 里显式传 sys.argv[1:]。
+    args = ap.parse_args(argv if argv is not None else [])
+
+    if args.write:
+        ok, report = write()
+        print("\n".join(report))
+        if ok:
+            print()
+            print("[OK] 框架文档（md + HTML）体量数字已按实测回写")
+            return 0
+        return 1
+
     if not DOC.exists():
         print(f"[X] 找不到 {DOC.relative_to(ROOT)}")
         return 1
@@ -145,45 +527,13 @@ def main() -> int:
         return 1
 
     actual = _layer_totals()
-    problems: list[str] = []
-    total_files = total_lines = 0
+    total_files = sum(v["files"] for v in actual.values())
+    total_lines = sum(v["lines"] for v in actual.values())
 
-    print(f"{'层':4s} {'目录':12s} {'文档':>18s} {'实测':>18s}")
-    for layer, dirname in LAYERS.items():
-        doc_files, doc_lines = doc_rows.get(layer, (-1, -1))
-        act = actual[layer]
-        total_files += act["files"]
-        total_lines += act["lines"]
-        mark = "OK " if (doc_files, doc_lines) == (act["files"], act["lines"]) else "BAD"
-        print(
-            f"{layer:4s} {dirname:12s} "
-            f"{doc_files:8d} 文件 {doc_lines:7,d} 行 "
-            f"{act['files']:8d} 文件 {act['lines']:7,d} 行   [{mark}]"
-        )
-        if (doc_files, doc_lines) != (act["files"], act["lines"]):
-            problems.append(
-                f"{layer} {dirname}/: 文档写 {doc_files} 文件 / {doc_lines:,} 行，"
-                f"实测 {act['files']} 文件 / {act['lines']:,} 行"
-            )
-
-    # 总计行（文档写 `| — | **合计** | **418** | **91,340** |`）
-    m = re.search(r"\|\s*—\s*\|\s*\*\*合计\*\*\s*\|\s*\*\*([\d,]+)\*\*\s*\|\s*\*\*([\d,]+)\*\*",
-                  text)
-    if m:
-        doc_tf = int(m.group(1).replace(",", ""))
-        doc_tl = int(m.group(2).replace(",", ""))
-        mark = "OK " if (doc_tf, doc_tl) == (total_files, total_lines) else "BAD"
-        print(f"{'—':4s} {'合计':12s} {doc_tf:8d} 文件 {doc_tl:7,d} 行 "
-              f"{total_files:8d} 文件 {total_lines:7,d} 行   [{mark}]")
-        if (doc_tf, doc_tl) != (total_files, total_lines):
-            problems.append(
-                f"合计：文档写 {doc_tf} 文件 / {doc_tl:,} 行，"
-                f"实测 {total_files} 文件 / {total_lines:,} 行"
-            )
-    else:
-        problems.append("缺少「合计」行（期望 `| — | **合计** | **N** | **M** |`）")
-
+    problems = _doc_problems(text, doc_rows, actual, total_files, total_lines)
     problems += _check_html(actual, total_files, total_lines)
+
+    dirty = _dirty_src_files()
 
     print()
     if problems:
@@ -193,11 +543,14 @@ def main() -> int:
         print()
         print("→ 更新 docs/design/framework-and-principles-v1.2.md 与 "
               "docs/框架与理念 · v1.2.html 后重跑")
+        print("或直接跑：python scripts/arch/check_framework_numbers.py --write")
+        _print_dirty_hint(dirty)
         return 1
 
     print("[OK] 框架文档（md + HTML）体量数字与代码一致")
+    _print_dirty_hint(dirty)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main(sys.argv[1:]))
