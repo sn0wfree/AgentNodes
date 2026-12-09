@@ -249,6 +249,55 @@ def _local_names(tlines):
     return names
 
 
+#: 引用**左侧**紧邻的片段与引用之间只允许空白 / 箭头 / 竖线 / 开括号。
+#: 表格里 `| `sym` | `file.py:N` |` 这种形态，符号在引用左边。
+_PREV_GAP = re.compile(r"^[\s\u2192\u2190|\uff08\(]*$")
+
+
+def _prev_symbol(line, c_start, c_end):
+    """取引用**左侧**紧邻的符号（表格里符号常写在引用前一格）。
+
+    返回 (符号名, 是否调用形态) 或 None。
+
+    为什么需要：`_expected_symbol` 只向右找，向左找不到的引用就退化成
+    「只查存在性与越界」——表格里 `| `sym` | `file.py:N` |` 这种最常见形态
+    整片失明（实测：全仓 608 处引用后没有任何反引号片段）。
+
+    三条硬约束（实测筛出）：
+    - **邻接**：符号与引用之间只允许空白/箭头/竖线/开括号；夹正文说明
+      不是同一个断言，跳过。
+    - **遇引用即停**：左边紧邻的若是另一个 path:line 引用，那个符号
+      属于那一处，不归本引用。
+    - **点号名不取**（事件名 fork.created 无法归因）。
+    """
+    cite_span_start = c_start
+    for m in _SPAN.finditer(line):
+        if m.start() < c_end and m.end() > c_start:
+            cite_span_start = m.start()
+            break
+    prev = None
+    for m in _SPAN.finditer(line):
+        if m.end() <= cite_span_start:
+            prev = (m.start(), m.end(), m.group(1))
+            continue
+        break
+    if prev is None:
+        return None
+    s0, e0, text = prev
+    if _CITE.search(text):
+        return None  # 左边紧邻的是另一处引用 -> 那个符号不归本引用
+    if _DOTTED.match(text):
+        return None  # 事件名 -> 无法归因
+    if not _PREV_GAP.match(line[e0:cite_span_start]):
+        return None  # 与引用之间夹了正文 -> 不是同一个断言
+    mc = _CALL_EXPR.match(text)
+    if mc:
+        return mc.group(2), mc.group(1)
+    if _IDENT.match(text):
+        return text, None
+    return None
+
+
 def _expected_symbol(line, c_start, c_end):
     """取引用**之后**的第一个纯标识符作为期望符号；遇到下一个 path:line 引用即停。
 
@@ -304,7 +353,34 @@ def _check_reference(line, match, doc, lineno, index, doc_map):
                 "kind": "symbol_drift", "symbol": sym, "defined_at": sites[0]}, False
 
     # 调用形态路径：`symbol(args)`
-    return _check_call_reference(line, match, doc, lineno, tlines, start, end, cited)
+    call = _call_symbol(line, match.start(), match.end())
+    if call is not None:
+        return _check_call_reference(line, match, doc, lineno, tlines, start, end, cited)
+
+    # 反向路径：符号写在引用左边（表格 `| `sym` | `file.py:N` |` 形态）
+    return _check_prev_reference(line, match, doc, lineno, tlines, start, end, cited)
+
+
+def _check_prev_reference(line, match, doc, lineno, tlines, start, end, cited):
+    """判定「符号在引用左边」的引用（表格里 `| `sym` | `file.py:N` |` 形态）。"""
+    got = _prev_symbol(line, match.start(), match.end())
+    if got is None:
+        return None, True
+    sym, receiver = got
+    if receiver is not None and receiver not in _local_names(tlines):
+        return None, True  # 接收者是别的对象 -> 符号不归本文件
+    window = "\n".join(tlines[start - 1:end])
+    if re.search(r"\b" + re.escape(sym) + r"\b", window):
+        return None, True  # 被引区间含该符号 -> 引用正确
+    ranges = _def_ranges(tlines, sym)
+    if len(ranges) == 1:
+        d_start, d_end = ranges[0]
+        if d_start <= end and start <= d_end:
+            return None, True  # 被引区间落在定义体内 -> 引用正确
+        return {"doc": doc, "line": lineno, "ref": f"{cited}:{start}",
+                "kind": "symbol_drift", "symbol": sym,
+                "defined_at": d_start}, False
+    return None, True  # 本文件无定义 / 多处定义 -> 不猜
 
 
 def _check_call_reference(line, match, doc, lineno, tlines, start, end, cited):
