@@ -208,95 +208,20 @@ REM ===========================================================================
 
 :step_collect
 set "LOG=%LOG1%"
-REM -p no:hypothesis* : this host's application-control policy blocks
-REM hypothesis' native DLL (_native). Without these flags pytest dies at
-REM plugin load and prints no summary at all (seen 2026-11-09). Disabling
-REM the plugin does not change collection counts.
-"%PYTEST_PI%" -m pytest tests --collect-only -q -p no:hypothesispytest -p no:hypothesis > "%LOG%" 2>&1
-REM Nonzero exit here would mean a real collection break (playwright-missing
-REM e2e modules self-skip since 2026-11-10, errors_expected=0). The gate
-REM still judges the parsed numbers, never pytest's exit code.
-set "LINE="
-for /f "delims=" %%L in ('findstr /r /c:"^[0-9][0-9]* tests collected" "%LOG%"') do set "LINE=%%L"
-if not defined LINE (
-    echo   [X] collect summary not found - pytest died before reporting
+REM Delegates to scripts\arch\check_collect_anchor.py so CI (ubuntu) and this
+REM Windows gate share ONE implementation. Judgement lives there: a drop below
+REM tests\baselines\collect_anchor.json min_collected, or a change in the
+REM collect error count, fails. pytest's exit code is never the verdict
+REM (playwright-missing e2e modules self-skip; errors_expected=0).
+set "COLLECT_ARG="
+if "%UPDATE_ANCHOR%"=="1" set "COLLECT_ARG= --update-anchor"
+"%PYTEST_PI%" scripts\arch\check_collect_anchor.py%COLLECT_ARG% > "%LOG%" 2>&1
+if errorlevel 1 (
+    echo   [X] check_collect_anchor.py: collect anchor failed
     call :tail "%LOG%" 25
     exit /b 1
 )
-REM line shape: "6158 tests collected, 5 errors in 3.89s"
-REM   The first field after "collected, " is the error count. With 0 errors
-REM   pytest omits the whole "N errors" clause, so 0 is the default.
-for /f "tokens=1" %%a in ("!LINE!") do set "NCOLLECT=%%a"
-set "NERRORS=0"
-set "ERRSUB=!LINE:*collected, =!"
-if not "!ERRSUB!"=="!LINE!" for /f "tokens=1" %%a in ("!ERRSUB!") do set "NERRORS=%%a"
-for /f "delims=0123456789" %%x in ("!NERRORS!") do set "NERRORS="
-if not defined NERRORS set "NERRORS=0"
-
-if "%UPDATE_ANCHOR%"=="1" (
-    call :write_anchor !NCOLLECT! !NERRORS!
-    if errorlevel 1 (
-        echo   [X] could not write anchor: %ANCHOR%
-        exit /b 1
-    )
-    echo   [OK] anchor written: !NCOLLECT! collected, !NERRORS! errors
-    exit /b 0
-)
-
-if not exist "%ANCHOR%" (
-    echo   [X] anchor missing: %ANCHOR%
-    echo       run first: scripts\batch_gate.cmd --update-anchor
-    exit /b 1
-)
-
-REM Parse anchor without a JSON dep: pull the number after each key.
-REM Works for both compact one-line and pretty-printed JSON.
-set "MINC="
-set "MAXE="
-for /f "usebackq delims=" %%L in ("%ANCHOR%") do (
-    set "LN=%%L"
-    set "LN=!LN:"=!"
-    set "REST=!LN:*min_collected:=!"
-    if not "!REST!"=="!LN!" for /f "tokens=1 delims=, " %%v in ("!REST!") do set "MINC=%%v"
-    set "REST=!LN:*errors_expected:=!"
-    if not "!REST!"=="!LN!" for /f "tokens=1 delims=, " %%v in ("!REST!") do set "MAXE=%%v"
-)
-REM Reject anything that is not pure digits (guards against stray text).
-if defined MINC for /f "delims=0123456789" %%x in ("!MINC!") do set "MINC="
-if defined MAXE for /f "delims=0123456789" %%x in ("!MAXE!") do set "MAXE="
-if not defined MINC (
-    echo   [X] anchor has no usable min_collected: %ANCHOR%
-    echo       rewrite it: scripts\batch_gate.cmd --update-anchor
-    exit /b 1
-)
-if not defined MAXE (
-    echo   [X] anchor has no usable errors_expected: %ANCHOR%
-    echo       rewrite it: scripts\batch_gate.cmd --update-anchor
-    exit /b 1
-)
-
-if !NCOLLECT! LSS !MINC! (
-    echo   [X] collected dropped: !NCOLLECT! ^< anchor min !MINC!
-    exit /b 1
-)
-if not "!NERRORS!"=="!MAXE!" (
-    echo   [X] collect errors changed: !NERRORS! vs anchor !MAXE!
-    exit /b 1
-)
-echo   [OK] collect: !NCOLLECT! tests ^(anchor min !MINC!^), !NERRORS! errors ^(expected !MAXE!^)
-exit /b 0
-
-
-:write_anchor
-REM %1 = collected, %2 = errors. Only the two numbers are refreshed: an
-REM existing "note" is carried over verbatim (it documents WHY the errors are
-REM expected), so re-running --update-anchor never erases that history.
-REM Written as ONE compact line + CRLF, which is this file's on-disk shape:
-REM a refresh with unchanged numbers therefore leaves the working tree clean.
-REM The default note uses \u escapes so this .cmd stays pure ASCII while the
-REM JSON on disk stays readable UTF-8.
-"%PROBE_PI%" -c "import json,os,sys; p=sys.argv[1]; note='errors \u5168\u90e8\u4e3a playwright \u7f3a\u5931'; old=json.load(open(p,encoding='utf-8')) if os.path.exists(p) else {}; note=old.get('note') or note; f=open(p,'w',encoding='utf-8',newline='\r\n'); json.dump({'min_collected': int(sys.argv[2]), 'errors_expected': int(sys.argv[3]), 'note': note}, f, ensure_ascii=False); f.write('\n'); f.close()" "%ANCHOR%" %1 %2
-if errorlevel 1 exit /b 1
+for /f "usebackq delims=" %%L in (`findstr /b /l /c:"[OK]" "%LOG%"`) do echo   %%L
 exit /b 0
 
 

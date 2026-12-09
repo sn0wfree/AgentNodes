@@ -194,3 +194,6 @@ jobs:
 
       - name: Token hygiene
         run: python scripts/arch/check_token_hygiene.py
+
+      - name: Test collect anchor
+        run: python scripts/arch/check_collect_anchor.py
