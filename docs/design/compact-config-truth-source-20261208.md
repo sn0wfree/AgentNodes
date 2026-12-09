@@ -313,6 +313,38 @@ loop 装配及相关测试；回滚应同时撤销归属传递和消费变更，
 并覆盖普通 loop 与未指定候选归属。涉及 LoopSpec/装配契约的具体改法须按
 R-014 确认后实施；不能以初始化后覆盖 `loop.cc` 掩盖二次错误解析。
 
+### 6.5 M2 实测回填（2026-12-09）
+
+**命令实测**（临时 workspace + `AGENTNODES_LLM_CONFIG` 指向一份含 `tail_turns=5` /
+`summary_template='x'` 的 llm.json）：
+
+```
+dry-run : # 待迁移 : summary_template, tail_turns
+          [dry-run] 将新建一个版本，写入 tier1_active 的 compaction 键：
+              {"summary_template": "x", "tail_turns": 5}
+首次迁移: [OK] 已迁移到基因域：gv-e5f126b4
+          compaction = {"summary_template": "x", "tail_turns": 5}
+          审计：<workspace>/.agentnodes/genome/compaction-migration.jsonl
+重复执行: [OK] 已迁移过：当前版本的 compaction 与待迁值一致，未新建版本。
+```
+
+**验收逐条**（对照 §4.8 M2 行）：
+
+| 验收点 | 实测 |
+|---|---|
+| 迁移后 4 项生效值 == 迁移前 llm.json 值 | ✅ 逐字相等（`tier1_active["compaction"]` 即 `resolve()` 的 `compaction_config`） |
+| 重复执行不产生重复版本 | ✅ 第二次运行 `GenomeStore.load_chain()` 条数不变 |
+| `set_active_genome` 调用点仍只在 wiring 层 | ✅ 命令**不调用**它；只写 `chain.jsonl`，运行进程下次装配读回 |
+| 无 workspace ⇒ 拒绝并说明原因 | ✅ 无法解析绝对路径时 exit 1 |
+| 资源轴 19 项不动 | ✅ 注入 `threshold_tokens` 也不会被迁（有测试钉住） |
+| 基因域已有不同值 | ✅ 拒绝覆盖 exit 1（防止把提案改过的值打回旧值） |
+
+**测试**：`tests/test_gene_migrate_compaction.py` **6 passed**（迁移落地/资源轴不混入、
+重复幂等、拒覆盖、dry-run 不写盘、无行为轴键、审计字段完整）；
+M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**。
+
+**体量**：480 文件 / 107,555 行（M2 前 479/107,340；新增 `interfaces/cli/commands/gene.py`）。
+
 ### 6.1 测试
 
 | 范围 | 结果 |
