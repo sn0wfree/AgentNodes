@@ -163,6 +163,12 @@ def _get_user_db():
 
     On first call, initializes SQLite + seeds admin/admin if empty.
     Uses a default path since workspace_path isn't directly available here.
+
+    **首调是阻塞的**（建连接 + 建表迁移 + seed 探测）。``async def`` 端点里
+    不要在函数体直接调它——包进 ``await asyncio.to_thread(...)`` 的同步
+    helper 内取（见 ``routers/admin_users.py`` 的 ``_apply`` / ``_reset``）。
+    静态 admin token 请求路径不经过 ``require_admin`` 的 DB 分支，端点里
+    仍可能是首调。
     """
     global _user_db
     if _user_db is None:

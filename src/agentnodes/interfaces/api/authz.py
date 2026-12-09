@@ -28,6 +28,12 @@ def enforce_session_owned(request: Any, session_id: str) -> sqlite3.Row:
     留在各自本地 wrapper，本 helper 只拥有公共三步。
 
     ``_fetch_session_owned`` 位置不动；本 helper 包装它。
+
+    **本函数是普通 def 且阻塞**（``_get_db()`` 取 per-thread 连接 + 阻塞
+    SELECT）。``async def`` 端点里必须写成
+    ``await asyncio.to_thread(enforce_session_owned, request, session_id)``——
+    直调会把事件循环线程卡住。取连接与查询都在同一个工作线程内完成
+    （sqlite3 有线程亲和性，不能把事件循环线程的 conn 传进去）。
     """
     from agentnodes.kernel.session.db import _get_db
 

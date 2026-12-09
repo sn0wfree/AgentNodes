@@ -265,16 +265,17 @@ async def list_sessions(request: Request, limit: int = 50, include_archived: boo
 @router.get("/{session_id}")
 async def get_session(session_id: str, request: Request):
     """Get a single session."""
-    # F841 清理：绑定未用，但 _get_db() 首调触发 schema 迁移（副作用），保留调用
-    _get_db()
-    row = enforce_session_owned(request, session_id)
+    # 归属校验内含 _get_db() 首调（schema 迁移副作用）与阻塞 SELECT，整段进工作
+    # 线程——per-thread 连接必须在同一线程内取，不能把事件循环线程的 conn 传进来。
+    row = await asyncio.to_thread(enforce_session_owned, request, session_id)
     return _row_to_session(row)
 
 
 @router.patch("/{session_id}")
 async def update_session(session_id: str, body: WebSessionUpdate, request: Request):
     """Update session metadata: title, starred, archived, tags."""
-    enforce_session_owned(request, session_id)
+    # 同步 sqlite 校验：换到工作线程，不占事件循环。
+    await asyncio.to_thread(enforce_session_owned, request, session_id)
     now = time.time()
     fields: dict[str, Any] = {"updated_at": now}
     if body.title is not None:
@@ -317,8 +318,9 @@ async def delete_session(session_id: str, request: Request):
     ``composition.delete_session_lifecycle``（第三轮复审候选 S2）——
     Web 与 CLI 共用同一操作。
     """
-    enforce_session_owned(request, session_id)
-    delete_session_lifecycle(session_id, request)
+    await asyncio.to_thread(enforce_session_owned, request, session_id)
+    # 归档 SQL（reader.delete_session）与投影失效同为同步调用，一并进工作线程。
+    await asyncio.to_thread(delete_session_lifecycle, session_id, request)
     return {"status": "ok", "deleted_id": session_id}
 
 
@@ -372,7 +374,8 @@ async def list_messages(
     accept a unix ts; we map it to the maximum seq seen before that ts
     via a subquery for cursor-pagination compatibility.
     """
-    enforce_session_owned(request, session_id)
+    # 归属校验是阻塞 SELECT：翻页每次都走这里，必须离开事件循环。
+    await asyncio.to_thread(enforce_session_owned, request, session_id)
 
     def _fetch() -> Any:
         """一次取齐三样：消息行、parts 分组、总数（同线程同连接）。
@@ -458,9 +461,8 @@ async def get_session_state(session_id: str, request: Request):
     goal / workflow 子面板已随 apps/goal 移除（批次 2）：恒返回 null，
     前端显示空态；agents 列表恒为空（SSE 流负责刷新 chat 主面板）。
     """
-    # F841 清理：绑定未用，但 _get_db() 首调触发 schema 迁移（副作用），保留调用
-    _get_db()
-    enforce_session_owned(request, session_id)
+    # 归属校验内含 _get_db() 首调（schema 迁移副作用），无需再单独取连接。
+    await asyncio.to_thread(enforce_session_owned, request, session_id)
 
     return {
         "goal": None,

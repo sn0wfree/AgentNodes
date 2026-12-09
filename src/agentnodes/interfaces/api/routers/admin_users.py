@@ -139,23 +139,32 @@ async def update_user(
 
     Self-protection: an admin cannot disable or de-role their own account.
     """
-    db = _get_user_db()
-    _target_user(user_id, admin)  # validates existence / not self
 
-    # Self-protection: never allow disabling or demoting the acting admin.
-    if user_id == admin and admin != "__token__":
-        if body.is_active is False or (body.role is not None and body.role != "admin"):
-            raise HTTPException(
-                status_code=400,
-                detail="You cannot disable or demote your own account",
-            )
+    def _apply() -> dict:
+        """载入目标用户 + 自保护校验 + 写库，全在工作线程。
 
-    updated = db.update_user(
-        user_id,
-        role=body.role if body.role in ("user", "admin") else None,
-        display_name=body.display_name,
-        is_active=1 if body.is_active else (0 if body.is_active is False else None),
-    )
+        三步之间的顺序与状态码逐项不变（404 先于 400，400 先于写）。
+        ``_get_user_db()`` 在此首调时会建连接 + 迁移 + seed 探测——同样不
+        留在事件循环上。
+        """
+        _target_user(user_id, admin)  # validates existence
+
+        # Self-protection: never allow disabling or demoting the acting admin.
+        if user_id == admin and admin != "__token__":
+            if body.is_active is False or (body.role is not None and body.role != "admin"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="You cannot disable or demote your own account",
+                )
+
+        return _get_user_db().update_user(
+            user_id,
+            role=body.role if body.role in ("user", "admin") else None,
+            display_name=body.display_name,
+            is_active=1 if body.is_active else (0 if body.is_active is False else None),
+        )
+
+    updated = await asyncio.to_thread(_apply)
     _record_audit(
         "admin.update_user",
         {"user_id": user_id, "by": admin, "fields": body.model_dump(exclude_none=True)},
@@ -170,11 +179,19 @@ async def reset_password(
     admin: str = Depends(require_admin),
 ):
     """Reset a user's password."""
-    db = _get_user_db()
-    _target_user(user_id, admin)
-    db.update_password(user_id, _hash_password(body.new_password))
-    # M2-D（G8）：被重置账号的既有 token 全部吊销（踢下线）。
-    db.bump_token_epoch(user_id)
+
+    def _reset() -> None:
+        """载入 + 两次写（改密、epoch+1）在同一工作线程；404 语义不变。
+
+        PBKDF2（260k 轮）是 CPU 密集调用，也一并离开事件循环。
+        """
+        _target_user(user_id, admin)
+        db = _get_user_db()
+        db.update_password(user_id, _hash_password(body.new_password))
+        # M2-D（G8）：被重置账号的既有 token 全部吊销（踢下线）。
+        db.bump_token_epoch(user_id)
+
+    await asyncio.to_thread(_reset)
     _record_audit("admin.reset_password", {"user_id": user_id, "by": admin})
     return {"message": "Password reset"}
 
@@ -184,9 +201,13 @@ async def disable_user(user_id: str, admin: str = Depends(require_admin)):
     """Disable a user account (immediate logout via middleware)."""
     if user_id == admin and admin != "__token__":
         raise HTTPException(status_code=400, detail="You cannot disable your own account")
-    db = _get_user_db()
-    _target_user(user_id, admin)
-    db.update_user(user_id, is_active=0)
+
+    def _disable() -> None:
+        """载入 + 写库同一工作线程（404 仍先于写）。"""
+        _target_user(user_id, admin)
+        _get_user_db().update_user(user_id, is_active=0)
+
+    await asyncio.to_thread(_disable)
     _record_audit("admin.disable_user", {"user_id": user_id, "by": admin})
     return {"message": "User disabled"}
 
@@ -194,9 +215,13 @@ async def disable_user(user_id: str, admin: str = Depends(require_admin)):
 @router.post("/users/{user_id}/enable")
 async def enable_user(user_id: str, admin: str = Depends(require_admin)):
     """Re-enable a disabled user account."""
-    db = _get_user_db()
-    _target_user(user_id, admin)
-    db.update_user(user_id, is_active=1)
+
+    def _enable() -> None:
+        """载入 + 写库同一工作线程（404 仍先于写）。"""
+        _target_user(user_id, admin)
+        _get_user_db().update_user(user_id, is_active=1)
+
+    await asyncio.to_thread(_enable)
     _record_audit("admin.enable_user", {"user_id": user_id, "by": admin})
     return {"message": "User enabled"}
 
@@ -209,7 +234,8 @@ async def user_data(user_id: str, admin: str = Depends(require_admin)):
     2026-11-05 批次 3：``studies`` 计数随 apps/study 移除，改为
     ``tickets`` / ``assignments``（L3 表仍在，审计视图仍然有用）。
     """
-    _target_user(user_id, admin)
+    # 目标用户载入是同步 sqlite（UserDB 单例 + 阻塞 SELECT）：换到工作线程。
+    await asyncio.to_thread(_target_user, user_id, admin)
     import sqlite3
 
     from agentnodes.kernel.orchestration.ticket_store import (
