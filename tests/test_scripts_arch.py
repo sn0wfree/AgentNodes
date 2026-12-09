@@ -720,6 +720,52 @@ def test_framework_numbers_html_anchors_present():
         assert files > 0 and lines > 0, f"HTML {key} 读到了 0：{files}/{lines}"
 
 
+def test_framework_numbers_html_cross_layer_edges_match_measured():
+    """框架 HTML 的跨层边数必须与实测一致。
+
+    **回归锁**：这一行与 `data-fw="total"` 在同一句里，total 由脚本同步、
+    边数却既无人回写也无人校验 —— 于是它静默停在 2026-12-07 的快照
+    （L1→L3 152 / L1→L4 75 / L2→L4 21 / L3→L4 109，实测 153/86/23/121）。
+    本条把它钉在代码上。
+    """
+    mod = _load("check_framework_numbers")
+    assert mod.HTML.exists(), f"缺少 {mod.HTML}"
+    text = mod.HTML.read_text(encoding="utf-8", errors="replace")
+    got = mod._html_edges(text)
+    assert got is not None, "解析不出「跨层边：…」行"
+    measured = mod._cross_layer_edges()
+    assert set(got) == set(mod.EDGE_PAIRS), (
+        f"跨层边对不全：{sorted(got)}（期望 {sorted(mod.EDGE_PAIRS)}）"
+    )
+    for src, dst in mod.EDGE_PAIRS:
+        want = measured.get((src, dst), 0)
+        assert got[(src, dst)] > 0, f"{src}→{dst} 读到了 0"
+        assert got[(src, dst)] == want, (
+            f"{src}→{dst}：文档写 {got[(src, dst)]}，实测 {want}"
+        )
+
+
+def test_framework_numbers_detects_cross_layer_edge_drift():
+    """注入一条过期边数，门禁必须报出来（否则这行还能继续静默腐烂）。
+
+    门禁的价值 = 注入违规后会不会红，不是「当前 0 违规」。
+    """
+    mod = _load("check_framework_numbers")
+    text = mod.HTML.read_text(encoding="utf-8", errors="replace")
+    got = mod._html_edges(text)
+    assert got is not None, "解析不出「跨层边：…」行"
+    measured = mod._cross_layer_edges()
+    src, dst = "L1", "L3"
+    old = f"{src}→{dst} {got[(src, dst)]}"
+    new = f"{src}→{dst} {measured.get((src, dst), 0) + 1}"
+    tampered = text.replace(old, new)
+    assert tampered != text, f"注入失败：没找到要篡改的那条边数（{old}）"
+    problems = mod._check_html_edges(tampered, measured)
+    assert any(f"{src}→{dst}" in p for p in problems), (
+        f"篡改后门禁没报：{problems}"
+    )
+
+
 # ── check_framework_numbers --write（仓内回写路径）──────────────────────────
 #
 # 为什么需要：框架 md + 框架 html 的体量数字原先**只查不修** —— 仓内没有任何
@@ -743,12 +789,23 @@ def _framework_md_fixture() -> str:
 
 
 def _framework_html_fixture() -> str:
-    """合成 5 个 data-fw 锚点（数字是错的）。"""
+    """合成 5 个 data-fw 锚点 + 一行跨层边（数字都是错的）。"""
     rows = "".join(
         f'<span class="st" data-fw="{k}">1 文件 · 1000 行</span>\n'
         for k in ("L1", "L2", "L3", "L4")
     )
-    return rows + '<b data-fw="total">4 文件 · 4000 行</b>\n'
+    edges = " · ".join(
+        f"{a}→{b} 1"
+        for a, b in (
+            ("L1", "L2"), ("L1", "L3"), ("L1", "L4"),
+            ("L2", "L3"), ("L2", "L4"), ("L3", "L4"),
+        )
+    )
+    return (
+        rows
+        + '<b data-fw="total">4 文件 · 4000 行</b>\n'
+        + f"跨层边：{edges} ·\n"
+    )
 
 
 def _digits_only(s: str) -> str:
@@ -800,6 +857,15 @@ def test_framework_numbers_write_refreshes_stale_numbers(tmp_path, monkeypatch):
     assert {k: anchors[k] for k in expect} == expect, (
         f"HTML 层锚点未刷成实测值：{anchors}"
     )
+
+    measured = mod._cross_layer_edges()
+    edges = mod._html_edges(html.read_text(encoding="utf-8"))
+    assert edges is not None, "回写后 HTML 里的跨层边行不见了"
+    for src, dst in mod.EDGE_PAIRS:
+        want = measured.get((src, dst), 0)
+        assert edges[(src, dst)] == want, (
+            f"HTML 跨层边 {src}→{dst} 未刷成实测值：{edges[(src, dst)]}"
+        )
 
 
 def test_framework_numbers_write_changes_only_digits(tmp_path, monkeypatch):

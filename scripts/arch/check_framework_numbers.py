@@ -6,10 +6,17 @@ L2 15 / L3 189 / L4 59 文件）在 3 周内全部被现实推翻，而**没有�
 校验它** —— 没人发现。本脚本把 v1.2 的体量数字钉在代码上：数字漂了就红。
 
 职责边界：
-  - 只核对**体量类**数字（层文件数 / 层行数 / 总计），因为这些是自动可算的
+  - 只核对**自动可算**的数字：层体量（层文件数 / 层行数 / 总计）+ **跨层边数**
+    （L1→L2 … L3→L4，用 layer_matrix.collect 实测）
   - W/R 完成度、理念检查栏这类**语义**断言不在本脚本范围（它们需要人判断）
   - 默认只报告偏差、**不修改任何文档**；`--write` 才回写数字（回写后自动复核，
     不过则还原）—— 与 `sync_architecture_diagram.py --write` 同款契约
+
+**为什么连跨层边数一起管**（2026-12-09）：框架 HTML 的「跨层边：…」一行与
+`data-fw="total"` 在同一句里 —— total 由本脚本同步，边数却既无人回写也无人校验，
+于是它停在 2026-12-07 的快照（L1→L3 152 / L1→L4 75 / L2→L4 21 / L3→L4 109），
+实测早已是 153 / 86 / 23 / 121。口径与 `sync_architecture_diagram._edges()`
+完全一致（同一个 `layer_matrix.collect`、同一个 src 包根），两处数字不会打架。
 
 **用法**：
     python scripts/arch/check_framework_numbers.py          # 只检查，报告差异
@@ -59,6 +66,24 @@ _DOC_TOTAL_RE = re.compile(
 _HTML_ANCHOR_RE = re.compile(
     r'(?P<head>data-fw="(?P<key>L[1-4]|total)"[^>]*>)'
     r"(?P<files>[\d,]+)(?P<mid>\s*文件\s*·\s*)(?P<lines>[\d,]+)(?P<tail>\s*行)"
+)
+
+#: src 包根 —— 跨层 import 边数的实测口径（与 sync_architecture_diagram._edges
+#: 完全一致：同一个 layer_matrix.collect、同一个根）。
+PKG = ROOT / "src" / "agentnodes"
+
+#: 跨层边序列（L1 在上、L4 在下，只列依赖方向）
+EDGE_PAIRS: tuple[tuple[str, str], ...] = (
+    ("L1", "L2"), ("L1", "L3"), ("L1", "L4"),
+    ("L2", "L3"), ("L2", "L4"), ("L3", "L4"),
+)
+
+#: HTML 里「跨层边：L1→L2 77 · L1→L3 153 · …」那一行
+_HTML_EDGE_LINE_RE = re.compile(r"跨层边：(?P<body>[^\n]*)")
+
+#: 行内每一对「L1→L2 77」（label 吃掉标签与数字之间的空白，回写时原样保留）
+_EDGE_PAIR_RE = re.compile(
+    r"(?P<label>(?P<src>L[1-4])→(?P<dst>L[1-4])(?P<sep>\s*))(?P<n>[\d,]+)"
 )
 
 
@@ -125,6 +150,62 @@ def _html_rows(text: str) -> dict[str, tuple[int, int]]:
             int(m.group(3).replace(",", "")),
         )
     return rows
+
+
+def _cross_layer_edges() -> dict[tuple[str, str], int]:
+    """实测跨层 import 边数（L1→L2 … L3→L4）。
+
+    口径必须与 `sync_architecture_diagram._edges()` 完全一致 —— 同一个
+    `layer_matrix.collect`、同一个 src 包根。边数同时写在架构图与框架 HTML
+    两处，口径一旦分叉就会互相打架。
+    """
+    _, edges = lm.collect(PKG)
+    return dict(edges)
+
+
+def _html_edges(text: str) -> dict[tuple[str, str], int] | None:
+    """从 HTML 的「跨层边：…」行里抽出 {(src, dst): n}。
+
+    找不到该行时返回 None（页面改过版式 ⇒ 报出来，别当成「0 条边」）。
+    """
+    m = _HTML_EDGE_LINE_RE.search(text)
+    if not m:
+        return None
+    out: dict[tuple[str, str], int] = {}
+    for pm in _EDGE_PAIR_RE.finditer(m.group("body")):
+        out[(pm.group("src"), pm.group("dst"))] = int(pm.group("n").replace(",", ""))
+    return out or None
+
+
+def _check_html_edges(
+    text: str,
+    edges: dict[tuple[str, str], int],
+    quiet: bool = False,
+) -> list[str]:
+    """核对 HTML 的跨层边数行。返回偏差列表。"""
+    got = _html_edges(text)
+    if got is None:
+        return [
+            "HTML 里找不到「跨层边：…」行"
+            "（期望形如「跨层边：L1→L2 77 · L1→L3 153 · …」）"
+        ]
+
+    problems: list[str] = []
+    if not quiet:
+        print()
+        print(f"{'跨层边':10s} {'HTML':>8s} {'实测':>8s}")
+    for src, dst in EDGE_PAIRS:
+        want = edges.get((src, dst), 0)
+        have = got.get((src, dst))
+        mark = "OK " if have == want else "BAD"
+        if not quiet:
+            shown = "(缺失)" if have is None else str(have)
+            print(f"{src}→{dst:6s} {shown:>8s} {want:>8d}   [{mark}]")
+        if have is None:
+            problems.append(f"HTML 跨层边缺 {src}→{dst}")
+        elif have != want:
+            problems.append(f"HTML 跨层边 {src}→{dst}：写 {have}，实测 {want}")
+    return problems
 
 
 def _show(path: Path) -> Path | str:
@@ -197,18 +278,21 @@ def _check_html(
     actual: dict[str, dict[str, int]],
     total_files: int,
     total_lines: int,
+    edges: dict[tuple[str, str], int] | None = None,
     text: str | None = None,
     quiet: bool = False,
 ) -> list[str]:
-    """核对 HTML 的 data-fw 锚点（若 HTML 存在）。
+    """核对 HTML 的 data-fw 锚点与跨层边数行（若 HTML 存在）。
 
     `text` 缺省读 HTML 文件；传入字符串则核对**给定文本**（`--write` 用它
-    验证回写结果，避免"写坏了才发现"）。
+    验证回写结果，避免"写坏了才发现"）。`edges` 缺省按当前工作树实测。
     """
     if text is None:
         if not HTML.exists():
             return []
         text = HTML.read_text(encoding="utf-8", errors="replace")
+    if edges is None:
+        edges = _cross_layer_edges()
     rows = _html_rows(text)
     if not rows:
         return ["HTML 里找不到 data-fw 锚点（期望 data-fw=\"L1\" + N 文件 · M 行）"]
@@ -236,6 +320,7 @@ def _check_html(
                 f'HTML data-fw="{key}"：写 {got[0]} 文件 / {got[1]:,} 行，'
                 f"实测 {want[0]} 文件 / {want[1]:,} 行"
             )
+    problems += _check_html_edges(text, edges, quiet=quiet)
     return problems
 
 
@@ -245,6 +330,7 @@ def _problems_for(
     actual: dict[str, dict[str, int]],
     total_files: int,
     total_lines: int,
+    edges: dict[tuple[str, str], int] | None = None,
 ) -> list[str]:
     """用与检查模式**完全相同**的口径判断一份文本是否与实测一致。
 
@@ -259,7 +345,7 @@ def _problems_for(
     )
     if html_text is not None:
         problems += _check_html(
-            actual, total_files, total_lines, text=html_text, quiet=True
+            actual, total_files, total_lines, edges=edges, text=html_text, quiet=True
         )
     return problems
 
@@ -312,6 +398,7 @@ def _rewrite_html(
     total_files: int,
     total_lines: int,
     missed: list[str],
+    edges: dict[tuple[str, str], int] | None = None,
 ) -> str:
     """把 HTML 的 5 个 data-fw 锚点换成实测值。返回新文本。"""
     expect = {k: (v["files"], v["lines"]) for k, v in actual.items()}
@@ -334,7 +421,38 @@ def _rewrite_html(
     for key in ["L1", "L2", "L3", "L4", "total"]:
         if key not in seen:
             missed.append(f'HTML data-fw="{key}" 锚点')
-    return text
+    if edges is None:
+        edges = _cross_layer_edges()
+    return _rewrite_html_edges(text, edges, missed)
+
+
+def _rewrite_html_edges(
+    text: str,
+    edges: dict[tuple[str, str], int],
+    missed: list[str],
+) -> str:
+    """把 HTML 的「跨层边：…」一行换成实测值。返回新文本。
+
+    只换数字：标签（L1→L2）、分隔符（·）、空白原样保留。页面改过版式导致
+    该行找不到时，报「零命中」交人工核对，而不是静默跳过。
+    """
+    found = False
+
+    def repl(m: re.Match) -> str:
+        nonlocal found
+        found = True
+
+        def pair_repl(pm: re.Match) -> str:
+            src, dst = pm.group("src"), pm.group("dst")
+            want = edges.get((src, dst), 0)
+            return pm.group("label") + _fmt_like(pm.group("n"), want)
+
+        return "跨层边：" + _EDGE_PAIR_RE.sub(pair_repl, m.group("body"))
+
+    new_text = _HTML_EDGE_LINE_RE.sub(repl, text)
+    if not found:
+        missed.append("HTML 跨层边行")
+    return new_text
 
 
 
@@ -412,6 +530,7 @@ def write() -> tuple[bool, list[str]]:
     actual = _layer_totals()
     total_files = sum(v["files"] for v in actual.values())
     total_lines = sum(v["lines"] for v in actual.values())
+    edges = _cross_layer_edges()
 
     if not DOC.exists():
         return False, [f"[X] 找不到 {_show(DOC)}"]
@@ -429,13 +548,15 @@ def write() -> tuple[bool, list[str]]:
 
     new_doc = _rewrite_doc(doc_text, actual, total_files, total_lines, missed)
     new_html = (
-        _rewrite_html(html_text, actual, total_files, total_lines, missed)
+        _rewrite_html(html_text, actual, total_files, total_lines, missed, edges)
         if html_text is not None
         else None
     )
 
     # ── 写前核对：同一套口径判定新文本 ──
-    problems = _problems_for(new_doc, new_html, actual, total_files, total_lines)
+    problems = _problems_for(
+        new_doc, new_html, actual, total_files, total_lines, edges
+    )
     if problems:
         return False, (
             ["[X] 回写内容复核未通过 —— 未写入任何文件，请人工核对："] + problems
@@ -453,6 +574,7 @@ def write() -> tuple[bool, list[str]]:
         actual,
         total_files,
         total_lines,
+        edges,
     )
     if disk_problems:
         DOC.write_bytes(doc_raw)
@@ -512,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(report))
         if ok:
             print()
-            print("[OK] 框架文档（md + HTML）体量数字已按实测回写")
+            print("[OK] 框架文档（md + HTML）体量数字与跨层边数已按实测回写")
             return 0
         return 1
 
@@ -529,15 +651,16 @@ def main(argv: list[str] | None = None) -> int:
     actual = _layer_totals()
     total_files = sum(v["files"] for v in actual.values())
     total_lines = sum(v["lines"] for v in actual.values())
+    edges = _cross_layer_edges()
 
     problems = _doc_problems(text, doc_rows, actual, total_files, total_lines)
-    problems += _check_html(actual, total_files, total_lines)
+    problems += _check_html(actual, total_files, total_lines, edges=edges)
 
     dirty = _dirty_src_files()
 
     print()
     if problems:
-        print(f"[X] {len(problems)} 处体量数字与代码不一致：")
+        print(f"[X] {len(problems)} 处体量数字与代码不一致（含跨层边数）：")
         for p in problems:
             print(f"    · {p}")
         print()
@@ -547,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
         _print_dirty_hint(dirty)
         return 1
 
-    print("[OK] 框架文档（md + HTML）体量数字与代码一致")
+    print("[OK] 框架文档（md + HTML）体量数字与跨层边数与代码一致")
     _print_dirty_hint(dirty)
     return 0
 
