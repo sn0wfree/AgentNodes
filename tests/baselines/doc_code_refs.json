@@ -1,8 +1,8 @@
 {
   "note": "docs/ 里 file:line 引用的**既存漂移**基线。门禁只拦**新增**漂移；条目随文档修正而减少（脚本会报告哪些基线条目已不再漂移）。键 = 文档路径|被引目标（不含文档行号）。",
-  "checked_references": 1741,
-  "scanned_files": 258,
-  "skipped": 1468,
+  "checked_references": 1798,
+  "scanned_files": 267,
+  "skipped": 1526,
   "known_drift": [
     "docs/design/agent-loop-intrusion-map-20261203.md|core.py:1310",
     "docs/design/agent-loop-intrusion-map-20261203.md|loop/lifecycle.py",
@@ -84,7 +84,6 @@
     "docs/design/kernel-module-splitting-design-20261118.md|interfaces/rsi_cli.py",
     "docs/design/layer-attribution-review-20261105.md|kernel/agent/loop.py",
     "docs/design/legacy-env-audit-command-20261110.md|kernel/agent/cache.py",
-    "docs/design/llm-config-audit-c4-defaults-20261207.md|config.py:424",
     "docs/design/llm-config-audit-c4-defaults-20261207.md|foundation/llm/config_audit.py:52",
     "docs/design/llm-config-construction-convergence-20261116.md|agent/executor.py",
     "docs/design/llm-config-construction-convergence-20261116.md|agent/role_factory.py",
