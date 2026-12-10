@@ -22,7 +22,6 @@ Design:
 from __future__ import annotations
 
 import dataclasses
-import json
 import logging
 from pathlib import Path
 from typing import Any, Final, Sequence
@@ -97,14 +96,17 @@ class AuditIssue:
 
 
 def _read_llm_json(path: Path) -> dict[str, Any]:
-    """Read llm.json, return ``{"llm": {...}}`` dict or ``{}``."""
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    """Read llm.json, return ``{"llm": {...}}`` dict or ``{}``.
+
+    Thin delegate → ``foundation.utils.io_utils.read_json_dict`` (the single
+    implementation; sibling of ``_read_env`` → ``read_dotenv`` just below).
+    ``interfaces/cli/onboard.py`` had a second copy of this logic — both now
+    share one implementation
+    (see ``docs/design/code-factory-registry-reuse-20261210.md`` §3).
+    """
+    from agentnodes.foundation.utils.io_utils import read_json_dict
+
+    return read_json_dict(path)
 
 
 def _read_env(path: Path) -> dict[str, str]:

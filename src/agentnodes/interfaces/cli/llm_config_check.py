@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import TypedDict
 
@@ -79,12 +78,18 @@ class LLMConfigStatus(TypedDict):
 
 
 def _read_llm_json(path: Path) -> dict:
-    """读取 llm.json，失败返回空 dict。"""
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return {}
+    """读取 llm.json，失败返回空 dict。
+
+    Thin delegate → ``foundation.utils.io_utils.read_json_dict`` (the single
+    implementation, shared with ``foundation/llm/config_audit.py`` and
+    ``interfaces/cli/onboard.py``).
+
+    **本副本原先少了 isinstance 判定**：llm.json 若是合法 JSON 但**不是对象**
+    （如 `[1,2]`），旧实现会原样返回该 list，调用方 `data.get("llm")` 直接
+    抛 AttributeError。公共实现统一返回 {} —— 缺失/坏 JSON/非对象三种情况一致。
+    See ``docs/design/code-factory-registry-reuse-20261210.md`` §3.
+    """
+    return io_utils.read_json_dict(path)
 
 
 def _read_dotenv_api_key(path: Path) -> str:

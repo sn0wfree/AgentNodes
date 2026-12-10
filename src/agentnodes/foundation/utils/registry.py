@@ -1,8 +1,15 @@
-"""Generic typed Registry — unified base for all registries.
+"""Generic typed Registry — a typed base for registries.
 
-DSH-inspired: replaces 8+ ad-hoc ``dict[str, T]`` registries with a
-single generic base class providing lookup, iteration, filtering,
-and size queries.
+DSH-inspired: provides lookup, iteration, filtering, and size queries on a
+generic ``dict[str, T]`` backing store.
+
+**Adoption status (2026-12-10, AST 实测)**: this base class currently has
+**0 production consumers** in `src/` — the 12 hand-rolled registries that
+carry domain state (instance caches, secondary indexes, dependency
+topologies) were *not* migrated, because folding that state into a generic
+container is a net loss. Migrating them is a separate decision, not a
+mechanical cleanup; see `docs/design/code-factory-registry-reuse-20261210.md`
+§2.2. The class is kept as a usable building block for *new* registries.
 
 Usage::
 
@@ -15,6 +22,7 @@ Usage::
 
 from __future__ import annotations
 
+import copy
 from typing import Callable, Generic, Iterator, Optional, TypeVar
 
 T = TypeVar("T")
@@ -64,8 +72,21 @@ class Registry(Generic[T]):
         deny: set[str] | None = None,
         allow: set[str] | None = None,
     ) -> Registry[T]:
-        """Return a new registry with items filtered (immutable variant)."""
-        new = Registry()
+        """Return a new registry with items filtered (immutable variant).
+
+        The result is **the same concrete class** as `self` — the previous
+        implementation hard-coded `Registry()`, which silently dropped a
+        subclass's custom methods.
+
+        **状态是拷贝，不是共享**：实例壳浅拷贝后，每个**容器属性**
+        （`dict` / `list` / `set`）都拿到自己的副本，
+        所以改副本（如子类的二级索引）不会漏回原对象。注册进去的
+        **item 本身按引用共享** —— 它们是登记值，不是注册表状态。
+        """
+        new = copy.copy(self)
+        for key, value in list(new.__dict__.items()):
+            if isinstance(value, (dict, list, set)):
+                new.__dict__[key] = copy.copy(value)
         new._items = dict(self._items)
         if deny:
             for k in deny:

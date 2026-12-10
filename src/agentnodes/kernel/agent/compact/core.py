@@ -18,13 +18,13 @@ Phase A simplification (chore):
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from contextlib import contextmanager
 from typing import Any
 
 from agentnodes.foundation.compact_config import CompactConfig as _CompactConfig
+from agentnodes.foundation.utils.locks import KeyedLockMap
 
 logger = logging.getLogger(__name__)
 
@@ -123,25 +123,7 @@ _compaction_metrics: dict[str, int] = {
 # on the same session.  Both paths must acquire this lock before calling
 # compact_messages().  The lock is per-session (different sessions can
 # compact concurrently).
-class _CompactLockMap:
-    """Per-session asyncio.Lock for compaction serialization."""
-
-    def __init__(self) -> None:
-        self._locks: dict[str, asyncio.Lock] = {}
-        self._meta_lock = asyncio.Lock()
-
-    async def get(self, session_id: str) -> asyncio.Lock:
-        async with self._meta_lock:
-            if session_id not in self._locks:
-                self._locks[session_id] = asyncio.Lock()
-            return self._locks[session_id]
-
-    async def clear(self, session_id: str) -> None:
-        async with self._meta_lock:
-            self._locks.pop(session_id, None)
-
-
-_compact_locks = _CompactLockMap()
+_compact_locks = KeyedLockMap()
 
 
 def get_compaction_metrics() -> dict[str, int]:

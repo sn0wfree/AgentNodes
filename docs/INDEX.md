@@ -52,11 +52,12 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（232 份，2026-12-09 刷新）
+## 2. design/ — 仍生效的设计与契约（233 份，2026-12-10 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-09 实测）**：本节 **232 份** = `design/` 顶层 md **229** + `adr/` md **3**；
+> **份数口径（2026-12-10 实测）**：本节 **233 份** = `design/` 顶层 md **230** + `adr/` md **3**；
+> 2026-12-10 新增 1 份：[`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md)；
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
 
@@ -339,6 +340,7 @@
 | [`code-quality-audit-20261204.md`](design/code-quality-audit-20261204.md) | 代码质量全面扫描报告：474 个 Python 文件 / 77,812 有效行 / 3,695 函数的只读扫描（ruff + 自写 AST 扫描器，未改源码）；P0 0 项、P1 5 项（门禁缺 ruff、shell 提权 glob 可绕过、chat.py 约 300 行死代码、AgentLoop 44 参数等）、P2 5 项 |
 | [`code-reuse-and-class-refactoring-survey-20261209.md`](design/code-reuse-and-class-refactoring-survey-20261209.md) | **代码复用与 class 化梳理**（现状测绘 + 改造判据，基线 commit `6a4b8718` 干净树、AST 探针实测）：官方口径 **480 文件 / 107,565 行 / 3,978 函数** —— 真重复只有 3 类（时间戳 helper 10 处但分 3 种语义 / SQLite store 生命周期 4 处 / LLM 配置读取 2 处）；class 化真收益在 Step 族 `bind_agent_loop` 样板（8 份，6 份已继承 `StepHandler`）与 `edit_backups.py`（0 类、20 函数共享 `workspace` 首参）；**明确不做**：router 层、分派表 handler、B/C 类时间戳合并。复现工具 [`scripts/dev/reuse_probe.py`](../scripts/dev/reuse_probe.py) |
 | [`step-bind-agent-loop-base-class-20261209.md`](design/step-bind-agent-loop-base-class-20261209.md) | **Step 族 `bind_agent_loop` 样板收敛**（实施设计 + 实测回填）：8 处逐字相同的绑定样板收进 `kernel/agent/_core_types.py::AgentLoopBound` mixin（**8 → 1**，运行时行为不变）；6 个执行型经 `StepHandler` 间接继承、2 个判定型直接继承 mixin；新增 `tests/test_step_bind_agent_loop.py`（31 用例，AST 锁死样板唯一性）；实测 9,916 passed / 2 failed（既存漂移，已隔离归因） |
+| [`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md) | **代码工厂 / 注册表维度复用梳理**（现状测绘 + 判据，基线 commit `6b384931` 干净树、AST 探针实测）：工厂/注册表类 **20** 个、module 级 `register_*` **41** 个、字符串派发链 14 条（映射表**零重复**）；通用基类 `Registry[T]` **生产消费者 0**（12 个手搓注册表要的**不是同一件事** ⇒ 不迁移）；本批实施 **3 项真重复**：`read_json_dict`（llm.json 读取 3 → 1，顺带**修复** `llm_config_check` 缺 `isinstance` 判定的 `AttributeError`）、`KeyedLockMap`（锁映射 2 → 1，L4 公共件）、`Registry.restricted()` 保留子类类型 |
 | [`timestamp-helper-consolidation-20261209.md`](design/timestamp-helper-consolidation-20261209.md) | **A 类时间戳 helper 收敛到 `now_iso`**（实施设计 + 实测回填）：5 份 tz-aware ISO 实现收进公共件 `foundation/storage/sqlite.py::now_iso`（**5 → 1**，输出格式逐字节不变）；B 类 4 处（秒级 + `Z`，事件 schema 约束）与 C 类 1 处（naive，逐字节兼容不变量）**零改动**；`kernel/session/{models,store}.py` 保留 `_utc_now_iso` 委托（迁移契约钉死名字与 `__module__`）；新增 `tests/test_timestamp_helper_consolidation.py`（17 用例，AST 锁死实现唯一性）；顺带修 `data_store.py` 的 pandas 顶层导入（仅类型注解用），4 模块导入链不再拖 pandas（`model_catalog` 0.410s→0.311s）；实测 9,933 passed / 2 failed（既存漂移，已隔离归因） |
 | [`industry-survey-knowledge-base-20261106.md`](design/industry-survey-knowledge-base-20261106.md) | 业界调研知识库 |
 | [`ui-ua-reuse-assessment-20261122.md`](design/ui-ua-reuse-assessment-20261122.md) | U-A 复用评估（UI 轨道） |

@@ -247,14 +247,14 @@ def _read_llm_json(path: Path) -> dict:
     """Read existing llm.json (or return {} if missing/malformed).
 
     Never raises; caller gets a fresh dict to mutate.
+
+    Thin delegate → `foundation.utils.io_utils.read_json_dict` (the single
+    implementation, shared with `foundation/llm/config_audit.py`).
+    See `docs/design/code-factory-registry-reuse-20261210.md` §3.
     """
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    from agentnodes.foundation.utils.io_utils import read_json_dict
+
+    return read_json_dict(path)
 
 
 def _save_partial(

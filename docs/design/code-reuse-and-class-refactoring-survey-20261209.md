@@ -115,7 +115,7 @@ AST 骨架哈希跑出的重复组里，**绝大多数是「协议形状相同�
 **两份实现完全相同**（3 条语句：不存在返回 `{}`、`json.loads` 失败返回 `{}`、非 dict 返回 `{}`）。前者 L4、后者 L1 —— **L1 → L4 是合法方向**，onboard 应直接 import foundation 的版本。
 
 同族还有一对**已经收敛的**（作为「已做对」的样板）：
-- `foundation/llm/config_audit.py:110` `_read_env` 与 `interfaces/cli/commands/llm.py:108` `_read_dotenv` —— **两份都只是转调** `foundation/utils/io_utils.read_dotenv`，实现唯一。**这说明「读 .env」这条路已经走通了，「读 llm.json」还没跟上。**
+- `foundation/llm/config_audit.py:112` `_read_env` 与 `interfaces/cli/commands/llm.py:108` `_read_dotenv` —— **两份都只是转调** `foundation/utils/io_utils.read_dotenv`，实现唯一。**这说明「读 .env」这条路已经走通了，「读 llm.json」还没跟上。**
 
 **同族第三对（已收敛，勿再动）**：
 - `interfaces/api/dependencies.py:38` `_resolve_db_path()` 与 `kernel/session/db.py:34` `_get_db_path()` —— **两者都转调** `resolve_session_db_path()`。函数名不同但实现唯一，**不是重复**，只是命名不统一。
