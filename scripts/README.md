@@ -69,6 +69,8 @@ python scripts/arch/check_dangling_imports.py --layers   # 附层方向矩阵
 python scripts/arch/check_path_literals.py
 python scripts/arch/sync_architecture_diagram.py         # 架构图是否过时
 python scripts/arch/sync_architecture_diagram.py --write # 把实测数字回写进图
+python scripts/arch/check_cluster_counts.py         # 架构图簇内计数是否漂移（L3 条带 / L4 六桶）
+python scripts/arch/check_cluster_counts.py --write # 把实测簇内计数回写进图
 python scripts/arch/score_layer_attribution.py           # 可疑归层模块排序（评分器，非门禁）
 python -m graphify extract . --code-only --no-cluster --out tmp/graphify2   # 先抽图
 python scripts/arch/graph_layer_audit.py tmp/graphify2/graphify-out/graph.json
@@ -139,6 +141,32 @@ python scripts/arch/check_framework_numbers.py           # 复核（应全 [OK]�
 ```
 
 默认（不带 `--write`）仍是**只读检查**，不改任何文档。
+
+### `--write`：簇内计数自动回写（2026-12-10 落地 · 规划 S2 / 存卡 `c6460a22`）
+
+「层体量 / 跨层边数」有 `sync_architecture_diagram.py --write` 管，但**层内簇的
+计数**（L3 三条子带的标题与 13 个子框、L4 六个桶、L4 层徽标）此前**只有检查、
+没有回写** —— 数字漂了只能人手改 `docs/architecture-diagram.html`，改坏了也没有
+第二道关卡。
+
+现在 `check_cluster_counts.py --write` 把实测值直接写回：
+
+- **只改数字**：按坐标锚定（`<text x=".." y="..">`）只换行内的计数片段 ——
+  swarm 那种「层循环退役 → 编译到 GraphEngine · 6 文件 1,563」的前置说明原样保留。
+- **写前写后各复核一次**：用**与检查模式完全相同**的口径判定新文本与落盘内容，
+  任一次不过就**还原原图**（宁可不动，也不能写出一张半路坏掉的图）。
+- **零命中即报**：任何一条替换没命中（版式改过）都列出来，不会静默跳过。
+- **保留换行风格**：以字节为单位读写，原图的 CRLF / LF 原样保留，不产生整文件行尾 diff。
+- **src/ 脏则拒写**：实测口径取自当前工作树，src/ 有未提交改动时写进去的数字含
+  在途改动 ⇒ 拒写（一个文件都不动），并点名脏文件。
+
+```bash
+python scripts/arch/check_cluster_counts.py --write   # 回写
+python scripts/arch/check_cluster_counts.py           # 复核（应全 [OK]）
+```
+
+写回口径与 `sync_architecture_diagram.py` 共用 `scripts/arch/cluster_layout.py`
+（簇归属与写回实现同一份）—— 两个写入口不会把图改出两种形态。
 
 ### `--strict`：默认 warn，严格失败（2026-12-10 · 规划 S1 / 存卡 `6720fb25`）
 

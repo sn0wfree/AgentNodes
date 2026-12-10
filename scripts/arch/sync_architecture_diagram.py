@@ -27,9 +27,9 @@ import html.parser
 import os
 import re
 import sys
-from collections import defaultdict
 from pathlib import Path
 
+# 仓库根 = 本脚本的上两级（scripts/arch/x.py → 仓库根）
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 PKG = SRC / "agentnodes"
@@ -50,26 +50,13 @@ if hasattr(sys.stdout, "reconfigure"):
 
 
 def _layer_stats() -> dict[str, dict[str, int]]:
-    """按层统计文件数与行数（AST 实测，口径与门禁一致）。"""
-    import layer_matrix as lm
+    """按层统计文件数与行数（AST 实测，口径与门禁一致）。
 
-    out: dict[str, dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0})
-    pkg_root = SRC
-    for f in PKG.rglob("*.py"):
-        if "__pycache__" in f.parts:
-            continue
-        rel = f.relative_to(pkg_root).with_suffix("")
-        parts = list(rel.parts)
-        if parts and parts[-1] == "__init__":
-            parts = parts[:-1]
-        layer = lm.resolve_layer(".".join(parts))
-        if layer is None:
-            continue
-        out[layer]["files"] += 1
-        out[layer]["lines"] += len(
-            f.read_text(encoding="utf-8", errors="replace").splitlines()
-        )
-    return dict(out)
+    实现沉在 cluster_layout.layer_totals（check_cluster_counts.py 的 --write
+    也用它）—— 层体量只有一把尺子，「六桶之和 == L4 层体量」这条恒等校验
+    才有意义。
+    """
+    return cl.layer_totals(cl.source_lines())
 
 
 def _edges() -> tuple[dict, dict]:
@@ -264,30 +251,7 @@ def _dirty_src_files() -> list[str]:
     读不到 git（不在仓库里 / git 不可用）时**不拦** —— 门禁不该因为环境
     缺工具而误报；此时按「干净」处理。
     """
-    import subprocess  # 局部导入：避免挪动下方常量的行号（docs 里有 file:line 钉死）
-
-    try:
-        proc = subprocess.run(
-            ["git", "status", "--porcelain", "--", "src/"],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError:
-        return []
-    if proc.returncode != 0:
-        return []
-    out: list[str] = []
-    for line in proc.stdout.splitlines():
-        if len(line) < 4:
-            continue
-        path_part = line[3:].strip().strip(chr(34)).replace(chr(92), "/")
-        if " -> " in path_part:
-            path_part = path_part.split(" -> ", 1)[1].strip(chr(34))
-        if path_part:
-            out.append(path_part)
-    return out
+    return cl.dirty_src_files()
 
 
 def _dirty_refusal_lines(dirty: list[str]) -> list[str]:
@@ -335,67 +299,7 @@ def _rewrite_cluster_counts(
     的图」与「簇内门禁期望的图」各写一套口径而漂移（此前六桶只能人手改 HTML）。
     按坐标锚定改写：图上别处也有 "N 文件 M" 形态的注解，只按坐标取才不误伤。
     """
-    # ── 5. 簇内计数（L3 子带 / L4 六桶）──
-    # 归属口径与 check_cluster_counts.py 共用 cluster_layout —— 否则「同步脚本写完
-    # 的图」与「簇内门禁期望的图」各写一套口径而漂移（此前六桶只能人手改 HTML）。
-    # 按坐标锚定改写：图上别处也有 "N 文件 M" 形态的注解，只按坐标取才不误伤。
-    cluster_files = cl.source_lines()
-
-    def set_at(at: tuple[int, int], pattern: str, value: str, label: str) -> None:
-        """把图上 (x, y) 处 <text> 里的**计数部分**替换成 value。
-
-        只换数字、不动同一行里的其它文字 —— 有的簇计数行前面带说明
-        （如 swarm 的 "层循环退役 → 编译到 GraphEngine · 6 文件 1,563"），
-        整行替换会把说明删掉。门禁侧用 ``search`` 解析同样的形态，两边一致。
-        """
-        nonlocal text
-        x, y = at
-        pat = re.compile(
-            r'(<text\b[^>]*\bx="' + str(x) + r'"[^>]*\by="' + str(y) + r'"[^>]*>)(.*?)(</text>)',
-            re.S,
-        )
-
-        def repl(m: re.Match) -> str:
-            cnt = re.subn(pattern, value, m.group(2), count=1)
-            if cnt[1] == 0:
-                # 形态不符 → 原样保留，但**必须报出来**：静默跳过会留下
-                # 一个看着正常、实则过时的数字。
-                missed.append(label + "（行内计数形态不符）")
-                return m.group(0)
-            return m.group(1) + cnt[0] + m.group(3)
-
-        new, n = pat.subn(repl, text, count=1)
-        if n == 0:
-            missed.append(label)
-        text = new
-
-    for strip in cl.L3_STRIPS:
-        s_files = s_lines = 0
-        for box_label, at, include, exclude in strip["boxes"]:
-            n_files, n_lines = cl.count(cluster_files, include, exclude)
-            s_files += n_files
-            s_lines += n_lines
-            set_at(
-                at,
-                r"[0-9]+\s*文件\s*[0-9,]+",
-                f"{n_files} 文件 {n_lines:,}",
-                f"L3 子框 {strip['label']}/{box_label}",
-            )
-        set_at(
-            strip["title"],
-            r"[0-9.]+k\s*行\s*·\s*[0-9]+\s*文件",
-            f"{cl.k(s_lines)} 行 · {s_files} 文件",
-            f"L3 子带标题 {strip['label']}",
-        )
-
-    b_files = b_lines = 0
-    for bucket_label, at, include, exclude in cl.L4_BUCKETS:
-        n_files, n_lines = cl.count(cluster_files, include, exclude)
-        b_files += n_files
-        b_lines += n_lines
-        set_at(at, r"[0-9.]+k", cl.k(n_lines), f"L4 桶 {bucket_label}")
-
-    return text, b_files, b_lines
+    return cl.rewrite_cluster_counts(text, cl.source_lines(), missed)
 def _write_numbers() -> tuple[bool, list[str]]:
     """把 AST 实测数字**回写**进架构图。返回 (是否成功, 报告行)。
 

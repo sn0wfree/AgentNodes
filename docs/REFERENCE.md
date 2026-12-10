@@ -241,6 +241,8 @@ python scripts/arch/check_framework_numbers.py --write # 回写实测数字（�
 python scripts/arch/check_framework_numbers.py --strict # 有偏差即失败（门禁与 CI 口径；默认只报告、返回 0）
 python scripts/arch/sync_architecture_diagram.py     # 架构图是否过时
 python scripts/arch/sync_architecture_diagram.py --write # 回写实测数字
+python scripts/arch/check_cluster_counts.py         # 架构图簇内计数钉检查（L3 条带 / L4 六桶）
+python scripts/arch/check_cluster_counts.py --write # 回写实测簇内计数（复核不过则还原）
 python scripts/arch/graph_layer_audit.py <graph.json>   # graphify 图的层矩阵（第二种量纲）
 
 # 全量测试（rules §2.1；内存不足降 -n 6）

@@ -1356,3 +1356,119 @@ def _include_and_exclude(bucket) -> tuple:
     """取 L4_BUCKETS 一项的 (include, exclude)。"""
     _label, _at, include, exclude = bucket
     return include, exclude
+
+
+# ── check_cluster_counts --write（簇内计数自动回写）────────────────────
+
+
+def _drifted_files(cl, module: str):
+    """合成「某个 L3 簇多了一个文件」的漂移（不改真实 src/）。
+
+    把该簇里的某个文件**再计一次** ⇒ 文件数 +1、行数 +1 —— 与真实提交里
+    多写一个文件的形态等价，且不碰仓库里的任何文件。
+    """
+    files = cl.source_lines()
+    victim = next(p for p, _n in files if module in p.as_posix())
+    return list(files) + [(victim, 1)]
+
+
+def test_cluster_write_repairs_drifted_counts(tmp_path, monkeypatch):
+    """注入验证：代码漂移 ⇒ 门禁红 ⇒ --write ⇒ 门禁绿。
+
+    **规划 §2.3 的验收口径**：改一处代码行数 ⇒ 门禁红 → `--write` ⇒ 门禁绿。
+    """
+    gate = _load("check_cluster_counts")
+    cl = _load("cluster_layout")
+
+    tmp = tmp_path / "architecture-diagram.html"
+    tmp.write_bytes(gate.DIAGRAM.read_bytes())
+
+    monkeypatch.setattr(gate, "_source_lines", lambda: _drifted_files(cl, "kernel/session"))
+    monkeypatch.setattr(gate, "_dirty_src_files", lambda: [])
+
+    assert gate.main(["--diagram", str(tmp)]) == 1, "注入漂移后门禁应判红"
+
+    ok, report = gate.write(tmp)
+    assert ok, "\n".join(report)
+
+    assert gate.main(["--diagram", str(tmp)]) == 0, "回写后门禁应判绿"
+
+
+def test_cluster_write_repairs_manually_broken_diagram(tmp_path, monkeypatch):
+    """手工改坏 ⇒ --write 能修回；且字节级写回不产生行尾 diff。"""
+    gate = _load("check_cluster_counts")
+    cl = _load("cluster_layout")
+
+    raw = gate.DIAGRAM.read_bytes()
+    real = raw.decode("utf-8")
+    _label, at, _include, _exclude = cl.L3_STRIPS[0]["boxes"][0]
+    x, y = at
+    broken = re.sub(
+        rf'(<text\b[^>]*\bx="{x}"[^>]*\by="{y}"[^>]*>[^<]*?)'
+        rf'([0-9]+ 文件 [0-9,]+)',
+        r"\g<1>999 文件 999,999",
+        real,
+        count=1,
+    )
+    assert broken != real, "合成失败：图上没找到该子框的坐标锚点"
+
+    tmp = tmp_path / "architecture-diagram.html"
+    tmp.write_bytes(broken.encode("utf-8"))
+    monkeypatch.setattr(gate, "_dirty_src_files", lambda: [])
+
+    assert gate.main(["--diagram", str(tmp)]) == 1, "手工改坏后门禁应判红"
+
+    ok, report = gate.write(tmp)
+    assert ok, "\n".join(report)
+
+    fixed = tmp.read_bytes().decode("utf-8")
+    assert "999 文件 999,999" not in fixed, "--write 没有把改坏的数字修回"
+    assert gate.main(["--diagram", str(tmp)]) == 0, "修回后门禁应判绿"
+
+    # 字节级写回：CRLF 风格原样保留（不产生整文件行尾 diff）
+    out = tmp.read_bytes()
+    assert out.count(b"\r\n") == raw.count(b"\r\n")
+    assert b"\n" not in out.replace(b"\r\n", b""), "回写引入了裸 LF"
+
+
+def test_cluster_write_refuses_when_src_dirty(tmp_path, monkeypatch):
+    """src/ 脏 ⇒ 拒写，一个字节都不动（实测口径含在途改动）。"""
+    gate = _load("check_cluster_counts")
+
+    raw = gate.DIAGRAM.read_bytes()
+    tmp = tmp_path / "architecture-diagram.html"
+    tmp.write_bytes(raw)
+    monkeypatch.setattr(
+        gate, "_dirty_src_files", lambda: ["src/agentnodes/kernel/session/x.py"]
+    )
+
+    ok, report = gate.write(tmp)
+    assert not ok
+    assert "拒绝回写" in "\n".join(report)
+    assert tmp.read_bytes() == raw, "src/ 脏时不该动图"
+
+
+def test_cluster_write_restores_when_post_check_fails(tmp_path, monkeypatch):
+    """落盘后复核不过 ⇒ 还原原图（宁可不动，也不能留下写坏的文件）。"""
+    gate = _load("check_cluster_counts")
+
+    raw = gate.DIAGRAM.read_bytes()
+    tmp = tmp_path / "architecture-diagram.html"
+    tmp.write_bytes(raw)
+    monkeypatch.setattr(gate, "_dirty_src_files", lambda: [])
+
+    calls = {"n": 0}
+    real_check = gate._check_text
+
+    def flaky(text, files, quiet: bool = False) -> list[str]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return real_check(text, files, quiet=quiet)  # 写前复核：真的过
+        return ["合成故障：写后复核不过"]
+
+    monkeypatch.setattr(gate, "_check_text", flaky)
+
+    ok, report = gate.write(tmp)
+    assert not ok
+    assert "已还原原图" in "\n".join(report)
+    assert tmp.read_bytes() == raw, "复核不过必须还原原图"
