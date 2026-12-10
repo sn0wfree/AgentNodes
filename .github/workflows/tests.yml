@@ -169,7 +169,7 @@ jobs:
         run: python scripts/export_openapi.py --check
 
       - name: Framework doc numbers (v1.2)
-        run: python scripts/arch/check_framework_numbers.py
+        run: python scripts/arch/check_framework_numbers.py --strict
 
       - name: Locus manifest drift (AGENTS.md / .rules/rules.md)
         run: python scripts/dev/gene_locus_inventory.py --check

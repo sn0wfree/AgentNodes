@@ -238,6 +238,7 @@ python scripts/arch/check_path_literals.py           # 坏路径拼接
 python scripts/arch/check_capability_requires.py     # 能力 requires 双向校验
 python scripts/arch/check_framework_numbers.py       # 框架文档体量数字钉检查
 python scripts/arch/check_framework_numbers.py --write # 回写实测数字（框架 md + 框架 html）
+python scripts/arch/check_framework_numbers.py --strict # 有偏差即失败（门禁与 CI 口径；默认只报告、返回 0）
 python scripts/arch/sync_architecture_diagram.py     # 架构图是否过时
 python scripts/arch/sync_architecture_diagram.py --write # 回写实测数字
 python scripts/arch/graph_layer_audit.py <graph.json>   # graphify 图的层矩阵（第二种量纲）

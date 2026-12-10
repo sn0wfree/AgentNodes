@@ -487,5 +487,5 @@ src/agentnodes/                                      418 文件 / 91,340 行
 | kernel 名词归零 | `python scripts/arch/check_kernel_nouns.py` |
 | 全部 8 道门禁 | `scripts\batch_gate.cmd` |
 | W/R 状态 | `python tmp/probe/wr_status.py`（复核脚本，随用随弃）|
-| 体量数字核对 | `python scripts/arch/check_framework_numbers.py`（本版新增）|
+| 体量数字核对 | `python scripts/arch/check_framework_numbers.py --strict`（本版新增）|
 | 前视性质 | `python -m pytest tests/test_backtest_no_lookahead.py -q` |

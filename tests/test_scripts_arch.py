@@ -693,7 +693,9 @@ def test_framework_numbers_real_repo_consistent():
     """
     mod = _load("check_framework_numbers")
     assert mod.DOC.exists(), f"缺少框架文档 {mod.DOC}"
-    assert mod.main() == 0
+    # 必须显式 --strict：脚本默认口径是 warn（有偏差也返回 0），
+    # 用默认口径断言等于把「数字钉在代码上」这道断言悄悄放空。
+    assert mod.main(["--strict"]) == 0
 
 
 def test_framework_numbers_parses_layer_rows():
@@ -999,10 +1001,16 @@ def test_framework_numbers_check_mode_is_read_only(tmp_path, monkeypatch):
 
     before = doc.read_bytes()
     before_html = html.read_bytes()
+    # 默认口径 = warn：数字错也返回 0，但偏差必须照常报出来。
     rc = mod.main()
-    assert rc == 1, "数字明显是错的，检查模式却判绿"
+    assert rc == 0, "默认 warn 口径不该失败"
     assert doc.read_bytes() == before, "检查模式竟改了 md"
     assert html.read_bytes() == before_html, "检查模式竟改了 html"
+    # --strict 口径 = 硬失败；两种口径都必须只读。
+    rc = mod.main(["--strict"])
+    assert rc == 1, "数字明显是错的，--strict 口径却判绿"
+    assert doc.read_bytes() == before, "--strict 检查模式竟改了 md"
+    assert html.read_bytes() == before_html, "--strict 检查模式竟改了 html"
 
 def test_framework_numbers_write_refuses_when_src_dirty(tmp_path, monkeypatch):
     """src/ 有未提交改动时，--write 必须**拒写**：一个文件都不许动。
@@ -1041,8 +1049,8 @@ def test_framework_numbers_check_mode_still_reports_when_src_dirty(
 ):
     """src/ 脏时，只读检查仍要**照常报告偏差**（那是事实），只多一行提示。
 
-    退出码语义不变（数字不对就是 1）；提示只是提醒读者「实测」列含在途改动，
-    别把它当成提交树的值。
+    退出码按口径分：默认 warn 返回 0（偏差照报），--strict 才返回 1；
+    提示只是提醒读者「实测」列含在途改动，别把它当成提交树的值。
     """
     mod = _load("check_framework_numbers")
     doc = tmp_path / "framework.md"
@@ -1060,9 +1068,64 @@ def test_framework_numbers_check_mode_still_reports_when_src_dirty(
     before_html = html.read_bytes()
     rc = mod.main()
     out = capsys.readouterr().out
-    assert rc == 1, "数字明显是错的，检查模式却判绿"
+    assert rc == 0, "默认 warn 口径不该失败"
     assert "体量数字与代码不一致" in out, out
     assert "src/ 有未提交改动" in out, f"缺脏树提示：{out}"
+    assert doc.read_bytes() == before, "检查模式竟改了 md"
+    assert html.read_bytes() == before_html, "检查模式竟改了 html"
+    # --strict 口径：同样的偏差 + 同样的脏树提示，但失败。
+    rc = mod.main(["--strict"])
+    out = capsys.readouterr().out
+    assert rc == 1, "数字明显是错的，--strict 口径却判绿"
+    assert "体量数字与代码不一致" in out, out
+    assert "src/ 有未提交改动" in out, f"缺脏树提示：{out}"
+    assert doc.read_bytes() == before, "--strict 检查模式竟改了 md"
+    assert html.read_bytes() == before_html, "--strict 检查模式竟改了 html"
+
+
+def test_framework_numbers_strict_and_warn_report_same_drift(
+    tmp_path, monkeypatch, capsys
+):
+    """注入验证（R-019）：默认 warn 与 --strict 报的是**同一批偏差**，只差退出码。
+
+    **为什么要两种口径**：体量数字在并行窗口必然漂（别的会话正在改 `src/`），
+    此时硬失败会把整条流水线卡死；但提交前 / CI 又必须硬失败。所以两种口径
+    跑**同一套比对**、都照常打印偏差，只在退出码上分道：默认 0，--strict 1。
+
+    **回归锁**：若有人把 --strict 实现成「另一套比对逻辑」，两边报的偏差就会
+    不一致 ⇒ 门禁与 CI 会看到不同的世界。
+    """
+    mod = _load("check_framework_numbers")
+    doc = tmp_path / "framework.md"
+    html = tmp_path / "framework.html"
+    doc.write_text(_framework_md_fixture(), encoding="utf-8")
+    html.write_text(_framework_html_fixture(), encoding="utf-8")
+    monkeypatch.setattr(mod, "DOC", doc)
+    monkeypatch.setattr(mod, "HTML", html)
+    monkeypatch.setattr(mod, "_dirty_src_files", lambda: [])
+
+    before = doc.read_bytes()
+    before_html = html.read_bytes()
+
+    rc_warn = mod.main()
+    out_warn = capsys.readouterr().out
+    rc_strict = mod.main(["--strict"])
+    out_strict = capsys.readouterr().out
+
+    assert rc_warn == 0, "默认 warn 口径不该失败"
+    assert rc_strict == 1, "--strict 口径必须失败"
+    # 两种口径报的偏差条数一致（同一套比对逻辑）。
+    n_warn = out_warn.count("    · ")
+    n_strict = out_strict.count("    · ")
+    assert n_warn > 0, f"注入的数字错误没被报出来：{out_warn}"
+    assert n_warn == n_strict, f"两种口径报的偏差条数不同：{n_warn} vs {n_strict}"
+    # 偏差要指出位置（哪一层、文档写了多少、实测多少）。
+    assert "L1" in out_strict, out_strict
+    assert "interfaces/" in out_strict, out_strict
+    # warn 口径要明说「不失败」，并给出提交前的复核命令。
+    assert "不失败" in out_warn, out_warn
+    assert "--strict" in out_warn, out_warn
+    # 两种口径都必须只读。
     assert doc.read_bytes() == before, "检查模式竟改了 md"
     assert html.read_bytes() == before_html, "检查模式竟改了 html"
 

@@ -332,16 +332,18 @@ exit /b 0
 
 
 :step_framework_numbers
-REM Framework doc layer totals must match the code (check_framework_numbers.py).
+REM Framework doc layer totals must match the code (check_framework_numbers.py --strict).
 REM Why this step: v1.1 HTML carried 4 hardcoded size snapshots that were all
 REM overturned within 3 weeks, with no script checking them. Those numbers now
-REM live in docs/design/framework-and-principles-v1.2.md and are pinned here.
+REM live in docs/design/framework-and-principles-v1.2.md and are pinned here. --strict is
+REM passed explicitly: the script defaults to warn (parallel window use), but this gate
+REM must fail on drift -- same flag as the CI job.
 if not exist "scripts\arch\check_framework_numbers.py" (
     echo   [SKIP] check_framework_numbers.py not present
     exit /b 0
 )
 set "LOG=%TEMP%\batch_gate_step9.log"
-"%PROBE_PI%" scripts\arch\check_framework_numbers.py > "%LOG%" 2>&1
+"%PROBE_PI%" scripts\arch\check_framework_numbers.py --strict > "%LOG%" 2>&1
 if errorlevel 1 (
     echo   [X] check_framework_numbers.py: framework doc numbers drifted
     call :tail "%LOG%" 30

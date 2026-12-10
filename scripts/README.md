@@ -140,6 +140,24 @@ python scripts/arch/check_framework_numbers.py           # 复核（应全 [OK]�
 
 默认（不带 `--write`）仍是**只读检查**，不改任何文档。
 
+### `--strict`：默认 warn，严格失败（2026-12-10 · 规划 S1 / 存卡 `6720fb25`）
+
+体量数字门禁有两种口径：
+
+| 口径 | 行为 | 谁用 |
+|---|---|---|
+| 默认（无 `--strict`） | 数字漂了**照常打印偏差**，退出码 **0** | 并行窗口：别的会话正在改 `src/`，行数必然漂，此时硬失败会把整条流水线卡死 |
+| `--strict` | 数字漂了打印偏差**并退出码 1** | 提交前自检、`scripts\batch_gate.cmd` 第 9 步、CI `architecture-gates` job |
+
+**门禁与 CI 都显式传 `--strict`**，所以门禁判定与本开关落地前完全一致；只有「裸跑」默认从硬失败变成 warn。
+
+```bash
+python scripts/arch/check_framework_numbers.py           # 默认 warn：有偏差也返回 0
+python scripts/arch/check_framework_numbers.py --strict  # 严格：有偏差返回 1
+```
+
+注意：**文档缺失 / 解析不出层体量表**属「门禁跑不起来」，不是「偏差」——两种口径都返回 1。
+
 ### ⚠ 架构图更新规则（用户要求，2026-11-04）
 
 **每次大的修改后必须更新 `docs/architecture-diagram.html`。** "大的修改"指：

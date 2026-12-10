@@ -18,11 +18,11 @@ L2 15 / L3 189 / L4 59 文件）在 3 周内全部被现实推翻，而**没有�
 实测早已是 153 / 86 / 23 / 121。口径与 `sync_architecture_diagram._edges()`
 完全一致（同一个 `layer_matrix.collect`、同一个 src 包根），两处数字不会打架。
 
-**用法**：
+**用法**（退出码：默认 0 = 偏差只报告 / --strict 1 = 偏差即失败）：
     python scripts/arch/check_framework_numbers.py          # 只检查，报告差异
+    python scripts/arch/check_framework_numbers.py --strict # 只检查，报告差异，有偏差即失败
     python scripts/arch/check_framework_numbers.py --write  # 检查并回写数字
 
-退出码：0 = 一致 / 1 = 有偏差（与 scripts/arch/ 其余门禁一致）。
 """
 from __future__ import annotations
 
@@ -618,12 +618,27 @@ def _print_dirty_hint(dirty: list[str]) -> None:
           "不等同于提交树的值：")
 
 
+# ── `--strict` 口径（2026-12-10 · 规划 S1 / 存卡 6720fb25）────────────────
+# 默认口径 = warn：数字漂了只报告、退出码 0。**为什么**：并行会话在途改
+# src/ 时层体量数字必然漂，此时门禁若硬失败会把整条流水线卡死 —— 批次 4/5
+# 那样大改 src/ 的批次会被体量数字卡在提交前。
+# `--strict` = 硬失败（退出码 1），供提交前与 CI 口径使用。
+# 门禁接线（batch_gate 第 9 步、CI architecture-gates job）**显式传 --strict**
+# ⇒ CI 与提交前的判定与本开关落地前完全一致；只有「裸跑」默认变成 warn。
+# 注意：文档缺失 / 解析不出层体量表属「门禁跑不起来」，不是「偏差」——
+# 两种口径都返回 1（见 main() 前两处早退）。
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="框架文档体量数字核对")
     ap.add_argument(
         "--write",
         action="store_true",
         help="把实测数字回写进框架 md 与 HTML（回写后自动复核，不过则还原）",
+    )
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="有偏差即失败（默认只报告偏差、返回 0：并行窗口用；门禁与 CI 用本开关）",
     )
     # argv 缺省为 []（而不是 None）：测试里直接调 main() 时不该去吃 pytest 的
     # 命令行参数；命令行入口在 __main__ 里显式传 sys.argv[1:]。
@@ -660,15 +675,22 @@ def main(argv: list[str] | None = None) -> int:
 
     print()
     if problems:
-        print(f"[X] {len(problems)} 处体量数字与代码不一致（含跨层边数）：")
+        if args.strict:
+            print(f"[X] {len(problems)} 处体量数字与代码不一致（含跨层边数）：")
+        else:
+            print(f"[!] {len(problems)} 处体量数字与代码不一致（含跨层边数）"
+                  "—— 默认 warn 口径（未 --strict），不失败：")
         for p in problems:
             print(f"    · {p}")
         print()
         print("→ 更新 docs/design/framework-and-principles-v1.2.md 与 "
               "docs/框架与理念 · v1.2.html 后重跑")
         print("或直接跑：python scripts/arch/check_framework_numbers.py --write")
+        if not args.strict:
+            print("提交前请用 --strict 复核："
+                  "python scripts/arch/check_framework_numbers.py --strict")
         _print_dirty_hint(dirty)
-        return 1
+        return 1 if args.strict else 0
 
     print("[OK] 框架文档（md + HTML）体量数字与跨层边数与代码一致")
     _print_dirty_hint(dirty)
