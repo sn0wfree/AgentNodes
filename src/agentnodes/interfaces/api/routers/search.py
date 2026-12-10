@@ -48,7 +48,7 @@ async def search_minimax(
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=500, detail=f"bad backend payload: {exc}")
+        raise HTTPException(status_code=500, detail=f"bad backend payload: {exc}") from exc
     if payload.get("status") != "ok":
         # Upstream returned an error envelope — surface as 502
         raise HTTPException(
