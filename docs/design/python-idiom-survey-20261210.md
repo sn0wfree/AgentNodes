@@ -195,13 +195,13 @@ AST 断言「ConfigError 全仓唯一定义」+ 运行时断言「家族根能�
 | D5 | 全量 pytest 0 failed；ruff check src 干净；层方向 / 模块环 / 文档引用门禁全绿 |
 
 **实测回填（2026-12-10）**：
-- 新增 `tests/test_exception_hierarchy_contract.py`：**5 用例全绿**
+- `tests/test_exception_hierarchy_contract.py`：**10 用例全绿**（前 5 条锁 ConfigError，后 5 条锁 §3.2 的 9 类归位）
 - 相关子集（异常契约 + config_hub + errors）：**32 passed**
-- 全量 pytest：**9962 passed / 185 skipped / 13 xfailed / 0 failed**
+- 全量 pytest：**9971 passed / 185 skipped / 13 xfailed / 0 failed**
 - `ruff check src`：**All checks passed**
 - `scripts/batch_gate.cmd`（19 步）：**ALL GREEN**
 - `check_doc_code_refs.py`：**0 新增漂移**（2056 处引用全部解析；并行会话新增文档后引用总数上移，此处为复跑值）
-- 架构图 / 框架数字：已按提交树口径回写复核全 [OK]（**482 文件 / 107,796 行**，L4 69 文件 / 13,324 行）
+- 架构图 / 框架数字：已按提交树口径回写复核全 [OK]（**482 文件 / 107,829 行**，L4 69 文件 / 13,337 行；新增 import 使 L2→L4 23→24、L3→L4 123→126）
 - `foundation/errors.py` 的 docstring 原称「**Every** error … derives from `StrategyResearchError`」——
   实测有 9 个类不是，已订正为「**Most** errors …」并补上范围说明（行数中性）；
   `foundation/llm/errors.py` 的 `core.errors.ConfigError` 引用的是**改名前**的旧路径，已订正。
@@ -213,3 +213,83 @@ AST 断言「ConfigError 全仓唯一定义」+ 运行时断言「家族根能�
 - **176 处宽泛 except Exception 未标注动机**（§3.3）：需逐处人工确认，67 个文件，不适合批量自动生成。
 - **`openai_client._extract_error_code` 是生产死代码**（生产调用点 0，仅 2 个测试文件 import 它），
   且与 `provider/base.py::extract_error_code` **逐字相同** —— 删除属破坏性变更，已存卡跟进。
+
+---
+
+## 7. 减行数的余量测算（结论：本维度已耗尽，2026-12-10 收口后补测）
+
+**基线**：本批三个提交之后的工作树。`src/agentnodes` 下 **484** 个 py 文件 / **107,945** 行
+（含 `evals/` 等未并入四层口径的目录；四层口径是 482 文件 / 107,829 行，两个数不要混用）。
+
+### 7.1 三个探测器的实测
+
+| 探测 | 口径 | 结果 |
+|---|---|---|
+| 整函数体逐字重复 | 函数体去 docstring 后 AST 哈希相同；≥2 条语句、≥8 行、≥2 处 | 6 组，理论可省 **91 行** |
+| 归一化语句块克隆 | 抹平标识符 / 字面量 / 参数名后；≥4 条连续语句、≥12 行、跨 ≥3 个函数 | **0 组** |
+| if/elif 梯子 | ≥4 分支的分派链 | 15 处、**317 行** |
+
+归一化克隆探测是最硬的一条：它问的是「**忽略它叫什么、只看它做了什么**」，答案是**一处都没有**。
+⇒ 剩下的长函数是在做不同的事，不是同一件事被抄多遍。
+
+### 7.2 那 6 组里一半是假收益
+
+| 组 | 处数 | 可省 | 判定 |
+|---|---:|---:|---|
+| `_now_iso` | 4 | 27 行 | **不动** —— 正是上一轮裁定的 B 类时间戳（秒级 + `Z`，受事件/版本 schema 约束） |
+| `_repo_root` | 2 | 19 行 | 真重复（`evals/run_evals.py` 与 `run_evals_llm.py` 连 docstring 都相同） |
+| `extract_error_code` | 2 | 19 行 | 真重复，已有待办卡跟进 |
+| `_read_llm_json` | 2 | 12 行 | **假** —— 体只剩一行委托，12 行是 docstring 撑的 |
+| `to_dict` | 2 | 9 行 | 真（`kernel/session/models.py` 两个 dataclass） |
+| `_get_db_path` / `_resolve_db_path` | 2 | 5 行 | 真但极小 |
+
+### 7.3 107,945 行由什么构成
+
+| 类别 | 行数 | 占比 |
+|---|---:|---:|
+| 代码 | 65,366 | 60.6% |
+| docstring | 22,254 | 20.6% |
+| 空行 | 13,617 | 12.6% |
+| 注释 | 6,708 | 6.2% |
+
+docstring 占比最高的文件：`kernel/memory/persistent.py` 31%（224 / 712 行）、
+`foundation/llm/config.py` 25%、`kernel/agent/loop/core.py` 21%。
+
+这三块非代码行合计 39.4%，删了行数立刻降——但它们是本仓赖以自查的契约（`file:line` 断言、§ 索引、
+`check_doc_code_refs.py` 全靠它们），删属**删资产**，不是减冗余。
+
+### 7.4 死代码候选：54 个 / 987 行，但绝大多数是假阳性
+
+「全仓零引用的公开定义」实测 **54 个、987 行**。逐条核对后**多数是 FastAPI 端点**——
+`@router.get/post` 由框架按装饰器注册，静态引用恒为 0：`search_sessions`、`system_info`、
+`update_llm_config`、`goal_list`、`workflow_graph` 等全部属于此类。
+
+**确认零调用的只有一处**：`apps/goal/workflow_config.py::build_autoresearch_workflow_config`，
+**91 行**，其 8 个工具引用（`compute_factor` / `run_backtest` / `websearch` 等）全指向已删工具包。
+它被 `scripts/arch/check_tool_refs.py:86` 的豁免注释遮住（理由是「R3 preset 化时整体删除」，而 R3 未执行），
+使得门禁豁免变成了永久性遮蔽。本仓 2026-11-05 的设计
+（[goal-capability-merge-design-20261105.md](./goal-capability-merge-design-20261105.md) §6 R3）
+已裁定「删掉它、`goal_autoresearch_9agent.yaml` 成唯一事实源」——**决策已有，只是没落地**。
+
+### 7.5 余量合计与判定
+
+| 项 | 可省 |
+|---|---:|
+| 死函数 + 悬空工具引用 | 91 行 |
+| 15 处 if/elif → 表驱动 | ~180 行 |
+| 29 处手写 `to_dict` → `asdict` mixin | ~150 行 |
+| **合计** | **~420 行 ≈ 0.39%** |
+
+**判定：不推进（2026-12-10 决定）。** 不是「难做」，是**收益低于风险线**：`to_dict` 改造要动序列化
+语义（键名映射、嵌套、自定义字段），15 处梯子改表要动分派面，而合计只减 0.39%。
+
+**根本原因**：设计模式能把「重复 N 遍」变成「一份 + N 个空壳」，不能把「不同的事」变成「更少的事」。
+所以**模式可削减的上界 = 现存重复量**。本仓逐字重复 0.08%、结构重复 0 组 ⇒ 上界 ≈ 100 行。
+要「大幅」减行只有三条路，且都不是设计模式：
+
+1. **删功能** —— 唯一能到 20%+ 的；
+2. **折叠三前端**（api / cli / mcp）—— 但结构克隆 0 组说明它们是不同传输形态的各自适配，不是抄写，折叠要重新设计；
+3. **删死代码** —— 真实可删量见 §7.4，远小于候选的 987 行。
+
+**判据留档**：抽公共件的门槛只有「**逐字相同**」；形状相似、命名相像都不构成理由。
+外加两个必要条件：语义同一（调用方不依赖差异行为）、收益真实（调用点频次 > 0）。
