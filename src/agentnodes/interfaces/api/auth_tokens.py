@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 TOKEN_TTL_SECONDS = 86400  # 24h
 
@@ -52,7 +52,7 @@ def _allow_dev_secret() -> bool:
     must configure AGENTNODES_JWT_SECRET explicitly. The fallback is kept as an
     opt-in escape hatch for read-only filesystems / local dev.
     """
-    return _settings.get_str("AGENTNODES_API_ALLOW_DEV_SECRET") == "1"
+    return EnvConfig.current().get_str("AGENTNODES_API_ALLOW_DEV_SECRET") == "1"
 
 
 def _load_secret() -> bytes:
@@ -68,7 +68,7 @@ def _load_secret() -> bytes:
     if _SECRET_CACHE is not None:
         return _SECRET_CACHE
 
-    env_secret = _settings.get_str("AGENTNODES_JWT_SECRET")
+    env_secret = EnvConfig.current().get_str("AGENTNODES_JWT_SECRET")
     if env_secret:
         _SECRET_CACHE = env_secret.encode()
         return _SECRET_CACHE

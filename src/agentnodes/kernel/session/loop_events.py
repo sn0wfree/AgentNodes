@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from agentnodes.kernel.session.models import Attempt
     from agentnodes.kernel.session.service import SessionService
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm.config import LLMConfig
 from agentnodes.kernel.session.part_accumulate import _accumulate_part
 
@@ -143,7 +143,7 @@ class _LoopEventForwarder:
         import hashlib as _hashlib
 
         out = dict(data)
-        threshold = int(_settings.get_str("AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD"))
+        threshold = int(EnvConfig.current().get_str("AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD"))
 
         # Locate the sidecar dir next to the event DB: <dir>/trace-blobs/.
         blob_root = None

@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, OpenAICompatClient, ToolCall
 from agentnodes.foundation.llm.errors import LLMConfigError, LLMError
 from agentnodes.foundation.utils.git import git_commit
@@ -90,7 +90,7 @@ _TOOL_RESULT_MAX = 50_000
 # Tool result 入 LLM history 前的统一截断上限（字符）。
 # 超长输出在中间截断，保留头尾并标记 [truncated]。
 # 环境变量 AGENTNODES_TOOL_RESULT_MAX_CHARS 可覆盖（0 = 不截断）。
-_TOOL_RESULT_HISTORY_MAX = int(_settings.get_str("AGENTNODES_TOOL_RESULT_MAX_CHARS"))
+_TOOL_RESULT_HISTORY_MAX = int(EnvConfig.current().get_str("AGENTNODES_TOOL_RESULT_MAX_CHARS"))
 
 
 # ── Cached GoalStore (goal-snapshot injection) ─────────────────────
@@ -1393,8 +1393,8 @@ class AgentLoop(
             #   AGENTNODES_ENGINE=legacy  → 旧循环体已退役 → 报错（迁移提示）
             #   AGENTNODES_ENGINE=skeleton → 统一引擎（显式，等价默认）
             #   AGENTNODES_SKELETON=0     → legacy 的兼容别名 → 同上，报错
-            env_engine = _settings.get_str("AGENTNODES_ENGINE").strip().lower()
-            if env_engine == "legacy" or _settings.get_str("AGENTNODES_SKELETON") == "0":
+            env_engine = EnvConfig.current().get_str("AGENTNODES_ENGINE").strip().lower()
+            if env_engine == "legacy" or EnvConfig.current().get_str("AGENTNODES_SKELETON") == "0":
                 raise ValueError(_LEGACY_RETIRED_MSG)
             engine = "skeleton"
         elif engine != "skeleton":

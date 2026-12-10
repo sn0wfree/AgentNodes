@@ -30,7 +30,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -337,7 +337,7 @@ def main() -> None:
         db_path = Path(args.db_path)
     else:
         workspace = Path(
-            _settings.get_str("AGENTNODES_WORKSPACE") or str(Path.home() / ".agentnodes")
+            EnvConfig.current().get_str("AGENTNODES_WORKSPACE") or str(Path.home() / ".agentnodes")
         )
         db_path = workspace / "quantnodes_agentnodes_user.db"
 

@@ -47,7 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ class CycleOutcome:
 
 def state_path() -> Path:
     """状态文件路径（env 覆盖优先，否则数据目录）。"""
-    override = _settings.get_str("AGENTNODES_RSI_STATE_PATH").strip()
+    override = EnvConfig.current().get_str("AGENTNODES_RSI_STATE_PATH").strip()
     if override:
         return Path(override).expanduser()
     try:

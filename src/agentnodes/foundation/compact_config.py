@@ -27,7 +27,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +145,7 @@ class CompactConfig:
     def get_keep_all_override(cls) -> bool:
         """紧急开关当前是否生效：env 部署级开关 ∨ admin 运行期开关。"""
         return (
-            _settings.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
+            EnvConfig.current().get_bool("AGENTNODES_COMPACT_KEEP_ALL")
             or cls._admin_keep_all
         )
 

@@ -44,7 +44,7 @@ _MIGRATED_MARKER = ".migrated-from-quantnodes"
 #: （asyncio worker 线程）仍会并发进入 ensure_data_dir。
 import threading as _threading
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 _ENSURE_LOCK = _threading.Lock()
 
@@ -69,7 +69,7 @@ def ensure_data_dir(base: Path | None = None) -> Path:
     由具体 store 在写入时报错，而不是让 import 期崩掉。
     """
     target = base or Path(
-        _settings.get_str("AGENTNODES_DATA_DIR").strip() or DEFAULT_DATA_DIR
+        EnvConfig.current().get_str("AGENTNODES_DATA_DIR").strip() or DEFAULT_DATA_DIR
     )
     target = Path(target).expanduser()
 

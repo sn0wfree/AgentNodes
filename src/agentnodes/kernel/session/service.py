@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
 from agentnodes.foundation.compact_config import CompactConfig
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm import LLMConfig
 from agentnodes.kernel.agent.compact.core import compact_messages
 from agentnodes.kernel.events.event_v2 import EventType
@@ -41,7 +41,7 @@ _QUEUE_LIMIT = 10
 # exceeds this duration is killed (CancelledError → mark_failed). This
 # prevents a single hung tool call / LLM stream from permanently
 # blocking the session's queue. Set to 0 to disable.
-_CHAT_ATTEMPT_TIMEOUT = int(_settings.get_str("AGENTNODES_CHAT_ATTEMPT_TIMEOUT"))
+_CHAT_ATTEMPT_TIMEOUT = int(EnvConfig.current().get_str("AGENTNODES_CHAT_ATTEMPT_TIMEOUT"))
 
 
 from agentnodes.kernel.session.loop_events import (  # noqa: E402,F401
@@ -1312,7 +1312,7 @@ class SessionService:
         # pre-refactor behavior (chat.py:_run_agent_loop_background) that
         # send_async used to short-circuit to in test mode; the unified
         # SessionService path lost that hook when send_async was migrated.
-        if _settings.get_str("AGENTNODES_TEST_CHAT") == "1":
+        if EnvConfig.current().get_str("AGENTNODES_TEST_CHAT") == "1":
             return await self._run_test_script(
                 attempt=attempt,
                 accumulated_parts=accumulated_parts,
@@ -1337,7 +1337,7 @@ class SessionService:
 
         # Build AgentLoop (Phase 6: via shared factory)
         workspace_path = Path(
-            _settings.get_str("AGENTNODES_WORKSPACE") or str(Path.cwd())
+            EnvConfig.current().get_str("AGENTNODES_WORKSPACE") or str(Path.cwd())
         )
 
         # Bootstrap workspace if incomplete

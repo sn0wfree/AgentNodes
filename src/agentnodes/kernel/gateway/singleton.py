@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from agentnodes.foundation.config import paths as _paths
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 _singleton: dict[str, Any] = {}
 
@@ -159,7 +159,7 @@ def get_gateway(
 
 
 def _rule_observer_provider() -> Callable[[str], Any] | None:
-    if not _settings.get_bool("AGENTNODES_RULE_OBSERVATION"):
+    if not EnvConfig.current().get_bool("AGENTNODES_RULE_OBSERVATION"):
         return None
 
     # 装配期探针：开关是**用户显式打开**的，观察器却造不出来 = 配置错误，
@@ -190,7 +190,7 @@ def _resolve_workspace() -> Any:
     """workspace 根（AGENTNODES_WORKSPACE 或 cwd）——与 gateway._resolve_workspace 同源。"""
     from pathlib import Path
 
-    env = _settings.get_str("AGENTNODES_WORKSPACE")
+    env = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     return Path(env) if env else Path.cwd()
 
 
@@ -223,7 +223,7 @@ def _gate_shell_tools(registry: Any) -> None:
     **注册表级**的全局 opt-in（gateway 是进程级单例，没有 per-request
     注册表）。
     """
-    enabled = _settings.get_str(
+    enabled = EnvConfig.current().get_str(
         "AGENTNODES_ALLOW_SHELL_TOOLS"
     ).strip().lower() in ("1", "true", "yes")
     if enabled:
@@ -242,7 +242,7 @@ def _platform_data_dir(workspace: Any) -> Any | None:
     降级 None——chat 不因数据面不可用而中断。
     """
 
-    if _settings.get_str("AGENTNODES_PLATFORM_STORE").strip().lower() in (
+    if EnvConfig.current().get_str("AGENTNODES_PLATFORM_STORE").strip().lower() in (
         "0", "false", "no", "off",
     ):
         return None

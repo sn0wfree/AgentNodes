@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 #: 环境变量名（``1`` / ``true`` / ``yes`` 视为开启）。
 #:
@@ -36,7 +36,7 @@ def shell_tools_enabled(mode: str | None = None) -> bool:
     """
     if mode in SHELL_BLOCKED_MODES:
         return False
-    return _settings.get_str("AGENTNODES_ALLOW_SHELL_TOOLS").strip().lower() in (
+    return EnvConfig.current().get_str("AGENTNODES_ALLOW_SHELL_TOOLS").strip().lower() in (
         "1", "true", "yes",
     )
 

@@ -31,7 +31,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.observability.trace import JsonFormatter, ensure_trace_filter
 
 # 文件日志默认目录：项目数据根下 logs/（与各 store 的 ~/.agentnodes
@@ -70,7 +70,7 @@ _dual_logger = logging.getLogger(__name__)
 def resolve_level(level: int | str | None = None) -> int:
     """级别解析：显式参数 > ``AGENTNODES_LOG_LEVEL`` > INFO（非法名回落 INFO）。"""
     if level is None:
-        level = _settings.get_str("AGENTNODES_LOG_LEVEL")
+        level = EnvConfig.current().get_str("AGENTNODES_LOG_LEVEL")
     if isinstance(level, str):
         return getattr(logging, level.strip().upper(), logging.INFO)
     return int(level)
@@ -79,7 +79,7 @@ def resolve_level(level: int | str | None = None) -> int:
 def _json_requested(json_output: bool | None) -> bool:
     if json_output is not None:
         return json_output
-    return _settings.get_str("AGENTNODES_LOG_JSON").strip().lower() in ("1", "true")
+    return EnvConfig.current().get_str("AGENTNODES_LOG_JSON").strip().lower() in ("1", "true")
 
 
 def _resolve_log_file(log_file: str | Path | None) -> Path | None:
@@ -88,7 +88,7 @@ def _resolve_log_file(log_file: str | Path | None) -> Path | None:
     绝对路径原样使用；相对路径/裸文件名落到 ``<数据根>/logs/`` 下。
     返回 ``None`` 表示不启用文件日志（默认）。
     """
-    raw = log_file if log_file is not None else _settings.get_str("AGENTNODES_LOG_FILE")
+    raw = log_file if log_file is not None else EnvConfig.current().get_str("AGENTNODES_LOG_FILE")
     if not raw or not str(raw).strip():
         return None
     path = Path(str(raw)).expanduser()

@@ -342,7 +342,7 @@ async def workflow_events(goal_id: str, request: Request):
 
 from pathlib import Path as _Path  # noqa: E402
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 _run_registry = None
 _run_store = None
@@ -360,8 +360,8 @@ def _definition_workspace() -> _Path:
     """
     # 声明的 default 是 None，先兜底成 "" 再 .strip()。
     raw = (
-        (_settings.get_str("AGENTNODES_WORKSPACE") or "").strip()
-        or (_settings.get_legacy("SR_WORKSPACE_PATH", "") or "").strip()
+        (EnvConfig.current().get_str("AGENTNODES_WORKSPACE") or "").strip()
+        or (EnvConfig.current().get_legacy("SR_WORKSPACE_PATH", "") or "").strip()
         or str(_Path.cwd())
     )
     return _Path(raw)

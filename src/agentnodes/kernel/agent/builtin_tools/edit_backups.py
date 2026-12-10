@@ -33,7 +33,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Optional
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.utils.io_utils import atomic_write_json, atomic_write_text
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable
 
@@ -426,7 +426,7 @@ def prune(
 
 
 def _prune(workspace: Path, relpath: str, *, protected_version: str) -> None:
-    ttl = _settings.get_int("AGENTNODES_EDIT_BACKUP_TTL_DAYS")
+    ttl = EnvConfig.current().get_int("AGENTNODES_EDIT_BACKUP_TTL_DAYS")
     if ttl < 0:
         raise OSError("AGENTNODES_EDIT_BACKUP_TTL_DAYS must be non-negative")
     prune(workspace, relpath, ttl_days=ttl, protected_version=protected_version)

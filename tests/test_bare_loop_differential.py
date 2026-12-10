@@ -155,7 +155,7 @@ async def main():
     )
 
     # ── bare（strategy=noop 四槽 + minimal 旁路）───────────────────
-    from agentnodes.foundation.config import settings as _settings  # noqa: F401
+    from agentnodes.foundation.config.settings import EnvConfig  # noqa: F401
     from agentnodes.kernel.agent.loop.spec import BudgetSpec
 
     cfg = LLMConfig(api_key="sk-test")

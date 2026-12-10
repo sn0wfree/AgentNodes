@@ -26,7 +26,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm.provider.channel import ChannelSpec, ErrorRule
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ def _user_specs_dir() -> Path:
 
     from agentnodes.foundation.config import paths as _paths
 
-    override = _settings.get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
+    override = EnvConfig.current().get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
     if override:
         base = Path(override).expanduser()
     else:

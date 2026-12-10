@@ -100,7 +100,7 @@ def _user_cache_dir() -> Path:
     缓存可再生，所以硬切换——旧的 ``~/.quantnodes/model_catalog.json``
     不再读取，下次会重新拉取。
     """
-    override = _settings.get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
+    override = EnvConfig.current().get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
     if override:
         return Path(override).expanduser()
     home = Path(os.environ.get("HOME", str(Path.home())))
@@ -124,7 +124,7 @@ _REQUEST_TIMEOUT = 5.0
 # also knows adapters added later, e.g. nvidia). This dict mirrors it
 # so `from .model_catalog import MODELS_DEV_ID` keeps working; keep it
 # as a sync alias rather than a second hand-maintained copy.
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm.provider import MODELS_DEV_ID  # noqa: F401  (re-export, see below)
 
 MODELS_DEV_ID: dict[str, str] = dict(MODELS_DEV_ID)

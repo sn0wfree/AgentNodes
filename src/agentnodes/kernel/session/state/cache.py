@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -86,40 +86,40 @@ class CacheConfig:
         """Build config from AN_CACHE_* env vars, then validate."""
         config = cls(
             write_policy=WritePolicy(
-                _settings.get_str("AGENTNODES_CACHE_WRITE_POLICY")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_WRITE_POLICY")
             ),
             eviction_policy=EvictionPolicy(
-                _settings.get_str("AGENTNODES_CACHE_EVICTION")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_EVICTION")
             ),
-            min_entries=int(_settings.get_str("AGENTNODES_CACHE_MIN_ENTRIES")),
-            max_entries=int(_settings.get_str("AGENTNODES_CACHE_MAX_ENTRIES")),
+            min_entries=int(EnvConfig.current().get_str("AGENTNODES_CACHE_MIN_ENTRIES")),
+            max_entries=int(EnvConfig.current().get_str("AGENTNODES_CACHE_MAX_ENTRIES")),
             avg_tokens_per_message=int(
-                _settings.get_str("AGENTNODES_CACHE_AVG_TOKENS_FALLBACK")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_AVG_TOKENS_FALLBACK")
             ),
             avg_tokens_estimation_window=int(
-                _settings.get_str("AGENTNODES_CACHE_WINDOW")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_WINDOW")
             ),
             avg_tokens_safety_factor=float(
-                _settings.get_str("AGENTNODES_CACHE_SAFETY_FACTOR")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_SAFETY_FACTOR")
             ),
             avg_tokens_min_samples=int(
-                _settings.get_str("AGENTNODES_CACHE_MIN_SAMPLES")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_MIN_SAMPLES")
             ),
             chars_per_token=float(
-                _settings.get_str("AGENTNODES_CACHE_CHARS_PER_TOKEN")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_CHARS_PER_TOKEN")
             ),
             # 批次 B：声明 kind=bool/default=True，但**原语义只认字面 "true"**
             # （`os.environ.get(X, "true").lower() == "true"`），不认 1/yes/on。
             # 用 `get`（原始读取，不注入声明默认）而非 get_str：get_str 在
             # 未设置时返回声明表里的 bool True，会导致 True.lower() 崩溃。
             compaction_linked=(
-                (_settings.get("AGENTNODES_CACHE_COMPACTION_LINKED", "true") or "true").lower()
+                (EnvConfig.current().get("AGENTNODES_CACHE_COMPACTION_LINKED", "true") or "true").lower()
                 == "true"
             ),
             re_resolve_interval_seconds=float(
-                _settings.get_str("AGENTNODES_CACHE_RE_RESOLVE_SEC")
+                EnvConfig.current().get_str("AGENTNODES_CACHE_RE_RESOLVE_SEC")
             ),
-            ttl_seconds=float(_settings.get_str("AGENTNODES_CACHE_TTL")),
+            ttl_seconds=float(EnvConfig.current().get_str("AGENTNODES_CACHE_TTL")),
         )
         return ConfigValidator.validate(config)
 

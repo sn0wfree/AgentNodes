@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from agentnodes.foundation.config import paths as _paths
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.utils import io_utils
 
 # 用户数据目录标准配置位置（M9-2：公式单源到 foundation.config.paths；
@@ -161,8 +161,8 @@ def check_llm_config() -> LLMConfigStatus:
 
     # 3. api_key 来源探测（优先级：env var > .env > llm.json）
     env_var_value = (
-        _settings.get_str("OPENAI_API_KEY")
-        or _settings.get_str("LLM_API_KEY")
+        EnvConfig.current().get_str("OPENAI_API_KEY")
+        or EnvConfig.current().get_str("LLM_API_KEY")
     )
     env_var_set = bool(env_var_value)
 

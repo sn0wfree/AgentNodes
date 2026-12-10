@@ -66,7 +66,7 @@ def test_workflow_start_stamps_owner_with_request_identity():
 
 
 def test_trace_module_reads_thresholds_through_settings():
-    """trace 的三个阈值必须经 settings.get_int 读取（字面量名）。"""
+    """trace 的三个阈值必须经 EnvConfig.current().get_int 读取（字面量名）。"""
     source = TRACE_MODULE.read_text(encoding="utf-8")
     assert "import os" not in source, (
         "trace.py 不应再 import os（阈值读取已改走 settings）"
@@ -77,8 +77,8 @@ def test_trace_module_reads_thresholds_through_settings():
         "AGENTNODES_TRACE_PREVIEW_CHARS",
     ):
         assert re.search(
-            rf'_settings\.get_int\(\s*"{name}"', source
-        ), f"{name} 未经 settings.get_int 读取"
+            rf'EnvConfig\.current\(\)\.get_int\(\s*"{name}"', source
+        ), f"{name} 未经 EnvConfig.current().get_int 读取"
         assert not re.search(
             rf'(?:os\.environ\.get|os\.getenv)\([^)]*{name}', source
         ), f"{name} 仍在裸读 env"
@@ -86,14 +86,14 @@ def test_trace_module_reads_thresholds_through_settings():
 
 def test_trace_env_vars_are_declared_in_settings():
     """三个阈值必须在 ENV_TABLE 登记（否则违反 R-002 的「声明-读取对齐」）。"""
-    from agentnodes.foundation.config import settings
+    from agentnodes.foundation.config.settings import EnvConfig
 
     for name in (
         "AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT",
         "AGENTNODES_TRACE_TEXT_INLINE_LIMIT",
         "AGENTNODES_TRACE_PREVIEW_CHARS",
     ):
-        assert name in settings.ENV_TABLE, f"{name} 未登记进 ENV_TABLE"
+        assert name in EnvConfig.ENV_TABLE, f"{name} 未登记进 ENV_TABLE"
 
 
 def test_session_package_no_longer_reexports_dead_shims():

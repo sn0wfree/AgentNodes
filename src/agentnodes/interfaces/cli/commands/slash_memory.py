@@ -18,13 +18,13 @@ from typing import Any, Optional
 from rich.panel import Panel
 from rich.table import Table
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.interfaces.cli.commands._shared import _resolve_console
 
 
 def _memory_dir() -> Optional[str]:
     """Return the memory directory from env, or ``None``."""
-    return _settings.get_str("AGENTNODES_MEMORY_DIR") or None
+    return EnvConfig.current().get_str("AGENTNODES_MEMORY_DIR") or None
 
 
 def _store():

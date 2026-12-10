@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import re
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 DEFAULT_MAX_CONTINUES = 10
 """Upper bound on automatic continuation attempts for one user message.
@@ -118,7 +118,7 @@ def looks_like_question(answer: str) -> bool:
 
 def max_continues() -> int:
     """Resolved continuation bound from env (``AGENTNODES_ORCH_MAX_CONTINUES``)."""
-    raw = _settings.get_str("AGENTNODES_ORCH_MAX_CONTINUES").strip()
+    raw = EnvConfig.current().get_str("AGENTNODES_ORCH_MAX_CONTINUES").strip()
     if raw.isdigit():
         return max(0, int(raw))
     return DEFAULT_MAX_CONTINUES

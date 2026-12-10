@@ -17,13 +17,13 @@ from typing import Any, Optional
 
 from rich.panel import Panel
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.interfaces.cli.commands._shared import _resolve_console
 
 
 def _resolve_workspace() -> Path:
     """Default workspace — overridable via env ``AGENTNODES_WORKSPACE``."""
-    ws = _settings.get_str("AGENTNODES_WORKSPACE")
+    ws = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     if ws:
         return Path(ws)
     return Path.cwd()

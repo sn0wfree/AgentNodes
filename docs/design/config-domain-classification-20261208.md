@@ -1,7 +1,7 @@
 ---
 title: 配置域值对象 class 化（2026-12-08）
 type: 实施设计
-status: 批次 1–3 已完成；批次 4（`paths`）/ 批次 5（`settings`）与 `ConfigHub` facade 待施工
+status: 批次 1–3、批次 5 已完成；批次 4（`paths`）与 `ConfigHub` facade 待施工
 ---
 
 # 配置域值对象 class 化
@@ -71,14 +71,17 @@ PathsConfig().data_dir()
 | **2** | `compact_config` | 10 | 4 个 `effective_*` → `CompactConfig` 的类方法/实例方法；`set/get_keep_all_override` → 实例状态 |
 | **3** | `llm/config` | 22 | ✅ 已完成：**17 个**模块级函数 → `LLMConfig` 的类方法/实例方法（实测 17，规格原写 15） |
 | **4** | `paths` | **20** | 纯函数 → `PathsConfig` 实例方法（fan-in 口径 = **src 文件数**；实测 20 文件 / 40 处调用） |
-| **5** | `settings` | **50** | `get_*` → `EnvConfig` 实例方法；`_warned_legacy` / `_warned_unknown` 全局集 → 实例状态；`reset_warnings()` → 实例方法（fan-in 口径 = **src 文件数**；实测 50 文件 / 92 处调用） |
+| **5** | `settings` | **50** | ✅ 已完成：**28 个**模块级函数（16 公开 + 12 私有）→ `EnvConfig` 实例方法；`_warned_legacy` / `_warned_unknown` 全局集 → **实例状态**（共享实例 `EnvConfig.current()`）；`reset_warnings()` → 实例方法；声明构造器 `_s`/`_i`/`_f`/`_b`/`_flag` → `Setting.of_*`（fan-in 口径 = **src 文件数**；实测 50 文件 / 92 处调用） |
 
 **批次 1 先做**：fan-in 最低（2 个文件），改动面最小，用来验证范式与门禁适配。
 
 
 
 1. **R-002 env 门禁**：`check_env_access.py` 现在扫「是否绕过 settings 直读 env」。
-   `EnvConfig` 化之后读取入口变成 `EnvConfig.get_bool(...)`，**门禁规则要同步适配**（按 R-019 注入违规验证）。
+   `EnvConfig` 化之后读取入口变成 `EnvConfig.current().get_bool(...)`，**门禁规则要同步适配**（按 R-019 注入违规验证）。
+   —— 批次 5 已落地：登记表改读 `EnvConfig.ENV_TABLE` / `EnvConfig.EXTERNAL_ENV_VARS`，
+   错误文案与「修复方向」同步改成新入口；**豁免名单不变**（读取层仍在
+   `foundation/config/settings.py`，未搬新模块）。
 2. **告警去重状态**：`settings._warned_legacy` / `_warned_unknown` 是模块级全局集，
    class 化后变实例状态 ⇒ `reset_warnings()` 语义随之变（实例方法）。
    注意 `kernel/agent/prompt/governance.py` **另有一份同名** `reset_warnings()`，两边语义要对齐。
@@ -146,7 +149,7 @@ hub.compact.tail_turns
 | 2 | `CompactConfig` 的生效值解析全部走类方法；紧急开关状态在实例内 |
 | 3 | `LLMConfig` 的 15 个模块级函数全部有类内归属 |
 | 4 | 路径推导走 `PathsConfig` 实例；profile 绑定到实例 |
-| 5 | `EnvConfig` 化；`check_env_access.py` 适配新入口并通过注入验证 |
+| 5 | `EnvConfig` 化；`check_env_access.py` 适配新入口并通过注入验证 —— ✅ 批次 5 已完成（28 个模块级函数零残留 + 注入违规必红 + 豁免文件盲区仍不报） |
 
 ## 5. 不做
 
@@ -196,7 +199,23 @@ hub.compact.tail_turns
 | tests | `conftest.py`（`_try_load_dotenv` 替身改打类属性）、`test_llm_config.py`、`test_llm_config_dual_path.py`、`test_config_migrate_to_yaml.py`、`test_cli_llm_flags.py`、`test_llm_profiles.py`、`test_llm_quantnodes_bridge.py`、`test_system_llm_api.py`、`test_llm_max_tokens_auto.py`（替身对象从 `SimpleNamespace` 换成真 `LLMConfig`） |
 | 零残留断言 | 新增 `tests/test_llm_config_class_migration.py`：AST 断言 `llm/config.py` **顶层无函数** + 17 个类成员齐备 |
 
-## 7. 实测回填（批次 1–3）
+### 批次 5 · `settings`（✅ 已完成 · 提交 `6b50efe1`）
+
+| 项 | 内容 |
+|---|---|
+| 改法 | **28 个模块级函数**（16 公开 + 12 私有）全部归入 `EnvConfig`，且**都是实例方法**：读取面（`get` / `get_str` / `get_int` / `get_float` / `get_bool` / `is_set`）、诊断面（`known_names` / `unknown_env_vars` / `legacy_names` / `legacy_risk` / `legacy_usage` / `legacy_usage_summary` / `resolve_canonical` / `get_legacy` / `snapshot` / `reset_warnings`）、私有辅助（`_coerce` / `_default_of` / `_mask` / `_get_logger` / `_warn_legacy` / `_warn_unknown` / `_resolve`） |
+| 声明构造器 | 模块级 `_s` / `_i` / `_f` / `_b` / `_flag` **不搬进 `EnvConfig`**——它们是**声明类型自己的工厂**，归位为 `Setting.of_str` / `of_int` / `of_float` / `of_bool` / `of_flag`（批次 5 要求「旧模块级函数彻底删除」，不能让它们以模块级函数残留） |
+| 名册落点 | `ENV_TABLE` / `EXTERNAL_ENV_VARS` / `LEGACY_LIVE_ENVS` / `TEST_INFRA_ENV_VARS` 由模块级公开名改为 **`EnvConfig` 的 `ClassVar`**（唯一公开入口）；`Setting` / `LegacyUsage` 两个**类型**留在模块级（类型不是「功能」） |
+| 共享实例 | **`EnvConfig.current()`**（进程级单例，对齐 `ModelCatalog` / `get_parser()` 范式）：告警去重集（`_warned_legacy` / `_warned_unknown`）是**实例状态**——各自 `EnvConfig()` 会让同一条旧名被反复告警（告警疲劳） |
+| 删除 | 28 个旧模块级函数**彻底删除**（AST 断言：`settings.py` 顶层 FunctionDef 数 == 0），不留转发壳 |
+| src 消费点 | 50 个文件 / 92 处调用点（含 `paths.py` 的惰性 import、`config_cmd.py` 的 `S.` 别名、`app.py` 的 `settings_mod`）→ 统一 `EnvConfig.current().get_xxx(...)` |
+| 调用形态 | **不引入模块级实例别名**（`_env = EnvConfig.current()`）——`kernel/session/*` 的「顶层名字必须被垫片完整转出」不变式会因新增顶层名而红；改为调用点内联 `EnvConfig.current()` |
+| 门禁适配 | `scripts/arch/check_env_access.py`：登记表改读 `EnvConfig.ENV_TABLE` / `EnvConfig.EXTERNAL_ENV_VARS`，错误文案与「修复方向」同步改成新入口；**豁免名单不变**（读取层仍在 `foundation/config/settings.py`，未搬新模块） |
+| 零残留断言 | 新增 `tests/test_env_config_class_migration.py`：AST 断言 `settings.py` **顶层无函数** + 28 个能力都有归属 + 全仓不再 import 旧入口 + 共享实例语义（`current()` 同实例 / 去重集实例级） |
+| 隔离夹具 | 批次 2 的坑（状态从模块全局搬进实例后 `importlib.reload` 不再复位 ⇒ 跨文件污染）：`tests/test_legacy_env_audit.py` 加 autouse 夹具，前后各复位一次共享实例的告警集 |
+| 零行为变化 | 与迁移前实现**逐值差分**（71 条声明 × 4 种环境态 × 全部读取/诊断入口）——完全一致 |
+
+## 7. 实测回填（批次 1–3、5）
 
 | 项 | 实测 |
 |---|---|
@@ -206,6 +225,10 @@ hub.compact.tail_turns
 | 门禁 | `batch_gate.cmd` **18 步 ALL GREEN**（含 `check_framework_numbers` / `sync_architecture_diagram` / `check_cluster_counts` / `check_doc_links` / `check_doc_code_refs`（1798 引用全解析）/ `check_dangling_imports --layers`（上行 0）/ `check_semantics_placement` / `check_env_access` 全绿） |
 | 层体量（批次 3 落地后实测） | L1 121/23285 · L2 51/11980 · L3 240/58696 · L4 67/13210 · 合计 479/107171 |
 | 层体量（M3 落地后实测 · 提交树口径） | L1 122/23730 · L2 51/11980 · L3 240/58705 · L4 67/13250 · 合计 **480/107665** |
+| 全量 pytest（批次 5 落地后复跑） | **10013 passed / 190 skipped / 13 xfailed / 0 failed**（工作树 `feature/s3-env-config`；此前一次 10007 passed / 6 failed 的失败全部来自本批的两处返工：模块级实例别名破坏垫片不变式、体量数字未回填） |
+| 受影响测试（批次 5） | 187 passed（settings / legacy_env_audit / env_config_class_migration / session_kernel_migration / m2a_quickfix / p0_fixes_regression / trace_env_registration） |
+| 门禁（批次 5） | `check_env_access` **0 问题** + **注入违规必红**（非豁免文件直读已登记变量 ⇒ exit 1）+ **豁免文件盲区仍不报**（往 settings.py 塞直读探针 ⇒ 仍 0 问题）；`check_doc_code_refs` 1958 引用全解析；`check_doc_links` 1009 链接可达；`ruff check src scripts/arch` 全过 |
+| 层体量（批次 5 落地后实测 · 提交树口径） | L1 122/23729 · L2 51/11980 · L3 240/58777 · L4 67/13323 · 合计 **480/107809**；跨层边 L1→L4 **87 → 86**（`app.py` 的两处 settings import 合并为一处 `config.settings`） |
 
 **批次 3 的两处实测偏差（已按实测订正，不迁就旧文档）**：
 1. 规格写「15 个模块级函数」，实测 **17 个**（漏算 `_build_provider_defaults` /

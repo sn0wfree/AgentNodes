@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 import agentnodes as _sr
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 
 def _positive_int(value: int | None, default: int) -> int:
@@ -30,13 +30,13 @@ def _positive_int(value: int | None, default: int) -> int:
 
 
 TOOL_RESULT_OFFLOAD_THRESHOLD = _positive_int(
-    _settings.get_int("AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT"), 50_000
+    EnvConfig.current().get_int("AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT"), 50_000
 )
 TRACE_TEXT_OFFLOAD_THRESHOLD = _positive_int(
-    _settings.get_int("AGENTNODES_TRACE_TEXT_INLINE_LIMIT"), 50_000
+    EnvConfig.current().get_int("AGENTNODES_TRACE_TEXT_INLINE_LIMIT"), 50_000
 )
 OFFLOAD_PREVIEW_CHARS = _positive_int(
-    _settings.get_int("AGENTNODES_TRACE_PREVIEW_CHARS"), 500
+    EnvConfig.current().get_int("AGENTNODES_TRACE_PREVIEW_CHARS"), 500
 )
 
 OPTIONAL_IRR_TRACE_FIELDS = frozenset({

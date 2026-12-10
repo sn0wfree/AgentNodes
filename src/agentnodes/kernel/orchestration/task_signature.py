@@ -38,7 +38,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +106,8 @@ def resolve_signature_scope() -> tuple[str, tuple[str, ...]]:
     任一步的异常都被吞掉并继续下沉：签名是"证据归类"的辅助字段，不该
     因为工具链装配失败就把 turn 打挂。
     """
-    role = _settings.get_str("AGENTNODES_RSI_ROLE").strip()
-    raw_tools = _settings.get_str("AGENTNODES_RSI_TOOLSET").strip()
+    role = EnvConfig.current().get_str("AGENTNODES_RSI_ROLE").strip()
+    raw_tools = EnvConfig.current().get_str("AGENTNODES_RSI_TOOLSET").strip()
     cache_key = (role, raw_tools)
     cached = _SCOPE_CACHE.get(cache_key)
     if cached is not None:

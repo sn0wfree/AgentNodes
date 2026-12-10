@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from agentnodes.foundation.compact_config import CompactConfig
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 router = APIRouter()
 
@@ -25,7 +25,7 @@ def _session_owned(request: Request, session_id: str) -> None:
     默认本来就强制，是显式逃生门而非默认漏洞；只保留 canonical 一门，
     残留旧名由 lifespan 启动时打 warning）。关闭校验仅限可信内网排障。
     """
-    if _settings.get_str("AGENTNODES_ENFORCE_STUDY_IDOR").strip() == "0":
+    if EnvConfig.current().get_str("AGENTNODES_ENFORCE_STUDY_IDOR").strip() == "0":
         return
     from agentnodes.interfaces.api.authz import enforce_session_owned
     enforce_session_owned(request, session_id)

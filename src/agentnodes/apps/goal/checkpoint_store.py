@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from agentnodes.foundation.config import paths as _paths
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +51,8 @@ class CheckpointStore:
         # **批 E-2 修正**：此前两个分支都读 ``AGENTNODES_CHECKPOINTS_DIR``
         # （改名时把历史名分支也一起改了），历史名分支形同虚设——
         # 老部署的 checkpoint 目录会被静默忽略。
-        new_env = _settings.get_str(_CHECKPOINT_DIR_ENV_NEW).strip()
-        old_env = _settings.get_legacy(_CHECKPOINT_DIR_ENV, "") or ""
+        new_env = EnvConfig.current().get_str(_CHECKPOINT_DIR_ENV_NEW).strip()
+        old_env = EnvConfig.current().get_legacy(_CHECKPOINT_DIR_ENV, "") or ""
         if base_dir is not None:
             self._base_dir = base_dir
         elif new_env:

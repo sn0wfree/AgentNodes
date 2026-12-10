@@ -7,7 +7,7 @@
    的 DEFAULT 必须与 `ENV_TABLE[NAME].default` 一致。
 2. **没有漏登记的变量**：源码里读的每个 env 名都在表里（或显式归入
    `EXTERNAL_ENV_VARS`）。
-3. **读取语义等价**：`settings.get_int/get_bool/...` 与手写
+3. **读取语义等价**：`EnvConfig.current().get_int/get_bool/...` 与手写
    `os.environ.get(...)` + 类型转换结果相同（含边界：空串、非法值、未设）。
 4. **重复登记会炸**：dict comprehension 的静默覆盖是已发生过的 bug。
 """
@@ -18,7 +18,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from agentnodes.foundation.config import settings
+from agentnodes.foundation.config.settings import EnvConfig, Setting
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "agentnodes"
 
@@ -29,9 +29,9 @@ _RAW_READ_PAT = re.compile(
     re.S,
 )
 
-#: `_settings.get_str/get_int/get_float/get_bool/get("NAME")` —— 批 B 的形态
+#: `EnvConfig.current().get_str/get_int/get_float/get_bool/get("NAME")` —— 批 B 的形态
 _SETTINGS_READ_PAT = re.compile(
-    r'_settings\.(?:get_str|get_int|get_float|get_bool|get)\(\s*["\']([A-Z_0-9]+)["\']'
+    r'EnvConfig\.current\(\)\.(?:get_str|get_int|get_float|get_bool|get)\(\s*["\']([A-Z_0-9]+)["\']'
 )
 
 
@@ -108,18 +108,18 @@ def _all_read_names() -> set[str]:
 def test_every_read_env_var_is_declared():
     """源码读的每个 env 名都必须在表里，或显式归入外部变量。
 
-    **批 B 后**：本项目配置一律经 `_settings.get_*`，所以「裸读」应当只剩
+    **批 B 后**：本项目配置一律经 `EnvConfig.current().get_*`，所以「裸读」应当只剩
     外部生态变量。这条同时守住两个方向：
     - 裸读的项目变量 -> 说明有人绕过了 settings
     - 经 settings 读的未登记变量 -> 说明开了开关没登记
     """
-    declared = set(settings.ENV_TABLE)
-    external = set(settings.EXTERNAL_ENV_VARS)
+    declared = set(EnvConfig.ENV_TABLE)
+    external = set(EnvConfig.EXTERNAL_ENV_VARS)
 
     # **批 B' 归一**：ENV_TABLE 的 key 是规范名，但调用点仍传旧名
     # （批 B 的零改动策略）。比对前统一映射到规范名。
     def _canon(n: str) -> str:
-        return settings.resolve_canonical(n)
+        return EnvConfig.current().resolve_canonical(n)
 
     raw = _scan_raw_reads()
     bypassed = sorted({_canon(n) for n, _, _, _ in raw} - declared - external)
@@ -141,8 +141,8 @@ def test_every_read_env_var_is_declared():
 
 def test_no_phantom_declarations():
     """表里声明的每个名字都必须真的被用到（或是一个已文档化的保留项）。"""
-    used = {settings.resolve_canonical(n) for n in _scan_settings_reads()}
-    used |= {settings.resolve_canonical(n) for n, _, _, _ in _scan_raw_reads()}
+    used = {EnvConfig.current().resolve_canonical(n) for n in _scan_settings_reads()}
+    used |= {EnvConfig.current().resolve_canonical(n) for n, _, _, _ in _scan_raw_reads()}
     #: 已声明但当前**没有读取点**——即"预留/兼容"项，必须逐个解释。
     RESERVED = {
         # 由 foundation/config/paths.py 消费（通过 env_override 与
@@ -172,10 +172,10 @@ def test_no_phantom_declarations():
         # legacy_usage / audit-legacy）再保留诊断层登记，读取层不认。
         "AGENTNODES_EVENT_LOG_READ",
         # B2.4 4a：隔离执行开关——经 kernel/agent/loop/_isolated_exec.py
-        # 的 settings.get_bool(ISOLATION_EXECUTION_ENV, False) 读取，
+        # 的 EnvConfig.current().get_bool(ISOLATION_EXECUTION_ENV, False) 读取，
         # 变量以**常量形态**传入，正则扫描器看不到字面量（形态③间接读）。
         "AGENTNODES_ISOLATION_EXECUTION",
-        # 同上：B2.4 4d 灰度白名单，经 settings.get_str(ISOLATION_TOOLS_ENV)
+        # 同上：B2.4 4d 灰度白名单，经 EnvConfig.current().get_str(ISOLATION_TOOLS_ENV)
         # 常量形态读取（kernel/agent/loop/_isolated_exec.py）。
         "AGENTNODES_ISOLATION_TOOLS",
         # M2-A/G2（2026-11-30）：goal IDOR 旧名已从 goal.py 删除读取，
@@ -183,7 +183,7 @@ def test_no_phantom_declarations():
         # _startup_warn_legacy_goal_env），属诊断用途的保留声明。
         "AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY",
     }
-    phantom = sorted(set(settings.ENV_TABLE) - used - RESERVED)
+    phantom = sorted(set(EnvConfig.ENV_TABLE) - used - RESERVED)
     assert not phantom, (
         f"这些声明在表里但源码从未读取，属死声明（要么删，要么加进 RESERVED 并说明）: "
         f"{phantom}"
@@ -229,7 +229,7 @@ def _normalize_default(expr: str | None):
     return "<COMPLEX>"
 
 
-def _coerce_like_declared(raw, setting: settings.Setting):
+def _coerce_like_declared(raw, setting: Setting):
     """把源码字面量按声明表的 kind 转成语义值。
 
     **为什么 bool/flag 也要转**：源码常见的写法是
@@ -274,10 +274,10 @@ def test_no_undeclared_bare_env_reads():
     bare = [
         (name, rel, lineno)
         for name, rel, lineno, _ in _scan_reads()
-        if name in settings.ENV_TABLE and rel not in _RAW_READ_EXEMPT
+        if name in EnvConfig.ENV_TABLE and rel not in _RAW_READ_EXEMPT
     ]
     assert not bare, (
-        "发现绕过 settings 的裸读（应改用 _settings.get_*）：\n"
+        "发现绕过 settings 的裸读（应改用 EnvConfig.current().get_*）：\n"
         + "\n".join(f"  {rel}:{lineno} -> {name}" for name, rel, lineno in bare)
     )
 
@@ -287,8 +287,8 @@ def test_settings_call_sites_use_the_declared_getter():
 
     **两种合法形态**：
 
-    1. ``_settings.get_int(X)`` —— getter 与 kind 完全匹配。
-    2. ``int(_settings.get_str(X))`` —— get_str 后由**外层**显式转换。
+    1. ``EnvConfig.current().get_int(X)`` —— getter 与 kind 完全匹配。
+    2. ``int(EnvConfig.current().get_str(X))`` —— get_str 后由**外层**显式转换。
        这是批 B 迁移脚本采用的形态：保留原代码的转换表达式，只替换
        内层读取，从而做到**逐字节等价**（原代码本来就是
        ``int(os.environ.get(X, "1000"))``）。
@@ -320,7 +320,7 @@ def _scan_getter_mismatches() -> tuple[str, ...]:
 
     offenders = []
     pat = re.compile(
-        r'_settings\.(get_str|get_int|get_float|get_bool|get)\(\s*["\']([A-Z_0-9]+)["\']'
+        r'EnvConfig\.current\(\)\.(get_str|get_int|get_float|get_bool|get)\(\s*["\']([A-Z_0-9]+)["\']'
     )
     for p in SRC.rglob("*.py"):
         if "__pycache__" in p.parts:
@@ -330,7 +330,7 @@ def _scan_getter_mismatches() -> tuple[str, ...]:
         for i, line in enumerate(lines, 1):
             for m in pat.finditer(line):
                 getter, name = m.group(1), m.group(2)
-                setting = settings.ENV_TABLE.get(name)
+                setting = EnvConfig.ENV_TABLE.get(name)
                 if setting is None:
                     continue
                 want = by_kind.get(setting.kind)
@@ -386,17 +386,17 @@ _MULTI_DEFAULT_ALLOWED: dict[str, set] = {
 
 def test_get_str_matches_environ(monkeypatch):
     monkeypatch.delenv("AGENTNODES_LOG_LEVEL", raising=False)
-    assert settings.get_str("AGENTNODES_LOG_LEVEL") == os.environ.get("AGENTNODES_LOG_LEVEL", "INFO")
+    assert EnvConfig.current().get_str("AGENTNODES_LOG_LEVEL") == os.environ.get("AGENTNODES_LOG_LEVEL", "INFO")
 
     monkeypatch.setenv("AGENTNODES_LOG_LEVEL", "DEBUG")
-    assert settings.get_str("AGENTNODES_LOG_LEVEL") == "DEBUG"
+    assert EnvConfig.current().get_str("AGENTNODES_LOG_LEVEL") == "DEBUG"
 
 
 def test_get_int_matches_manual_parse(monkeypatch):
     monkeypatch.delenv("AGENTNODES_CACHE_MAX_ENTRIES", raising=False)
-    assert settings.get_int("AGENTNODES_CACHE_MAX_ENTRIES") == 1000
+    assert EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES") == 1000
     monkeypatch.setenv("AGENTNODES_CACHE_MAX_ENTRIES", "42")
-    assert settings.get_int("AGENTNODES_CACHE_MAX_ENTRIES") == 42
+    assert EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES") == 42
 
 
 def test_get_int_falls_back_on_garbage(monkeypatch):
@@ -407,35 +407,35 @@ def test_get_int_falls_back_on_garbage(monkeypatch):
     批 A 不改调用点，所以当前行为未变。
     """
     monkeypatch.setenv("AGENTNODES_CACHE_MAX_ENTRIES", "not-a-number")
-    assert settings.get_int("AGENTNODES_CACHE_MAX_ENTRIES") == 1000
+    assert EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES") == 1000
 
 
 def test_get_bool_truthy_values(monkeypatch):
     for raw in ("1", "true", "TRUE", "yes", "on"):
         monkeypatch.setenv("AGENTNODES_LOG_JSON", raw)
-        assert settings.get_bool("AGENTNODES_LOG_JSON") is True, raw
+        assert EnvConfig.current().get_bool("AGENTNODES_LOG_JSON") is True, raw
     for raw in ("0", "false", "", "no"):
         monkeypatch.setenv("AGENTNODES_LOG_JSON", raw)
-        assert settings.get_bool("AGENTNODES_LOG_JSON") is False, raw
+        assert EnvConfig.current().get_bool("AGENTNODES_LOG_JSON") is False, raw
 
 
 def test_unset_returns_declared_default(monkeypatch):
     monkeypatch.delenv("AGENTNODES_LOG_LEVEL", raising=False)
-    assert settings.get("AGENTNODES_LOG_LEVEL") is None          # 原始读取
-    assert settings.get_str("AGENTNODES_LOG_LEVEL") == "INFO"    # 走默认
+    assert EnvConfig.current().get("AGENTNODES_LOG_LEVEL") is None          # 原始读取
+    assert EnvConfig.current().get_str("AGENTNODES_LOG_LEVEL") == "INFO"    # 走默认
 
 
 def test_none_default_is_preserved(monkeypatch):
     """``default=None`` 的项必须让调用方拿到 None（不是空串）。"""
     monkeypatch.delenv("AGENTNODES_SESSION_DB", raising=False)
-    assert settings.get_str("AGENTNODES_SESSION_DB") is None
+    assert EnvConfig.current().get_str("AGENTNODES_SESSION_DB") is None
 
 
 # ── 诊断 ─────────────────────────────────────────────────────────────
 
 
 def test_snapshot_masks_secrets():
-    snap = settings.snapshot({"AGENTNODES_JWT_SECRET": "super-secret-value-1234",
+    snap = EnvConfig.current().snapshot({"AGENTNODES_JWT_SECRET": "super-secret-value-1234",
                               "AGENTNODES_LOG_LEVEL": "DEBUG"})
     assert snap["AGENTNODES_JWT_SECRET"]["value"] != "super-secret-value-1234"
     assert "*" in snap["AGENTNODES_JWT_SECRET"]["value"]
@@ -444,23 +444,23 @@ def test_snapshot_masks_secrets():
 
 
 def test_snapshot_marks_defaults():
-    snap = settings.snapshot({})
+    snap = EnvConfig.current().snapshot({})
     assert snap["AGENTNODES_LOG_LEVEL"]["source"] == "default"
     assert snap["AGENTNODES_LOG_LEVEL"]["value"] == "INFO"
 
 
 def test_unknown_env_vars_detects_unregistered():
     fake = {"AN_NEW_THING": "1", "AGENTNODES_LOG_LEVEL": "INFO", "HOME": "/root"}
-    assert settings.unknown_env_vars(fake) == ["AN_NEW_THING"]
+    assert EnvConfig.current().unknown_env_vars(fake) == ["AN_NEW_THING"]
 
 
 def test_external_vars_are_not_flagged():
     fake = {"NO_COLOR": "1", "LANGCHAIN_PROVIDER": "x", "OPENAI_API_KEY": "k"}
-    assert settings.unknown_env_vars(fake) == []
+    assert EnvConfig.current().unknown_env_vars(fake) == []
 
 
 def test_known_names_sorted_and_complete():
-    names = settings.known_names()
+    names = EnvConfig.current().known_names()
     assert list(names) == sorted(names)
     assert "AGENTNODES_DATA_DIR" in names
     assert "AGENTNODES_JWT_SECRET" in names
@@ -468,17 +468,17 @@ def test_known_names_sorted_and_complete():
 
 def test_governance_agents_declarations():
     """AGENTS.md 加载升级（阶段 1）的两条配置必须登记且有默认值。"""
-    path = settings.ENV_TABLE["AGENTNODES_GOVERNANCE_AGENTS_PATH"]
-    cap = settings.ENV_TABLE["AGENTNODES_GOVERNANCE_MAX_BYTES"]
+    path = EnvConfig.ENV_TABLE["AGENTNODES_GOVERNANCE_AGENTS_PATH"]
+    cap = EnvConfig.ENV_TABLE["AGENTNODES_GOVERNANCE_MAX_BYTES"]
     assert path.kind == "str"
     assert path.default == ""
     assert cap.kind == "int"
     assert cap.default == 32768
 
-    snap = settings.snapshot({})
+    snap = EnvConfig.current().snapshot({})
     assert snap["AGENTNODES_GOVERNANCE_AGENTS_PATH"]["source"] == "default"
     assert snap["AGENTNODES_GOVERNANCE_MAX_BYTES"]["value"] == 32768
-    assert settings.unknown_env_vars(
+    assert EnvConfig.current().unknown_env_vars(
         {"AGENTNODES_GOVERNANCE_AGENTS_PATH": "AGENTS.md"}
     ) == []
 
@@ -500,29 +500,29 @@ def test_real_read_point_swap_is_equivalent(monkeypatch):
     # 未设置：两者都得到 1000
     monkeypatch.delenv("AGENTNODES_CACHE_MAX_ENTRIES", raising=False)
     old = int(os.environ.get("AGENTNODES_CACHE_MAX_ENTRIES", "1000"))
-    assert settings.get_int("AGENTNODES_CACHE_MAX_ENTRIES") == old == 1000
+    assert EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES") == old == 1000
 
     # 设置合法值：两者一致
     monkeypatch.setenv("AGENTNODES_CACHE_MAX_ENTRIES", "250")
     old = int(os.environ.get("AGENTNODES_CACHE_MAX_ENTRIES", "1000"))
-    assert settings.get_int("AGENTNODES_CACHE_MAX_ENTRIES") == old == 250
+    assert EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES") == old == 250
 
 
 def test_bg_proc_read_point_is_declared_correctly():
     """真实模块 `bg_proc.py` 的读取与声明表一致（具体实例验证）。
 
     **批 B 后**：源码形态从 ``os.environ.get(X, "300")`` 变成
-    ``_settings.get_int(X)``（或 get_str 后由下游 int()）。
+    ``EnvConfig.current().get_int(X)``（或 get_str 后由下游 int()）。
     """
     src = (SRC / "foundation" / "utils" / "bg_proc.py").read_text(encoding="utf-8")
     assert 'AGENTNODES_BACKTEST_STALL_TIMEOUT' in src, "调用点没用规范名"
-    assert "_settings.get_" in src, "bg_proc 未走 settings 读取层"
-    setting = settings.ENV_TABLE["AGENTNODES_BACKTEST_STALL_TIMEOUT"]
+    assert "EnvConfig.current().get_" in src, "bg_proc 未走 settings 读取层"
+    setting = EnvConfig.ENV_TABLE["AGENTNODES_BACKTEST_STALL_TIMEOUT"]
     # 源码是 float(os.environ.get(X, "300")) —— 允许小数，故 kind=float。
     assert setting.kind == "float"
     assert setting.default == 300.0
     # **批 E-2**：旧名不再被读取，但**诊断层仍能归一**（审计命令靠它）。
-    assert settings.resolve_canonical("AN_BACKTEST_STALL_TIMEOUT") == \
+    assert EnvConfig.current().resolve_canonical("AN_BACKTEST_STALL_TIMEOUT") == \
         "AGENTNODES_BACKTEST_STALL_TIMEOUT"
 
 
@@ -532,7 +532,7 @@ def test_engine_switch_reads_are_consistent():
     ``AGENTNODES_ENGINE``（主）与 ``AGENTNODES_SKELETON``（旧回退别名）——
     批次 B 会合并，本批只保证两者都被登记、便于后续切换。
     """
-    assert "AGENTNODES_ENGINE" in settings.ENV_TABLE
-    assert "AGENTNODES_SKELETON" in settings.ENV_TABLE
-    assert settings.ENV_TABLE["AGENTNODES_ENGINE"].kind == "str"
-    assert settings.ENV_TABLE["AGENTNODES_SKELETON"].kind == "flag"
+    assert "AGENTNODES_ENGINE" in EnvConfig.ENV_TABLE
+    assert "AGENTNODES_SKELETON" in EnvConfig.ENV_TABLE
+    assert EnvConfig.ENV_TABLE["AGENTNODES_ENGINE"].kind == "str"
+    assert EnvConfig.ENV_TABLE["AGENTNODES_SKELETON"].kind == "flag"

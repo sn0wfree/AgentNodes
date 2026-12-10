@@ -119,9 +119,9 @@ class TestGoalKillSwitchCanonicalOnly:
             encoding="utf-8"
         )
         # 只检查「实际读取调用」，docstring 里提及旧名（说明其已删除）无妨
-        assert '_settings.get_str("AGENTNODES_ENFORCE_STUDY_IDOR")' in src
-        assert '_settings.get_str("AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY")' not in src
-        assert '_settings.get_legacy("SR_ENFORCE_STUDY_IDOR"' not in src
+        assert 'EnvConfig.current().get_str("AGENTNODES_ENFORCE_STUDY_IDOR")' in src
+        assert 'EnvConfig.current().get_str("AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY")' not in src
+        assert 'EnvConfig.current().get_legacy("SR_ENFORCE_STUDY_IDOR"' not in src
 
     def test_canonical_zero_still_bypasses(self, monkeypatch):
         from agentnodes.interfaces.api.routers import goal

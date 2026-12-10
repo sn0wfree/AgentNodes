@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.config.paths import active_profile, session_db_filename
+from agentnodes.foundation.config.settings import EnvConfig
 
 #: 统一会话库文件名（点号前缀 → 文件管理器里隐藏）。
 #: 放在工作区目录，EventStore / web_session / SessionStore 读写同一个文件。
@@ -51,7 +51,7 @@ def resolve_session_db_path() -> Path:
     且不会在 import 期因 env 未设而固化默认值。
     """
     # 1. Explicit override
-    env_explicit = _settings.get_str("AGENTNODES_SESSION_DB")
+    env_explicit = EnvConfig.current().get_str("AGENTNODES_SESSION_DB")
     if env_explicit:
         p = Path(env_explicit)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -60,7 +60,7 @@ def resolve_session_db_path() -> Path:
     filename = session_db_filename()
 
     # 2/3. Workspace-relative (AGENTNODES_WORKSPACE or cwd)
-    workspace_env = _settings.get_str("AGENTNODES_WORKSPACE")
+    workspace_env = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     workspace = Path(workspace_env) if workspace_env else Path.cwd()
     p = (workspace / filename).resolve()
     p.parent.mkdir(parents=True, exist_ok=True)

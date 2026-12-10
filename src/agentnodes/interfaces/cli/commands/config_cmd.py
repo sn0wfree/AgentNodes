@@ -42,9 +42,9 @@ def _audit_legacy_text(environ=None) -> tuple[str, int]:
     """人读版审计报告。返回 (报告文本, 退出码)。"""
     import os
 
-    from agentnodes.foundation.config import settings as S
+    from agentnodes.foundation.config.settings import EnvConfig
 
-    summary = S.legacy_usage_summary(environ)
+    summary = EnvConfig.current().legacy_usage_summary(environ)
     items = summary["items"]
     counts = summary["counts"]
 
@@ -56,7 +56,7 @@ def _audit_legacy_text(environ=None) -> tuple[str, int]:
         for it in items:
             risk = it["risk"]
             value = it["value"]
-            setting = S.ENV_TABLE.get(it["canonical"])
+            setting = EnvConfig.current().ENV_TABLE.get(it["canonical"])
             if (setting is not None and setting.secret) or it["canonical"].endswith(
                 ("PASSWORD", "SECRET", "TOKEN", "KEY")
             ):
@@ -82,11 +82,11 @@ def _audit_legacy_text(environ=None) -> tuple[str, int]:
     env = environ if environ is not None else os.environ
     canon_set = {it["canonical"] for it in items}
     shown = 0
-    for name in sorted(S.ENV_TABLE):
+    for name in sorted(EnvConfig.current().ENV_TABLE):
         if name in canon_set:
             continue
         if name in env:
-            setting = S.ENV_TABLE.get(name)
+            setting = EnvConfig.current().ENV_TABLE.get(name)
             value = env[name]
             if setting is not None and setting.secret:
                 value = _mask_value(value)
@@ -97,7 +97,7 @@ def _audit_legacy_text(environ=None) -> tuple[str, int]:
 
     lines.append("")
     lines.append("=== 3. 外部变量（不归本表管，不受影响）===")
-    ext = sorted(S.EXTERNAL_ENV_VARS)
+    ext = sorted(EnvConfig.current().EXTERNAL_ENV_VARS)
     lines.append("  " + ", ".join(ext))
 
     lines.append("")
@@ -273,9 +273,9 @@ def cmd_config(args: argparse.Namespace) -> int:
         return 2
     try:
         if args.json:
-            from agentnodes.foundation.config import settings as S
+            from agentnodes.foundation.config.settings import EnvConfig
 
-            summary = S.legacy_usage_summary()
+            summary = EnvConfig.current().legacy_usage_summary()
             print(json.dumps(summary, ensure_ascii=False, indent=2))
             return 1 if summary["total"] else 0
         text, code = _audit_legacy_text()

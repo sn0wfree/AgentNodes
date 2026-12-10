@@ -27,7 +27,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException, Query
 
 from agentnodes.foundation.compact_config import CompactConfig
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ def _llm_json_display() -> str:
 
 def _get_admin_token() -> str:
     """Get the admin token from env. Returns empty string if disabled."""
-    return _settings.get_str("AGENTNODES_ADMIN_TOKEN").strip()
+    return EnvConfig.current().get_str("AGENTNODES_ADMIN_TOKEN").strip()
 
 
 def _verify_admin(x_admin_token: str | None = Header(None)) -> None:

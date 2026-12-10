@@ -18,7 +18,7 @@ import logging
 from pathlib import Path
 from typing import Any, Callable
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.kernel.agent.loop.core import AgentLoop
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ def build_default_permission_evaluator() -> Any:
         PermissionMode,
     )
 
-    env_mode = _settings.get_str("AGENTNODES_PERMISSION_MODE")
+    env_mode = EnvConfig.current().get_str("AGENTNODES_PERMISSION_MODE")
     if env_mode:
         mode = PermissionMode.from_value(env_mode)
     else:

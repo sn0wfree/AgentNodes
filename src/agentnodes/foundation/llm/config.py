@@ -48,7 +48,7 @@ from typing import Any, Mapping
 
 from agentnodes.foundation.compact_config import PROPOSABLE_COMPACTION_FIELDS, RUNTIME_IGNORED_FIELDS, CompactConfig
 from agentnodes.foundation.config import paths as _paths
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm.quantnodes_bridge import (
     CONFIG_PATH as QUANTNODES_LLM_JSON,
 )
@@ -451,7 +451,7 @@ class LLMConfig:
 
         Priority: env overrides > profile > base.
         """
-        profile_name = _settings.get_str("AGENTNODES_LLM_PROFILE") or raw.get("active_profile")
+        profile_name = EnvConfig.current().get_str("AGENTNODES_LLM_PROFILE") or raw.get("active_profile")
         if not profile_name:
             return raw
         profiles = raw.get("profiles")

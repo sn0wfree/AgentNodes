@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +274,7 @@ def seed_admin_if_empty(db: UserDB) -> None:
     """
     if db.user_count() > 0:
         return
-    password = _settings.get_str("AGENTNODES_ADMIN_PASSWORD")
+    password = EnvConfig.current().get_str("AGENTNODES_ADMIN_PASSWORD")
     if password:
         source = "AGENTNODES_ADMIN_PASSWORD"
     else:

@@ -15,7 +15,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 import agentnodes
 from agentnodes import __version__
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +38,10 @@ def _startup_recover_attempts() -> None:
 def _startup_warn_legacy_goal_env() -> None:
     """M2-A / G2：残留的 goal IDOR 旧环境变量一次性 warning。"""
     try:
-        from agentnodes.foundation.config import settings as settings_mod
 
         stale = [
             u.old_name
-            for u in settings_mod.legacy_usage()
+            for u in EnvConfig.current().legacy_usage()
             if "ENFORCE_STUDY_IDOR" in u.old_name
         ]
         if stale:
@@ -367,7 +366,7 @@ def _resolve_app_env(
 ) -> tuple:
     """Resolve config values from environment when not explicitly provided."""
     if workspace_path is None:
-        env = _settings.get_str("AGENTNODES_WORKSPACE")
+        env = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
         workspace_path = Path(env) if env else None
     if goal_db_path is None:
         # A5 (评审 F10): one name for the goal ledger. The helper reads
@@ -378,11 +377,11 @@ def _resolve_app_env(
 
         goal_db_path = goal_db_env_value() or None
     if hypotheses_path is None:
-        hypotheses_path = _settings.get_str("AGENTNODES_HYPOTHESES_PATH")
+        hypotheses_path = EnvConfig.current().get_str("AGENTNODES_HYPOTHESES_PATH")
     if static_dir is None:
-        static_dir = _settings.get_str("AGENTNODES_STATIC_DIR")
+        static_dir = EnvConfig.current().get_str("AGENTNODES_STATIC_DIR")
     if cors_origins is None:
-        cors_str = _settings.get_str("AGENTNODES_CORS_ORIGINS")
+        cors_str = EnvConfig.current().get_str("AGENTNODES_CORS_ORIGINS")
         cors_origins = cors_str.split(",") if cors_str else None
     return workspace_path, goal_db_path, hypotheses_path, static_dir, cors_origins
 
@@ -426,11 +425,11 @@ def configure_from_env():
     """Read environment variables and return configuration."""
     # 批次 B：AGENTNODES_CORS_ORIGINS 的声明 default 是 None（源码原本两处读取都无默认），
     # 所以链式 .split() 前必须先兜底成 ""，否则 None.split() 会崩。
-    _cors = _settings.get_str("AGENTNODES_CORS_ORIGINS") or ""
+    _cors = EnvConfig.current().get_str("AGENTNODES_CORS_ORIGINS") or ""
     config = {
         "cors_origins": _cors.split(",") if _cors else None,
-        "static_dir": _settings.get_str("AGENTNODES_STATIC_DIR"),
-        "jwt_secret": _settings.get_str("AGENTNODES_JWT_SECRET"),
+        "static_dir": EnvConfig.current().get_str("AGENTNODES_STATIC_DIR"),
+        "jwt_secret": EnvConfig.current().get_str("AGENTNODES_JWT_SECRET"),
     }
     return config
 

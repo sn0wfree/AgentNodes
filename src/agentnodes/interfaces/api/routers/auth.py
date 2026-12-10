@@ -18,7 +18,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 router = APIRouter()
 
@@ -50,7 +50,7 @@ class TokenResponse(BaseModel):
 
 def _registration_enabled() -> bool:
     """Registration is opt-in (``AGENTNODES_API_ALLOW_REGISTRATION=1``); off by default."""
-    return _settings.get_str("AGENTNODES_API_ALLOW_REGISTRATION").lower() in ("1", "true", "yes")
+    return EnvConfig.current().get_str("AGENTNODES_API_ALLOW_REGISTRATION").lower() in ("1", "true", "yes")
 
 
 # ── SEC-1: password hashing ────────────────────────────────────

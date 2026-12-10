@@ -742,9 +742,9 @@ class SessionController:
         旧实现只读取一次模块级常量，这里每次装配读一次——env 变更即时
         生效（旧实现需重启进程）。
         """
-        from agentnodes.foundation.config import settings as _settings
+        from agentnodes.foundation.config.settings import EnvConfig
 
-        raw = _settings.get_int("AGENTNODES_CHAT_ATTEMPT_TIMEOUT")
+        raw = EnvConfig.current().get_int("AGENTNODES_CHAT_ATTEMPT_TIMEOUT")
         try:
             value = int(raw)
         except (TypeError, ValueError):

@@ -209,9 +209,9 @@ class MCPServer:
             看到 workspace ``.skills/`` 同名覆盖（设计钦定）；未设时仅
             bundled——与旧行为兼容。
             """
-            from agentnodes.foundation.config import settings as _settings
+            from agentnodes.foundation.config.settings import EnvConfig
 
-            ws = _settings.get_str("AGENTNODES_WORKSPACE")
+            ws = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
             return Path(ws) if ws else None
 
         def list_skills(**kwargs: Any) -> str:

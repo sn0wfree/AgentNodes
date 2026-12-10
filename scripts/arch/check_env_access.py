@@ -7,11 +7,15 @@
 **新代码不能再绕过它**。
 
 规则：
-1. 读**已登记**的变量（在 `settings.ENV_TABLE` 里）必须经 settings。
-2. 读**外部生态变量**（`EXTERNAL_ENV_VARS`：HOME / NO_COLOR / LANGCHAIN_* 等）
-   允许直接读——它们不属于本项目配置。
+1. 读**已登记**的变量（在 `EnvConfig.ENV_TABLE` 里）必须经 settings。
+2. 读**外部生态变量**（`EnvConfig.EXTERNAL_ENV_VARS`：HOME / NO_COLOR /
+   LANGCHAIN_* 等）允许直接读——它们不属于本项目配置。
 3. 读**未登记**的本项目前缀变量（AN_ / AGENTNODES_ / QNODES_ /
    QUANTNODES_ / SR_）→ 报错：要么登记进表，要么加进 EXTERNAL。
+
+**批次 5（2026-12-10）**：读取层已 class 化为 `foundation/config/settings.py::EnvConfig`，
+唯一入口是 `EnvConfig.current()`（进程级共享实例）。本门禁的登记表改读类属性
+`EnvConfig.ENV_TABLE` / `EnvConfig.EXTERNAL_ENV_VARS`，错误文案同步改成新入口。
 
 白名单：`foundation/config/settings.py` 自身（它就是读取层）。
 
@@ -67,9 +71,9 @@ PROJECT_PREFIXES = ('AN_', 'AGENTNODES_', 'QNODES_', 'QUANTNODES_', 'SR_',
 
 
 def _load_tables():
-    from agentnodes.foundation.config import settings
+    from agentnodes.foundation.config.settings import EnvConfig
 
-    return settings.ENV_TABLE, settings.EXTERNAL_ENV_VARS
+    return EnvConfig.ENV_TABLE, EnvConfig.EXTERNAL_ENV_VARS
 
 
 def scan() -> list[str]:
@@ -112,13 +116,14 @@ def scan() -> list[str]:
                     if name in declared:
                         problems.append(
                             f'{rel}:{i}: 直接读已登记的 {name} —— '
-                            f'应改用 settings.get_xxx("{name}")'
+                            f'应改用 EnvConfig.current().get_xxx("{name}")'
                         )
                     elif name.startswith(PROJECT_PREFIXES):
                         problems.append(
                             f'{rel}:{i}: 读了未登记的项目变量 {name} '
                             f'（经常量 {var or "字面量"}）—— '
-                            f'登记进 settings.ENV_TABLE，或加进 EXTERNAL_ENV_VARS'
+                            f'登记进 EnvConfig.ENV_TABLE，或加进 '
+                            f'EnvConfig.EXTERNAL_ENV_VARS'
                         )
     return problems
 
@@ -142,8 +147,9 @@ def main() -> int:
     if args.allow_legacy:
         print('\n[--allow-legacy] 迁移期：不判失败', file=sys.stderr)
         return 0
-    print('\n修复方向：配置读取统一经 foundation.config.settings；'
-          '外部生态变量需显式加进 EXTERNAL_ENV_VARS。', file=sys.stderr)
+    print('\n修复方向：配置读取统一经 '
+          'foundation.config.settings::EnvConfig（EnvConfig.current().get_xxx(...)）；'
+          '外部生态变量需显式加进 EnvConfig.EXTERNAL_ENV_VARS。', file=sys.stderr)
     return 1
 
 

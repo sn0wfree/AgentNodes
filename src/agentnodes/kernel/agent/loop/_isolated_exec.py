@@ -56,9 +56,9 @@ def isolation_execution_enabled() -> bool:
     经 settings.get_bool 读取（登记 ENV_TABLE，门禁纪律）；值真才开、
     大小写不敏感（get_bool 口径）。
     """
-    from agentnodes.foundation.config import settings as _settings
+    from agentnodes.foundation.config.settings import EnvConfig
 
-    return _settings.get_bool(ISOLATION_EXECUTION_ENV, False)
+    return EnvConfig.current().get_bool(ISOLATION_EXECUTION_ENV, False)
 
 
 def isolation_tool_allowlist() -> frozenset[str]:
@@ -66,9 +66,9 @@ def isolation_tool_allowlist() -> frozenset[str]:
 
     逗号分隔，空白去除；经 settings.get_str 读取（门禁纪律）。
     """
-    from agentnodes.foundation.config import settings as _settings
+    from agentnodes.foundation.config.settings import EnvConfig
 
-    raw = _settings.get_str(ISOLATION_TOOLS_ENV, "") or ""
+    raw = EnvConfig.current().get_str(ISOLATION_TOOLS_ENV, "") or ""
     return frozenset(x.strip() for x in raw.split(",") if x.strip())
 
 

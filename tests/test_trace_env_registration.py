@@ -20,7 +20,7 @@ import re
 
 import pytest
 
-from agentnodes.foundation.config import settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "agentnodes"
 
@@ -39,8 +39,8 @@ EXPECTED_DEFAULTS = {
 
 def test_trace_vars_are_declared_in_env_table():
     for name in TRACE_VARS:
-        assert name in settings.ENV_TABLE, f"{name} 未登记进 ENV_TABLE"
-        setting = settings.ENV_TABLE[name]
+        assert name in EnvConfig.ENV_TABLE, f"{name} 未登记进 ENV_TABLE"
+        setting = EnvConfig.ENV_TABLE[name]
         assert setting.default == EXPECTED_DEFAULTS[name]
         assert setting.kind == "int"
 

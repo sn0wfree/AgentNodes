@@ -26,10 +26,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 DEFAULT_STALL_TIMEOUT = float(
-    _settings.get_str("AGENTNODES_BACKTEST_STALL_TIMEOUT")
+    EnvConfig.current().get_str("AGENTNODES_BACKTEST_STALL_TIMEOUT")
 )
 
 

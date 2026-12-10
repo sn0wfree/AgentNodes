@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from agentnodes.foundation.config import paths as _paths
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.utils import io_utils
 
 logger = logging.getLogger(__name__)
@@ -265,7 +265,7 @@ async def system_info():
     db = get_user_db()
 
     # Workspace path
-    workspace = _settings.get_str("AGENTNODES_WORKSPACE") or str(Path.cwd())
+    workspace = EnvConfig.current().get_str("AGENTNODES_WORKSPACE") or str(Path.cwd())
 
     # LLM status (legacy dict for frontend compat)
     try:

@@ -18,7 +18,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +65,9 @@ def load_governance_block(*, workspace: Path | None = None) -> str | None:
     ``sha256`` 始终基于**原始文件字节**，截断只影响注入正文；这样 trace
     中的哈希仍能与磁盘文件逐字节核对。
     """
-    # 字面量调用形态：tests/test_settings.py 的扫描器只认 `_settings.get_*("NAME")`，
+    # 字面量调用形态：tests/test_settings.py 的扫描器只认 `EnvConfig.current().get_*("NAME")`，
     # 用常量间接传名会逃过「死声明」门禁（R-011 的已知盲区）。
-    raw = _settings.get_str("AGENTNODES_GOVERNANCE_AGENTS_PATH")
+    raw = EnvConfig.current().get_str("AGENTNODES_GOVERNANCE_AGENTS_PATH")
     path = _resolve_path(raw, workspace)
     if path is None:
         return None
@@ -89,7 +89,7 @@ def load_governance_block(*, workspace: Path | None = None) -> str | None:
         )
         return None
 
-    max_bytes = _settings.get_int("AGENTNODES_GOVERNANCE_MAX_BYTES")
+    max_bytes = EnvConfig.current().get_int("AGENTNODES_GOVERNANCE_MAX_BYTES")
     limit = int(max_bytes) if max_bytes is not None and max_bytes > 0 else None
     shown = payload
     truncated = False

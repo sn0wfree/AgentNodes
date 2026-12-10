@@ -19,14 +19,14 @@ from typing import Any
 
 import yaml
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.kernel.permission.evaluator import DEFAULT_RULES
 from agentnodes.kernel.permission.schema import Permission, PermissionAction, PermissionRule
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_RULES_PATH = Path(
-    _settings.get_str("AGENTNODES_PERMISSIONS_PATH")
+    EnvConfig.current().get_str("AGENTNODES_PERMISSIONS_PATH")
     or str(Path.home() / ".agentnodes" / "permissions.yaml")
 )
 

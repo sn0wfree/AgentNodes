@@ -22,7 +22,7 @@ import asyncio
 import logging
 from typing import Any
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.kernel.agent.compact import core as _compact_mod
 
 logger = logging.getLogger(__name__)
@@ -191,7 +191,7 @@ class LoopCompactionMixin:
 
                 include_msgs = (
                     compressed_messages is not None
-                    and _settings.get_str("AGENTNODES_COMPACT_INCLUDE_MESSAGES").lower()
+                    and EnvConfig.current().get_str("AGENTNODES_COMPACT_INCLUDE_MESSAGES").lower()
                     in ("1", "true", "yes")
                 )
                 payload: dict[str, Any] = {

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from agentnodes.foundation.config import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.kernel.gateway.fencing import SessionFence
 from agentnodes.kernel.gateway.session_controller import RunResult, SessionController
 from agentnodes.kernel.orchestration import EntryPoint
@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 def _resolve_workspace() -> Path:
     """workspace 根（P-5 指针的 URI 根）：AGENTNODES_WORKSPACE 或 cwd。"""
 
-    env = _settings.get_str("AGENTNODES_WORKSPACE")
+    env = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     return Path(env) if env else Path.cwd()
 
 

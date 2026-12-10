@@ -73,7 +73,7 @@ def build_proposal_service(
     """
     from pathlib import Path
 
-    from agentnodes.foundation.config import settings
+    from agentnodes.foundation.config.settings import EnvConfig
     from agentnodes.interfaces.gateway_wiring import build_genome_store
     from agentnodes.kernel.evolution.proposal_service import ProposalService
     from agentnodes.kernel.evolution.proposal_store import (
@@ -82,7 +82,7 @@ def build_proposal_service(
     )
 
     if workspace is None:
-        raw = settings.get_str("AGENTNODES_WORKSPACE")
+        raw = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
         workspace = raw if raw else str(Path.cwd())
     ws = Path(workspace)
 
