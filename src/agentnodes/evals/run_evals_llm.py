@@ -202,6 +202,12 @@ def _run_one(
         system_prompt=system_prompt,
         task_signature=sig,
         compact_config=compact_config,
+        # **装配归属**：候选 overlay 挂在 harness_workspace 的槽上，
+        # 任务文件仍落 workspace（隔离目录）。构造期传入 ⇒ loop 解析
+        # 基因域覆盖时读的槽与 runner 侧（assemble / apply_compaction_overrides）
+        # **同一个**；否则 loop 会拿任务目录的基因域把候选值覆盖掉
+        # （见 compact-config-truth-source-20261208.md §6.0）。
+        harness_workspace=harness_workspace,
         auto_git_commit=False,
         enable_goal_injection=False,
         enable_memory_injection=False,
@@ -209,7 +215,6 @@ def _run_one(
         strategy=None,
         on_event=_eval_rule_sink(rule_event_sink) if rule_event_sink is not None else None,
     )
-    loop._harness_workspace = harness_workspace
     if rule_event_sink is not None:
         _attach_eval_rule_observer(loop)
     # Drive A1 budget via strategy config if present.

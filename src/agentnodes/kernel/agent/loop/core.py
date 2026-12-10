@@ -48,6 +48,7 @@ from agentnodes.kernel.agent.compact.core import CompactConfig
 from agentnodes.kernel.agent.context.core import ContextBuilder, estimate_tokens
 from agentnodes.kernel.agent.guards.circuit_breaker import RetryPolicy, ToolLoopCircuitBreaker
 from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
+from agentnodes.kernel.agent.loop.spec import UNSET_HARNESS_WORKSPACE, Unset
 from agentnodes.kernel.agent.runtime.sync_bridge import _get_hook_loop as _get_hook_loop  # noqa: F401
 from agentnodes.kernel.agent.runtime.sync_bridge import _run_coro_in_sync
 from agentnodes.kernel.agent.telemetry import agent_telemetry as _tel
@@ -499,6 +500,14 @@ class AgentLoop(
         # **不删任何旧参数**（阶段 3 才删）——200+ 调用点零改动的实现是
         # 本参数缺省时走旧签名，之后 ``spec`` 的显式字段覆盖旧参数。
         spec: Any | None = None,
+        # ── 装配归属（候选基因域读哪个 workspace 的槽）──────────────
+        # **与 workspace（任务目录）分离**：任务文件读写永远落 workspace，
+        # 而 Tier 1 候选覆盖（prompt / tool_set / 压缩）读 harness_workspace。
+        # 三态：未指定（哨兵）⇒ 回落任务目录（既有行为不变）；
+        # ``None`` = 显式「默认槽」；``Path`` = 该 workspace 的槽。
+        # 评测等「候选挂在别的 workspace」场景才需要显式分开——否则装配期
+        # 会用任务目录的基因域覆盖候选值（见 compact-config-truth-source §6.0）。
+        harness_workspace: Path | None | Unset = UNSET_HARNESS_WORKSPACE,
     ):
         # 批次 12 S2：把旧式参数折叠进 LoopSpec（单一事实源
         # ``loop_spec._LEGACY_MAP``）。显式传 spec 时以其为准，
@@ -548,6 +557,8 @@ class AgentLoop(
             "iteration_timeout_s": iteration_timeout_s,
             "wrap_up_nudge": wrap_up_nudge,
             "force_final_text": force_final_text,
+            # Scope（装配归属：候选基因域读哪个 workspace 的槽）
+            "harness_workspace": harness_workspace,
         }
 
         folded = self._fold_spec(legacy, spec)
@@ -573,6 +584,9 @@ class AgentLoop(
         self.config = config
         self.memory = folded.capability.memory
         self.workspace = folded.scope.workspace
+        # 装配归属（Tier 1 候选覆盖读哪个 workspace 的槽）——**可与任务目录不同**。
+        # 原始值保留（哨兵 / None / Path 三态），由 _harness_scope_workspace 归一。
+        self._harness_workspace = folded.scope.harness_workspace
         self.max_iterations = folded.budget.max_iterations
         self.no_progress_window = folded.budget.no_progress_window
         self.threshold_tokens = folded.budget.threshold_tokens
@@ -602,6 +616,27 @@ class AgentLoop(
         # 但**仅当调用方显式传入**（默认 RetryPolicy() 的 3 次不应悄悄
         # 覆盖既有的 2 次重试行为）。
         self._retry_policy_explicit = folded.capability.retry_policy is not None
+
+    def _harness_scope_workspace(self) -> Any:
+        """装配归属 workspace —— Tier 1 候选覆盖读哪个 workspace 的槽。
+
+        **与任务目录（``self.workspace``）分离**：任务文件读写永远落任务目录，
+        而基因域覆盖（prompt / tool_set / 压缩）读「装配归属」那个 workspace。
+
+        三态归一：
+
+        - **未指定**（哨兵）⇒ 回落任务目录（普通 loop 的既有行为，逐字不变）；
+        - ``None`` ⇒ 显式「默认槽」（``genome_runtime`` 的默认槽语义）；
+        - ``Path`` ⇒ 该 workspace 的槽。
+
+        **为什么要分开**：评测把任务文件放隔离目录、候选 overlay 挂真实
+        workspace；构造期若拿任务目录去解析基因域，候选值会被任务目录的值
+        覆盖（见 ``compact-config-truth-source-20261208.md`` §6.0）。
+        """
+        ws = self._harness_workspace
+        if ws is UNSET_HARNESS_WORKSPACE:
+            return self.workspace
+        return ws
 
     @staticmethod
     def _effective_compact_config(
@@ -673,7 +708,7 @@ class AgentLoop(
         self.cc = self._effective_compact_config(
             base_cc,
             task_signature=folded.context.task_signature or "",
-            workspace=folded.scope.workspace,
+            workspace=self._harness_scope_workspace(),
         )
         self._previous_summary: str | None = None
         # M3 阶段 1 B1：最小形态旁路位（bare）——见 LoopSpec.minimal。
@@ -1110,7 +1145,7 @@ class AgentLoop(
         if self._task_signature:
             return self.registry.get_definitions_for(
                 self._task_signature,
-                workspace=getattr(self, "_harness_workspace", self.workspace),
+                workspace=self._harness_scope_workspace(),
             ) or None
         return self.registry.get_definitions() or None
 

@@ -159,10 +159,6 @@ def test_normal_loop_uses_its_workspace_for_tool_definitions(tmp_path: Path):
         reset_active_genome()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AgentLoop resolves compaction again using the task workspace",
-)
 def test_eval_compaction_uses_harness_workspace(monkeypatch, tmp_path: Path):
     import agentnodes.foundation.llm.config as llm_config_mod
     import agentnodes.kernel.agent.builtin_tools as builtin
@@ -197,8 +193,75 @@ def test_eval_compaction_uses_harness_workspace(monkeypatch, tmp_path: Path):
             GoldenTask(id="t", prompt="test"), workspace=task_dir, harness_workspace=harness,
         )
         assert result.success
+        # 任务文件仍落任务目录（隔离不变）
         assert seen["workspace"] == task_dir
+        # 行为轴取**候选归属**（harness）的基因域值，不是任务目录的值
         assert seen["tail_turns"] == 3
+    finally:
+        reset_active_genome()
+
+
+def test_loop_compaction_still_uses_own_workspace_by_default(tmp_path: Path):
+    """普通 loop：未指定装配归属 ⇒ 压缩覆盖仍读**自身 workspace**（既有行为）。
+
+    装配归属是**新增**的显式口径；没传时必须逐字保持旧行为
+    （否则所有 chat / gateway / plugin 路径的压缩覆盖都会改）。
+    """
+    from agentnodes.foundation.llm.config import LLMConfig
+    from agentnodes.kernel.agent.loop.core import AgentLoop
+    from agentnodes.kernel.agent.tools.core import ToolRegistry
+
+    class Candidate:
+        def __init__(self, tail_turns):
+            self.tail_turns = tail_turns
+
+        def tier1_active(self):
+            return {"compaction": {"tail_turns": self.tail_turns}}
+
+    own, other = tmp_path / "own", tmp_path / "other"
+    set_active_genome(Candidate(7), workspace=own)
+    set_active_genome(Candidate(9), workspace=other)
+    try:
+        loop = AgentLoop(
+            config=LLMConfig(), registry=ToolRegistry(),
+            workspace=own, task_signature="test",
+        )
+        assert loop.cc.tail_turns == 7
+        assert loop._harness_scope_workspace() == own
+    finally:
+        reset_active_genome()
+
+
+def test_loop_harness_workspace_overrides_own_workspace(tmp_path: Path):
+    """显式装配归属 ⇒ 压缩覆盖读**归属**槽，任务目录仍归任务目录。
+
+    这条是本缺陷的正向锚点：构造期就把归属传进去，
+    loop 不会在构造期拿任务目录再解析一次（把候选值覆盖掉）。
+    """
+    from agentnodes.foundation.llm.config import LLMConfig
+    from agentnodes.kernel.agent.loop.core import AgentLoop
+    from agentnodes.kernel.agent.tools.core import ToolRegistry
+
+    class Candidate:
+        def __init__(self, tail_turns):
+            self.tail_turns = tail_turns
+
+        def tier1_active(self):
+            return {"compaction": {"tail_turns": self.tail_turns}}
+
+    harness, task_dir = tmp_path / "harness", tmp_path / "task"
+    set_active_genome(Candidate(3), workspace=harness)
+    set_active_genome(Candidate(9), workspace=task_dir)
+    try:
+        loop = AgentLoop(
+            config=LLMConfig(), registry=ToolRegistry(),
+            workspace=task_dir, harness_workspace=harness,
+            task_signature="test",
+        )
+        assert loop.cc.tail_turns == 3
+        assert loop._harness_scope_workspace() == harness
+        # 任务目录不变（文件读写仍落任务目录）
+        assert loop.workspace == task_dir
     finally:
         reset_active_genome()
 

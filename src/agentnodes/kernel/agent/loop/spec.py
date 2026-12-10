@@ -16,7 +16,7 @@
 | **Capability（能力）** | registry / memory / session_manager / circuit_breaker / retry_policy / compact_config / event_bus / hooks / injectors | 注入的「部件」 |
 | **Context（上下文）** | system_prompt / allowed_tools / strategy / strategy_name / enable_goal_injection / enable_memory_injection / enable_hypothesis_auto_create | 影响 LLM 看到什么 |
 | **Permission（权限）** | permission_evaluator / permission_gateway | Tier 1 闸门（批次 6-7 引入）|
-| **Scope（作用域）** | workspace / strategy_dir / runs_dir / results_tsv / write_roots / read_roots / session_id / role | 运行在哪、谁的会话 |
+| **Scope（作用域）** | workspace / harness_workspace / strategy_dir / runs_dir / results_tsv / write_roots / read_roots / session_id / role | 运行在哪、谁的会话（``workspace`` = 任务目录；``harness_workspace`` = 装配归属） |
 
 **``config``（LLMConfig）不在 spec 内**：它是构造的**第一必需参数**，
 放 spec 里会让 ``AgentLoop(spec)`` 与 ``AgentLoop(config, spec)`` 两种签名
@@ -49,7 +49,27 @@ __all__ = [
     "PermissionSpec",
     "RuntimeSpec",
     "ScopeSpec",
+    "UNSET_HARNESS_WORKSPACE",
+    "Unset",
 ]
+
+
+class Unset:
+    """「未指定」的哨兵类型（**不与 ``None`` 混同**）。"""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:  # pragma: no cover - 调试可读性
+        return "<UNSET>"
+
+
+#: 「装配归属未指定」的哨兵。
+#:
+#: **为什么不用 ``None``**：``None`` 在基因域语义里是**「默认槽」**
+#: （``genome_runtime.get_active_genome(None)`` 读默认槽）——它是一个
+#: **有效的显式选择**；「调用方没提过装配归属」是另一回事（回落任务目录）。
+#: 两者混同会让「未指定时保持既有行为」这条承诺失守。
+UNSET_HARNESS_WORKSPACE: Any = Unset()
 
 
 @dataclass
@@ -140,6 +160,16 @@ class ScopeSpec:
     write_roots: tuple[str, ...] | None = None
     read_roots: tuple[str, ...] | None = None
     session_id: Any | None = None
+    #: **装配归属 workspace**（Tier 1 候选覆盖读哪个 workspace 的槽）。
+    #:
+    #: ``workspace`` = **任务目录**（文件读写落地处）；本字段 = **装配归属**
+    #: （prompt / tool_set / 压缩覆盖读哪个 workspace 的基因域）。
+    #: 两者**默认同一**——只有「候选 overlay 登记在别的 workspace」的场景
+    #: （评测：任务目录隔离、候选挂在真实 workspace）才需要显式分开。
+    #:
+    #: 三态：``UNSET_HARNESS_WORKSPACE`` = 未指定 ⇒ 回落任务目录；
+    #: ``None`` = 显式「默认槽」；``Path`` = 该 workspace 的槽。
+    harness_workspace: Path | None | Unset = UNSET_HARNESS_WORKSPACE
 
 
 @dataclass
@@ -299,6 +329,8 @@ def _build_legacy_map() -> dict[str, tuple[str, str]]:
         "write_roots": ("scope", "write_roots"),
         "read_roots": ("scope", "read_roots"),
         "session_id": ("scope", "session_id"),
+        # 装配归属（候选基因域读哪个 workspace 的槽）——与任务目录分离
+        "harness_workspace": ("scope", "harness_workspace"),
     }
 
 

@@ -324,25 +324,43 @@ llm.json 直供行为轴 4 项，M3 后回落 dataclass 默认值 —— 这是*
 | `24f6e718` | ① `serialize_tool_max_chars` 非默认值的截断在 L4 序列化里可见；② `goal_evidence_truncate_chars` 非默认值时 goal 事件 `evidence_text_llm` 长度随之变化；③ 未配置时行为与接线前逐字一致 |
 | `cc2052ee` | ① 3 个生产消费点的 keep_all 判定 == `CompactConfig.effective_keep_all()`；② env/admin 两条开关都真实生效；③ 全仓无 `_KEEP_ALL_COMPACTIONS_OVERRIDE` 残留 |
 | M1 / M2（§4.8） | 验收点逐条见 §4.8 表；M2 回填见 §6.5，当前树复核见 §6.6 |
+| 评测交叉覆盖（§6.0） | ① 真实 runner → loop：候选值 3 / 任务目录值 9 时生效 **3**，且任务文件仍落任务目录；② 未指定归属 ⇒ 压缩仍读自身 workspace；③ 显式归属 ⇒ 压缩读归属槽、任务目录仍归任务目录；④ 全量 pytest 0 failed + 门禁全绿 |
 
 回填实测数字见 §6。
 
 ## 6. 实测回填
 
-### 6.0 评测 workspace 交叉覆盖（2026-12-08 复核，待修）
+### 6.0 评测 workspace 交叉覆盖（2026-12-08 复核 → **2026-12-10 已修**）
 
-评测先按 `harness_workspace` 计算候选压缩配置，再创建使用任务目录的
-`AgentLoop`；当前 loop 初始化会以任务目录再次解析压缩覆盖。若两个 workspace
+**缺陷**：评测先按 `harness_workspace` 计算候选压缩配置，再创建使用任务目录的
+`AgentLoop`；loop 初始化会以**任务目录**再次解析压缩覆盖。若两个 workspace
 分别设 `tail_turns=3` 和 `tail_turns=9`，实际值为 **9** 而不是候选的 **3**。
-本次用真实 `AgentLoop` 和两个独立的基因组槽复现，未调用模型；普通 loop 使用
-自身 workspace 的既有行为不应改变。
+复现用真实 `AgentLoop` 和两个独立的基因组槽，未调用模型；普通 loop 使用自身
+workspace 的既有行为不应改变。
 
-候选修复需在 loop 初始化前传入候选归属，并让压缩与工具解析使用同一归属，
-任务文件操作仍使用任务目录；默认未指定时保持现有行为。影响评测 runner、
-loop 装配及相关测试；回滚应同时撤销归属传递和消费变更，不改已有版本记录。
-验收须通过真实 runner → loop 的回归：候选值 3、任务目录值 9 时生效值为 3，
-并覆盖普通 loop 与未指定候选归属。涉及 LoopSpec/装配契约的具体改法须按
-R-014 确认后实施；不能以初始化后覆盖 `loop.cc` 掩盖二次错误解析。
+**方案（R-014）**
+
+- **改什么**：`AgentLoop.__init__` 新增 `harness_workspace` 参数，**三态**：
+  未指定（哨兵 `UNSET_HARNESS_WORKSPACE`）/ 显式 `None`（= 基因域默认槽）/
+  `Path`（= 该 workspace 的槽）；随 `LoopSpec` 的 `ScopeSpec.harness_workspace`
+  一起折叠（`_LEGACY_MAP` 同步登记）。**压缩覆盖**（`_effective_compact_config`）
+  与**工具定义解析**（`_effective_tools`）改读**同一归属槽**；
+  `harness_resolver.assemble` / `apply_compaction_overrides` 不动。评测 runner 改为
+  **构造期**传 `harness_workspace=harness_workspace`，删掉构造后补挂
+  `loop._harness_workspace` 的写法（即「初始化后掩盖」的反面写法）。
+- **为什么**：归属是**装配期**属性，必须在构造期进入 LoopSpec —— 否则 loop 会拿
+  任务目录的基因域把候选值覆盖掉。三态而非两态，是因为基因域语义里 `None` 已是
+  **有效显式选择**（默认槽），与「未指定」混同会让「未指定时保持既有行为」失守。
+  **归属只影响基因域解析**，任务文件读写永远落任务目录。
+- **影响面**：`kernel/agent/loop/spec.py`、`kernel/agent/loop/core.py`、
+  `evals/run_evals_llm.py`、`tests/test_eval_runner_assembly.py`。**未指定归属时
+  逐字回落任务目录** ⇒ chat / gateway / plugin 路径零变化。
+- **验收标准**：① 真实 runner → loop 回归：候选值 3、任务目录值 9 ⇒ 生效 **3**，
+  且任务文件仍落任务目录；② 未指定归属 ⇒ 压缩仍读自身 workspace；③ 显式归属 ⇒
+  压缩读归属槽、任务目录仍归任务目录；④ 全量 pytest 0 failed + 门禁全绿。
+- **回滚方式**：同时撤销归属传递（runner 构造参数）与两处消费点
+  （`_effective_compact_config` / `_effective_tools`）及 `ScopeSpec.harness_workspace`；
+  **不改已有版本记录**（基因域版本链无写入，回滚不复活旧值）。
 
 ### 6.5 M2 实测回填（2026-12-09）
 
@@ -402,8 +420,8 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 
 | 项 | 实测 |
 |---|---|
-| HEAD | `801da0e7`（M3 提交；规划稿 `docs/design/foundation-param-remaining-work-plan-20261210.md` 未提交） |
-| M3 提交 | `801da0e7` —— 行为轴旧键退役（装载层拦 + `compact show` 同步 + `gene migrate-compaction` 提示） |
+| HEAD | `6b384931`（M3 提交，含数字回填的 amend；规划稿 `docs/design/foundation-param-remaining-work-plan-20261210.md` 未提交） |
+| M3 提交 | `6b384931` —— 行为轴旧键退役（装载层拦 + `compact show` 同步 + `gene migrate-compaction` 提示） |
 | 层体量 | **480 文件 / 107,665 行**（L1 122/23,730 · L2 51/11,980 · L3 240/58,705 · L4 67/13,250） |
 | 跨层边 | L1→L2 77 · L1→L3 153 · **L1→L4 87**（M3 的 `compact_show` → `foundation.llm.config` 新增 1 条 L1→L4 边） |
 | M3 目标测试 | **65 passed**（`test_llm_config.py` + `test_compact_show_cli.py` + `test_gene_migrate_compaction.py`） |
@@ -414,6 +432,25 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 装载层一条告警点名该键且**此值不参与判定** ⇒ **未迁移**的 workspace 回落到 dataclass 默认行为轴值
 （`tail_turns=2` 等），不再从 llm.json 直供；已迁移的 workspace 其值已落进基因域版本链（回滚代码不会「复活」旧值）。
 迁移入口 `agentnodes gene migrate-compaction` 仍读这份原始段（它正是迁移的来源）。
+
+### 6.8 评测交叉覆盖修复后复核（**2026-12-10**）
+
+| 项 | 实测 |
+|---|---|
+| 缺陷状态 | §6.0 **已修** —— 原 `xfail(strict=True)` 转正为硬断言，另加 2 个回归 |
+| 目标测试 | **68 passed**（`test_eval_runner_assembly.py` + `test_loop_spec.py` + `test_golden_eval.py` + `test_bare_loop.py` + `test_bare_loop_differential.py`） |
+| 层体量（**提交树**口径） | **480 文件 / 107,737 行**（L1 122/23,730 · L2 51/11,980 · L3 240/58,777 · L4 67/13,250） |
+| 数字回填前后 | L3 58,705 → **58,777**（+72 行）；合计 107,665 → **107,737**（+72 行）；**文件数不变** |
+| 跨层边 | L1→L2 77 · L1→L3 153 · L1→L4 87 · L2→L3 49 · L2→L4 23 · L3→L4 121 —— **与 M3 完全相同**（本次改动不新增跨层 import 边） |
+| 数字回填位置 | `docs/architecture-diagram.html`、`docs/design/framework-and-principles-v1.2.md`、`docs/框架与理念 · v1.2.html` |
+| 全量 pytest（提交树隔离跑） | **9943 passed / 190 skipped / 13 xfailed / 0 failed**（`-n 12 --dist loadgroup`；xfail 14 → 13 即 §6.0 那条严格 xfail 转正） |
+| batch_gate（提交树隔离跑） | **ALL GREEN**（19/19：collect 10146 · 层体量数字一致 · 簇内计数一致 · doc 链接与引用无漂移 · locus 无漂移 · openapi 无漂移 · ruff 干净） |
+
+> **口径说明**：主仓工作树同时存在**另一会话未提交的 src 改动**（registry / locks 重构），
+> 体量实测因此偏离提交树。数字按「提交树」口径在独立 worktree（`git worktree add`
+> 的干净检出）实测回写；全量 pytest 与门禁亦在该提交树上跑 —— 主仓工作树跑同一条
+> 命令时，`tests/test_scripts_arch.py` 的 3 条体量断言会因那份**在途改动**转红，
+> 与本卡改动无关。
 
 ### 6.1 测试
 
