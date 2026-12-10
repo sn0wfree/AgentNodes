@@ -99,11 +99,15 @@ def _t2_branch_entry(worker: WorkerFn, payload: Any, ctx: dict) -> dict:
     return out
 
 
-class GraphInterrupt(Exception):
+class GraphInterrupt(BaseException):
     """协作式中断：在节点边界停图，state 保留 ``__interrupt__`` 标记。
 
     与普通异常的区别：普通异常直接冒出 run()（引擎崩溃，state 丢弃）；
     GraphInterrupt 是「有理由的提前结束」，调用方拿到部分结果 + 原因。
+
+    **控制流信号，不是错误**：继承 ``BaseException`` 而非 ``Exception``，
+    宽泛的 ``except Exception`` 吞不掉它（否则「有理由的提前结束」会被
+    降级成一条 error 结果，中断语义丢失）。引擎与分支执行器已显式捕获。
     """
 
     def __init__(self, reason: str, data: dict | None = None) -> None:

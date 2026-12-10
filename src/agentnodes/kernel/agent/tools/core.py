@@ -30,6 +30,8 @@ from typing import (
     runtime_checkable,
 )
 
+from agentnodes.foundation.errors import StrategyResearchError
+
 # 超时能力词汇与隔离准入 policy 已抽到 isolation_admission（L3 深模块，
 # 第二轮复审候选 1+2）；此处 re-export 保持 loop 等消费者的 import 面稳定。
 from agentnodes.kernel.agent.tools.isolation_admission import (  # noqa: F401
@@ -133,7 +135,7 @@ class ToolContext:
     before_execute: Optional[Callable[[], None]] = None
 
 
-class ToolError(Exception):
+class ToolError(StrategyResearchError):
     """业务/容错失败: 确定性错误, 不重试, 由框架转 err_actionable 结构。"""
 
     def __init__(

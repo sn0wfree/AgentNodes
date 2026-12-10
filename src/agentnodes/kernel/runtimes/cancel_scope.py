@@ -17,8 +17,14 @@ import threading
 __all__ = ["CancelScope", "RunCancelled"]
 
 
-class RunCancelled(Exception):
-    """节点边界检测到取消 → 中止本次 run（引擎转成 INTERRUPT_KEY）。"""
+class RunCancelled(BaseException):
+    """节点边界检测到取消 → 中止本次 run（引擎转成 INTERRUPT_KEY）。
+
+    **控制流信号，不是错误**：继承 ``BaseException`` 而非 ``Exception``，
+    因此宽泛的 ``except Exception`` 吞不掉它 —— 与 Python 3.8 起
+    ``asyncio.CancelledError`` 的做法一致。引擎在节点边界显式捕获，
+    调用方若需要用 ``except RunCancelled`` 显式写。
+    """
 
     def __init__(self, reason: str = "cancelled") -> None:
         super().__init__(reason)

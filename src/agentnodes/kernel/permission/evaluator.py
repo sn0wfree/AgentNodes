@@ -25,6 +25,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from agentnodes.foundation.errors import StrategyResearchError
 from agentnodes.kernel.permission.schema import (
     DEFAULT_HARD_DENY,
     MODE_PRESETS,
@@ -50,7 +51,7 @@ _TOOL_ALIASES: dict[str, str] = {
 }
 
 
-class PermissionDeniedError(Exception):
+class PermissionDeniedError(StrategyResearchError):
     """Raised when the evaluator returns ``action == DENY`` or the
     user picked ``reject`` (one-shot or permanent).
 

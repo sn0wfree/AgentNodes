@@ -1,0 +1,215 @@
+# Python 惯用法维度调研（2026-12-10）
+
+> **性质**：**调研 + 判据**（承接 [design-pattern-reuse-survey-20261210.md](./design-pattern-reuse-survey-20261210.md)）。
+> **基线**：commit `6b384931`（`src/` 干净）；测绘在隔离 worktree 上做。
+> **范围**：前一轮谈 **GoF 设计模式**；本轮谈 **Python 特有的惯用法与语言机制**——
+> 「哪些 Python 写法本仓还没用上，用上能省什么」。
+> **方法**：AST 实测（全仓 `src/agentnodes` 482 个 py 文件 + `scripts/arch` 26 份门禁脚本），
+> 并用**运行时**复现关键结论。
+> **结论先行**：**本仓不缺设计模式，也不缺惯用法——缺的是异常层级的完整性。**
+
+---
+
+## 1. 一句话结论
+
+上一轮结论是「模式用对了，只是实现被抄多遍」。本轮结论不同：
+
+| 维度 | 实测 | 判定 |
+|---|---|---|
+| **结构化类型**（Protocol） | **32** 个 Protocol vs **4** 个 ABC | ✅ **已是 Pythonic 主流**，无需改造 |
+| **数据类**（dataclass） | **90** 处 | ✅ 已充分使用 |
+| **新式联合类型**（PEP 604） | **1751** 处 | ✅ **完全现代**（433 个文件带 `from __future__ import annotations`） |
+| **异常层级**（Exception Hierarchy） | 曾有 **9 个异常类游离在外**、`ConfigError` **被定义两份** | ✅ **本轮全部收口**（6 个并入家族根 · 3 个信号改走 `BaseException`） |
+| **宽泛 `except Exception`** | 559 处（其中 **132** 处会被 ruff `BLE001` 拦下） | ⚠️ 详见 §3.3 |
+| **`match` 语句**（PEP 634） | **0** 处 | ❌ 有 18 条候选链，但**收益不足**（§4） |
+| **`singledispatch`** | **0** 处 | ❌ 仅 9 条 isinstance 链，**不值得**（§4） |
+| **`cached_property`** | **0** 处 | ❌ 9 个候选 property 的调用点几乎全为 **0**，**不值得**（§4） |
+
+⇒ **真正可借鉴的 Python 惯用法只剩一个：统一的异常层级。**
+
+---
+
+## 2. 已经做对的：结构化类型是本仓的主流
+
+这是最值得记录的**正面结论**——它说明本仓的架构决策**已经**走在 Pythonic 一侧：
+
+| 项 | 实测 | 含义 |
+|---|---|---|
+| `typing.Protocol` 子类 | **32** | 依赖倒置靠**结构化子类型**，不靠名义继承 |
+| `abc.ABC` 子类 | **4** | 名义继承只留给**真需要共同实现**的场合 |
+| `runtime_checkable` | 11 个文件 | Protocol 还能做运行时检查 |
+| `dataclass` | **90** 处 | 数据载体不再手写 `__init__` |
+| PEP 604 联合类型 | **1751** 处 | 类型注解已彻底现代化 |
+
+**具体落点**（Protocol 覆盖的领域）：
+`kernel/agent/strategy/protocol.py`（4 个 Step 协议）· `kernel/agent/sandbox/protocol.py` ·
+`kernel/context/protocol.py` · `kernel/session/state/projection_port.py`（2 个）·
+`kernel/evolution/`（6 个 Source 协议）· `kernel/permission/approvals.py` ·
+`kernel/runtimes/nodes/llm.py` · `kernel/workflow/agents.py` 等。
+
+⇒ **「Ports & Adapters」（Cosmic Python / 六边形架构）在本仓已成型**：
+`kernel/evolution/validation_gate.py` 的 `GenomeVersionStore` / `EventSink` 就是端口，
+`kernel/agent/sandbox/protocol.py` 的 `ExecutionSandbox` 就是适配器端口。
+**不需要再引入任何新模式来「对齐 Pythonic」——对齐早已发生。**
+
+---
+
+## 3. 真正的缺口：异常层级不完整（且有一处真缺陷）
+
+### 3.1 缺陷：ConfigError 被定义了两份（同名不同类）✅ 已修
+
+`foundation/errors.py` 与 `foundation/config/config_hub.py` **各定义了一个
+ConfigError**——同名、**不同的类**：
+
+| 位置 | 原定义 | 后果 |
+|---|---|---|
+| `foundation/errors.py:105` | `ConfigError(StrategyResearchError)` | 家族那份，except 它**抓不到** config_hub 抛的 |
+| `foundation/config/config_hub.py`（原地 `from … import ConfigError`） | 曾自立 `ConfigError(Exception)`，与家族**无继承关系** |
+
+**运行时实测**（本批修复前）：
+
+~~~text
+Hub    ConfigError: <class 'agentnodes.foundation.config.config_hub.ConfigError'>
+Family ConfigError: <class 'agentnodes.foundation.errors.ConfigError'>
+same class?  False
+抓不到！Family except 漏过，落到 Exception: ConfigError
+~~~
+
+⇒ **「同名不同义」的定时炸弹**：任何人写 except ConfigError 时，
+从哪个模块 import 决定了**捕获集合完全不同**。
+
+**修法**：`config_hub.py` **删掉本地类**，直接复用家族那份
+（名字保留以免破既有 import）。⇒ 全仓**只有一处** ConfigError 定义。
+
+**行为变化（唯一的，且是修复方向）**：
+except `foundation.errors.ConfigError` 现在**能**抓到 config_hub 抛的配置错误（此前漏过）。
+
+**既有站点的捕获集合确实变宽了**（因两者现在是同一个类）：
+`kernel/gateway/invariants.py:117` 的 `except ConfigError` 现在**也会**捕到
+`LLMConfigError` 等 LLM 配置错误。但**实测影响为 0**——该 try 块只调用
+`PlatformConfig.load()`（只抛配置错误），运行时验证：仍按预期抛出并被捕获。
+⇒ 变宽方向**与修复方向一致**（配置错误归一），不引入误捕。
+
+既有构造形态 `ConfigError("...")` **不变**（家族那份的 `details` 缺省为空字典）。
+
+**回归锁**：新增 `tests/test_exception_hierarchy_contract.py`（5 用例）——
+AST 断言「ConfigError 全仓唯一定义」+ 运行时断言「家族根能抓到 Hub 抛的」+ 构造形态兼容。
+
+### 3.2 缺陷：9 个异常类游离在统一家族之外 ✅ 已收口
+
+`foundation/errors.py` 的 docstring 原先声称：
+
+> Every error raised by the agentnodes package derives from StrategyResearchError,
+> so callers can catch the whole family with a single except clause.
+
+**实测：9 个类直接继承 Exception，不在家族内**（docstring 与事实不符）：
+
+| 类 | 位置（当前行号） | 被 except 的站点数 | 收口后 |
+|---|---|---:|---|
+| `SendTurnError` | `apps/chat/send_turn.py:72` | 0 | → `StrategyResearchError` |
+| `ModelHubError` | `foundation/llm/model_hub.py:31` | 0 | → `StrategyResearchError` |
+| `ProtocolVersionError` | `foundation/protocol.py:22` | 2 | → `StrategyResearchError` |
+| `ToolError` | `kernel/agent/tools/core.py:138` | 3 | → `StrategyResearchError` |
+| `InvariantViolation` | `kernel/gateway/invariants.py:38` | 0 | → `StrategyResearchError` |
+| `PermissionDeniedError` | `kernel/permission/evaluator.py:54` | 0 | → `StrategyResearchError` |
+| `PauseTimeout` | `kernel/agent/signals/pause.py:55` | 0 | → `BaseException`（控制流信号） |
+| `RunCancelled` | `kernel/runtimes/cancel_scope.py:20` | 1 | → `BaseException`（控制流信号） |
+| `GraphInterrupt` | `kernel/runtimes/graph_engine.py:102` | 4 | → `BaseException`（控制流信号） |
+
+运行时复现（收口前）：`except StrategyResearchError` **抓不到 `ToolError`** ——
+即 `foundation/errors.py` docstring 自己示范的「一条 except 抓全家族」用法有误导性。
+
+**收口分两档，不是一视同仁**：
+
+| 档 | 类 | 新基类 | 理由 |
+|---|---|---|---|
+| **真错误** | 上表前 6 个 | `StrategyResearchError` | 它们是失败，应当被家族根统一捕获、统一序列化（`code` / `details` / `to_dict`） |
+| **控制流信号** | `GraphInterrupt` / `RunCancelled` / `PauseTimeout` | `BaseException`（**不是**家族） | 它们是「有理由的提前结束」，不是失败。放进家族会让 `except StrategyResearchError` 把**中断/取消/超时降级成错误**——正是要避免的语义丢失 |
+
+信号改走 `BaseException` 的判据是 Python 自己的先例：`asyncio.CancelledError`
+自 3.8 起从 `Exception` 改挂 `BaseException`，正是为了让宽泛 `except Exception`
+吞不掉取消。**为什么现在可以改**（收口前不敢）：三个信号的**每一个**抛出点都在
+引擎内被显式捕获，实测列出全部捕获点 —— `GraphInterrupt` 5 处
+（`graph_engine.py` 节点包装 / t2 分支入口 / fanout 单分支、`swarm/runtime.py` worker、
+`graph_compiler.py` 两处 node fn 抛出点之后的引擎捕获）、`RunCancelled` 2 处
+（`graph_engine.py` 节点包装）、`PauseTimeout` 0 处（该异常当前**从未被抛出**，
+只作类型备案）。`except Exception` 侧零依赖：无一处靠「宽泛捕获」来处理信号。
+
+**回归锁**：`tests/test_exception_hierarchy_contract.py` 新增 5 条断言 ——
+「除家族根外不得再有类直接继承 `Exception`」（AST）+「三个信号 `issubclass`
+`BaseException` 且**不**是 `Exception`」+「运行时验证 `except Exception` 抓不到信号」+
+「6 个真错误类现在都 `issubclass StrategyResearchError`」+ 
+「`ToolError` / `PermissionDeniedError` 并入家族后 `to_payload` 的 wire 形态不变」。
+
+> `foundation/errors.py` 的 docstring 同时订正：`Every error …` → `Most errors …`
+> （收口前与事实不符），并新增「控制流信号不是错误」一节列出三个信号。
+
+### 3.3 宽泛 except Exception：559 处，纪律不一
+
+| 口径 | 数量 |
+|---|---|
+| 广义 except Exception/BaseException 总数 | **559** |
+| 其中带 noqa: BLE001 标注（说明「故意宽泛」） | **383** |
+| **未标注** | **176** |
+| ruff BLE001 实际会拦下的 | **132**（与 AST 口径差 44：ruff 不报「捕获后立即重抛」的写法） |
+
+⇒ 「故意宽泛」有标注、**无标注的 176 处**才是读者无法区分「故意」与「忘了」的地方。
+**但本批不做**：176 处分布在 **67 个文件**，逐处判断动机需要业务语义
+（已自动分类：log_only 59 · silent_pass 49 · other 29 · raises 24 · silent_none 15，
+其中 48 处**无法**从代码形态推出动机）⇒ **自动生成注释会失真**。
+正确做法是**逐处人工确认**，属独立工作。
+
+---
+
+## 4. 评估后明确不做的惯用法（附理由，避免以后重复讨论）
+
+| 惯用法 | 实测候选 | 判定 |
+|---|---|---|
+| **match 语句**（PEP 634） | 18 条 ≥3 分支字符串链 | ❌ **不做**：本仓 requires-python >= 3.10（CI 最低 3.10）技术上可用，但这些链是**事件名分派**（`run.answer` / `text_delta`），改成 match **不减少行数、不消除重复**，只是换语法。且上一轮已实测 18 条链的**映射表零重复** ⇒ 无复用缺口 |
+| **singledispatch** | 9 条 ≥2 分支 isinstance 链 | ❌ **不做**：全是 **2 分支**（`str/dict`、`dict/list`），singledispatch 的样板比 if isinstance 还长 |
+| **cached_property** | 9 个「重活」property | ❌ **不做**：调用点频次实测 **`cost_samples`/`duration_ms_mean`/`active_loci`/`rule_ids` 全为 0**，`.mean` 仅 3 处 ⇒ **缓存收益为 0**，反而多一层状态失效语义 |
+| **dataclass(slots=True)** | 88 个 dataclass | ❌ **不做**：仅 4 个类用了 `__slots__`；dataclass 默认已带 `__dict__`，改 slots 需逐个确认有无动态属性 ⇒ 收益小、回归面大 |
+| **TypeGuard / TypeIs** | 0 | ❌ **不做**：无候选 |
+| **ExitStack / contextlib.suppress** | 0 | ❌ **不做**：无候选 |
+| **StrEnum** | 0 | ❌ **不做**：**3.11+ 才有**，而本仓下限是 **3.10**（CI `e2e.yml` 跑 3.10）⇒ **不可用** |
+| **把 26 份门禁脚本的 AST 遍历抽公共件** | 11 份自带 helper | ❌ **不做**：逐字比对显示**无一逐字相同**（各扫各的领域：层归属 / SCC / 命名 / 路径字面量 / 边数）⇒ 是**形状相似**不是重复 |
+
+---
+
+## 5. 本批实施（1 项）
+
+| # | 项 | 改动面 | 行为 |
+|---|---|---|---|
+| 1 | ConfigError 双定义收敛 | `foundation/config/config_hub.py` 删本地类、改用 `foundation.errors.ConfigError` | 家族 except ConfigError **新增**能抓 config_hub 抛的（修复漏过）；其余不变 |
+| 2 | 6 个真错误类并入家族根 | `apps/chat/send_turn.py` · `foundation/llm/model_hub.py` · `foundation/protocol.py` · `kernel/agent/tools/core.py` · `kernel/gateway/invariants.py` · `kernel/permission/evaluator.py`：`(Exception)` → `(StrategyResearchError)` | `except StrategyResearchError` 现在**抓得到**这 6 类的实例（此前全部漏过）；各自 `to_payload` 不变 |
+| 3 | 3 个控制流信号改走 `BaseException` | `kernel/runtimes/graph_engine.py`（`GraphInterrupt`）· `kernel/runtimes/cancel_scope.py`（`RunCancelled`）· `kernel/agent/signals/pause.py`（`PauseTimeout`）：`(Exception)` → `(BaseException)` | 宽泛 `except Exception` **不再**能吞掉中断/取消/超时；显式 `except GraphInterrupt` 等照常工作（引擎内全部捕获点未改） |
+
+**验收标准**：
+
+| # | 断言 |
+|---|---|
+| D1 | ConfigError 全仓**只有一处定义**（在 `foundation/errors.py`）—— AST 断言 |
+| D2 | except `foundation.errors.ConfigError` 能抓到 config_hub 抛的配置错误 |
+| D3 | except `config_hub.ConfigError` 站点（`kernel/gateway/invariants.py:117`）**运行时行为不变**（捕获集合变宽但该 try 块只抛配置错误，实测验证） |
+| D4 | 构造形态 `ConfigError("...")` 不变 |
+| D5 | 全量 pytest 0 failed；ruff check src 干净；层方向 / 模块环 / 文档引用门禁全绿 |
+
+**实测回填（2026-12-10）**：
+- 新增 `tests/test_exception_hierarchy_contract.py`：**5 用例全绿**
+- 相关子集（异常契约 + config_hub + errors）：**32 passed**
+- 全量 pytest：**9962 passed / 185 skipped / 13 xfailed / 0 failed**
+- `ruff check src`：**All checks passed**
+- `scripts/batch_gate.cmd`（19 步）：**ALL GREEN**
+- `check_doc_code_refs.py`：**0 新增漂移**（2056 处引用全部解析；并行会话新增文档后引用总数上移，此处为复跑值）
+- 架构图 / 框架数字：已按提交树口径回写复核全 [OK]（**482 文件 / 107,796 行**，L4 69 文件 / 13,324 行）
+- `foundation/errors.py` 的 docstring 原称「**Every** error … derives from `StrategyResearchError`」——
+  实测有 9 个类不是，已订正为「**Most** errors …」并补上范围说明（行数中性）；
+  `foundation/llm/errors.py` 的 `core.errors.ConfigError` 引用的是**改名前**的旧路径，已订正。
+
+---
+
+## 6. 遗留（记录，不在本批处理）
+
+- **176 处宽泛 except Exception 未标注动机**（§3.3）：需逐处人工确认，67 个文件，不适合批量自动生成。
+- **`openai_client._extract_error_code` 是生产死代码**（生产调用点 0，仅 2 个测试文件 import 它），
+  且与 `provider/base.py::extract_error_code` **逐字相同** —— 删除属破坏性变更，已存卡跟进。

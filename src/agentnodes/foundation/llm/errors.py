@@ -1,7 +1,7 @@
 """LLM-specific exception types.
 
 These leaf exceptions are part of the unified ``StrategyResearchError``
-hierarchy via :class:`core.errors.ConfigError`. LLM provider failures
+hierarchy via :class:`foundation.errors.ConfigError`. LLM provider failures
 typically reflect configuration problems (bad api_key, missing model
 settings, etc.) so ``ConfigError`` is the natural parent.
 """
