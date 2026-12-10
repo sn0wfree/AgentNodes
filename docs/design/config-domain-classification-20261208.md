@@ -1,7 +1,7 @@
 ---
 title: 配置域值对象 class 化（2026-12-08）
 type: 实施设计
-status: 批次 1 已完成；批次 2 施工中
+status: 批次 1–3 已完成；批次 4（`paths`）/ 批次 5（`settings`）与 `ConfigHub` facade 待施工
 ---
 
 # 配置域值对象 class 化
@@ -21,8 +21,8 @@ status: 批次 1 已完成；批次 2 施工中
 | `foundation/config/config_hub.py` | 3 个 frozen dataclass + `load_platform_config()` + `config_fingerprint()` | **2** |
 | `foundation/compact_config.py` | `CompactConfig` dataclass + 4 个模块级 `effective_*` / `set_keep_all_override` | **10** |
 | `foundation/llm/config.py` | `LLMConfig` dataclass（27 字段）+ `LLMConfig.load()` + **17 个模块级函数**（2026-12-09 实测，规格原写 15 漏算 2 个） | **22** |
-| `foundation/config/paths.py` | 纯函数 `data_dir` / `llm_json_path` / `dotenv_path` / … | **15** |
-| `foundation/config/settings.py` | 纯函数 `get_*` + `ENV_TABLE` 全局字典 + 模块级告警去重集 | **48** |
+| `foundation/config/paths.py` | 纯函数 `data_dir` / `llm_json_path` / `dotenv_path` / … | **20**（2026-12-10 实测：src 20 文件 / 40 处调用；规格原写 15） |
+| `foundation/config/settings.py` | 纯函数 `get_*` + `ENV_TABLE` 全局字典 + 模块级告警去重集 | **50**（2026-12-10 实测：src 50 文件 / 92 处调用；规格原写 48） |
 
 问题：**要拿到一个配置值，得知道「哪个模块、哪个函数名、哪种参数形式」** —— 四种形态混着。
 用户诉求：**用 class 承载该层的所有参数和功能，一次 import class 来用**。
@@ -69,9 +69,9 @@ PathsConfig().data_dir()
 |---|---|---|---|
 | **1** | `config_hub` | 2 | `load_platform_config()` → `PlatformConfig.load()` 类方法；`config_fingerprint()` → `PlatformConfig.fingerprint()` 实例方法 |
 | **2** | `compact_config` | 10 | 4 个 `effective_*` → `CompactConfig` 的类方法/实例方法；`set/get_keep_all_override` → 实例状态 |
-| **3** | `llm/config` | 22 | 15 个模块级函数 → `LLMConfig` 的类方法/实例方法 |
-| **4** | `paths` | 15 | 纯函数 → `PathsConfig` 实例方法（profile 绑定到实例） |
-| **5** | `settings` | 48 | `get_*` → `EnvConfig` 实例方法；`_warned_legacy` / `_warned_unknown` 全局集 → 实例状态；`reset_warnings()` → 实例方法 |
+| **3** | `llm/config` | 22 | ✅ 已完成：**17 个**模块级函数 → `LLMConfig` 的类方法/实例方法（实测 17，规格原写 15） |
+| **4** | `paths` | **20** | 纯函数 → `PathsConfig` 实例方法（fan-in 口径 = **src 文件数**；实测 20 文件 / 40 处调用） |
+| **5** | `settings` | **50** | `get_*` → `EnvConfig` 实例方法；`_warned_legacy` / `_warned_unknown` 全局集 → 实例状态；`reset_warnings()` → 实例方法（fan-in 口径 = **src 文件数**；实测 50 文件 / 92 处调用） |
 
 **批次 1 先做**：fan-in 最低（2 个文件），改动面最小，用来验证范式与门禁适配。
 
@@ -205,6 +205,7 @@ hub.compact.tail_turns
 | ruff | `ruff check src tests` 全过 |
 | 门禁 | `batch_gate.cmd` **18 步 ALL GREEN**（含 `check_framework_numbers` / `sync_architecture_diagram` / `check_cluster_counts` / `check_doc_links` / `check_doc_code_refs`（1798 引用全解析）/ `check_dangling_imports --layers`（上行 0）/ `check_semantics_placement` / `check_env_access` 全绿） |
 | 层体量（批次 3 落地后实测） | L1 121/23285 · L2 51/11980 · L3 240/58696 · L4 67/13210 · 合计 479/107171 |
+| 层体量（M3 落地后实测 · 提交树口径） | L1 122/23730 · L2 51/11980 · L3 240/58705 · L4 67/13250 · 合计 **480/107665** |
 
 **批次 3 的两处实测偏差（已按实测订正，不迁就旧文档）**：
 1. 规格写「15 个模块级函数」，实测 **17 个**（漏算 `_build_provider_defaults` /

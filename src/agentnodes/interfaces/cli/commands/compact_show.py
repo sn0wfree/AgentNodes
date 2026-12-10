@@ -10,6 +10,7 @@ Usage:
 from __future__ import annotations
 
 import dataclasses
+import os
 from typing import Any
 
 from rich.console import Console
@@ -42,22 +43,25 @@ def _raw_compact_section() -> tuple[str, dict[str, Any]]:
     ``CompactConfig`` 不够 —— 用户可能恰好写了个等于默认值的值。原始段的存在性
     才是「用户配过」的证据。
 
-    用与装载层同一个 reader（``load_quantnodes_llm_config``）和同一条路径链
-    （``CONFIG_PATHS``），避免第二份解析语义导致 show 与真实装载不一致。
+    **必须与装载层同一个解析入口**（M3 对齐）：装载层读的是
+    ``LLMConfig.resolve_bridge_path(env)`` 解析出的**那一个**文件 ——
+    ``AGENTNODES_LLM_CONFIG`` 单文件覆盖优先，否则按 ``CONFIG_PATHS`` 取第一个
+    存在的。若这里自己遍历 ``CONFIG_PATHS``，设了单文件覆盖的用户会「show 读 A、
+    装载读 B」，来源标注就成了假保证（M2 的迁移命令已按同口径对齐）。
     读不到就返回空段：调用方只降级标注，不报错（G-1：失败降级）。
     """
     try:
+        from agentnodes.foundation.llm.config import LLMConfig
         from agentnodes.foundation.llm.quantnodes_bridge import (
-            CONFIG_PATHS,
             load_quantnodes_llm_config,
         )
 
-        for path in CONFIG_PATHS:
-            if not path.exists():
-                continue
-            data = load_quantnodes_llm_config(path, resolve_api_key=False)
-            section = data.get("compact")
-            return path.name, section if isinstance(section, dict) else {}
+        path = LLMConfig.resolve_bridge_path(os.environ)
+        if not path.exists():
+            return "(none)", {}
+        data = load_quantnodes_llm_config(path, resolve_api_key=False)
+        section = data.get("compact")
+        return path.name, section if isinstance(section, dict) else {}
     except Exception:  # noqa: BLE001 —— 展示命令不得因读配置失败而崩
         pass
     return "(none)", {}
@@ -206,6 +210,14 @@ def _print_config(console: Console, cfg: CompactConfig) -> int:
 
     console.print(table)
 
+    # 行为轴 4 项：上表是**基线值**，运行期生效值由基因域版本链在装配期决定
+    # （M3 后 llm.json 不再直供它们）⇒ 这里不假装知道基因域的值。
+    console.print(
+        "[dim]行为轴 4 项（preserve_recent_tokens / tail_turns / quality_decay / "
+        "summary_template）的真值源是基因域版本链，装配期按 task_signature 解析；"
+        "上表显示的是基线值。[/dim]"
+    )
+
     # 生效值来源（M1 · 讨论纪要裁决 13）
     _print_sources(console, cfg)
 
@@ -234,8 +246,9 @@ def _print_sources(console: Console, cfg: CompactConfig) -> None:
     - ``deprecated — not read at runtime`` —— 字段存在但运行期不读（7 个已废弃
       字段）。用户改它「看起来生效了」其实毫无作用，这正是要显式标出来的原因。
 
-    行为轴 4 项额外标 ``behavior-axis``：M2/M3 落地后它们的真值源会迁到基因域
-    版本链，现在仍是配置文件直供。
+    行为轴 4 项（M3 已落地）来源一律标 ``gene domain``：真值源在基因域版本链，
+    装配期按 task_signature 解析；配置文件里的同名字段**已退役**、其值被忽略 ——
+    文件里确实写过时追加 ``ignored in file``（配置写了等于没写，必须显式可见）。
     """
     from agentnodes.foundation.compact_config import (
         PROPOSABLE_COMPACTION_FIELDS,
@@ -245,7 +258,8 @@ def _print_sources(console: Console, cfg: CompactConfig) -> None:
     file_name, raw_compact = _raw_compact_section()
     table = Table(
         title=f"Effective value sources (config file: {file_name})",
-        caption="behavior-axis = 行为轴 4 项；M2/M3 落地后其真值源迁往基因域版本链",
+        caption="behavior-axis = 行为轴 4 项：真值源已迁往基因域版本链（M3 已落地）；"
+        "llm.json 里的同名字段已退役、其值被忽略",
         show_header=True,
         header_style="bold cyan",
     )
@@ -254,14 +268,18 @@ def _print_sources(console: Console, cfg: CompactConfig) -> None:
 
     for field in dataclasses.fields(CompactConfig):
         name = field.name
-        if name in RUNTIME_IGNORED_FIELDS:
+        if name in PROPOSABLE_COMPACTION_FIELDS:
+            # M3：行为轴 4 项已退役 —— 真值源是基因域版本链（装配期按
+            # task_signature 解析），配置文件里的同名字段读到即告警、不参与判定。
+            source = "gene domain"
+            if name in raw_compact:
+                source += "  · ignored in file"
+        elif name in RUNTIME_IGNORED_FIELDS:
             source = "deprecated — not read at runtime"
         elif name in raw_compact:
             source = f"{file_name} (explicit)"
         else:
             source = "code default"
-        if name in PROPOSABLE_COMPACTION_FIELDS:
-            source += "  · behavior-axis"
         table.add_row(name, source)
 
     console.print()

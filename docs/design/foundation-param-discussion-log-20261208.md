@@ -1,7 +1,7 @@
 ---
 title: foundation 参数三层体系 · 讨论纪要与裁决台账（2026-12-08）
 type: 讨论纪要 / 决策台账
-status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；**class 化批次 3、M1、M2 已施工（2026-12-09）**，M3 与 class 化批次 4/5、`ConfigHub` facade 待施工
+status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；**class 化批次 3、M1、M2 已施工（2026-12-09）**；**M3 已施工（2026-12-10，提交 `801da0e7`）**；class 化批次 4/5、`ConfigHub` facade 待施工
 ---
 
 # foundation 参数三层体系 · 讨论纪要与裁决台账
@@ -29,7 +29,7 @@ foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 �
 |---|---|---|---|
 | 1 | 第三层命名 | **gene 层（基因域）** | ✅ 已落地 |
 | 2 | 导入契约 | **G-1 六条款**（2026-12-08 增第 6 款） | ✅ 已落地 |
-| 3 | CompactConfig 真值源归属 | **分轴**：行为轴 4 项归 gene，资源/预算/测量/护栏轴 19 项归宿主 | ⏸ M3 待施工（M1 / M2 ✅） |
+| 3 | CompactConfig 真值源归属 | **分轴**：行为轴 4 项归 gene，资源/预算/测量/护栏轴 19 项归宿主 | ✅ M3 已施工（2026-12-10，提交 `801da0e7`；M1 / M2 ✅）|
 | 4 | 正文资产归属 | 与代码分层**正交，不占层编号** | ✅ 已落地 |
 | 5 | 平台侧下沉 | `config_hub.py` + `PlatformConfig` → foundation | ✅ 已落地 |
 | 6 | 3b 的交接方式 | **甲 · 显式一次性迁移**（装配期全程只读） | ✅ M2 已施工 |
@@ -38,7 +38,7 @@ foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 �
 | 9 | 体量数字漂移 | 并行窗口 **warn**，提交前 **strict** | ⏸ 存卡 `6720fb25` |
 | 10 | 配置域 class 化 | **乙（值对象 class 化）+ 组合式 `ConfigHub`** | 🔄 批次 1–3 完成，4–5 待施工 |
 | 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**；§2 物理位置改标「L4 声明 + L3/L2 消费」 | ✅ 文档已回填（三层文档 §1.3 / §2：85 + 40 + 基因域 4 = 129） |
-| 12 | 施工顺序（3c / class 化 / M1–M3） | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade（冲突点先消：M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config`） | 🔄 H1 ✅ → 批次 3 ✅ → M1 ✅ → M2 ✅ → M3 ⏸ → 批次 4/5 ⏸ → facade ⏸ |
+| 12 | 施工顺序（3c / class 化 / M1–M3） | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade（冲突点先消：M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config`） | 🔄 H1 ✅ → 批次 3 ✅ → M1 ✅ → M2 ✅ → M3 ✅（2026-12-10）→ 批次 4/5 ⏸ → facade ⏸ |
 | 13 | 废弃键告警档位 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：**装载层 warning + `compact show` 标注**；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85） | ✅ M1 已施工（提交 `6f75165b`）+ 文档已回填 |
 | 14 | M2 缓解手段 | **文字警告**（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举能力另立卡 `0678ad01` | ✅ M2 已施工；枚举卡 `0678ad01` ⏸ 待启动 |
 | 15 | H1 的 CompactConfig 产出点 | **A · 装配点名副其实**：`_effective_compact_config` 改为消费 `assemble()` 的结果 ⇒ 单一入口 + 结构化冻结（`AssembledHarness.compact_config` 即生效值、与 loop 同源；`version_id` 随它走） | ✅ 已施工（`loop/core.py` 消费 `assemble()` 的结果；`AssembledHarness` 在 `kernel/agent/factory/harness_resolver.py`） |
@@ -86,10 +86,11 @@ gene 层 = **装配级热更新已天然成立**（`resolve_harness` 每次读 `
 |---|---|---|
 | **M1** | 未知键显式告警 + 标注 7 个「写了也不生效」字段 + `compact show` 标来源 + 修 llm.json 路径文案 | 未知键**不被采用** |
 | **M2** | 新建 `gene` CLI 命名空间 → `agentnodes gene migrate-compaction`，把行为轴 4 项写进**当前 workspace** 的基因域初始版本并记审计 | **只迁当前 workspace**；**装配期全程只读**；无 workspace 须明确拒绝 |
-| **M3** | 行为轴旧键在 llm.json 退役 | 判定放**装载层**（能指名具体键）；资源轴不动 |
+| **M3** | 行为轴旧键在 llm.json 退役 | 判定放**装载层**（能指名具体键）；资源轴不动 | ✅ 已施工（2026-12-10） |
 
-**已知取舍**：只迁当前 workspace ⇒ 多 workspace 部署下未迁移的 workspace 仍从 llm.json 直供，
-**同进程内不同 workspace 的压缩行为可能不同**（迁移命令输出须列出未迁移的 workspace）。
+**已知取舍**：M2 只迁当前 workspace ⇒ 多 workspace 部署下**未迁移**的 workspace 在 M3 之后
+**回落到 dataclass 默认行为轴值**（`tail_turns=2` 等），**不再**从 llm.json 直供 —— 这是
+M3 的一次性可见变化（llm.json 里的旧值被忽略并告警）。迁移命令输出会提示这一点。
 
 ---
 
@@ -104,7 +105,7 @@ gene 层 = **装配级热更新已天然成立**（`resolve_harness` 每次读 `
 
 | 项 | 内容 | 状态 |
 |---|---|---|
-| **H1** | 装配点显式化（`harness_resolver.assemble()`） | ⏸ 后置：4 个目标文件在并行会话在途改动中 |
+| **H1** | 装配点显式化（`harness_resolver.assemble()`） | ✅ 已落地（口径 A，2026-12-09；`harness_resolver.py::assemble()` 是生效 CompactConfig 的唯一产出点） |
 | **H2** | `EffectiveHarnessConfig.version_id` | ✅ 已落地 + 6 项测试 |
 | **H3** | 契约增第 6 款 | ✅ 已落地 |
 
@@ -162,7 +163,7 @@ hub.compact.tail_turns
 |---|---|---|---|
 | 1 | `config_hub` | 2 | ✅ `PlatformConfig.load()` / `.fingerprint()`；旧函数彻底删除 |
 | 2 | `compact_config` | 10 | ✅ 5 个函数收进 `CompactConfig`；`_ADMIN_KEEP_ALL` → `ClassVar` |
-| 3 | `llm/config` | 22 | ⏸ 15 个模块级函数归位；`llm/config.py` 在并行会话在途改动中 |
+| 3 | `llm/config` | 22 | ✅ **17 个**模块级函数归位（实测 17，规格原写 15 漏算 2 个）；`LLMConfig` 类成员 22 个 |
 | 4 | `paths` | 15 | ⏸ profile 绑实例 |
 | 5 | `settings` | 48 | ⏸ **最重**：48 个调用点 + `check_env_access.py` 门禁适配 + 告警状态搬实例 |
 
@@ -181,16 +182,16 @@ hub.compact.tail_turns
 
 ### 8.1 施工项（按依赖顺序）
 
-| # | 事项 | 阻塞 |
-|---|---|---|
-| 1 | **H1**（装配点显式化） | ✅ 无阻塞（原 4 个在途文件 2026-12-08 已全部入库） |
-| 2 | class 化批次 3（`llm/config`） | 先做以消掉与 M1/M3 的冲突（都改 `_build_compact_config`） |
-| 3 | **M1**（宿主侧盲区：未知键告警 ✅ 已落地 + 废弃键 warning + `compact show` 标来源） | 依赖 2（改类方法而非模块级函数） |
-| 4 | **M2**（一次性迁移） | 依赖 3 |
-| 5 | **M3**（旧键退役） | 依赖 4 |
-| 6 | class 化批次 4（`paths`） | — |
-| 7 | class 化批次 5（`settings`） | 含 env 门禁适配 |
-| 8 | `ConfigHub` 组合式 facade | 依赖批次 3–5 全部完成 |
+| # | 事项 | 阻塞 | 状态 |
+|---|---|---|---|
+| 1 | **H1**（装配点显式化） | ✅ 无阻塞（原 4 个在途文件 2026-12-08 已全部入库） | ✅ 已落地（2026-12-09） |
+| 2 | class 化批次 3（`llm/config`） | 先做以消掉与 M1/M3 的冲突（都改 `_build_compact_config`） | ✅ 已落地（17 个函数） |
+| 3 | **M1**（宿主侧盲区：未知键告警 ✅ 已落地 + 废弃键 warning + `compact show` 标来源） | 依赖 2（改类方法而非模块级函数） | ✅ 已落地（2026-12-09） |
+| 4 | **M2**（一次性迁移） | 依赖 3 | ✅ 已落地（2026-12-09） |
+| 5 | **M3**（旧键退役） | 依赖 4 | ✅ 已落地（2026-12-10，提交 `801da0e7`） |
+| 6 | class 化批次 4（`paths`） | — | ⏸ 待施工（实测 fan-in 20 文件 / 40 处调用） |
+| 7 | class 化批次 5（`settings`） | 含 env 门禁适配 | ⏸ 待施工（实测 fan-in 50 文件 / 92 处调用） |
+| 8 | `ConfigHub` 组合式 facade | 依赖批次 3–5 全部完成 | ⏸ 待施工（完全未开工） |
 
 ### 8.2 存卡（等你启动）
 
@@ -238,5 +239,7 @@ hub.compact.tail_turns
 **本轮实测（2026-12-08 晚）**：全量 pytest **9745 passed / 185 skipped / 14 xfailed / 0 failed**；`ruff check src tests` 全过；batch_gate 18 步 ALL GREEN；层体量 L1 121/23287 · L2 51/11980 · L3 240/58616 · L4 67/13216 · 合计 **479 / 107099**。
 
 **后续一轮实测（2026-12-09 · H1 + class 化批次 3 落地）**：全量 pytest **9819 passed / 185 skipped / 14 xfailed / 0 failed**；`ruff check src tests` 全过；batch_gate 18 步 ALL GREEN；层体量 L1 121/23285 · L2 51/11980 · L3 240/58696 · L4 67/13210 · 合计 **479 / 107171**（批次 3 改了 `src/` 行数 ⇒ 数字按实测回写，未迁就旧值）。
+
+**再一轮实测（2026-12-10 · M3 落地）**：M3 提交 `801da0e7`；M3 目标测试 **65 passed**；全量 pytest **9943 passed / 185 skipped / 14 xfailed / 0 failed**（Python 3.13，`-n 12 --dist loadgroup`）；层体量 L1 122/23730 · L2 51/11980 · L3 240/58705 · L4 67/13250 · 合计 **480 / 107665**（提交树口径，M3 改了 `src/` 行数 ⇒ 数字按实测回写）；跨层边 L1→L4 **87**（`compact_show` → `foundation.llm.config` 新增 1 条）。
 
 

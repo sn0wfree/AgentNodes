@@ -556,13 +556,67 @@ class TestCompactSectionDeprecatedKeys:
         assert cfg.compact_config.collapse_keep_recent == 3
 
     def test_active_field_does_not_warn(self, clear_env, fake_llm_json, caplog):
-        """活字段（如 tail_turns）不产生废弃键告警。"""
+        """活字段（资源轴的 threshold_tokens）不产生任何告警。"""
+        fake_llm_json.write_text(
+            json.dumps({"llm": {"compact": {"threshold_tokens": 8000}}}),
+        )
+        with caplog.at_level("WARNING", logger="agentnodes.foundation.llm.config"):
+            cfg = LLMConfig.load()
+        assert not any("已废弃" in rec.getMessage() for rec in caplog.records)
+        assert not any("已退役" in rec.getMessage() for rec in caplog.records)
+        assert cfg.compact_config.threshold_tokens == 8000
+
+
+class TestCompactSectionRetiredKeys:
+    """M3：行为轴 4 项在 llm.json **退役** ⇒ 告警 + 不参与判定（资源轴不动）。
+
+    回归：行为轴 4 项的真值源在基因域版本链（``tier1_active["compaction"]``），
+    llm.json 的同名字段读到即告警、**此值被忽略** —— 写它等于白改。
+    """
+
+    def test_retired_key_warns_and_is_ignored(self, clear_env, fake_llm_json, caplog):
+        """退役键告警含键名，且**不**被采用；资源轴同段仍生效。"""
+        fake_llm_json.write_text(
+            json.dumps({
+                "llm": {"compact": {
+                    "tail_turns": 5,
+                    "summary_template": "自定义摘要",
+                    "threshold_tokens": 8000,
+                }},
+            }),
+        )
+        with caplog.at_level("WARNING", logger="agentnodes.foundation.llm.config"):
+            cfg = LLMConfig.load()
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any("已退役" in m and "tail_turns" in m for m in messages)
+        assert any("已退役" in m and "summary_template" in m for m in messages)
+        # 退役键不参与判定 ⇒ 取 dataclass 默认值
+        assert cfg.compact_config is not None
+        assert cfg.compact_config.tail_turns == 2
+        assert cfg.compact_config.summary_template is None
+        # 资源轴不动 ⇒ 仍生效
+        assert cfg.compact_config.threshold_tokens == 8000
+
+    def test_retired_warning_distinct_from_unknown_and_deprecated(
+        self, clear_env, fake_llm_json, caplog
+    ):
+        """退役键的措辞与未知键 / 废弃键都不同（三类可分辨）。"""
         fake_llm_json.write_text(
             json.dumps({"llm": {"compact": {"tail_turns": 5}}}),
         )
         with caplog.at_level("WARNING", logger="agentnodes.foundation.llm.config"):
             LLMConfig.load()
-        assert not any("已废弃" in rec.getMessage() for rec in caplog.records)
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert not any("未知键" in m for m in messages)
+        assert not any("已废弃" in m for m in messages)
+
+    def test_only_retired_keys_fall_back_to_defaults(self, clear_env, fake_llm_json):
+        """compact 段只剩退役键 ⇒ 基线回落默认，不保留旧值。"""
+        fake_llm_json.write_text(
+            json.dumps({"llm": {"compact": {"tail_turns": 5}}}),
+        )
+        cfg = LLMConfig.load()
+        assert cfg.compact_config is None or cfg.compact_config.tail_turns == 2
 
 
 class TestCompactSectionUnknownKeys:

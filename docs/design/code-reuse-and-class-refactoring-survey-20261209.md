@@ -13,7 +13,7 @@
 
 - **真重复很少**：能抽出公共件的实现只有 **3 类**（时间戳 helper / SQLite store 生命周期 / LLM 配置读取），其中 1 类已有一半收敛（见 §3）。
 - **class 化的真实收益点在少数几处**，不在「把 function 包进 class」——本仓已有 **1 个类族 8 个子类**在重复同一段样板（`bind_agent_loop`），这类才是真收益（§4.1）。
-- **最大的一块其实是已经做完的**：[config-domain-classification-20261208.md](./config-domain-classification-20261208.md) 已在做配置域 class 化（批次 1 已完成、批次 2 施工中）。本次梳理**不重复该批**，只补它覆盖不到的域。
+- **最大的一块其实是已经做完的**：[config-domain-classification-20261208.md](./config-domain-classification-20261208.md) 已在做配置域 class 化（批次 1–3 已完成，批次 4/5 与 facade 待施工）。本次梳理**不重复该批**，只补它覆盖不到的域。
 - 与 [code-quality-audit-20261204.md](./code-quality-audit-20261204.md) 的既有结论**不冲突**：那份说「值得先动的不是增加复用，而是补门禁、删死代码、拆巨型函数」——本次实测**支持**这个排序，见 §6。
 
 ---

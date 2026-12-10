@@ -69,6 +69,24 @@ def test_migrates_behavior_axis_into_genome(workspace, capsys):
     assert "已迁移到基因域" in capsys.readouterr().out
 
 
+def test_migrates_keys_the_loader_now_ignores(workspace, capsys):
+    """M3 后装载层不再直供行为轴，但迁移入口仍读这份原始段（它正是迁移来源）。"""
+    ws, cfg = workspace
+    cfg.write_text(
+        json.dumps({"llm": {"compact": {"tail_turns": 5}}}),
+        encoding="utf-8",
+    )
+
+    assert cmd_gene_migrate_compaction(_args(ws)) == 0
+
+    compaction = _chromosomes(ws).current().tier1_active.get("compaction")
+    assert compaction == {"tail_turns": 5}
+    out = capsys.readouterr().out
+    # M3 退役提示 + 人工清理提示（系统不自动改用户文件）
+    assert "已退役" in out
+    assert "删除" in out
+
+
 def test_repeat_is_idempotent(workspace):
     """重复执行不产生重复版本。"""
     ws, cfg = workspace

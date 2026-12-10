@@ -1,14 +1,14 @@
 ---
 title: CompactConfig 真值源归属与字段接线（2026-12-08）
 type: 实施设计 + 决策记录
-status: 3b 已拍板「分轴 + 显式一次性迁移 + warning+show 告警」（2026-12-08）；**M1 ✅ / M2 ✅ 已施工并入库（2026-12-09）**，M3 未施工
+status: 3b 已拍板「分轴 + 显式一次性迁移 + warning+show 告警」（2026-12-08）；**M1 ✅ / M2 ✅ 已施工并入库（2026-12-09）**，**M3 ✅ 已施工并入库（2026-12-10，提交 `801da0e7`）**
 ---
 
 # CompactConfig 真值源归属与字段接线
 
 > 性质：**实施设计**（两张已启动卡的改法与验收）+ **决策记录**（3b 真值源归属）。
 > **2026-12-08 裁决：3b 走「分轴真值源」**（§4.3）——行为轴 4 项归 gene 侧，资源/预算/测量/护栏轴 19 项归宿主侧。
-> 迁移三步（M1→M2→M3，§4.4）：**M1、M2 已施工并入库**（§4.9 / §6.5），**M3 未施工**；M1 的告警强度与 M2 的冲突判据已在施工中定案（§4.7 / §4.9）。
+> 迁移三步（M1→M2→M3，§4.4）：**M1、M2 已施工并入库**（§4.9 / §6.5），**M3 已施工并入库**（2026-12-10，§6.7）；M1 的告警强度与 M2 的冲突判据已在施工中定案（§4.7 / §4.9）。
 
 ## 0. 本文档要回答
 
@@ -169,9 +169,9 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 | **E · 体量数字漂移** | **并行窗口降为 warn，提交前硬校** | 门禁加 strict 开关：默认 warn（打印漂移但不失败），`batch_gate` 打开 strict ⇒ 提交前仍是硬门禁。理由：并行会话每改一次 `src/` 文档就滞后，warn 保留可见性、不把真实滞后变成噪声阻塞 |
 | **F · llm.json 路径文案** | **并入 M1** | M1 本就要改 `compact show` 与配置装载文案，一并修 `~/.quantnodes/llm.json` → `~/.agentnodes/llm.json`（实测默认路径） |
 
-**施工顺序（2026-12-08 晚 · 讨论纪要裁决 12 修订）**：**H1 → class 化批次 3 → M1 → M2 → M3 → class 化批次 4/5 → `ConfigHub` facade**。每步独立可回滚、独立跑全量。
+**施工顺序（2026-12-08 晚 · 讨论纪要裁决 12 修订）**：**H1 ✅ → class 化批次 3 ✅ → M1 ✅ → M2 ✅ → M3 ✅ → class 化批次 4/5 → `ConfigHub` facade**。每步独立可回滚、独立跑全量。
 冲突点已核实：M1 与 M3 都要改 `foundation/llm/config.py::_build_compact_config`，而 class 化批次 3 正是把 LLMConfig 的
-15 个模块级函数（含该函数）归位类方法 ⇒ 先做批次 3 消掉冲突，M1/M3 直接改类方法、不返工。
+17 个模块级函数（含该函数）归位类方法 ⇒ 先做批次 3 消掉冲突，M1/M3 直接改类方法、不返工。
 （原顺序「3c → M1 → M2 → M3」与 `config-domain-classification` §5 的「M1 排在 class 化全部批次之后」互相否定，本次统一为上述顺序。）
 ### 4.7 M1–M3 施工细则裁决（2026-12-08）
 
@@ -287,7 +287,7 @@ llm.json 没有行为轴任一键 → 报告「无需迁移」，exit 0，**不�
 
 ---
 
-### 4.10 M3 施工细则（实施设计，2026-12-09）
+### 4.10 M3 施工细则（实施设计，2026-12-09；**✅ 已落地 2026-12-10，提交 `801da0e7`**）
 
 **目标**：行为轴 4 项（`tail_turns` / `preserve_recent_tokens` / `quality_decay` /
 `summary_template`）在 llm.json `compact` 段**退役**；资源轴 19 项**不动**。
@@ -376,9 +376,11 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 
 **体量**：480 文件 / 107,555 行（M2 前 479/107,340；新增 `interfaces/cli/commands/gene.py`）。
 
-### 6.6 当前树复核（2026-12-09）
+### 6.6 当前树复核（**2026-12-09 快照**）
 
-| 项 | 实测 |
+> **本节是 2026-12-09 的快照，不再代表当前树** —— 当前树的复核见 §6.7。
+
+| 项 | 实测（2026-12-09 当时） |
 |---|---|
 | HEAD | `d592c80c`（工作区干净） |
 | M1 提交 | `6f75165b`（未知键告警另计：卡 `3d2700be` / 提交 `97c5ded9`） |
@@ -393,6 +395,25 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 覆盖率判定已按当前树刷新（`scripts\cov_gate.py --run`）：A 93.3% / B 88.6% / C 92.6% / H 86.9%，
 合计 89.7%（锚 89.4%）⇒ 无回归；B 与 H 未达 90% 目标线属已登记缺口（见
 `docs/design/test-coverage-audit-and-plan-20261203.md`）。
+
+### 6.7 当前树复核（**2026-12-10 · M3 落地后**）
+
+> 取代 §6.6 的 2026-12-09 快照。数字口径 = **提交树**（M3 代码已入库、`src/` 干净）。
+
+| 项 | 实测 |
+|---|---|
+| HEAD | `801da0e7`（M3 提交；规划稿 `docs/design/foundation-param-remaining-work-plan-20261210.md` 未提交） |
+| M3 提交 | `801da0e7` —— 行为轴旧键退役（装载层拦 + `compact show` 同步 + `gene migrate-compaction` 提示） |
+| 层体量 | **480 文件 / 107,665 行**（L1 122/23,730 · L2 51/11,980 · L3 240/58,705 · L4 67/13,250） |
+| 跨层边 | L1→L2 77 · L1→L3 153 · **L1→L4 87**（M3 的 `compact_show` → `foundation.llm.config` 新增 1 条 L1→L4 边） |
+| M3 目标测试 | **65 passed**（`test_llm_config.py` + `test_compact_show_cli.py` + `test_gene_migrate_compaction.py`） |
+| 全量 pytest | **9943 passed / 185 skipped / 14 xfailed / 0 failed**（Python 3.13，`-n 12 --dist loadgroup`；唯一失败为体量数字漂移，已随本次回填转绿） |
+| 体量门禁 | `check_framework_numbers.py` 由红转绿（107,623 → 107,665 · L1→L4 86 → 87）；`sync_architecture_diagram --write` + `check_cluster_counts` 复核一致 |
+
+**M3 的可见行为变化**（一次性、不可回退于用户侧）：llm.json 的 `compact` 段若含行为轴 4 项 ⇒
+装载层一条告警点名该键且**此值不参与判定** ⇒ **未迁移**的 workspace 回落到 dataclass 默认行为轴值
+（`tail_turns=2` 等），不再从 llm.json 直供；已迁移的 workspace 其值已落进基因域版本链（回滚代码不会「复活」旧值）。
+迁移入口 `agentnodes gene migrate-compaction` 仍读这份原始段（它正是迁移的来源）。
 
 ### 6.1 测试
 

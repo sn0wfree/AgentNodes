@@ -87,7 +87,8 @@ def cmd_gene_migrate_compaction(args: Any = None) -> int:
     """agentnodes gene migrate-compaction —— M2 一次性迁移。
 
     把 llm.json compact 段的**行为轴 4 项**写进当前 workspace 的基因域版本链，
-    此后这 4 项的生效值只由基因域给出（M3 再把 llm.json 里的旧键退役）。
+    此后这 4 项的生效值只由基因域给出（M3 已把 llm.json 里的旧键退役：读到即告警、
+    此值被忽略；本命令仍读这份原始段 —— 它正是迁移的来源）。
 
     退出码：0 = 迁移成功 / 已迁移 / 无需迁移 / dry-run；1 = 拒绝执行。
     """
@@ -132,6 +133,8 @@ def cmd_gene_migrate_compaction(args: Any = None) -> int:
     candidate_text = json.dumps(migrate, ensure_ascii=False, sort_keys=True)
     if current == migrate:
         print("[OK] 已迁移过：当前版本的 compaction 与待迁值一致，未新建版本。")
+        print("      M3 起行为轴 4 项在 llm.json 已退役（读到即告警、此值被忽略）；")
+        print("      可手动删除 " + source_file + " 的 compact 段里的这些键（系统不会自动改用户文件）。")
         return 0
     if current:
         print("[X] 拒绝覆盖：基因域已有不同的 compaction 值（多半是提案已落地）。")
@@ -164,8 +167,11 @@ def cmd_gene_migrate_compaction(args: Any = None) -> int:
     print("     审计：" + str(_genome_root(workspace) / AUDIT_FILE))
     print("")
     print("注意：本次只迁移了**当前** workspace。")
-    print("      其余 workspace 需各自显式执行本命令，否则它们仍从 llm.json 直供行为轴；")
-    print("      多 workspace 部署下，不同进程（不同 workspace）的压缩行为可能不同。")
+    print("      其余 workspace 需各自显式执行本命令。")
+    print("      M3 起行为轴 4 项在 llm.json 已退役（读到即告警、此值被忽略），")
+    print("      未迁移的 workspace 会回落到默认行为轴值，而不是继续读 llm.json。")
+    print("      清理：可手动删除 " + source_file + " 的 compact 段里的上述键")
+    print("      （系统不会自动改用户文件）。")
     return 0
 
 

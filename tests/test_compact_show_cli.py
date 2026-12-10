@@ -63,7 +63,7 @@ class TestCompactShow:
         monkeypatch.setattr(
             mod,
             "_raw_compact_section",
-            lambda: ("llm.json", {"tail_turns": 5, "collapse_keep_recent": 3}),
+            lambda: ("llm.json", {"threshold_tokens": 8000, "collapse_keep_recent": 3}),
         )
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -75,7 +75,7 @@ class TestCompactShow:
         assert "deprecated — not read at runtime" in output  # 废弃键
 
     def test_sources_marks_behavior_axis(self, monkeypatch):
-        """行为轴 4 项标出「M2/M3 后归基因域」，M1 阶段仍是配置文件直供。"""
+        """行为轴 4 项标出真值源已归基因域（M3 已落地）。"""
         import agentnodes.interfaces.cli.commands.compact_show as mod
 
         monkeypatch.setattr(mod, "_raw_compact_section", lambda: ("llm.json", {}))
@@ -84,8 +84,29 @@ class TestCompactShow:
             cmd_compact_show()
         output = buf.getvalue()
         assert "behavior-axis" in output
-        # 归属说明在表注里（不进 Source 列，避免折行）
-        assert "M2/M3" in output
+        # 归属说明在表注里（不进 Source 列，避免折行）；表注会按终端宽度折行
+        # ⇒ 断言前先去掉所有空白，否则子串可能被折断。
+        flat = "".join(output.split())
+        assert "已迁往基因域" in flat
+        assert "退役" in flat
+
+    def test_sources_marks_behavior_axis_as_gene_domain(self, monkeypatch):
+        """M3：行为轴 4 项来源标基因域；文件里写过 ⇒ 标 ignored in file。"""
+        import agentnodes.interfaces.cli.commands.compact_show as mod
+
+        monkeypatch.setattr(
+            mod,
+            "_raw_compact_section",
+            lambda: ("llm.json", {"tail_turns": 5}),
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cmd_compact_show()
+        output = buf.getvalue()
+        assert "gene domain" in output
+        assert "ignored in file" in output
+        # 退役键不再被标成「用户显式配置」
+        assert "llm.json (explicit)" not in output
 
     def test_threshold_tokens_none_shows_derived(self):
         """When threshold_tokens is None, the derived value is shown."""

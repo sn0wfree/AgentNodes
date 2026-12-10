@@ -46,7 +46,7 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-from agentnodes.foundation.compact_config import RUNTIME_IGNORED_FIELDS, CompactConfig
+from agentnodes.foundation.compact_config import PROPOSABLE_COMPACTION_FIELDS, RUNTIME_IGNORED_FIELDS, CompactConfig
 from agentnodes.foundation.config import paths as _paths
 from agentnodes.foundation.config import settings as _settings
 from agentnodes.foundation.llm.quantnodes_bridge import (
@@ -491,6 +491,11 @@ class LLMConfig:
         未知键 = 键名不在字段集（多半是 typo）；废弃键 = 字段**存在**但在
         ``RUNTIME_IGNORED_FIELDS`` 里、运行期根本不读 —— 用户改它「看起来生效了」
         其实毫无作用，这比 typo 更难自查。两类都只 warning，不硬失败。
+
+        **行为轴 4 项已退役**（M3 · 讨论纪要裁决 3 的第三步）：它们的真值源在
+        基因域版本链（``tier1_active["compaction"]``），llm.json 的同名字段
+        **读到即告警且不参与判定** —— 写它等于白改。迁移入口是
+        ``agentnodes gene migrate-compaction``（它读的正是这份原始段）。
         """
         compact_raw = raw.get("compact")
         if not isinstance(compact_raw, dict):
@@ -499,9 +504,15 @@ class LLMConfig:
         compact_kwargs: dict[str, Any] = {}
         unknown_keys: list[str] = []
         deprecated_keys: list[str] = []
+        retired_keys: list[str] = []
         for k, v in compact_raw.items():
             if k not in valid_fields:
                 unknown_keys.append(k)
+                continue
+            if k in PROPOSABLE_COMPACTION_FIELDS:
+                # M3：行为轴 4 项**退役** —— 真值源在基因域版本链，
+                # llm.json 的同名字段不参与任何判定（读到即告警）。
+                retired_keys.append(k)
                 continue
             if k in RUNTIME_IGNORED_FIELDS:
                 deprecated_keys.append(k)
@@ -516,6 +527,13 @@ class LLMConfig:
             logger.warning(
                 "llm.json compact 段含已废弃键（字段存在但运行期不读，改它不生效）: %s",
                 ", ".join(sorted(deprecated_keys)),
+            )
+        if retired_keys:
+            logger.warning(
+                "llm.json compact 段含已退役键（行为轴，真值源已迁往基因域，此值被忽略）: %s；"
+                "如已迁移请手动从该文件删除这些键（系统不会自动改用户文件）；"
+                "未迁移请先执行 `agentnodes gene migrate-compaction`",
+                ", ".join(sorted(retired_keys)),
             )
         if compact_kwargs:
             out["compact_config"] = CompactConfig(**compact_kwargs)
