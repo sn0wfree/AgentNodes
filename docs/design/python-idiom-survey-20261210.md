@@ -293,3 +293,35 @@ docstring 占比最高的文件：`kernel/memory/persistent.py` 31%（224 / 712 
 
 **判据留档**：抽公共件的门槛只有「**逐字相同**」；形状相似、命名相像都不构成理由。
 外加两个必要条件：语义同一（调用方不依赖差异行为）、收益真实（调用点频次 > 0）。
+
+---
+
+## 8. B 项落地：CLI 选项面声明式化（2026-12-10）
+
+**做法**：新增 `foundation/utils/cli_args.py`（L4 通用件）——`Opt` 类型 + `add_opts()`
+（按表逐条 `add_argument`）+ `opts_parent()`（构造可复用的 parent parser）。
+`interfaces/cli/commands/rsi.py` 的 12 处 `add_argument` 收成 `_RSI_OPTS` 表，
+装饰器改成 `add=lambda p: add_opts(p, _RSI_OPTS)`。
+
+**实测收益：`rsi.py` 294 → 284 行（−10）。** 这就是 B 项的全部收益。
+
+### 8.1 为什么另外 3 个文件不动（附实测理由）
+
+| 文件 | add_argument | 不动的原因 |
+|---|---:|---|
+| `apps/goal/cli.py` | 46 | **零调用方**：`add_goal_subparsers` 在 `src/` 无任何引用，`interfaces/cli/__init__.py:458` 注明 goal 子命令已于 2026-11-04 从 CLI 移除 ⇒ 这 46 处是**不可达代码**。改它只是给死代码换写法（本次一度改动，核对可达性后已回退） |
+| `interfaces/cli/__init__.py` | 39 | 散落在各子命令内、27 处本就单行。表条目与单行调用等长 ⇒ 收益 ≈ 0，可读性还变差 |
+| `apps/scheduled_research/cli.py` | 18 | 17 处单行，同上 |
+
+**口径澄清（关键）**：115 处里只有 **27 处是多行写法**，其余 **88 处本就是单行**。
+声明式表只对「一处分 3-6 行」的多行写法有收益；把单行搬进表**行数不变**、
+还把 `help` 文本挪进 dict 里更难读。⇒ **全量机械转换的净收益 ≈ 0**，实际收益全部来自
+`rsi.py` 这一处「12 个选项挤在同一段 lambda 里」的块状结构。
+
+### 8.2 验证
+
+- `pytest tests -k cli`：**1088 passed**；`parse_args` 输出逐字比对不变
+  （`rsi run --seed 7 --force` → `run 7 True None`；`rsi` → `status 0 None`）；
+- `ruff check`：All checks passed；
+- 层体量数字按提交树回写：L1 122 文件 / 23,731 行 · L4 70 文件 / 13,374 行 ·
+  合计 483 文件 / 107,856 行，跨层边 L1→L4 88→89（新增 L4 件），上行违规仍 0。
