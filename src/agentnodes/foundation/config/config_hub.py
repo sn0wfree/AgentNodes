@@ -148,8 +148,8 @@ _SECTIONS: dict[str, type] = {"gateway": GatewayConfig, "mailbox": MailboxConfig
 _ENV_PREFIX = "QNODES_"
 
 
-class ConfigError(Exception):
-    """fail-fast：装载/校验失败拒启（契约：配错直接报错，不猜默认）。"""
+#: 配置装载/校验失败 —— 复用 `foundation.errors.ConfigError`（2026-12-10 收敛；本模块此前自立的同名类已删）。
+from agentnodes.foundation.errors import ConfigError
 
 
 def _coerce(value: Any, target_type: type, where: str) -> Any:

@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 
+from agentnodes.foundation.utils.cli_args import Opt, add_opts
 from agentnodes.interfaces.cli.commands.registry import cli_command
 
 
@@ -238,6 +239,32 @@ def _dispatch_rsi(args: argparse.Namespace) -> int:
     return 0
 
 
+#: rsi 的选项面（声明式表；2026-12-10 由 12 处 add_argument 收成一份）。
+_RSI_OPTS: tuple[Opt, ...] = (
+    ("rsi_command", dict(
+        nargs="?", default="status",
+        choices=("run", "status", "pending", "approve", "activate", "reject",
+                 "rollback", "rollback-approve"),
+        help="子命令（默认 status）",
+    )),
+    ("proposal_id", dict(nargs="?", default=None,
+                        help="提案 id（approve / activate / reject 用）")),
+    ("--version-id", dict(default=None, help="回滚目标版本 id（rollback 用）")),
+    ("--rollback-id", dict(default=None, help="回滚请求 id（rollback-approve 用）")),
+    ("--requester", dict(default=None, help="回滚请求提出人（rollback 必填）")),
+    ("--seed", dict(type=int, default=0,
+                     help="holdout / golden eval 抽样种子（附录 C：显式给，禁止隐式随机）")),
+    ("--session-id", dict(default=None,
+                        help="预算口径的会话 id（缺省每次调用即新会话）")),
+    ("--force", dict(action="store_true",
+                   help="跳过预算闸（不跳 halt 与证据门）")),
+    ("--reviewer", dict(default=None, help="审批人（approve 必填；reject 可选）")),
+    ("--evidence", dict(action="append", default=None,
+                        help="审批证据引用（可多次；approve 用）")),
+    ("--reason", dict(default=None, help="拒绝原因（reject 必填）")),
+    ("--store", dict(default=None, help="提案库路径覆盖（缺省与 genome 同目录）")),
+)
+
 @cli_command(
     "rsi",
     help="RSI 闭环驱动（run / status / 审批）",
@@ -247,44 +274,7 @@ def _dispatch_rsi(args: argparse.Namespace) -> int:
         "run 会先过三道门：halt → 预算（每 session 1 次 / 每日 3 次）"
         "→ 证据增量。跳过是正常路径，不是错误。"
     ),
-    add=lambda p: (
-        p.add_argument(
-            "rsi_command", nargs="?",
-            choices=(
-                "run", "status", "pending", "approve", "activate", "reject",
-                "rollback", "rollback-approve",
-            ),
-            default="status", help="子命令（默认 status）",
-        ),
-        p.add_argument("proposal_id", nargs="?", default=None,
-                       help="提案 id（approve / activate / reject 用）"),
-        p.add_argument("--version-id", default=None,
-                       help="回滚目标版本 id（rollback 用）"),
-        p.add_argument("--rollback-id", default=None,
-                       help="回滚请求 id（rollback-approve 用）"),
-        p.add_argument("--requester", default=None,
-                       help="回滚请求提出人（rollback 必填）"),
-        p.add_argument(
-            "--seed", type=int, default=0,
-            help="holdout / golden eval 抽样种子（附录 C：显式给，禁止隐式随机）",
-        ),
-        p.add_argument(
-            "--session-id", default=None,
-            help="预算口径的会话 id（缺省每次调用即新会话）",
-        ),
-        p.add_argument(
-            "--force", action="store_true",
-            help="跳过预算闸（不跳 halt 与证据门）",
-        ),
-        p.add_argument("--reviewer", default=None,
-                       help="审批人（approve 必填；reject 可选）"),
-        p.add_argument("--evidence", action="append", default=None,
-                       help="审批证据引用（可多次；approve 用）"),
-        p.add_argument("--reason", default=None,
-                       help="拒绝原因（reject 必填）"),
-        p.add_argument("--store", default=None,
-                       help="提案库路径覆盖（缺省与 genome 同目录）"),
-    ),
+    add=lambda p: add_opts(p, _RSI_OPTS),
 )
 def cmd_rsi(args: argparse.Namespace) -> int:
     """RSI: run a cycle, print status, or review proposals."""

@@ -1,8 +1,8 @@
 """Unified error hierarchy (Phase 3.3).
 
-Every error raised by the ``agentnodes`` package derives from
-:class:`StrategyResearchError`, so callers can catch the whole family
-with a single ``except`` clause:
+Most errors raised by the ``agentnodes`` package derive from
+:class:`StrategyResearchError`, so callers can catch that family with
+a single ``except`` clause:
 
     from agentnodes.foundation.errors import StrategyResearchError
 
@@ -31,12 +31,21 @@ Hierarchy
     │   │   └── LLMConfigError
     │   └── (future) WorkflowConfigError, etc.
     ├── ProviderError                      — data source or provider failure
-    │   └── (future) NoAvailableSourceError, etc.
     ├── SessionError                       — chat / session DB failures
-    │   └── (future) SessionNotFoundError, etc.
+    │   └── SendTurnError (from apps.chat.send_turn)
+    │       └── QueueFull / EntryRejected / WaitTimeout / HistoryUnavailable / …
     ├── BacktestError                      — strategy execution failures
-    │   └── (future) InsufficientDataError, etc.
-    └── (future) GoalError, SwarmError, etc.
+    ├── ToolError                          — deterministic tool failure (no retry)
+    ├── PermissionDeniedError              — DENY verdict / user rejected
+    ├── ModelHubError                      — provider/model refused (no fallback)
+    ├── ProtocolVersionError               — event schema_v mismatch
+    ├── InvariantViolation                 — startup invariant violated
+    └── GoalError, SwarmError, NotFoundError — goal / swarm / not-found
+
+Control-flow signals are NOT errors: ``GraphInterrupt`` (kernel.runtimes),
+``RunCancelled`` (kernel.runtimes) and ``PauseTimeout`` (kernel.agent.signals)
+derive from ``BaseException``, so a broad ``except Exception`` cannot swallow
+them — the same idiom as ``asyncio.CancelledError`` since Python 3.8.
 
 Adding a new subsystem error
 ----------------------------
@@ -55,12 +64,12 @@ from typing import Any
 
 
 class StrategyResearchError(Exception):
-    """Base class for all errors raised by the agentnodes package.
+    """Root of the unified error hierarchy.
 
-    Catching this exception catches every error this package can raise
-    *except* pre-existing non-hierarchical exceptions (``RuntimeError``,
-    ``ValueError``, ``NotImplementedError``, etc.) used by older code
-    paths. New code should always raise a subclass of this hierarchy.
+    Most errors raised by this package derive from this class, so callers
+    can catch the family with one ``except`` clause. Exceptions outside
+    the family (control-flow signals, pre-existing built-ins such as
+    ``RuntimeError``) are listed in ``docs/design/python-idiom-survey-20261210.md``.
 
     Args:
         message: Human-readable error description.

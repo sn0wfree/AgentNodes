@@ -9,7 +9,6 @@ Provides:
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import statistics
 import time
@@ -18,6 +17,7 @@ from enum import Enum
 from typing import Any
 
 from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.foundation.utils.locks import KeyedLockMap
 
 logger = logging.getLogger(__name__)
 
@@ -374,22 +374,14 @@ class CascadeEstimator:
 # ── SessionLockMap ────────────────────────────────────────────────────
 
 
-class SessionLockMap:
-    """Per-session asyncio.Lock for thread-safe concurrent access."""
+class SessionLockMap(KeyedLockMap):
+    """Per-session asyncio.Lock for thread-safe concurrent access.
 
-    def __init__(self) -> None:
-        self._locks: dict[str, asyncio.Lock] = {}
-        self._meta_lock = asyncio.Lock()
-
-    async def get(self, session_id: str) -> asyncio.Lock:
-        async with self._meta_lock:
-            if session_id not in self._locks:
-                self._locks[session_id] = asyncio.Lock()
-            return self._locks[session_id]
-
-    async def clear(self, session_id: str) -> None:
-        async with self._meta_lock:
-            self._locks.pop(session_id, None)
+    Implementation is shared with `kernel/agent/compact/core.py` via the
+    L4 `foundation.utils.locks.KeyedLockMap` (the two kernel modules
+    cannot share it inside kernel — that would be a module-level import
+    cycle; see `docs/design/code-factory-registry-reuse-20261210.md` §3).
+    """
 
 
 # ── SessionCache ──────────────────────────────────────────────────────

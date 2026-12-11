@@ -52,8 +52,12 @@ class _Cancelled:
 CANCELLED = _Cancelled()
 
 
-class PauseTimeout(Exception):
-    """``pause()`` 等待超过 ``timeout_s``。"""
+class PauseTimeout(BaseException):
+    """``pause()`` 等待超过 ``timeout_s``。
+
+    **控制流信号，不是错误**：继承 ``BaseException``，宽泛的 ``except
+    Exception`` 吞不掉它 —— 与 ``RunCancelled`` / ``GraphInterrupt`` 同款。
+    """
 
 
 class PauseHandle:

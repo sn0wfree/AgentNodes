@@ -123,8 +123,8 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
             "goal_id": goal_id,
             "workflow_name": req.workflow_name,
         }
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail=f"Workflow '{req.workflow_name}' not found")
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"Workflow '{req.workflow_name}' not found") from exc
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -208,10 +208,10 @@ async def workflow_graph(name: str):
     from agentnodes.apps.goal.workflow_config import load_goal_workflow
     try:
         config = load_goal_workflow(name)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail=f"Workflow '{name}' not found")
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"Workflow '{name}' not found") from exc
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     nodes = [{"id": a.id, "label": a.id} for a in config.agents]
     edges = [

@@ -71,6 +71,26 @@ def atomic_write_env(path: Path, lines: dict[str, str], *, mode: int = 0o600) ->
     return atomic_write_text(path, content, mode=mode)
 
 
+def read_json_dict(path: Path) -> dict[str, Any]:
+    """Read a JSON file into a dict; {} on missing/malformed/non-dict.
+
+    **Never raises** — callers get a fresh dict they can mutate.
+
+    Sibling of :func:`read_dotenv`: both are "read a config file, never
+    raise, {} when absent". `llm.json` used to have its own copy in
+    `foundation/llm/config_audit.py` **and** `interfaces/cli/onboard.py`;
+    both now delegate here (see
+    `docs/design/code-factory-registry-reuse-20261210.md` §3).
+    """
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def read_dotenv(path: Path) -> dict[str, str]:
     """Parse a ``.env`` file into ``{KEY: value}`` (empty values kept).
 

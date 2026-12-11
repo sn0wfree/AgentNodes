@@ -38,6 +38,7 @@ from typing import Any, Callable
 from agentnodes.apps.chat.events import ChatEvent, translate_engine_event
 from agentnodes.apps.chat.messages import record_user_message
 from agentnodes.foundation.compact_config import CompactConfig
+from agentnodes.foundation.errors import StrategyResearchError
 from agentnodes.kernel.gateway import api_chat_request
 from agentnodes.kernel.orchestration import WorkKind
 from agentnodes.kernel.orchestration.contracts import QueueMode, RejectReason
@@ -68,7 +69,7 @@ __all__ = [
 # ── 应用层错误（router 一处映射到现有 HTTP status/detail）──────────
 
 
-class SendTurnError(Exception):
+class SendTurnError(StrategyResearchError):
     """send-turn 用例错误基类；``detail`` 是 wire 兼容的 error body。"""
 
     def __init__(self, detail: dict[str, Any] | str) -> None:

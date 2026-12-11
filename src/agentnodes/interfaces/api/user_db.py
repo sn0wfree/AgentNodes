@@ -218,9 +218,15 @@ class UserDB:
         return dict(row) if row else None
 
     def user_count(self) -> int:
-        """Number of users in the store."""
-        conn = self._get_conn()
-        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        """Number of users in the store.
+
+        **别名**：与 :meth:`count_users` 是同一份实现（2026-12-10 AST 实测
+        两个方法体逐字相同）——本方法只做转调。
+
+        两个名字都保留：``system.py`` 用 ``user_count``、``admin_users.py``
+        用 ``count_users``，属**公开 API 面**，不是重复实现。
+        """
+        return self.count_users()
 
 
 # ── Module-level singleton per workspace ───────────────────────

@@ -180,8 +180,14 @@ class TestAttachPause:
 
 
 class TestPauseTimeoutError:
-    def test_timeout_error_is_an_exception(self):
-        assert issubclass(PauseTimeout, Exception)
+    def test_timeout_error_is_a_control_flow_signal_not_an_error(self):
+        """2026-12-10：控制流信号改走 BaseException 语义（同 asyncio.CancelledError）。
+
+        宽泛 `except Exception` 不得吞掉超时信号——否则挂起超时会被降级成
+        一条普通错误结果。需要捕获它的地方显式写 `except PauseTimeout`。
+        """
+        assert issubclass(PauseTimeout, BaseException)
+        assert not issubclass(PauseTimeout, Exception)
 
 
 if __name__ == "__main__":  # pragma: no cover

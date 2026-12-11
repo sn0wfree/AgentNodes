@@ -13,11 +13,13 @@
 
 from __future__ import annotations
 
+from agentnodes.foundation.errors import StrategyResearchError
+
 # R4：协议版本（事件信封 schema_v 的唯一来源）。
 PROTOCOL_VERSION = "1"
 
 
-class ProtocolVersionError(Exception):
+class ProtocolVersionError(StrategyResearchError):
     """事件版本与本进程 PROTOCOL_VERSION 不匹配 → 拒绝回放/订阅。"""
 
 

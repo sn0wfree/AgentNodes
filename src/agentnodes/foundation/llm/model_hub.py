@@ -21,12 +21,14 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from agentnodes.foundation.errors import StrategyResearchError
+
 __all__ = ["ModelBinding", "ModelHubError", "resolve", "get_client"]
 
 logger = logging.getLogger(__name__)
 
 
-class ModelHubError(Exception):
+class ModelHubError(StrategyResearchError):
     """provider/model 解析失败——拒绝执行，不降级为别的 provider。"""
 
 

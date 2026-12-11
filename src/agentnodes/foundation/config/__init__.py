@@ -2,7 +2,10 @@
 
 文件布局：
     settings.py       原 ``foundation/settings.py`` —— 进程级配置唯一声明表
-                      （ENV_TABLE / get_* / 旧名诊断，R-002 唯一 env 入口）
+                      2026-12-10 批次 5 值对象 class 化：``EnvConfig`` 类承载
+                      ENV_TABLE / 读取 / 旧名诊断 / 审计快照，唯一推荐入口是
+                      共享实例 ``EnvConfig.current()``（R-002 唯一 env 入口；
+                      旧的模块级 ``get_*`` 已彻底删除，不留转发壳）
     paths.py          原 ``foundation/paths.py`` —— 数据路径唯一来源
                       （PROFILES / data_dir / session_db_filename，R-005）
     config_loader.py  原 ``foundation/config_loader.py`` —— 通用四层配置加载器

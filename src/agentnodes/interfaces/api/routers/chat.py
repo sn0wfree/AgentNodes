@@ -665,8 +665,8 @@ async def chat_events(
                     f"Study: {session_id}",
                 )
                 enforce_session_owned(request, session_id)
-            except Exception:
-                raise exc from exc
+            except Exception as inner:
+                raise exc from inner
         else:
             raise
     resolved_last_event_id = last_event_id or last_event_id_query or ""

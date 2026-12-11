@@ -24,6 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from agentnodes.foundation.errors import StrategyResearchError
+
 
 @dataclass(frozen=True)
 class Invariant:
@@ -33,7 +35,7 @@ class Invariant:
     enforced_since: str         # 首次强制执行的刀号
 
 
-class InvariantViolation(Exception):
+class InvariantViolation(StrategyResearchError):
     """启动时不变量被违反 → 拒启。"""
 
 

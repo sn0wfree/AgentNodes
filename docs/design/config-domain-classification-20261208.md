@@ -57,11 +57,21 @@ _paths.data_dir()
 LLMConfig.load()
 
 # 新：一个域一个类，一次 import
-from agentnodes.foundation.config import EnvConfig, PathsConfig
-env = EnvConfig()
+from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.foundation.config.paths import PathsConfig
+
+env = EnvConfig.current()          # 共享实例：告警去重状态必须进程级唯一
 env.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
 PathsConfig().data_dir()
 ```
+
+> **偏离标注（2026-12-10 · 批次 5 落地时订正）**：本节原写的
+> `from agentnodes.foundation.config import EnvConfig, PathsConfig`（以及 §3.2 的
+> `ConfigHub`）**与本仓规则冲突**——`foundation/config/__init__.py` 明写
+> 「本包不做 re-export」（R-014 / agent-dir-structuring-plan §3.3）。
+> 实际用法一律指向具体子模块：
+> `from agentnodes.foundation.config.settings import EnvConfig`。
+> §3.2 的 facade 入口同理，应为 `agentnodes.foundation.config.hub`。
 
 ## 2. 迁移批次（按 fan-in 从低到高）
 
@@ -122,7 +132,7 @@ class ConfigHub:
 **调用形态**（满足「一次性 import class 来使用」）：
 
 ```python
-from agentnodes.foundation.config import ConfigHub
+from agentnodes.foundation.config.hub import ConfigHub
 
 hub = ConfigHub.current()
 hub.env.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
@@ -199,7 +209,7 @@ hub.compact.tail_turns
 | tests | `conftest.py`（`_try_load_dotenv` 替身改打类属性）、`test_llm_config.py`、`test_llm_config_dual_path.py`、`test_config_migrate_to_yaml.py`、`test_cli_llm_flags.py`、`test_llm_profiles.py`、`test_llm_quantnodes_bridge.py`、`test_system_llm_api.py`、`test_llm_max_tokens_auto.py`（替身对象从 `SimpleNamespace` 换成真 `LLMConfig`） |
 | 零残留断言 | 新增 `tests/test_llm_config_class_migration.py`：AST 断言 `llm/config.py` **顶层无函数** + 17 个类成员齐备 |
 
-### 批次 5 · `settings`（✅ 已完成 · 提交 `6b50efe1`）
+### 批次 5 · `settings`（✅ 已完成 · 提交 `e6221f5d`）
 
 | 项 | 内容 |
 |---|---|
