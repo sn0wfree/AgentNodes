@@ -78,22 +78,26 @@ class TestOnboardPathsFollowProfile:
     """
 
     def test_default_profile_targets_data_dir(self, default_profile):
-        from agentnodes.foundation.config import paths
+        from agentnodes.foundation.config.paths import PathsConfig
 
-        assert onboard._quantnodes_dir() == paths.data_dir()
-        assert onboard._quantnodes_llm_json_path() == paths.llm_json_path()
-        assert onboard._quantnodes_dotenv_path() == paths.dotenv_path()
+        assert onboard._quantnodes_dir() == PathsConfig.current().data_dir()
+        assert (onboard._quantnodes_llm_json_path()
+                == PathsConfig.current().llm_json_path())
+        assert (onboard._quantnodes_dotenv_path()
+                == PathsConfig.current().dotenv_path())
 
     def test_quantnodes_profile_follows_switch(self, default_profile, monkeypatch):
         """切到 quantnodes 档：向导写入位置跟着切换。"""
-        from agentnodes.foundation.config import paths
+        from agentnodes.foundation.config.paths import PathsConfig
 
         monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
 
-        assert onboard._quantnodes_dir() == paths.data_dir()
+        assert onboard._quantnodes_dir() == PathsConfig.current().data_dir()
         assert onboard._quantnodes_dir().name == ".quantnodes"
-        assert onboard._quantnodes_llm_json_path() == paths.llm_json_path()
-        assert onboard._quantnodes_dotenv_path() == paths.dotenv_path()
+        assert (onboard._quantnodes_llm_json_path()
+                == PathsConfig.current().llm_json_path())
+        assert (onboard._quantnodes_dotenv_path()
+                == PathsConfig.current().dotenv_path())
 
     def test_patched_anchor_still_wins(self, default_profile, monkeypatch, tmp_path):
         """monkeypatch 注入的模块属性仍然优先（测试锚点语义不能变）。"""
@@ -111,7 +115,7 @@ class TestOnboardPathsFollowProfile:
         setattr 回模块 ⇒ 模块 __dict__ 里留下陈旧具体值，从此 __getattr__ 不再
         触发 ⇒ 同进程内 profile 切换后仍读到旧路径。
         """
-        from agentnodes.foundation.config import paths
+        from agentnodes.foundation.config.paths import PathsConfig
 
         # 模拟一次真实的替换 + 回滚（setattr 走 pytest 的取值/回滚路径）
         with monkeypatch.context() as mp:
@@ -121,7 +125,8 @@ class TestOnboardPathsFollowProfile:
         # 回滚之后：profile 切换必须重新被解析，不能读到替换前算出的旧路径
         monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
 
-        assert onboard._quantnodes_llm_json_path() == paths.llm_json_path()
+        assert (onboard._quantnodes_llm_json_path()
+                == PathsConfig.current().llm_json_path())
         assert onboard._quantnodes_llm_json_path().parent.name == ".quantnodes"
 
     def test_dotenv_display_follows_profile(self, default_profile, monkeypatch):

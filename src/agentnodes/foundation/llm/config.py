@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from agentnodes.foundation.compact_config import PROPOSABLE_COMPACTION_FIELDS, RUNTIME_IGNORED_FIELDS, CompactConfig
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm.quantnodes_bridge import (
     CONFIG_PATH as QUANTNODES_LLM_JSON,
@@ -342,7 +342,7 @@ class LLMConfig:
         ``~/.agentnodes/.env``，不读 profile——quantnodes 档下向导把密钥写进
         ``~/.quantnodes/.env``，而读取侧仍看 ``~/.agentnodes/.env``，密钥读不到
         （用户表现为「init 说成功了，但 LLM 还是没配上」）。现在读侧走
-        ``paths.dotenv_path()``，与写侧（``cli/onboard.py`` 的
+        ``PathsConfig.current().dotenv_path()``，与写侧（``cli/onboard.py`` 的
         ``_quantnodes_dotenv_path()``）同源；``AGENTNODES_DATA_DIR`` 覆盖
         数据目录时两侧同样一起跟随。
         """
@@ -360,7 +360,7 @@ class LLMConfig:
             cwd_env = Path.cwd() / ".env"
             if cwd_env.exists():
                 _ld(cwd_env)
-            profile_env = _paths.dotenv_path()
+            profile_env = PathsConfig.current().dotenv_path()
             if profile_env.exists():
                 _ld(profile_env)
         except Exception as exc:                       # noqa: BLE001

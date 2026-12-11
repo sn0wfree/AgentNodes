@@ -68,9 +68,9 @@ def _read_compact_section() -> tuple[str, dict[str, Any]]:
 
 def _genome_root(workspace: Path) -> Path:
     """基因存储根（与 build_genome_store 的落盘位置同一口径）。"""
-    from agentnodes.foundation.config import paths as _paths
+    from agentnodes.foundation.config.paths import PathsConfig
 
-    return workspace / _paths.active_profile().home_dir_name / "genome"
+    return workspace / PathsConfig.current().active_profile().home_dir_name / "genome"
 
 
 def _append_audit(root: Path, record: dict[str, Any]) -> None:

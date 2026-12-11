@@ -182,11 +182,11 @@ class TestStoreRobustness:
         这是生产行为（``interfaces/gateway_wiring.build_genome_store``）：
         磁盘状态不明时退化成"照常跑、只是进化没了"，用户完全看不出来。
         """
-        from agentnodes.foundation.config import paths as _paths
+        from agentnodes.foundation.config.paths import PathsConfig
         from agentnodes.interfaces.gateway_wiring import build_genome_store
 
         store = GenomeStore(
-            tmp_path / _paths.active_profile().home_dir_name / "genome"
+            tmp_path / PathsConfig.current().active_profile().home_dir_name / "genome"
         )
         g = GenomeVersionStore(store=store)
         g.activate("p1", {"x": 1})

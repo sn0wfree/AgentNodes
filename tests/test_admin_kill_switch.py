@@ -373,9 +373,9 @@ def test_keep_all_note_points_at_active_profile_path():
     回归：note 曾硬编码 ``~/.quantnodes/llm.json``，而实测默认档是
     ``~/.agentnodes/`` —— 用户照提示去那个目录排查会白跑一趟。
     """
-    from agentnodes.foundation.config.paths import display_llm_json_path
+    from agentnodes.foundation.config.paths import PathsConfig
     from agentnodes.interfaces.api.routers.admin import _llm_json_display
 
     shown = _llm_json_display()
-    assert shown == display_llm_json_path()
+    assert shown == PathsConfig.current().display_llm_json_path()
     assert "quantnodes" not in shown, f"note 仍指向 legacy 目录: {shown}"

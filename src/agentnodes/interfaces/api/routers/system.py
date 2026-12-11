@@ -12,7 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.utils import io_utils
 
@@ -23,9 +23,9 @@ router = APIRouter()
 # M9-2（批 3c）：路径公式单源到 foundation.config.paths——此前 5 份游离
 # 副本各自 Path.home()/.agentnodes 硬编码，profile 切换时失灵。旧常量名
 # 保留作测试锚（tests patch 模块属性）；运行时求值访问器供新消费者直接用。
-_QUANTNODES_DIR = _paths.data_dir()
-_LLM_JSON_PATH = _paths.llm_json_path()
-_DOTENV_PATH = _paths.dotenv_path()
+_QUANTNODES_DIR = PathsConfig.current().data_dir()
+_LLM_JSON_PATH = PathsConfig.current().llm_json_path()
+_DOTENV_PATH = PathsConfig.current().dotenv_path()
 _THEME_JSON_PATH = _QUANTNODES_DIR / "theme.json"
 
 

@@ -1,7 +1,7 @@
 ---
 title: foundation 参数三层体系 · 讨论纪要与裁决台账（2026-12-08）
 type: 讨论纪要 / 决策台账
-status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；**class 化批次 3、M1、M2 已施工（2026-12-09）**；**M3 已施工（2026-12-10，提交 `6b384931`）**；class 化批次 4/5、`ConfigHub` facade 待施工
+status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；**class 化批次 3、M1、M2 已施工（2026-12-09）**；**M3 已施工（2026-12-10，提交 `6b384931`）**；**class 化批次 5 已施工（提交 `e6221f5d`）、批次 4 已施工（2026-12-11，分支 `feature/s4-paths-config`）**；`ConfigHub` facade 待施工
 ---
 
 # foundation 参数三层体系 · 讨论纪要与裁决台账
@@ -19,7 +19,7 @@ status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁
 
 foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 · Agent 运行侧 · gene 层）；
 **CompactConfig 的真值源归属已拍板为「分轴」**；基因层热更新的边界已写进契约（G-1 第 6 款）；
-配置域正在从「模块级函数」向「值对象 class」迁移（批次 1–2 已完成）。
+配置域正在从「模块级函数」向「值对象 class」迁移（批次 1–5 已完成）。
 
 ---
 
@@ -124,7 +124,7 @@ M3 的一次性可见变化（llm.json 里的旧值被忽略并告警）。迁�
 | 平台侧 | `PlatformConfig` | `gateway` / `mailbox` | 装载 + 校验 + 指纹 |
 | 压缩 | `CompactConfig` | 23 字段 | 生效值解析 + 紧急开关 |
 | LLM | `LLMConfig` | 27 字段 | `load()` + 覆盖 + 脱敏 |
-| 路径 | `PathsConfig` | `PROFILES` + profile | 路径推导 |
+| 路径 | `PathsConfig` | `PROFILES`（留模块级）+ profile（调用时解析） | 路径推导 |
 | 环境 | `EnvConfig` | `ENV_TABLE` | 读取 + 旧名诊断 + 审计快照 |
 
 末尾加**组合式 `ConfigHub`** 作为唯一入口（进程级单例）：
@@ -164,8 +164,8 @@ hub.compact.tail_turns
 | 1 | `config_hub` | 2 | ✅ `PlatformConfig.load()` / `.fingerprint()`；旧函数彻底删除 |
 | 2 | `compact_config` | 10 | ✅ 5 个函数收进 `CompactConfig`；`_ADMIN_KEEP_ALL` → `ClassVar` |
 | 3 | `llm/config` | 22 | ✅ **17 个**模块级函数归位（实测 17，规格原写 15 漏算 2 个）；`LLMConfig` 类成员 22 个 |
-| 4 | `paths` | 15 | ⏸ profile 绑实例 |
-| 5 | `settings` | 48 | ⏸ **最重**：48 个调用点 + `check_env_access.py` 门禁适配 + 告警状态搬实例 |
+| 4 | `paths` | 20 | ✅ **10 个**模块级纯函数归位 `PathsConfig` 实例方法；共享实例 `PathsConfig.current()`；profile **不绑实例**（调用时读 env）；常量留模块级（实测 src 20 文件 / 39 处函数调用 + 2 处常量引用；tests 12 文件 / 57 处引用） |
+| 5 | `settings` | 50 | ✅ **28 个**模块级函数归位 `EnvConfig` 实例方法；告警状态搬实例（共享实例 `EnvConfig.current()`）；`check_env_access.py` 门禁适配（实测 50 文件 / 92 处调用） |
 
 ---
 
@@ -189,9 +189,9 @@ hub.compact.tail_turns
 | 3 | **M1**（宿主侧盲区：未知键告警 ✅ 已落地 + 废弃键 warning + `compact show` 标来源） | 依赖 2（改类方法而非模块级函数） | ✅ 已落地（2026-12-09） |
 | 4 | **M2**（一次性迁移） | 依赖 3 | ✅ 已落地（2026-12-09） |
 | 5 | **M3**（旧键退役） | 依赖 4 | ✅ 已落地（2026-12-10，提交 `6b384931`） |
-| 6 | class 化批次 4（`paths`） | — | ⏸ 待施工（实测 fan-in 20 文件 / 40 处调用） |
-| 7 | class 化批次 5（`settings`） | 含 env 门禁适配 | ⏸ 待施工（实测 fan-in 50 文件 / 92 处调用） |
-| 8 | `ConfigHub` 组合式 facade | 依赖批次 3–5 全部完成 | ⏸ 待施工（完全未开工） |
+| 6 | class 化批次 4（`paths`） | — | ✅ 已落地（2026-12-11，10 个模块级纯函数 → `PathsConfig` 实例方法；实测 fan-in 20 文件 / 39 处函数调用 + 2 处常量引用；tests 12 文件 / 57 处引用） |
+| 7 | class 化批次 5（`settings`） | 含 env 门禁适配 | ✅ 已落地（提交 `e6221f5d`，28 个模块级函数 → `EnvConfig` 实例方法） |
+| 8 | `ConfigHub` 组合式 facade | 依赖批次 3–5 全部完成 | ⏳ 前置已满足（批次 1–5 全部完成），待启动 |
 
 ### 8.2 存卡（等你启动）
 

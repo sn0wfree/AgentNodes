@@ -95,13 +95,13 @@ def build_genome_store(workspace: Any | None = None) -> Any | None:
             try:
                 from pathlib import Path
 
-                from agentnodes.foundation.config import paths as _paths
+                from agentnodes.foundation.config.paths import PathsConfig
                 from agentnodes.foundation.storage.genome_store import (
                     GenomeStore,
                 )
 
                 store = GenomeStore(
-                    Path(workspace) / _paths.active_profile().home_dir_name
+                    Path(workspace) / PathsConfig.current().active_profile().home_dir_name
                     / "genome"
                 )
             except Exception as exc:  # noqa: BLE001

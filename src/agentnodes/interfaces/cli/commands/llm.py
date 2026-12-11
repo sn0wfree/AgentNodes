@@ -24,7 +24,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.llm.config import LLMConfig
 from agentnodes.interfaces.cli.commands.registry import cli_command
 
@@ -35,9 +35,9 @@ from agentnodes.interfaces.cli.commands.registry import cli_command
 # 其它走 ``LLMConfig.load()`` 的路径不需要外部 dotenv —— ``load()`` 内部会做。
 
 # M9-2（批 3c）：公式单源到 foundation.config.paths；旧常量名保留作测试锚。
-QUANTNODES_DIR = _paths.data_dir()
-LLM_JSON_PATH = _paths.llm_json_path()
-DOTENV_PATH = _paths.dotenv_path()
+QUANTNODES_DIR = PathsConfig.current().data_dir()
+LLM_JSON_PATH = PathsConfig.current().llm_json_path()
+DOTENV_PATH = PathsConfig.current().dotenv_path()
 
 
 # ── Providers / profiles helpers ────────────────────────────────────
@@ -157,10 +157,10 @@ def reload_user_dotenv() -> None:
         # 读「向导实际写盘的文件」：onboard 的 PEP 562 动态访问器（测试
         # monkeypatch 仍生效）。
         #
-        # M6（2026-12-08）起 onboard 的路径公式已收敛到 paths.data_dir()，
-        # 它与 paths.dotenv_path() 恒等——但这里仍走 onboard 的访问器：
+        # M6（2026-12-08）起 onboard 的路径公式已收敛到 PathsConfig.current().data_dir()，
+        # 它与 PathsConfig.current().dotenv_path() 恒等——但这里仍走 onboard 的访问器：
         # 测试替换的是 onboard._QUANTNODES_DOTENV_PATH（paths 侧不可替换），
-        # 走 paths.dotenv_path() 会让那批测试失去锚点。
+        # 走 PathsConfig.current().dotenv_path() 会让那批测试失去锚点。
         from agentnodes.interfaces.cli.onboard import _QUANTNODES_DOTENV_PATH
         load_dotenv(_QUANTNODES_DOTENV_PATH, override=True)
     except Exception:                          # noqa: BLE001
@@ -308,7 +308,7 @@ def _llm_json_display() -> str:
     读写的目录（用户照着提示排查会白跑一趟）。渲染规则单源在 L4
     ``foundation.config.paths``（与 serve banner / gateway 报错同源）。
     """
-    return _paths.display_llm_json_path()
+    return PathsConfig.current().display_llm_json_path()
 
 
 def _dotenv_display() -> str:
@@ -317,7 +317,7 @@ def _dotenv_display() -> str:
     同 :func:`_llm_json_display`：运行时求值，与本命令真正读写的
     .env 位置保持一致。
     """
-    return _paths.display_data_file(_paths.dotenv_path())
+    return PathsConfig.current().display_data_file(PathsConfig.current().dotenv_path())
 
 
 def _llm_description() -> str:

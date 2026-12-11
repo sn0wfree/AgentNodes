@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 
 _singleton: dict[str, Any] = {}
@@ -84,7 +84,8 @@ def get_gateway(
             except Exception as exc:  # noqa: BLE001 —— 解析失败给出可操作错误
                 raise RuntimeError(
                     f"LLM provider/model 解析失败：{exc}。"
-                    f"请检查 {_paths.display_llm_json_path()} 的 provider 是否为已注册值"
+                    f"请检查 {PathsConfig.current().display_llm_json_path()} "
+                    "的 provider 是否为已注册值"
                     "（deepseek/kimi/minimax/nvidia/openai/qwen/siliconflow）。"
                 ) from exc
         # P5-1b：默认装配内置工具链（shell 工具需显式 opt-in，见
@@ -248,7 +249,7 @@ def _platform_data_dir(workspace: Any) -> Any | None:
         return None
     try:
         data_dir = (
-            workspace / _paths.active_profile().home_dir_name / "platform"
+            workspace / PathsConfig.current().active_profile().home_dir_name / "platform"
         )
         data_dir.mkdir(parents=True, exist_ok=True)
         return data_dir

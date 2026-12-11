@@ -50,7 +50,7 @@ CANCEL = object()
 # 模块属性、优先于 __getattr__，测试替换仍然有效。
 #
 # **2026-12-08（M6）**：目录名不再硬编码 `.agentnodes`，改走
-# `foundation.config.paths.data_dir()`——随 `AGENTNODES_PROFILE` /
+# `foundation.config.paths.PathsConfig.current().data_dir()`——随 `AGENTNODES_PROFILE` /
 # `AGENTNODES_DATA_DIR` 变化。此前 quantnodes 档下向导写 ~/.agentnodes/
 # 而运行时读 ~/.quantnodes/（配置写了等于没写）；现在两者同源。
 
@@ -91,7 +91,7 @@ def _quantnodes_dir() -> Path:
     """当前 profile 的数据目录（向导写入 llm.json / .env 的位置）。
 
     **跟随 profile**（2026-12-08，M6）：目录名取自
-    ``foundation.config.paths.data_dir()``（随 ``AGENTNODES_PROFILE`` /
+    ``foundation.config.paths.PathsConfig.current().data_dir()``（随 ``AGENTNODES_PROFILE`` /
     ``AGENTNODES_DATA_DIR`` 变化），不再硬编码 ``.agentnodes``——否则
     quantnodes 档下向导写 ~/.agentnodes/ 而运行时读 ~/.quantnodes/，
     配置写了等于没写。与 ``commands/llm.py`` 的 ``LLM_JSON_PATH`` /
@@ -102,9 +102,9 @@ def _quantnodes_dir() -> Path:
     patched = _patched("_QUANTNODES_DIR")
     if patched is not None:
         return patched
-    from agentnodes.foundation.config import paths as _paths
+    from agentnodes.foundation.config.paths import PathsConfig
 
-    return _paths.data_dir()
+    return PathsConfig.current().data_dir()
 
 
 def _quantnodes_llm_json_path() -> Path:
@@ -131,9 +131,9 @@ def _dotenv_display() -> str:
     用户会照着去一个**根本没被写入**的目录找密钥。渲染规则单源在 L4
     ``foundation.config.paths``（与 CLI banner / gateway 报错同源）。
     """
-    from agentnodes.foundation.config import paths as _paths
+    from agentnodes.foundation.config.paths import PathsConfig
 
-    return _paths.display_data_file(_quantnodes_dotenv_path())
+    return PathsConfig.current().display_data_file(_quantnodes_dotenv_path())
 
 
 def __getattr__(name: str):

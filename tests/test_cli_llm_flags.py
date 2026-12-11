@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from agentnodes.foundation.config import paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.interfaces.cli import (
     _cli_overrides_from_args,
     _cmd_llm_list_profiles,
@@ -259,13 +259,17 @@ class TestLLMSubcommandHelpPaths:
         self._run_help()
         out = capsys.readouterr().out
 
-        rendered_llm_json = paths.display_llm_json_path()
-        rendered_dotenv = paths.display_data_file(paths.dotenv_path())
+        rendered_llm_json = PathsConfig.current().display_llm_json_path()
+        rendered_dotenv = PathsConfig.current().display_data_file(
+            PathsConfig.current().dotenv_path()
+        )
         assert rendered_llm_json in out
         assert rendered_dotenv in out
         # 还原成绝对路径后，必须等于本命令真正读写的目标。
-        assert _home_relative(rendered_llm_json) == paths.llm_json_path()
-        assert _home_relative(rendered_dotenv) == paths.dotenv_path()
+        assert (_home_relative(rendered_llm_json)
+                == PathsConfig.current().llm_json_path())
+        assert (_home_relative(rendered_dotenv)
+                == PathsConfig.current().dotenv_path())
 
     def test_help_follows_profile_switch(self, default_profile, monkeypatch, capsys):
         """切到 quantnodes 档后，帮助文本跟着走。"""
@@ -287,8 +291,9 @@ class TestLLMSubcommandHelpPaths:
         assert llm_cmd.cmd_llm(args) == 0
         out = capsys.readouterr().out
 
-        assert paths.display_llm_json_path() in out
-        assert paths.display_data_file(paths.dotenv_path()) in out
+        assert PathsConfig.current().display_llm_json_path() in out
+        assert (PathsConfig.current().display_data_file(
+            PathsConfig.current().dotenv_path()) in out)
         assert "~/.quantnodes/llm.json" not in out
 
 # ── End-to-end config propagation ────────────────────────────────────

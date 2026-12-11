@@ -59,10 +59,12 @@ class TestProposalStore:
         assert str(tmp_path) in str(path)
 
     def test_default_path_without_workspace_uses_data_dir_once(self):
-        from agentnodes.foundation.config import paths
+        from agentnodes.foundation.config.paths import PathsConfig
 
         path = default_proposal_store_path(None)
-        assert path == Path(paths.data_dir()) / "genome" / "proposals.jsonl"
+        assert (path
+                == Path(PathsConfig.current().data_dir())
+                / "genome" / "proposals.jsonl")
 
     def test_corrupt_line_is_skipped(self, store: ProposalStore):
         store.append_event({

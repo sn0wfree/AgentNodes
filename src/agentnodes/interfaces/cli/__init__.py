@@ -529,7 +529,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     compact_show_parser = compact_subparsers.add_parser(
         "show", help="显示当前生效的 compact 配置（含派生值）"
     )
-    # 默认值由 paths.llm_json_path() 推导（默认档 = ~/.agentnodes/llm.json），
+    # 默认值由 PathsConfig.current().llm_json_path() 推导（默认档 = ~/.agentnodes/llm.json），
     # 不写死品牌目录名——否则 profile 切换后 help 与实际默认值不符。
     from agentnodes.interfaces.cli.llm_config_check import default_llm_json_display
 

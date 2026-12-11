@@ -64,13 +64,15 @@ def test_chain_dirs_come_from_profiles():
 
 def test_switching_profile_moves_the_chain(monkeypatch):
     """profile 的目录名若改变，链跟着变（证明不是硬编码）。"""
-    from agentnodes.foundation.config import paths as P
+    from agentnodes.foundation.config.paths import DataProfile
 
     fake_profiles = {
-        "agentnodes": P.DataProfile("agentnodes", ".renamed-an", "x.db"),
-        "quantnodes": P.DataProfile("quantnodes", ".renamed-qn", "y.db"),
+        "agentnodes": DataProfile("agentnodes", ".renamed-an", "x.db"),
+        "quantnodes": DataProfile("quantnodes", ".renamed-qn", "y.db"),
     }
-    monkeypatch.setattr(P, "PROFILES", fake_profiles)
+    # 按**模块属性路径**打（字符串形式）：PROFILES 是模块级常量（批次 4 K5 裁决），
+    # 不是类属性——全仓已清零「别名 import 模块」的写法。
+    monkeypatch.setattr("agentnodes.foundation.config.paths.PROFILES", fake_profiles)
     paths = QB._llm_config_paths()
     assert paths[0].parent.name == ".renamed-an"
     assert paths[2].parent.name == ".renamed-qn"

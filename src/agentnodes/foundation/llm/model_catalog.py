@@ -37,7 +37,7 @@ from typing import Any, Literal
 
 import httpx
 
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.storage.sqlite import now_iso
 
 if sys.version_info >= (3, 11):
@@ -104,7 +104,7 @@ def _user_cache_dir() -> Path:
     if override:
         return Path(override).expanduser()
     home = Path(os.environ.get("HOME", str(Path.home())))
-    return home / _paths.active_profile().home_dir_name
+    return home / PathsConfig.current().active_profile().home_dir_name
 
 
 def _user_cache_file() -> Path:

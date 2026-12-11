@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.kernel.evolution.genome_proposals import (
     GenomeProposal,
     ProposalStatus,
@@ -37,9 +37,9 @@ def default_proposal_store_path(workspace: str | Path | None = None) -> Path:
     :param workspace: 工作区根；None = 用户数据目录（``~/.agentnodes``）
     """
     if workspace is not None:
-        base = Path(workspace) / _paths.active_profile().home_dir_name
+        base = Path(workspace) / PathsConfig.current().active_profile().home_dir_name
     else:
-        base = Path(_paths.data_dir())
+        base = Path(PathsConfig.current().data_dir())
     return base / "genome" / _FILENAME
 
 

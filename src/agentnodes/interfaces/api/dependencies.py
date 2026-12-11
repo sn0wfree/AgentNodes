@@ -51,11 +51,9 @@ def get_db_path(request: Request) -> Path:
     if workspace is not None:
         # **2026-11-09**：文件名不再硬编码（原先在此重复拼了一遍
         # ``.quantnodes_agentnodes_session.db``，与 session_paths 的常量分叉）。
-        from agentnodes.foundation.storage.session_paths import (
-            session_db_filename,
-        )
+        from agentnodes.foundation.config.paths import PathsConfig
 
-        return Path(workspace) / session_db_filename()
+        return Path(workspace) / PathsConfig.current().session_db_filename()
     return _resolve_db_path()
 
 

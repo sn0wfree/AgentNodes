@@ -75,8 +75,9 @@ check_llm_config() {
     _paths_json=$($PYTHON_BIN -c "
 import sys
 sys.path.insert(0, '$PROJECT_ROOT/src')
-from agentnodes.foundation.config import paths
+from agentnodes.foundation.config.paths import PathsConfig
 import json
+paths = PathsConfig.current()
 print(json.dumps({
     'llm_json_display': paths.display_llm_json_path(),
     'dotenv_display': paths.display_data_file(paths.dotenv_path()),

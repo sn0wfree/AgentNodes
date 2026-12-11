@@ -1,7 +1,7 @@
 ---
 title: 配置域值对象 class 化（2026-12-08）
 type: 实施设计
-status: 批次 1–3、批次 5 已完成；批次 4（`paths`）与 `ConfigHub` facade 待施工
+status: 批次 1–5 已完成；`ConfigHub` facade 待施工
 ---
 
 # 配置域值对象 class 化
@@ -21,7 +21,7 @@ status: 批次 1–3、批次 5 已完成；批次 4（`paths`）与 `ConfigHub`
 | `foundation/config/config_hub.py` | 3 个 frozen dataclass + `load_platform_config()` + `config_fingerprint()` | **2** |
 | `foundation/compact_config.py` | `CompactConfig` dataclass + 4 个模块级 `effective_*` / `set_keep_all_override` | **10** |
 | `foundation/llm/config.py` | `LLMConfig` dataclass（27 字段）+ `LLMConfig.load()` + **17 个模块级函数**（2026-12-09 实测，规格原写 15 漏算 2 个） | **22** |
-| `foundation/config/paths.py` | 纯函数 `data_dir` / `llm_json_path` / `dotenv_path` / … | **20**（2026-12-10 实测：src 20 文件 / 40 处调用；规格原写 15） |
+| `foundation/config/paths.py` | 纯函数 `data_dir` / `llm_json_path` / `dotenv_path` / … | **20**（2026-12-11 批次 4 落地实测：src 20 文件 / **39 处函数调用** + 2 处常量引用；tests **12 文件 / 57 处**引用；规格原写 15） |
 | `foundation/config/settings.py` | 纯函数 `get_*` + `ENV_TABLE` 全局字典 + 模块级告警去重集 | **50**（2026-12-10 实测：src 50 文件 / 92 处调用；规格原写 48） |
 
 问题：**要拿到一个配置值，得知道「哪个模块、哪个函数名、哪种参数形式」** —— 四种形态混着。
@@ -42,7 +42,7 @@ status: 批次 1–3、批次 5 已完成；批次 4（`paths`）与 `ConfigHub`
 | 平台侧 | `PlatformConfig` | `gateway` / `mailbox` 两节 | 装载（文件+env 分层）+ 校验 + 指纹 |
 | 压缩 | `CompactConfig` | 23 字段 | 生效值解析（4 个 `effective_*`）+ 紧急开关读写 |
 | LLM | `LLMConfig` | 27 字段 | `load()` + 覆盖 + 脱敏 |
-| 路径 | `PathsConfig` | `PROFILES` + 当前 profile | 全部路径推导 |
+| 路径 | `PathsConfig` | `PROFILES`（**留模块级**）+ 当前 profile（**调用时解析**，不绑实例） | 全部路径推导 |
 | 环境 | `EnvConfig` | `ENV_TABLE` | 读取 + 旧名诊断 + 审计快照 |
 
 **调用点统一形态**：
@@ -62,7 +62,7 @@ from agentnodes.foundation.config.paths import PathsConfig
 
 env = EnvConfig.current()          # 共享实例：告警去重状态必须进程级唯一
 env.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
-PathsConfig().data_dir()
+PathsConfig.current().data_dir()   # 共享实例：本域暂无实例状态，但入口唯一
 ```
 
 > **偏离标注（2026-12-10 · 批次 5 落地时订正）**：本节原写的
@@ -72,6 +72,12 @@ PathsConfig().data_dir()
 > 实际用法一律指向具体子模块：
 > `from agentnodes.foundation.config.settings import EnvConfig`。
 > §3.2 的 facade 入口同理，应为 `agentnodes.foundation.config.hub`。
+>
+> **偏离标注（2026-12-11 · 批次 4 落地时订正）**：§1 示例原写
+> `PathsConfig().data_dir()`（直接构造）——实际实现统一走**共享实例**
+> `PathsConfig.current().data_dir()`（与 `EnvConfig.current()` 同一范式）。
+> 两者行为等价（路径域无实例状态，每次调用重读 env），
+> 但入口唯一更不易分裂语义。
 
 ## 2. 迁移批次（按 fan-in 从低到高）
 
@@ -80,7 +86,7 @@ PathsConfig().data_dir()
 | **1** | `config_hub` | 2 | `load_platform_config()` → `PlatformConfig.load()` 类方法；`config_fingerprint()` → `PlatformConfig.fingerprint()` 实例方法 |
 | **2** | `compact_config` | 10 | 4 个 `effective_*` → `CompactConfig` 的类方法/实例方法；`set/get_keep_all_override` → 实例状态 |
 | **3** | `llm/config` | 22 | ✅ 已完成：**17 个**模块级函数 → `LLMConfig` 的类方法/实例方法（实测 17，规格原写 15） |
-| **4** | `paths` | **20** | 纯函数 → `PathsConfig` 实例方法（fan-in 口径 = **src 文件数**；实测 20 文件 / 40 处调用） |
+| **4** | `paths` | **20** | ✅ 已完成：**10 个**模块级纯函数 → `PathsConfig` **实例方法**；共享实例 `PathsConfig.current()`；**profile 不绑实例**（每次调用重读 env ⇒ 逐值一致）；常量（`PROFILES` 等）**留模块级**（fan-in 口径 = **src 文件数**；实测 20 文件 / 39 处函数调用 + 2 处常量引用；tests 12 文件 / 57 处引用） |
 | **5** | `settings` | **50** | ✅ 已完成：**28 个**模块级函数（16 公开 + 12 私有）→ `EnvConfig` 实例方法；`_warned_legacy` / `_warned_unknown` 全局集 → **实例状态**（共享实例 `EnvConfig.current()`）；`reset_warnings()` → 实例方法；声明构造器 `_s`/`_i`/`_f`/`_b`/`_flag` → `Setting.of_*`（fan-in 口径 = **src 文件数**；实测 50 文件 / 92 处调用） |
 
 **批次 1 先做**：fan-in 最低（2 个文件），改动面最小，用来验证范式与门禁适配。
@@ -145,7 +151,9 @@ hub.compact.tail_turns
 
 ### 3.3 硬约束（必须逐条满足）
 3. **测试替身失效**：`monkeypatch.setattr(paths, "dotenv_path", ...)` 这类替身
-   （实测 `tests/test_reload_user_dotenv.py:34`）在 class 化后必须改成打实例方法。
+   （实测 `tests/test_reload_user_dotenv.py:34`）在 class 化后必须改成打**类属性**
+   `PathsConfig.dotenv_path`——打模块属性会**静默失效**（假绿），打实例属性则在
+   monkeypatch 回滚后留残留在共享单例上。
 4. **写入口唯一**：旧模块级函数**彻底删除**，不留转发（P5：两个可写入口 = 不算中枢化）。
 5. **R-020**：删除动作排在该批次**末位** —— 先让新 class 全绿，再删旧函数，再复跑全量 + batch_gate。
 6. **层方向**：全部在 foundation（L4），不改层依赖方向。
@@ -158,7 +166,7 @@ hub.compact.tail_turns
 | 1 | `PlatformConfig.load()` / `.fingerprint()` 可用；`load_platform_config` / `config_fingerprint` 全仓 0 命中 |
 | 2 | `CompactConfig` 的生效值解析全部走类方法；紧急开关状态在实例内 |
 | 3 | `LLMConfig` 的 15 个模块级函数全部有类内归属 |
-| 4 | 路径推导走 `PathsConfig` 实例；profile 绑定到实例 |
+| 4 | 路径推导走 `PathsConfig` 实例方法；profile **不绑实例**（每次调用重读 env，与迁移前逐值一致） |
 | 5 | `EnvConfig` 化；`check_env_access.py` 适配新入口并通过注入验证 —— ✅ 批次 5 已完成（28 个模块级函数零残留 + 注入违规必红 + 豁免文件盲区仍不报） |
 
 ## 5. 不做
@@ -209,6 +217,22 @@ hub.compact.tail_turns
 | tests | `conftest.py`（`_try_load_dotenv` 替身改打类属性）、`test_llm_config.py`、`test_llm_config_dual_path.py`、`test_config_migrate_to_yaml.py`、`test_cli_llm_flags.py`、`test_llm_profiles.py`、`test_llm_quantnodes_bridge.py`、`test_system_llm_api.py`、`test_llm_max_tokens_auto.py`（替身对象从 `SimpleNamespace` 换成真 `LLMConfig`） |
 | 零残留断言 | 新增 `tests/test_llm_config_class_migration.py`：AST 断言 `llm/config.py` **顶层无函数** + 17 个类成员齐备 |
 
+
+### 批次 4 · `paths`（✅ 已完成 · 2026-12-11 · 分支 `feature/s4-paths-config`）
+
+| 项 | 内容 |
+|---|---|
+| 改法 | **10 个模块级纯函数**全部归入 `PathsConfig`，且**都是实例方法**：`active_profile` / `data_dir` / `data_subdir` / `env_override` / `session_db_filename` / `llm_json_path` / `dotenv_path` / `display_data_dir` / `display_data_file` / `display_llm_json_path` |
+| 共享实例 | **`PathsConfig.current()`**（进程级单例，对齐 `EnvConfig.current()` / `ModelCatalog` 范式）；本域**无实例状态**，每次调用重读 env ⇒ `PathsConfig()` 与 `current()` 行为等价，但入口统一走 `current()` |
+| profile 不绑实例 | `active_profile()` / `data_dir()` 仍在**调用时**读 env（不缓存 profile 值）——施工计划 §6 Q4 的推荐口径，保证**零行为变化** |
+| 常量留模块级 | `PROFILES` / `DEFAULT_PROFILE` / `PROFILE_ENV` / `PROFILE_ENV_LEGACY` / `LEGACY_DIRS` / `DataProfile` **不搬进类**（施工计划 §4.3 K5 裁决）：`PROFILES` 是**规则锚点**——R-005 规则文本钉的是「从 `foundation/config/paths.py::PROFILES` 取」，`check_path_literals.py` 的旧品牌字面量豁免名单也只认这一个文件；搬进类会让规则文本与门禁豁免名单同时漂移。批次 3 的 `PROVIDER_DEFAULTS` 同款处理 |
+| 删除 | 10 个旧模块级函数**彻底删除**（AST 断言：`paths.py` 顶层 FunctionDef 数 == 0），不留转发壳 |
+| src 消费点 | 20 个文件 / 39 处函数调用（另 2 处 `PROFILES` / `LEGACY_DIRS` 常量引用）→ 统一 `PathsConfig.current().xxx()`；**另发现规划文档漏列的 2 个根级消费者**：`install.py` / `install.sh`（安装期路径渲染） |
+| tests 消费点 | **12 个文件 / 57 处**引用（规划文档写 8 文件 / 51 处——实测更高，已按实测订正） |
+| 替身打点 | `tests/test_reload_user_dotenv.py` 的 monkeypatch 目标由模块级函数改为**类属性** `PathsConfig.dotenv_path`（打模块属性会静默失效 = 假绿；打实例属性则在回滚后残留在单例上） |
+| 零残留断言 | 新增 `tests/test_paths_config_class_migration.py`：AST 断言 `paths.py` **顶层无函数** + 10 个能力齐备且是实例方法 + 全仓不再 import 旧入口 + 共享实例语义 + **替身有效性**（打类属性确实生效 / 打模块属性无效） |
+| 零行为变化 | 与迁移前实现**逐值差分**：11 种环境态（默认 / 规范名 profile / 旧名 profile / `AGENTNODES_DATA_DIR` 覆盖 / `AGENTNODES_CHECKPOINTS_DIR` 覆盖 / 空白 profile / 未知 profile 抛错…）× 20 项能力 = **220 次比对，0 差异** |
+
 ### 批次 5 · `settings`（✅ 已完成 · 提交 `e6221f5d`）
 
 | 项 | 内容 |
@@ -239,6 +263,10 @@ hub.compact.tail_turns
 | 受影响测试（批次 5） | 187 passed（settings / legacy_env_audit / env_config_class_migration / session_kernel_migration / m2a_quickfix / p0_fixes_regression / trace_env_registration） |
 | 门禁（批次 5） | `check_env_access` **0 问题** + **注入违规必红**（非豁免文件直读已登记变量 ⇒ exit 1）+ **豁免文件盲区仍不报**（往 settings.py 塞直读探针 ⇒ 仍 0 问题）；`check_doc_code_refs` 1958 引用全解析；`check_doc_links` 1009 链接可达；`ruff check src scripts/arch` 全过 |
 | 层体量（批次 5 落地后实测 · 提交树口径） | L1 122/23729 · L2 51/11980 · L3 240/58777 · L4 67/13323 · 合计 **480/107809**；跨层边 L1→L4 **87 → 86**（`app.py` 的两处 settings import 合并为一处 `config.settings`） |
+| 全量 pytest（批次 4 落地后复跑） | **10081 passed / 190 skipped / 13 xfailed / 0 failed**（隔离工作树 `feature/s4-paths-config`，`-n 12 --dist loadgroup`）。首次复跑的 2 处失败是**体量数字未回填**（`test_scripts_arch.py::test_architecture_diagram_matches_code` / `::test_framework_numbers_real_repo_consistent`）——按门禁要求先提交 src 再回写数字，回写后即绿 |
+| 受影响测试（批次 4） | 233 passed / 1 skipped（默认路径 / dotenv 重载 / 双路径 / CLI flags / 向导 / 模型目录 / proposal / 基因持久化 / admin kill switch / api 依赖与容器）+ 零残留断言 **46 passed** |
+| 逐值差分（批次 4） | 11 种环境态 × 20 项能力 = **220 次比对，0 差异**（与 `HEAD~1` 的旧模块级函数实现逐项对照，含异常类型与消息） |
+| 层体量（批次 4 落地后实测 · 提交树口径） | L1 122/23732 · L2 51/11983 · L3 240/58771 · L4 70/13512 · 合计 **483/107998**；跨层边数**不变**（L1→L4 88）——模块别名 import 改为具体子模块 import 不改变层归属 |
 
 **批次 3 的两处实测偏差（已按实测订正，不迁就旧文档）**：
 1. 规格写「15 个模块级函数」，实测 **17 个**（漏算 `_build_provider_defaults` /

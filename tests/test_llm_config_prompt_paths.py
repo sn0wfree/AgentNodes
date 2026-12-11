@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from agentnodes.foundation.config import paths
+from agentnodes.foundation.config.paths import PathsConfig
 
 
 @pytest.fixture
@@ -43,39 +43,42 @@ def default_profile(monkeypatch):
 
 def test_display_data_dir_renders_home_relative_for_dot_dir(default_profile):
     """点目录（profile 槽位名）→ "~/" + 目录名。"""
-    assert paths.display_data_dir(Path.home() / ".agentnodes") == "~/.agentnodes"
+    assert (PathsConfig.current().display_data_dir(Path.home() / ".agentnodes")
+            == "~/.agentnodes")
 
 
 def test_display_data_dir_renders_absolute_for_plain_name(default_profile):
     """非点目录（AGENTNODES_DATA_DIR 覆盖等）→ 绝对路径，提示必须能照着走。"""
     target = Path("D:/data/agentnodes")
-    assert paths.display_data_dir(target) == str(target)
+    assert PathsConfig.current().display_data_dir(target) == str(target)
 
 
 def test_display_data_file_renders_home_relative(default_profile):
     """文件按父目录规则渲染 → "~/.agentnodes/llm.json"。"""
     assert (
-        paths.display_data_file(Path.home() / ".agentnodes" / "llm.json")
+        PathsConfig.current().display_data_file(Path.home() / ".agentnodes" / "llm.json")
         == "~/.agentnodes/llm.json"
     )
 
 
 def test_display_llm_json_path_defaults_to_agentnodes(default_profile):
     """默认档 → "~/.agentnodes/llm.json"（**不是** "~/.quantnodes/llm.json"）。"""
-    assert paths.display_llm_json_path() == "~/.agentnodes/llm.json"
+    assert (PathsConfig.current().display_llm_json_path()
+            == "~/.agentnodes/llm.json")
 
 
 def test_display_llm_json_path_follows_profile(default_profile, monkeypatch):
     """profile 切换时文案自动跟随——提示与实际检查路径永不漂移。"""
     monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
-    assert paths.display_llm_json_path() == "~/.quantnodes/llm.json"
+    assert (PathsConfig.current().display_llm_json_path()
+            == "~/.quantnodes/llm.json")
 
 
 def test_display_llm_json_path_is_runtime_evaluated(default_profile, monkeypatch):
     """运行时求值：调用前后 profile 变了，返回值跟着变（不是 import 时快照）。"""
-    before = paths.display_llm_json_path()
+    before = PathsConfig.current().display_llm_json_path()
     monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
-    after = paths.display_llm_json_path()
+    after = PathsConfig.current().display_llm_json_path()
     assert before == "~/.agentnodes/llm.json"
     assert after == "~/.quantnodes/llm.json"
 

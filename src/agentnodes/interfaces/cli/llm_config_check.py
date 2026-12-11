@@ -19,15 +19,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TypedDict
 
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.utils import io_utils
 
 # 用户数据目录标准配置位置（M9-2：公式单源到 foundation.config.paths；
 # 与 onboard.py 一致）。旧常量名保留作测试锚（tests patch 模块属性）。
-QUANTNODES_DIR = _paths.data_dir()
-LLM_JSON_PATH = _paths.llm_json_path()
-DOTENV_PATH = _paths.dotenv_path()
+QUANTNODES_DIR = PathsConfig.current().data_dir()
+LLM_JSON_PATH = PathsConfig.current().llm_json_path()
+DOTENV_PATH = PathsConfig.current().dotenv_path()
 
 
 def display_data_dir(path: Path) -> str:
@@ -40,7 +40,7 @@ def display_data_dir(path: Path) -> str:
     规则（见 :func:`paths.display_data_dir`）：点目录 → ``~/`` + 目录名；
     其它名字（``AGENTNODES_DATA_DIR`` 覆盖等）→ 绝对路径。
     """
-    return _paths.display_data_dir(path)
+    return PathsConfig.current().display_data_dir(path)
 
 
 def display_data_file(path: Path) -> str:
@@ -49,7 +49,7 @@ def display_data_file(path: Path) -> str:
     实现单源在 foundation（:func:`paths.display_data_file`）——理由同
     :func:`display_data_dir`。
     """
-    return _paths.display_data_file(path)
+    return PathsConfig.current().display_data_file(path)
 
 
 def default_llm_json_display() -> str:
@@ -58,7 +58,7 @@ def default_llm_json_display() -> str:
     **运行时求值**：随 ``AGENTNODES_PROFILE`` / ``AGENTNODES_DATA_DIR`` 变化，
     所以 CLI help 里的默认值不会与实际写入位置漂移。
     """
-    return _paths.display_llm_json_path()
+    return PathsConfig.current().display_llm_json_path()
 
 
 class LLMConfigStatus(TypedDict):

@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation.config import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 #: **2026-11-09 路径统一**：默认落 ``~/.agentnodes/checkpoints``（随
 #: ``AN_DATA_PROFILE`` 变化）。旧的 ``~/.quantnodes-research`` 已硬切换，
 #: 不再读取——需要旧数据请设 ``AN_DATA_PROFILE=quantnodes``。
-_DEFAULT_CHECKPOINT_DIR = _paths.data_subdir("checkpoints")
+_DEFAULT_CHECKPOINT_DIR = PathsConfig.current().data_subdir("checkpoints")
 #: 目录覆盖（规范名）。
 _CHECKPOINT_DIR_ENV_NEW = "AGENTNODES_CHECKPOINTS_DIR"
 #: 目录覆盖（历史名，**仍然生效**——它指向用户数据在哪，见

@@ -299,18 +299,19 @@ def llm_path_displays() -> tuple[str, str, str]:
     它按**当前 profile** 解析路径（默认档 ``~/.agentnodes/``）。提示文案若
     写死旧品牌目录名，用户会照着去一个根本没被检查的目录排查——白跑一趟。
 
-    渲染规则单源在 ``agentnodes.foundation.config.paths``（L4，stdlib-only，
+    渲染规则单源在 ``agentnodes.foundation.config.paths.PathsConfig``（L4，stdlib-only，
     安装早期也能导入）；本函数只做兜底：导入失败时退回到不含品牌名的
     相对写法，不指向任何具体目录。
     """
     try:
         sys.path.insert(0, str(Path(__file__).parent / "src"))
-        from agentnodes.foundation.config import paths as _paths
+        from agentnodes.foundation.config.paths import PathsConfig
 
+        paths = PathsConfig.current()
         return (
-            _paths.display_llm_json_path(),
-            _paths.display_data_file(_paths.dotenv_path()),
-            _paths.display_data_dir(_paths.data_dir()),
+            paths.display_llm_json_path(),
+            paths.display_data_file(paths.dotenv_path()),
+            paths.display_data_dir(paths.data_dir()),
         )
     except Exception:
         # 兜底：连 paths 都导不进来（源码未就位 / 依赖缺失）时，不指向任何

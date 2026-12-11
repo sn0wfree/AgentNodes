@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentnodes.foundation.config.paths import active_profile, session_db_filename
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 
 #: 统一会话库文件名（点号前缀 → 文件管理器里隐藏）。
@@ -23,12 +23,15 @@ from agentnodes.foundation.config.settings import EnvConfig
 #: 现在随 profile 变化——默认 ``.agentnodes_session.db``；
 #: ``AN_DATA_PROFILE=quantnodes`` 时回到历史名（供 quantnodes 集成）。
 #: 保留模块级常量是为了不打断既有 ``from ... import SESSION_DB_FILENAME``
-#: 的调用方；**新代码请用** :func:`session_db_filename` **或**
+#: 的调用方；**新代码请用** ``PathsConfig.current().session_db_filename()`` **或**
 #: :func:`resolve_session_db_path`（后者已按 profile 解析）。
-SESSION_DB_FILENAME = session_db_filename()
+SESSION_DB_FILENAME = PathsConfig.current().session_db_filename()
 
 #: 向后兼容别名（遗留代码可能引用 DEFAULT_DB_PATH）。
-DEFAULT_DB_PATH = Path.home() / active_profile().home_dir_name / SESSION_DB_FILENAME
+DEFAULT_DB_PATH = (
+    Path.home() / PathsConfig.current().active_profile().home_dir_name
+    / SESSION_DB_FILENAME
+)
 
 
 def resolve_session_db_path() -> Path:
@@ -57,7 +60,7 @@ def resolve_session_db_path() -> Path:
         p.parent.mkdir(parents=True, exist_ok=True)
         return p
 
-    filename = session_db_filename()
+    filename = PathsConfig.current().session_db_filename()
 
     # 2/3. Workspace-relative (AGENTNODES_WORKSPACE or cwd)
     workspace_env = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")

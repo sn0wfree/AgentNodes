@@ -41,9 +41,9 @@ def _llm_json_display() -> str:
     时用户按提示去那个目录排查会白跑一趟（实测默认档是 ``~/.agentnodes``）。
     """
     try:
-        from agentnodes.foundation.config.paths import display_llm_json_path
+        from agentnodes.foundation.config.paths import PathsConfig
 
-        return display_llm_json_path()
+        return PathsConfig.current().display_llm_json_path()
     except Exception:  # noqa: BLE001 —— 文案降级，不得影响开关本身
         return "the active profile's llm.json"
 

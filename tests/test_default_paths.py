@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from agentnodes.foundation.config import paths
+from agentnodes.foundation.config.paths import LEGACY_DIRS, PathsConfig
 from agentnodes.foundation.storage import session_paths
 
 
@@ -47,18 +47,19 @@ def clean_env(monkeypatch):
 
 def test_default_profile_is_agentnodes(clean_env):
     """**用户要求**：默认必须用 `.agentnodes`。"""
-    prof = paths.active_profile()
+    prof = PathsConfig.current().active_profile()
     assert prof.name == "agentnodes"
     assert prof.home_dir_name == ".agentnodes"
     assert prof.session_db_name == ".agentnodes_session.db"
 
 
 def test_default_data_dir_is_under_dot_agentnodes(clean_env):
-    assert paths.data_dir() == Path.home() / ".agentnodes"
+    assert PathsConfig.current().data_dir() == Path.home() / ".agentnodes"
 
 
 def test_default_session_db_name(clean_env):
-    assert paths.session_db_filename() == ".agentnodes_session.db"
+    assert (PathsConfig.current().session_db_filename()
+            == ".agentnodes_session.db")
 
 
 # ── quantnodes 兼容模式 ──────────────────────────────────────────────
@@ -70,22 +71,22 @@ def test_quantnodes_profile_restores_legacy_names(clean_env, monkeypatch):
     这是"未来被 quantnodes 使用"的接入点。
     """
     monkeypatch.setenv("AN_DATA_PROFILE", "quantnodes")
-    prof = paths.active_profile()
+    prof = PathsConfig.current().active_profile()
     assert prof.home_dir_name == ".quantnodes"
     assert prof.session_db_name == ".quantnodes_agentnodes_session.db"
-    assert paths.data_dir() == Path.home() / ".quantnodes"
+    assert PathsConfig.current().data_dir() == Path.home() / ".quantnodes"
 
 
 def test_unknown_profile_raises(clean_env, monkeypatch):
     """拼错必须抛错——静默降级会让"以为切了其实没切"一直藏着。"""
     monkeypatch.setenv("AN_DATA_PROFILE", "quantnode")  # 少个 s
     with pytest.raises(ValueError, match="unknown data profile"):
-        paths.active_profile()
+        PathsConfig.current().active_profile()
 
 
 def test_explicit_profile_arg_overrides_env(clean_env, monkeypatch):
     monkeypatch.setenv("AN_DATA_PROFILE", "quantnodes")
-    assert paths.active_profile("agentnodes").name == "agentnodes"
+    assert PathsConfig.current().active_profile("agentnodes").name == "agentnodes"
 
 
 # ── 环境变量覆盖（"除非启动参数中有另外设定"）────────────────────────
@@ -93,7 +94,7 @@ def test_explicit_profile_arg_overrides_env(clean_env, monkeypatch):
 
 def test_data_dir_env_overrides_profile(clean_env, monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTNODES_DATA_DIR", str(tmp_path))
-    assert paths.data_dir() == tmp_path
+    assert PathsConfig.current().data_dir() == tmp_path
 
 
 # ── M9 单源访问器（批 3c）────────────────────────────────────────────
@@ -107,25 +108,29 @@ def test_llm_json_and_dotenv_follow_data_root(clean_env, monkeypatch, tmp_path):
     与 AN_DATA_PROFILE 都能生效。
     """
     monkeypatch.setenv("AGENTNODES_DATA_DIR", str(tmp_path))
-    assert paths.llm_json_path() == tmp_path / "llm.json"
-    assert paths.dotenv_path() == tmp_path / ".env"
+    assert PathsConfig.current().llm_json_path() == tmp_path / "llm.json"
+    assert PathsConfig.current().dotenv_path() == tmp_path / ".env"
 
 
 def test_llm_json_dotenv_default_profile(clean_env):
     """默认 profile 下与历史常量同值（零行为变化的公式迁移）。"""
     home = Path.home() / ".agentnodes"
-    assert paths.llm_json_path() == home / "llm.json"
-    assert paths.dotenv_path() == home / ".env"
+    assert PathsConfig.current().llm_json_path() == home / "llm.json"
+    assert PathsConfig.current().dotenv_path() == home / ".env"
 
 
 def test_subdir_env_override(clean_env, monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTNODES_CHECKPOINTS_DIR", str(tmp_path / "ckpt"))
-    got = paths.data_subdir("checkpoints", env_var="AGENTNODES_CHECKPOINTS_DIR")
+    got = PathsConfig.current().data_subdir(
+        "checkpoints", env_var="AGENTNODES_CHECKPOINTS_DIR"
+    )
     assert got == tmp_path / "ckpt"
 
 
 def test_subdir_falls_back_to_data_dir(clean_env, monkeypatch):
-    got = paths.data_subdir("workflows", env_var="AGENTNODES_WORKFLOWS_DIR")
+    got = PathsConfig.current().data_subdir(
+        "workflows", env_var="AGENTNODES_WORKFLOWS_DIR"
+    )
     assert got == Path.home() / ".agentnodes" / "workflows"
 
 
@@ -157,16 +162,16 @@ def test_no_quantnodes_research_anywhere(clean_env):
     """所有默认路径都不得落在 `~/.quantnodes-research` 之下。"""
     legacy = Path.home() / ".quantnodes-research"
     for name in ("checkpoints", "workflows", "genome", "platform"):
-        got = paths.data_subdir(name)
+        got = PathsConfig.current().data_subdir(name)
         assert legacy not in got.parents, f"{name} 仍在旧路径: {got}"
         assert got.is_relative_to(Path.home() / ".agentnodes"), got
 
 
 def test_legacy_dirs_are_read_only_references(clean_env):
     """LEGACY_DIRS 仅作为迁移来源存在，不被 data_dir 使用。"""
-    assert Path.home() / ".quantnodes" in paths.LEGACY_DIRS
-    assert Path.home() / ".quantnodes-research" in paths.LEGACY_DIRS
-    assert paths.data_dir() not in paths.LEGACY_DIRS
+    assert Path.home() / ".quantnodes" in LEGACY_DIRS
+    assert Path.home() / ".quantnodes-research" in LEGACY_DIRS
+    assert PathsConfig.current().data_dir() not in LEGACY_DIRS
 
 
 # ── 下游模块确实用了 paths（不是各自硬编码）──────────────────────────
@@ -175,20 +180,22 @@ def test_legacy_dirs_are_read_only_references(clean_env):
 def test_sqlite_uses_paths_module(clean_env):
     from agentnodes.foundation.storage import sqlite
 
-    assert sqlite.DEFAULT_DATA_DIR == paths.data_dir()
-    assert sqlite.LEGACY_DATA_DIR == paths.LEGACY_DIRS[0]
+    assert sqlite.DEFAULT_DATA_DIR == PathsConfig.current().data_dir()
+    assert sqlite.LEGACY_DATA_DIR == LEGACY_DIRS[0]
 
 
 def test_goal_checkpoint_dir_uses_paths(clean_env):
     from agentnodes.apps.goal import checkpoint_store
 
-    assert checkpoint_store._DEFAULT_CHECKPOINT_DIR == paths.data_subdir("checkpoints")
+    assert (checkpoint_store._DEFAULT_CHECKPOINT_DIR
+            == PathsConfig.current().data_subdir("checkpoints"))
 
 
 def test_goal_workflow_dir_uses_paths(clean_env):
     from agentnodes.apps.goal import workflow_config
 
-    assert workflow_config._USER_WORKFLOWS_DIR == paths.data_subdir("workflows")
+    assert (workflow_config._USER_WORKFLOWS_DIR
+            == PathsConfig.current().data_subdir("workflows"))
 
 
 def test_slash_goal_delegates_to_paths(clean_env):
@@ -197,4 +204,5 @@ def test_slash_goal_delegates_to_paths(clean_env):
     from agentnodes.interfaces.cli.commands import slash_goal
 
     assert slash_goal._user_workflows_dir() == workflow_config._USER_WORKFLOWS_DIR
-    assert slash_goal._checkpoint_base_dir() == paths.data_subdir("checkpoints")
+    assert (slash_goal._checkpoint_base_dir()
+            == PathsConfig.current().data_subdir("checkpoints"))

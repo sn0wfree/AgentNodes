@@ -58,14 +58,14 @@ def _user_specs_dir() -> Path:
     """
     import os
 
-    from agentnodes.foundation.config import paths as _paths
+    from agentnodes.foundation.config.paths import PathsConfig
 
     override = EnvConfig.current().get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
     if override:
         base = Path(override).expanduser()
     else:
         home = Path(os.environ.get("HOME") or str(Path.home()))
-        base = home / _paths.active_profile().home_dir_name
+        base = home / PathsConfig.current().active_profile().home_dir_name
     return base / "model_specs"
 
 
