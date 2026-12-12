@@ -20,6 +20,11 @@ logger = logging.getLogger(__name__)
 #: 审计文件名（落在基因存储根下，与 chain.jsonl 同级）
 AUDIT_FILE = "compaction-migration.jsonl"
 
+#: M2 迁移写入基因域版本链时用的**提案标记**（``activate`` 的 proposal id）。
+#: 枚举命令按它判定「该 workspace 是否走过行为轴迁移」——常量单一来源，
+#: 避免两处字面量各改各的。
+MIGRATION_PROPOSAL_ID = "migrate-compaction"
+
 
 def _now_iso() -> str:
     """UTC ISO-8601（秒精度，Z 结尾）——与基因组版本的 activated_at 同款。"""
@@ -149,7 +154,7 @@ def cmd_gene_migrate_compaction(args: Any = None) -> int:
         print("    " + candidate_text)
         return 0
 
-    version_id = store.activate("migrate-compaction", {"compaction": migrate})
+    version_id = store.activate(MIGRATION_PROPOSAL_ID, {"compaction": migrate})
     _append_audit(
         root=_genome_root(workspace),
         record={
@@ -175,4 +180,8 @@ def cmd_gene_migrate_compaction(args: Any = None) -> int:
     return 0
 
 
-__all__ = ["AUDIT_FILE", "cmd_gene_migrate_compaction"]
+__all__ = [
+    "AUDIT_FILE",
+    "MIGRATION_PROPOSAL_ID",
+    "cmd_gene_migrate_compaction",
+]

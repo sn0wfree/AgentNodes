@@ -40,7 +40,7 @@ foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 �
 | 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**；§2 物理位置改标「L4 声明 + L3/L2 消费」 | ✅ 文档已回填（三层文档 §1.3 / §2：85 + 40 + 基因域 4 = 129） |
 | 12 | 施工顺序（3c / class 化 / M1–M3） | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade（冲突点先消：M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config`） | 🔄 H1 ✅ → 批次 3 ✅ → M1 ✅ → M2 ✅ → M3 ✅（2026-12-10）→ 批次 4/5 ⏸ → facade ⏸ |
 | 13 | 废弃键告警档位 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：**装载层 warning + `compact show` 标注**；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85） | ✅ M1 已施工（提交 `6f75165b`）+ 文档已回填 |
-| 14 | M2 缓解手段 | **文字警告**（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举能力另立卡 `0678ad01` | ✅ M2 已施工；枚举卡 `0678ad01` ⏸ 待启动 |
+| 14 | M2 缓解手段 | **文字警告**（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举能力另立卡 `0678ad01` | ✅ M2 已施工；枚举卡 `0678ad01` **✅ 已施工**（2026-12-12 · 施工项 S5：独立只读命令 `agentnodes gene compaction-status`） |
 | 15 | H1 的 CompactConfig 产出点 | **A · 装配点名副其实**：`_effective_compact_config` 改为消费 `assemble()` 的结果 ⇒ 单一入口 + 结构化冻结（`AssembledHarness.compact_config` 即生效值、与 loop 同源；`version_id` 随它走） | ✅ 已施工（`loop/core.py` 消费 `assemble()` 的结果；`AssembledHarness` 在 `kernel/agent/factory/harness_resolver.py`） |
 
 ---
@@ -203,7 +203,7 @@ hub.compact.tail_turns
 | `c6460a22` | 簇内计数门禁只检查不修，仓内无写回工具 | ⏸ 仍有效 |
 | `0b357388` | `foundation-param-layers` 页面的体量数字无门禁覆盖 | ⏸ 仍有效（`check_framework_numbers.py` 只钉框架 md + 框架 html） |
 | `01244613` | onboard 路径档位与 .env 显示不一致（并行会话在途问题） | ✅ **已覆盖**（onboard 的 llm.json 与 .env 已同源，`onboard.py:122-136`）⇒ 可 dismiss |
-| `0678ad01` | workspace 枚举能力（裁决 14 另立） | ⏸ 待启动 |
+| `0678ad01` | workspace 枚举能力（裁决 14 另立） | ✅ **已施工**（2026-12-12 · 施工项 S5：独立只读命令 `agentnodes gene compaction-status`；零写状态；判定口径见 `compact-config-truth-source` §7.4 / §7.8） |
 
 ---
 
@@ -230,7 +230,7 @@ hub.compact.tail_turns
 | 11 | 三域项数与物理位置 | 容器不计项 → 宿主 **85** / 运行 **40** / gene **+4**，合计 **129**（130 → 129 的差额是 `compact_config` 容器字段的重复计数）；§2 物理位置改标「L4 声明 + L3/L2 消费」 | 三层文档 §0 / §1.3 / §2 + 页面图 1 |
 | 12 | 施工顺序 | **C**：H1 → class 化批次 3 → M1 → M2 → M3 → 批次 4/5 → facade。冲突点已核实：M1 与 M3 都要改 `llm/config.py::_build_compact_config`，而批次 3 正是把 LLMConfig 的 15 个模块级函数（含该函数）归位类方法 | 三层文档 §7、`compact-config-truth-source` §4.6、`config-domain-classification` §5 |
 | 13 | 废弃键告警 + 调用级字段归属 | 废弃键（7 个资源轴运行期忽略字段）：装载层 **warning** + `compact show` 标注；`model` / `provider` 移入 Agent 运行域（38→40，宿主 87→85）。实测：客户端只对 `model` / `temperature` / `top_p` / `max_tokens` 支持 per-request 覆盖，其中只有 `model`（+`provider`，经 `model_hub`）有生产调用方。**`max_tokens` 留宿主域（请求预算 ≠ 模型能力）**：换模型后沿用旧模型的派生值，实际请求值由 `resolve_max_tokens` 每请求以重解析后的 `model_max_output_tokens` 为 ceiling 夹取（`openai_client.py:168-169` / `config.py:767`） | `compact-config-truth-source` §4.7 裁决 ④ / §4.8 M1；本纪要 §3 表；**三层文档 §1.3 已补口径说明** |
-| 14 | M2 缓解手段 | 文字警告（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举另立卡 `0678ad01`。实测：无枚举能力（全仓零命中）、进程只绑一个 workspace ⇒ 文档原写的「同一进程内不同 workspace」不成立，真实后果是**不同进程之间** | `compact-config-truth-source` §4.7 / §4.8；存卡表 §8.2 |
+| 14 | M2 缓解手段 | 文字警告（命令输出说明本次迁移的 workspace + 其余需各自显式迁移）；枚举另立卡 `0678ad01`。实测：无枚举能力（全仓零命中）、进程只绑一个 workspace ⇒ 文档原写的「同一进程内不同 workspace」不成立，真实后果是**不同进程之间**（2026-12-12 更新：枚举能力已施工，见 §8.2 卡 `0678ad01`） | `compact-config-truth-source` §4.7 / §4.8；存卡表 §8.2 |
 | 15 | H1 的 CompactConfig 产出点 | **A**：装配点单一入口 + 结构化冻结。优劣已对比——A 结构上不可能分叉、`version_id` 与 compact 覆盖同源，但要把 `assemble()` 从「传了才覆盖」改成「总是产出生效值」，并重排 `AgentLoop.__init__` 的时序（3a 的 8 条测试锚点跟着移）；B 零回归面但装配点仍非唯一入口（冻结靠纪律不靠结构）。**用户选 A** | 三层文档 §11.3 H1 行 + §4.3 C1 |
 | 16 | class 化批次 3 的两处实测偏差 + 顺带修的隐藏缺陷 | **① 函数数**：规格写「15 个模块级函数」，实测 **17 个**（漏算 `_build_provider_defaults` / `_bridge_env_override_fields`）⇒ 规格与三层文档均按实测改为 17。**② `PROVIDER_DEFAULTS` 归属**：留在**模块级**（数据快照不是功能），由 `LLMConfig._build_provider_defaults()` 在 import 期构建 ⇒ **取值时点与迁移前完全一致**（运行期 `register_provider` 不进快照，行为零变化）；`ENV_*` / `_DEFAULT_MAX_TOKENS` 等常量同理留模块级。**③ 顺带修**：`interfaces/cli/commands/compact_show.py` 原先 import 的 `load_config` **全仓不存在**（无任何 `def load_config`），ImportError 被同函数 `except Exception` 吞掉 ⇒ `compact show` 永远显示默认值、读不到用户 llm.json；类化时改为 `LLMConfig.load()` | `config-domain-classification` §2 批次表 / §7 实测回填；三层文档 §7 施工顺序 |
 

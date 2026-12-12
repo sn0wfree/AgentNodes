@@ -13,7 +13,7 @@
 > | **S2** 簇内计数 `--write` | ✅ 已完成，已入库 | `62df940f` |
 > | **S3** class 化批次 5（`settings` → `EnvConfig`） | ✅ 已完成，**已并入主分支** | `e6221f5d`（批次 5 自身），合并提交 `3b42c4c7` |
 > | **S4** class 化批次 4（`paths` → `PathsConfig`） | ✅ 已完成，**已并入主分支**（纯快进，无合并提交）；**未推送** | `b5ac3a6c`（分支 `feature/s4-paths-config`，隔离工作树 `.worktrees/s3-env-config`，父提交 `3b42c4c7`；主分支 `refactor/session-lifecycle-kernel` 已快进到 `b5ac3a6c`） |
-> | **S5** workspace 枚举 | ⏸ 未开工 | — |
+> | **S5** workspace 枚举 | ✅ 已完成（2026-12-12） | 已提交到分支 `feature/s5-workspace-enum`（隔离工作树 `.worktrees/s5-workspace-enum`，父提交 `8f967a50`）；**未并入主分支、未推送** |
 > | **S6** `ConfigHub` facade | ⏸ 未开工（前置批次 3/4/5 已全部完成） | — |
 >
 > **上游规格**：
@@ -53,7 +53,7 @@
 | **class 化批次 2**（compact_config） | ✅ 已完成 | ✅ **已入库** | `compact_config.py:153` `effective_keep_all` 等 5 个方法已进类；模块级只剩 `_coerce_int` 1 个私有辅助 |
 | **class 化批次 3**（llm/config） | ✅ 已完成（提交 `7a86e025`） | ✅ **已入库，规格写「15 个函数」是错的，实际 17 个** | AST 实测：`llm/config.py` 顶层函数 **0 个**，`LLMConfig` 类成员 **22 个**（含 2 个实例方法 `resolve_max_tokens` / `apply_api_key`） |
 | **M1**（未知键 + 废弃键告警、show 标来源） | ✅ 已施工（`6f75165b`） | ✅ **已入库** | `llm/config.py:478` `build_compact_config` 内未知键 / 废弃键两路 warning；`compact_show.py:239` `_print_sources` |
-| **M2**（gene migrate-compaction） | ✅ 已施工（`3252d2f2`） | ✅ **已入库** | `interfaces/cli/commands/gene.py:86` `cmd_gene_migrate_compaction`；审计写 `compaction-migration.jsonl`；命令面快照含 `gene` |
+| **M2**（gene migrate-compaction） | ✅ 已施工（`3252d2f2`） | ✅ **已入库** | `interfaces/cli/commands/gene.py:91` `cmd_gene_migrate_compaction`；审计写 `compaction-migration.jsonl`；命令面快照含 `gene` |
 | **M3**（行为轴旧键退役） | ✅ 已施工（2026-12-10，提交 `6b384931`） | ✅ **已入库，核实通过** | `llm/config.py` 的 `retired_keys` 分支拦行为轴 4 项并指名告警；`compact_show.py` 行为轴改标 `gene domain`；`gene.py` 提供迁移命令。评测交叉覆盖缺陷同批修复（`76440fd8`） |
 | **class 化批次 4**（paths） | ✅ 已完成（2026-12-11，提交 `b5ac3a6c`） | ✅ **已完成；已并入主分支（纯快进，无合并提交），未推送**；入口 `PathsConfig.current()` | `paths.py` 顶层 AST FunctionDef **0 个**（10 个能力全为 `PathsConfig` 实例方法，旧模块级函数删净、无转发壳）；`PROFILES` 等常量留模块级；profile 不绑实例（每次调用重读 env） |
 | **class 化批次 5**（settings） | ✅ 已完成（2026-12-10，提交 `e6221f5d`，已并入主分支 `3b42c4c7`） | ✅ **已完成，已入库**；实测 fan-in **50 文件 / 92 调用** | `settings.py` 顶层 AST FunctionDef **0 个**（28 个函数全为 `EnvConfig` 实例方法）；共享实例 `EnvConfig.current()`；`check_env_access.py` 已改读 `EnvConfig.ENV_TABLE` / `EnvConfig.EXTERNAL_ENV_VARS` |
@@ -66,7 +66,7 @@
 | ① llm.json 写行为轴键 ⇒ 装载层告警指名该键 + 生效 `CompactConfig` 不含该键 | ✅ | `llm/config.py:507` 起的 `retired_keys` 分支；测试 `test_retired_key_warns_and_is_ignored` |
 | ② llm.json 写资源轴键 ⇒ 生效值**变** | ✅ | 同一测试内 `threshold_tokens == 8000` |
 | ③ `compact show` 对行为轴 4 项不再标 `<file> (explicit)` | ✅ | `compact_show.py:239` `_print_sources`：行为轴改标 `gene domain`，文件里写过则追加 `ignored in file` |
-| ④ `gene migrate-compaction` 仍能从 llm.json 读到行为轴键并迁移 | ✅ | `gene.py:49` `_read_compact_section` 走原始 JSON 读取（不经装载层）；命令入口 `gene.py:86` `cmd_gene_migrate_compaction`；测试 `test_migrates_keys_the_loader_now_ignores` |
+| ④ `gene migrate-compaction` 仍能从 llm.json 读到行为轴键并迁移 | ✅ | `gene.py:54` `_read_compact_section` 走原始 JSON 读取（不经装载层）；命令入口 `gene.py:91` `cmd_gene_migrate_compaction`；测试 `test_migrates_keys_the_loader_now_ignores` |
 
 ⇒ **M3 的代码工作可以判定为「已完成、待收尾」**，剩余是 4 件收尾事（见 §2.1）。
 
@@ -149,12 +149,13 @@
 
 | 维度 | 内容 |
 |---|---|
-| **改动范围** | 设计已在 `compact-config-truth-source-20261208.md` §7（集合来源 = 调用方显式 `--workspace` 列表 ∪ 当前 workspace；零扫盘、零写状态、零新配置面；只读入口落在 `foundation/storage/genome_store.py`，**不得构造 `GenomeStore` 实例**——其 `__init__` 会 `mkdir`）。代码未开工。<br>**新增点**：① 只读枚举函数（读 `chain.jsonl`）；② CLI 入口（形态待定，见 §6 Q6）；③ 审计标记字段名——M2 已落地，§7.4 要求的「是否已迁移」判定口径**现在可以定死了**（M2 的审计文件 `compaction-migration.jsonl` 已是落地事实）。 |
+| **改动范围** | 设计已在 `compact-config-truth-source-20261208.md` §7（集合来源 = 调用方显式 `--workspace` 列表 ∪ 当前 workspace；零扫盘、零写状态、零新配置面；只读入口落在 `foundation/storage/genome_store.py`，**不得构造 `GenomeStore` 实例**——其 `__init__` 会 `mkdir`）。代码未开工。<br>**新增点**：① 只读枚举函数（读 `chain.jsonl`）；② CLI 入口（形态已定，见 §6 Q6 与本节末「实施结果」行）；③ 审计标记字段名——M2 已落地，§7.4 要求的「是否已迁移」判定口径**已定死并回填**（M2 的审计文件 `compaction-migration.jsonl` 已是落地事实）。 |
 | **前置依赖** | M2 已落地 ✔；M3 收尾后收益最大（此时「未迁移 workspace」确实存在且行为轴回落默认）。 |
 | **风险** | ① **与 M2 的硬约束张力**：M2 规定「只迁当前 workspace」，而本卡的原始设想之一是「迁移命令输出已迁/未迁清单」。若把枚举塞进 M2 命令路径，就给 M2 引入了「集合语义」，与 M2 的单 workspace 语义冲突 ⇒ 建议**独立只读命令**（见 §6 Q6）。② 枚举若扫盘 ⇒ 假安全感（§7.3 已论证）。 |
 | **不可回退点** | 无（只读新增）。 |
 | **门禁与验收** | 零写状态验证：枚举前后 workspace 目录树文件数不变；未给 `--workspace` ⇒ 退化为「仅当前 workspace」并**成功退出**（不得把「集合为空」当成「没有未迁移的 workspace」）。 |
 | **可回滚性** | 高。 |
+| **实施结果（2026-12-12）** | ✅ 已完成。<br>**形态**：独立只读命令 `agentnodes gene compaction-status`（§6 Q6 已拍板）——**不改** `gene migrate-compaction` 的命令路径，M2 的「只迁当前 workspace」硬约束不受影响。<br>**只读原语**：L4 `foundation/storage/genome_store.py` 新增两个**模块级纯读函数** `read_chain_versions(root)` / `read_active_version_id(root)`——**不构造 `GenomeStore`**（其 `__init__` 会 mkdir ⇒ 给不存在的 workspace 建目录等于写状态）。<br>**枚举与展示**：L1 `src/agentnodes/interfaces/cli/commands/gene_status.py`。<br>**判定口径（§7.4 已定死）**：**已迁移 ⇔ 基因域版本链里存在 `activated_by_proposal == "migrate-compaction"` 的版本**——以版本链为准；审计文件 `compaction-migration.jsonl` 只作旁证（审计写失败只告警不阻断迁移 ⇒ 审计可能缺失而迁移确实成功）。<br>**集合**：显式 `--an-workspace`（可重复；旧名 `--workspace` 为 hidden alias）∪ 当前 workspace（env `AGENTNODES_WORKSPACE`，否则 cwd；**cwd 恒在集合内**——M2 的默认迁移目标恒是 cwd）。<br>**CLI 形态**：canonical `--an-workspace` + 旧名 `--workspace`（hidden alias，stderr 一次性弃用告警），沿用 `cli-an-prefix-20261111.md` 既有约定；为此在 `interfaces/cli/__init__.py` 追加了 append 版 `_platform_append_arg`（单值版会覆盖而非累积）。<br>**验收**：新增 `tests/test_gene_compaction_status.py` **17 passed**；零写状态实测（枚举前后 workspace 目录树**文件集合一致**；不存在的 workspace **未被创建**）；未给 `--an-workspace` ⇒ 文字警告 + **退出码 0**；链损坏 ⇒ 「读取失败 / 未知」+ **退出码 0**（读取失败 ≠ 未迁移）。全量 pytest 与 `batch_gate.cmd` 见本提交验收记录。<br>**与本节规划口径的出入**：① 集合比 §7.2 多一项——**cwd 恒在集合内**（env 与 cwd 可能都已被迁过，只列一个会漏掉另一个的结论）；② 命令名取 `compaction-status`（§6 Q6 只给了形态示例，未定名）；③ 判定取**任意**带迁移标记的版本，而非 §7.4 原写的「初始版本」——M2 的迁移是**新起一版**（append-only），回滚不改历史 ⇒ 标记留在链上。 |
 
 ---
 
@@ -202,7 +203,7 @@ S1  体量门禁 --strict（6720fb25）                     ← 可与 S0 并行
 S2  簇内计数写回工具（c6460a22）                      ← 可与 S0 并行     ✅ 62df940f
 S3  class 化批次 5（settings → EnvConfig）             ← 串行（依赖 S0）  ✅ e6221f5d → 已并入主分支 3b42c4c7
 S4  class 化批次 4（paths → PathsConfig）              ← 串行（依赖 S3）  ✅ b5ac3a6c（已快进并入主分支 / 未推送）
-S5  workspace 枚举（0678ad01）                        ← 可与 S3/S4 并行  ⏸ 未开工
+S5  workspace 枚举（0678ad01）                        ← 可与 S3/S4 并行  ✅ 已完成（2026-12-12）
 S6  ConfigHub facade                                   ← 串行（依赖 S3+S4）⏸ 未开工（前置已满足）
 ```
 
@@ -233,7 +234,7 @@ S6  ConfigHub facade                                   ← 串行（依赖 S3+S4
 
 | 卡 | 内容 | 是否属本次范围 | 处置 |
 |---|---|---|---|
-| `0678ad01` | workspace 枚举能力（裁决 14 另立） | ✅ **属于** | 纳入规划（§2.7）。它正是 M3「未迁移 workspace 回落默认」这一后果的缓解手段；M2 已落地 ⇒ §7.4 要求的「是否已迁移」判定口径现在可定死。**建议排 S5**。 |
+| `0678ad01` | workspace 枚举能力（裁决 14 另立） | ✅ **属于** | 纳入规划（§2.7）。它正是 M3「未迁移 workspace 回落默认」这一后果的缓解手段；M2 已落地 ⇒ §7.4 要求的「是否已迁移」判定口径现在可定死。**已排 S5 并完成施工**（2026-12-12，见 §2.7 实施结果行）。 |
 | `6720fb25` | 体量门禁加 `--strict` 开关（并行窗口 warn / 提交前 strict） | ✅ **属于** | 纳入规划（§2.2）。批次 4/5 会大量改 `src/`，没有 warn 模式时并行窗口会被体量数字卡死。**建议排 S1**。 |
 | `c6460a22` | 簇内计数门禁只检查不修，仓内无写回工具 | 🟡 **施工配套**（不属三层体系语义） | 纳入执行（§2.3）：批次 4/5 会让簇内计数漂移，没有写回工具就只能手改架构图 HTML。**建议排 S2**。 |
 | `0b357388` | `foundation-param-layers` 页面的体量数字无门禁覆盖 | 🟡 **施工配套** | 页面（`docs/foundation-param-layers-20261207.html`）确实带体量数字且不被 `check_framework_numbers.py` 覆盖（该脚本只钉框架 md + 框架 html）。本轮三层文档会改（状态回填）⇒ **建议同一批把页面数字也纳入门禁或至少纳入回填清单**，但不单独排期。 |

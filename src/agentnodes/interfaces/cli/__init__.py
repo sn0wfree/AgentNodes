@@ -339,6 +339,52 @@ def _platform_arg(parser, canonical: str, alias: str, *, dest: str,
     )
 
 
+class _DeprecatedAliasAppendAction(argparse.Action):
+    """hidden alias 的 append 变体：命中时 stderr 告警一次，再**追加**到 dest。
+
+    与 :class:`_DeprecatedAliasAction` 的差别只在「追加」而非「覆盖」——
+    可重复参数（``--an-workspace`` 可以给多次）必须累积；覆盖会把先给的
+    workspace 悄悄丢掉。
+    """
+
+    def __init__(self, option_strings, dest, canonical_flag: str = "",
+                 **kwargs) -> None:
+        super().__init__(option_strings, dest, **kwargs)
+        self._canonical_flag = canonical_flag
+
+    def __call__(self, parser, namespace, values, option_string=None) -> None:
+        flag = option_string or ",".join(self.option_strings)
+        if flag not in _ALIAS_WARNED:
+            _ALIAS_WARNED.add(flag)
+            print(
+                f"[deprecated] CLI {flag} 已改名（本期仍生效）："
+                f"请改用 {self._canonical_flag}",
+                file=sys.stderr,
+            )
+        items = list(getattr(namespace, self.dest, None) or [])
+        items.append(values)
+        setattr(namespace, self.dest, items)
+
+
+def _platform_append_arg(parser, canonical: str, alias: str, *, dest: str,
+                          default=None, help_text: str = "",
+                          short: str | None = None) -> None:
+    """可重复版的 :func:`_platform_arg`（canonical ``--an-*`` + 旧名 hidden alias）。
+
+    与单值版的差别：**两个 action 都往同一个 list 追加**，不覆盖——
+    可重复参数给几次就是几个值。单值版「argv 后出现者赢」的语义在这里
+    不适用（那是「一个值谁说了算」，这里是「几个值」）。
+    """
+    option_strings = [canonical] + ([short] if short else [])
+    parser.add_argument(*option_strings, dest=dest, default=default,
+                        action="append", help=help_text)
+    parser.add_argument(
+        alias, dest=dest, required=False,
+        default=argparse.SUPPRESS, help=argparse.SUPPRESS,
+        action=_DeprecatedAliasAppendAction, canonical_flag=canonical,
+    )
+
+
 def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
     """Build the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -556,6 +602,16 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         help="只打印将迁移的内容，不写版本",
     )
 
+    # ── gene compaction-status（S5：workspace 迁移状态只读枚举）──────
+    gene_status_parser = gene_subparsers.add_parser(
+        "compaction-status",
+        help="只读枚举各 workspace 的行为轴迁移状态（不写任何状态）",
+    )
+    _platform_append_arg(
+        gene_status_parser, "--an-workspace", "--workspace",
+        dest="workspace", short="-w", help_text="工作区路径（可重复）",
+    )
+
     # ── Wire registered commands (Phase 2.2) ──────────────
     # All @cli_command-decorated commands (init/status/reproduce/run/
     # evaluate/preflight/validate/list/import) are registered via
@@ -723,13 +779,19 @@ def _dispatch_mcp(args, parsers) -> int:
 
 
 def _dispatch_gene(args, parsers) -> int:
-    """Dispatch the gene subcommand（基因组域；当前只有 migrate-compaction）。"""
+    """Dispatch the gene subcommand（基因组域：migrate-compaction / compaction-status）。"""
     if getattr(args, "gene_command", None) == "migrate-compaction":
         from agentnodes.interfaces.cli.commands.gene import (
             cmd_gene_migrate_compaction,
         )
 
         return cmd_gene_migrate_compaction(args)
+    if getattr(args, "gene_command", None) == "compaction-status":
+        from agentnodes.interfaces.cli.commands.gene_status import (
+            cmd_gene_compaction_status,
+        )
+
+        return cmd_gene_compaction_status(args)
     parsers["gene"].print_help()
     return 0
 

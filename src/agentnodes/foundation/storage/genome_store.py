@@ -213,4 +213,75 @@ class GenomeStore:
                     p.unlink()
 
 
-__all__ = ["DEFAULT_SUBDIR", "GenomeStore"]
+# ── 只读枚举原语（S5）───────────────────────────────────────────────────
+#
+# **为什么不复用 ``GenomeStore`` 实例**：``GenomeStore.__init__`` 会
+# ``mkdir(parents=True, exist_ok=True)`` ⇒ 构造实例等于**给不存在的
+# workspace 建目录**。枚举是只读操作（不得给任何状态），所以这里提供
+# 模块级纯读函数：**先判存在，再读文件**——绝不 mkdir、绝不写。
+#
+# **集合来源不在这层**：枚举哪些 workspace 由调用方给定（零扫盘），
+# 判定与展示在 ``interfaces/cli/commands/gene_status.py``（L1）。
+#
+# **语义与实例方法同款但刻意不共用代码**：实例路径带写锁与事务，读路径
+# 不需要；两者解析规则必须一致，故这里逐条对齐（损坏行 ⇒ 显式抛错，
+# 绝不静默跳过——静默跳过会让枚举结论"看起来完整"而实际缺段历史）。
+
+def read_chain_versions(root: str | Path) -> list[dict[str, Any]]:
+    """纯只读读回 ``<root>/chain.jsonl`` 的全部版本记录。
+
+    - 文件不存在 ⇒ 空列表（**不建目录**）；
+    - 损坏行 / 非 dict 行 ⇒ ``ValueError``（与 ``GenomeStore.load_chain``
+      同款：损坏必须显式暴露，静默跳过会让枚举结论"看起来完整"而实际
+      缺段历史）。
+
+    **只读**：不创建目录、不写文件、不碰游标与活动指针。
+    """
+    chain_path = Path(root) / _CHAIN_FILE
+    if not chain_path.exists():
+        return []
+    out: list[dict[str, Any]] = []
+    for number, line in enumerate(
+        chain_path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"genome chain has corrupt line {number}") from exc
+        if not isinstance(record, dict):
+            raise ValueError(f"genome chain has invalid line {number}")
+        out.append(record)
+    return out
+
+
+def read_active_version_id(root: str | Path) -> str | None:
+    """纯只读读回 ``<root>/active.json`` 指向的 ``version_id``。
+
+    - 指针不存在 ⇒ ``None``（从未写过 / 全新库）；
+    - 指针损坏 ⇒ ``ValueError``（静默当成"未写过"会让恢复落到链上另一版，
+      与 ``GenomeStore.load_active`` 同款理由）。
+
+    **只读**：不创建目录、不写文件。
+    """
+    active_path = Path(root) / _ACTIVE_FILE
+    if not active_path.exists():
+        return None
+    try:
+        data = json.loads(active_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"genome active pointer unreadable: {exc}") from exc
+    active = str(data.get("active") or "").strip()
+    if not active:
+        raise ValueError("genome active pointer is empty")
+    return active
+
+
+__all__ = [
+    "DEFAULT_SUBDIR",
+    "GenomeStore",
+    "read_active_version_id",
+    "read_chain_versions",
+]

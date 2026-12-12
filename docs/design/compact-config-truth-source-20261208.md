@@ -500,7 +500,7 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 
 ## 7. workspace 集合来源与枚举能力（卡 `0678ad01`）
 
-> 性质：**决策 + 现状实测**。2026-12-08 用户裁决：**本卡只定来源与形态，不写代码**（阻塞事实见 §7.0）。
+> 性质：**决策 + 现状实测**；**✅ 已施工（2026-12-12 · 施工项 S5）** —— §7.2 / §7.4 / §7.5 的口径全部落地为独立只读命令 `agentnodes gene compaction-status`（落地细节见 §7.8）。
 > 与 §4.7 裁决 ④ 的关系：M2 侧的缓解手段仍是**文字警告**；本节只定「另立的那张枚举卡」的集合来源与只读形态。
 
 ### 7.0 本卡为什么只写文档（阻塞实测，2026-12-08）
@@ -530,6 +530,8 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 - 未给 `--workspace` ⇒ 集合退化为「仅当前 workspace」= 枚举**不可用** ⇒ 走 §7.5 的文字警告。
 - 硬约束：**零扫盘**、**零写状态**、**零新配置面**。
 
+**落地形态（2026-12-12 · S5）**：命令 `agentnodes gene compaction-status`；可重复参数的 canonical 名为 `--an-workspace`（旧名 `--workspace` 为 hidden alias，沿用 `cli-an-prefix-20261111.md` 约定）⇒「显式列表」= 这两个名字给出的全部路径；「当前 workspace」= env `AGENTNODES_WORKSPACE`（规范名）否则 cwd，**且 cwd 恒在集合内**（M2 的默认迁移目标恒是 cwd——见 §7.8 的「与 §7.2 的出入」）。
+
 ### 7.3 被否选项与理由
 
 **✗ 扫盘（哪怕带严格 genome 痕迹标记）**
@@ -548,10 +550,10 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 
 - `sessions` 无 workspace 列（§7.1 实测）；要当来源必须新增写入契约 = 改会话真值源，且历史行全空。
 
-### 7.4 只读枚举入口的形态（设计，**本卡不实现**）
+### 7.4 只读枚举入口的形态（**已施工 · 2026-12-12 · S5**）
 
-- **落点**：`foundation/storage/genome_store.py`（L4）新增纯只读函数，**不构造 `GenomeStore` 实例**——现有 `GenomeStore.__init__` 会 `mkdir(parents=True, exist_ok=True)`（`foundation/storage/genome_store.py:59-61`）⇒ 直接复用会给**不存在的 workspace 建目录**，违反「枚举不得写任何状态」。只读入口必须先判存在，再读 `chain.jsonl`。
-- **判定口径（依赖 M2，现阶段不可定死）**：M2 规格（§4.8）= 把行为轴 4 项写进基因域初始版本并记审计（来源文件 + 迁移时间 + 迁移了哪些键）⇒「是否已迁移」= 版本链里是否已有**携带该审计标记的初始版本**。M2 未落地 ⇒ 标记字段名/形态未定 ⇒ 现阶段只能判「**有无 genome 链**」，**不能**判「是否已迁移」。该口径须在 M2 定稿后回填本节。
+- **落点**：**已落地** —— `foundation/storage/genome_store.py`（L4）新增两个**模块级纯读函数** `read_chain_versions(root)` / `read_active_version_id(root)`，**不构造 `GenomeStore` 实例**（现有 `GenomeStore.__init__` 会 `mkdir(parents=True, exist_ok=True)`（`foundation/storage/genome_store.py:59-61`）⇒ 直接复用会给**不存在的 workspace 建目录**，违反「枚举不得写任何状态」）。纯读函数**先判存在、再读文件**；损坏行**显式抛错**（静默跳过会让枚举结论「看起来完整」而实际缺段历史）。
+- **判定口径（M2 已定稿，此处回填）**：**已迁移 ⇔ 基因域版本链里存在 `activated_by_proposal == "migrate-compaction"` 的版本**。M2 落地的标记形态 = `store.activate(MIGRATION_PROPOSAL_ID, …)` 写下的版本，其 `activated_by_proposal` 字段即 `"migrate-compaction"`（常量单一来源：`interfaces/cli/commands/gene.py::MIGRATION_PROPOSAL_ID`）。**以版本链为准、审计文件只作旁证**：审计写失败只告警不阻断迁移 ⇒ 审计可能缺失而迁移确实成功；反过来审计有记录而链上没有对应版本 ⇒ 不判已迁移，并显式提示两者矛盾。
 - **输出**：每个 workspace 一行（路径 / 有无 genome 链 / 是否已迁移 / 判定依据），并**显式打印**「集合由调用方给定，未列出的 workspace 不在本次判断范围」。
 
 ### 7.5 退化语义（硬约束）
@@ -560,13 +562,49 @@ M2 目标集合（+`test_cli_command_surface.py` 命令面快照）**89 passed**
 - M2 **不得**因枚举缺失而失败，**不得**把「集合为空」当成「没有未迁移的 workspace」；
 - 不改 workspace 解析口径（env / cwd / 构造参数）；不改 `build_genome_store` 的落盘与纯内存退化语义。
 
+**落地形态（2026-12-12 · S5）**：枚举是**独立命令**（§6 Q6 已拍板）⇒「枚举不可用」不再影响 M2（M2 的命令路径与输出**一字未改**）。命令侧口径：未给 `--an-workspace` ⇒ 集合退化为「仅当前 workspace」+ **文字警告**「这**不等于**『所有 workspace 都已迁移』」，**退出码仍是 0**；某个 workspace 读取失败 ⇒ 该行标「读取失败 / 迁移状态未知（不是『未迁移』）」，其余照常，**退出码仍是 0**。**读取失败 ≠ 未迁移**，绝不把「集合为空 / 读不出」当成「没有未迁移的 workspace」。
+
 ### 7.6 明确不做
 
 - 不实现代码（本卡）；不扫盘；不新增配置面；不建链 / 不写状态 / 不触碰版本链；不改 M1–M3 规格；不把枚举塞进 M2 的必需路径。
 
-### 7.7 验收（本卡 = 文档）
+### 7.7 验收（**已回填 · 2026-12-12 · S5 施工完成**）
 
 - 本文写明集合来源、取舍、只读形态、退化语义与阻塞事实；
 - 跑文档门禁：`check_doc_links.py` / `check_doc_code_refs.py` / `gene_locus_inventory.py --check`；
-- **待 M2 定稿后回填**：审计标记字段名 ⇒ 才能定「是否已迁移」的判定实现。
+- ~~**待 M2 定稿后回填**：审计标记字段名 ⇒ 才能定「是否已迁移」的判定实现。~~ → **已回填**（判定口径见 §7.4；实现见 `interfaces/cli/commands/gene_status.py`）。
+
+### 7.8 实施结果（2026-12-12 · 施工项 S5）
+
+**命令入口**：`agentnodes gene compaction-status`（`gene` 命名空间下的第二个子命令；**M2 的 `gene migrate-compaction` 路径与行为一字未改**）。
+
+**用法**：
+
+    agentnodes gene compaction-status                                   # 集合 = 仅当前 workspace（退化 + 警告，退出码 0）
+    agentnodes gene compaction-status --an-workspace <ws1> --an-workspace <ws2>   # 显式列表 ∪ 当前 workspace
+    agentnodes gene compaction-status --workspace <ws1>                  # 旧名（hidden alias，stderr 一次性弃用告警）
+
+**输出形态**（每个 workspace 一行：路径 / 有无基因链 / 是否已迁移 / 判定依据 / 审计旁证）：
+
+    === gene compaction-status —— workspace 迁移状态（只读） ===
+    # 集合来源 : 显式 --an-workspace 列表 ∪ 当前 workspace（env AGENTNODES_WORKSPACE，否则 cwd）
+    # 判定口径 : 基因域版本链存在 activated_by_proposal == "migrate-compaction" 的版本 ⇒ 已迁移
+    ...
+    1. D:\ws\a  [来源: 显式]  基因链: 有 2 个版本（活动 gv-b6d4d682）@ D:\ws\a\.agentnodes\genome  |  迁移: 已迁移  |  依据: chain.jsonl 存在 activated_by_proposal == "migrate-compaction" 的版本  |  审计: 1 条（最近 2026-12-10T08:00:00Z）
+    2. D:\ws\b  [来源: 显式]  基因链: 无（D:\ws\b\.agentnodes\genome 不存在或为空链）  |  迁移: 未迁移  |  依据: 无基因域存储（该 workspace 从未建过基因域版本链）  |  审计: 0 条
+
+    # 集合由调用方给定，未列出的 workspace 不在本次判断范围。
+
+**验收**：
+
+| 验收点 | 结果 |
+|---|---|
+| 零写状态 | 枚举前后 workspace 目录树**文件集合完全一致**；**不存在的 workspace 未被创建目录**（只读原语不构造 `GenomeStore`） |
+| 判定口径 | 有 `migrate-compaction` 版本 ⇒ 已迁移；只有基础版本 ⇒ 未迁移；别的提案版本 ⇒ 未迁移 |
+| 退化语义 | 未给 `--an-workspace` ⇒ 文字警告 + **退出码 0**；链损坏 ⇒ 「读取失败 / 未知」+ **退出码 0** |
+| 目标测试 | `tests/test_gene_compaction_status.py` **17 passed** |
+
+**与 §7.2 的出入（需知悉）**：集合比「显式列表 ∪ 当前 workspace」**多一项 cwd**——env `AGENTNODES_WORKSPACE` 与 cwd 可能**都**已被 M2 迁过（M2 的默认目标恒是 cwd），只列一个会漏掉另一个的结论。cwd 恒以「来源: cwd」标注，不冒充「当前 workspace」。
+
+**与 §7.4 的出入**：§7.4 原写「版本链里是否已有**携带该审计标记的初始版本**」；实现取更精确的口径——**任意**带 `activated_by_proposal == "migrate-compaction"` 的版本（M2 的迁移是**新起一版**、append-only，回滚不改历史 ⇒ 迁移标记留在链上）。
 
