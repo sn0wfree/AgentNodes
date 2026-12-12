@@ -93,6 +93,9 @@ class ScheduledResearchStore:
 
     # ── reads ─────────────────────────────────────────────────────
 
+    # 2026-12-12（D-06）：读方法与写方法共用同一把锁 —— 四个写方法早就有
+    # @synchronized，三个读方法此前没有，同一连接上的读写可以在锁外交错。
+    @synchronized
     def load(self) -> List[ScheduledResearchJob]:
         """Load all jobs from the table (no filter)."""
         rows = self._conn.execute(
@@ -100,6 +103,7 @@ class ScheduledResearchStore:
         ).fetchall()
         return [self._job_from_row(r) for r in rows]
 
+    @synchronized
     def get(self, job_id: str) -> ScheduledResearchJob | None:
         """Get a job by ID."""
         row = self._conn.execute(
@@ -107,6 +111,7 @@ class ScheduledResearchStore:
         ).fetchone()
         return self._job_from_row(row) if row is not None else None
 
+    @synchronized
     def list_jobs(
         self,
         workspace: str | None = None,
