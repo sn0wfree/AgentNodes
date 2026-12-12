@@ -48,6 +48,29 @@ def test_env_opt_in_seed(db: UserDB, monkeypatch) -> None:
     assert not _verify_password("admin", user["password_hash"])
 
 
+def test_seed_warning_points_at_the_actual_password_file(
+    db: UserDB, monkeypatch, caplog
+) -> None:
+    """告警文案必须指向**实际写入**的密码文件（D-08）。
+
+    回归点：告警与 docstring 仍写 ``~/.quantnodes/admin_password.txt``，而实际
+    写入的是 ``~/.agentnodes/admin_password.txt``（2026-11-09 路径统一时漏改）
+    —— 用户按提示去 ~/.quantnodes 找，永远找不到那份密码。
+    """
+    monkeypatch.delenv("AGENTNODES_ADMIN_PASSWORD", raising=False)
+
+    with caplog.at_level("WARNING"):
+        seed_admin_if_empty(db)
+
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "~/.agentnodes/admin_password.txt" in text, (
+        f"告警未指向实际写入路径: {text}"
+    )
+    assert "~/.quantnodes/admin_password.txt" not in text, (
+        f"告警仍指向已废弃的旧路径: {text}"
+    )
+
+
 def test_seed_is_idempotent(db: UserDB, monkeypatch) -> None:
     """Existing deployments are untouched (count > 0 short-circuits)."""
     monkeypatch.setenv("AGENTNODES_ADMIN_PASSWORD", "first")

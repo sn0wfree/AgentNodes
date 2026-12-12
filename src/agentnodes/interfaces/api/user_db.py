@@ -237,7 +237,7 @@ _dbs: dict[str, UserDB] = {}
 def get_user_db(workspace_path: Optional[Path] = None) -> UserDB:
     """Get or create a UserDB for the given workspace.
 
-    If workspace_path is None, uses a default location under ~/.quantnodes/.
+    If workspace_path is None, uses a default location under ~/.agentnodes/.
     """
     if workspace_path is None:
         workspace_path = Path.home() / ".agentnodes"
@@ -271,7 +271,7 @@ def seed_admin_if_empty(db: UserDB) -> None:
     ``admin``. Resolution order:
         1. ``AGENTNODES_ADMIN_PASSWORD`` env (ops/tests opt-in to a known value);
         2. otherwise a random ``secrets.token_urlsafe`` password, persisted
-           once to ``~/.quantnodes/admin_password.txt`` (0600 where
+           once to ``~/.agentnodes/admin_password.txt`` (0600 where
            supported) and logged once at first start — the standard
            initial-admin-password pattern (Jenkins/Grafana).
 
@@ -297,7 +297,7 @@ def seed_admin_if_empty(db: UserDB) -> None:
     if source == "generated":
         logger.warning(
             "SEC-4: first-start admin account created with a RANDOM "
-            "password — retrieve it from ~/.quantnodes/admin_password.txt "
+            "password — retrieve it from ~/.agentnodes/admin_password.txt "
             "(it is not 'admin'; change it after first login). Set "
             "AGENTNODES_ADMIN_PASSWORD to control the seed explicitly.",
         )
