@@ -127,3 +127,23 @@ class TestOpenRouterRelay:
         defaults = get_provider_defaults("openrouter")
         assert defaults["base_url"] == "https://openrouter.ai/api/v1"
         assert defaults["model"] == "deepseek/deepseek-chat"
+
+
+class TestLocalProvidersInCliListing:
+    """``llm --list`` / ``llm --use`` 要如实反映「本地端点免 key」。"""
+
+    def test_needs_key_follows_adapter(self):
+        from agentnodes.interfaces.cli.commands.llm import _needs_key
+
+        assert _needs_key("ollama") is False
+        assert _needs_key("lmstudio") is False
+        assert _needs_key("openai") is True
+
+    def test_profile_defaults_omit_api_key_for_local(self):
+        from agentnodes.interfaces.cli.commands.llm import _profile_defaults
+
+        local = _profile_defaults("ollama")
+        assert "api_key" not in local
+        assert local["base_url"] == "http://localhost:11434/v1"
+        cloud = _profile_defaults("openai")
+        assert cloud["api_key"] == "env:OPENAI_API_KEY"

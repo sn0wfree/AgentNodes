@@ -83,6 +83,20 @@ def _key_var_for(name: str) -> str:
     return f"{name.upper()}_API_KEY"
 
 
+def _needs_key(name: str) -> bool:
+    """该 provider 是否需要 API key——本地端点（Ollama / LM Studio）不需要。
+
+    **不凭名字猜**：判定来自 adapter 本身（``requires_api_key``），
+    向导与 CLI 用同一口径。
+    """
+    from agentnodes.foundation.llm.provider import get_provider
+
+    try:
+        return bool(get_provider(name).requires_api_key())
+    except Exception:  # noqa: BLE001 —— 列表渲染不该因 adapter 异常而崩
+        return True
+
+
 def _key_is_set(name: str) -> bool:
     """该 provider 的 API key 是否可用（进程 env 或 .env 里任一有值）。
 
@@ -204,7 +218,9 @@ def _profile_defaults(name: str) -> dict:
         profile["base_url"] = d["base_url"]
     if d.get("model"):
         profile["model"] = d["model"]
-    profile["api_key"] = f"env:{_key_var_for(name)}"
+    # 本地端点不写 api_key——写一个永远不存在的 env 引用只会误导。
+    if _needs_key(name):
+        profile["api_key"] = f"env:{_key_var_for(name)}"
     return profile
 
 
@@ -216,8 +232,13 @@ def _action_list() -> int:
     print(f"{'':<{name_width}}  {'模型':<24}  {'密钥':<18}  状态")
     for name in providers:
         model = (profiles.get(name) or providers[name]).get("model") or providers[name]["model"]
-        key_var = _key_var_for(name)
-        key_state = "✓" if _key_is_set(name) else "✗"
+        if _needs_key(name):
+            key_var = _key_var_for(name)
+            key_state = "✓" if _key_is_set(name) else "✗"
+        else:
+            # 本地端点免 key——显示成缺 key 会误导用户去申请一个用不上的 key。
+            key_var = "(免 key)"
+            key_state = "—"
         marker = "*" if name == active else " "
         print(f"{marker} {name:<{name_width}}  {model:<24}  {key_var:<18} {key_state}")
     missing = sorted(set(profiles) - set(providers))
