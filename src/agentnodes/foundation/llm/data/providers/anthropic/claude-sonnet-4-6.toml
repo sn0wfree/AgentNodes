@@ -1,0 +1,37 @@
+name = "Claude Sonnet 4.6"
+description = "Claude workhorse for coding agents, careful analysis, and production cost control"
+family = "claude-sonnet"
+release_date = "2026-02-17"
+last_updated = "2026-12-12"
+attachment = true
+reasoning = true
+temperature = true
+tool_call = true
+structured_output = true
+open_weights = false
+knowledge = "2025-08-31"
+
+extends = "anthropic"
+
+[[reasoning_options]]
+type = "toggle"
+
+[cost]
+input = 3.00
+output = 15.00
+cache_read = 0.30
+cache_write = 3.75
+
+[limit]
+context = 1_000_000
+output = 128_000
+
+[modalities]
+input = ["text", "image", "pdf"]
+output = ["text"]
+
+# ── 渠道行为 ────────────────────────────────────────────────────────
+# 思考内容在独立的 ``thinking`` content block 里——协议翻译层把它落到
+# ``reasoning_content``，这里声明字段名即可（继承 _channel.toml）。
+[channel]
+thinking_fields = ["reasoning_content"]

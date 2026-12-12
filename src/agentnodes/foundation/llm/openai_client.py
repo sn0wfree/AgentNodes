@@ -128,13 +128,41 @@ def _ensure_api_key(config: LLMConfig) -> str:
     return config.api_key
 
 
+def _adapter_hook(adapter: Any, name: str, *args: Any) -> Any:
+    """调用 adapter 上的可选钩子（不存在 / 不可调用 → None）。
+
+    用于协议差异钩子（``requires_api_key`` / ``auth_headers`` /
+    ``chat_url`` / ``normalize_response`` / ``normalize_stream_payload``）：
+    老 adapter 或鸭子类型的桩对象没有这些方法时，行为退回 OpenAI 兼容
+    协议的默认实现。
+    """
+    hook = getattr(adapter, name, None)
+    if not callable(hook):
+        return None
+    return hook(*args)
+
+
 def _build_headers(config: LLMConfig, adapter: Any) -> dict[str, str]:
-    api_key = _ensure_api_key(config)
+    """构建请求头——**鉴权方式由 adapter 决定**。
+
+    - 默认（OpenAI 兼容）：``Authorization: Bearer <key>``
+    - Anthropic：``x-api-key``（它把 Bearer 解释成 OAuth token，
+      两种鉴权并存语义未定义，所以必须二选一）
+    - 本地端点（Ollama / LM Studio）：免 key，完全不发鉴权头
+    """
     headers = {
-        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
+    flag = _adapter_hook(adapter, "requires_api_key")
+    needs_key = True if flag is None else bool(flag)
+    if needs_key:
+        _ensure_api_key(config)
+    auth = _adapter_hook(adapter, "auth_headers", config)
+    if isinstance(auth, dict) and auth:
+        headers.update(auth)
+    elif needs_key:
+        headers["Authorization"] = f"Bearer {config.api_key}"
     headers.update(adapter.custom_headers(config))
     return headers
 
@@ -336,6 +364,10 @@ class OpenAICompatClient:
             raise LLMMalformedResponseError(
                 f"response is not JSON: {response.text[:200]}"
             ) from exc
+        # 非 OpenAI 兼容协议（Anthropic）在这里归一化成 OpenAI 形状。
+        normalized = _adapter_hook(adapter, "normalize_response", raw)
+        if isinstance(normalized, dict):
+            raw = normalized
         return parse_chat_response(raw, adapter=adapter)
 
     async def achat(
@@ -358,6 +390,10 @@ class OpenAICompatClient:
             raise LLMMalformedResponseError(
                 f"response is not JSON: {response.text[:200]}"
             ) from exc
+        # 非 OpenAI 兼容协议（Anthropic）在这里归一化成 OpenAI 形状。
+        normalized = _adapter_hook(adapter, "normalize_response", raw)
+        if isinstance(normalized, dict):
+            raw = normalized
         return parse_chat_response(raw, adapter=adapter)
 
     def stream(  # noqa: C901
@@ -386,7 +422,7 @@ class OpenAICompatClient:
         # stream_options moved to ProviderAdapter.custom_stream_options()
 
         headers = _build_headers(self.config, adapter)
-        url = self._chat_url()
+        url = self._chat_url(adapter)
         client_kwargs = self._client_kwargs()
 
         # Wall-clock ceiling for the whole request (retries included):
@@ -483,10 +519,13 @@ class OpenAICompatClient:
         adapter = self._adapter()
         payload = _build_payload(self.config, messages, tools, tool_choice, overrides, adapter)
         payload["stream"] = True
-        payload["stream_options"] = {"include_usage": True}
+        # Anthropic 的 Messages API 是严格 schema——``stream_options`` 会 400。
+        supports = _adapter_hook(adapter, "supports_stream_options")
+        if supports is None or bool(supports):
+            payload["stream_options"] = {"include_usage": True}
 
         headers = _build_headers(self.config, adapter)
-        url = self._chat_url()
+        url = self._chat_url(adapter)
         client_kwargs = self._client_kwargs()
 
         # Wall-clock ceiling (see sync stream).
@@ -581,7 +620,17 @@ class OpenAICompatClient:
 
     # ── Internal helpers ──────────────────────────
 
-    def _chat_url(self) -> str:
+    def _chat_url(self, adapter: Any = None) -> str:
+        """Chat 端点 URL——**由 adapter 决定**。
+
+        OpenAI 兼容协议是 ``{base_url}/chat/completions``；Anthropic
+        原生 Messages API 是 ``{base_url}/messages``。
+        """
+        if adapter is None:
+            adapter = self._adapter()
+        url = _adapter_hook(adapter, "chat_url", self.config.base_url)
+        if isinstance(url, str) and url:
+            return url
         return f"{self.config.base_url.rstrip('/')}/chat/completions"
 
     def _client_kwargs(self) -> dict[str, Any]:
@@ -627,7 +676,7 @@ class OpenAICompatClient:
     ) -> httpx.Response:
         """Sync HTTP request with retry on transient failures (total attempts = max_retries)."""
         headers = _build_headers(self.config, adapter)
-        url = self._chat_url()
+        url = self._chat_url(adapter)
         client_kwargs = self._client_kwargs()
 
         last_response: httpx.Response | None = None
@@ -678,7 +727,7 @@ class OpenAICompatClient:
     ) -> httpx.Response:
         """Async HTTP request with retry on transient failures (total attempts = max_retries)."""
         headers = _build_headers(self.config, adapter)
-        url = self._chat_url()
+        url = self._chat_url(adapter)
         client_kwargs = self._client_kwargs()
 
         last_response: httpx.Response | None = None

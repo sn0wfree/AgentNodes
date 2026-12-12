@@ -158,6 +158,65 @@ class ProviderAdapter(ABC):
         """
         return None
 
+    # ── Protocol Hooks（跨协议差异）───────────────────────────────
+    #
+    # 默认实现 = **OpenAI 兼容协议**（Chat Completions）。
+    # 非 OpenAI 兼容的协议（Anthropic Messages API）在这里覆盖对应钩子，
+    # 把差异翻译成框架内部统一的 OpenAI 形状——这样重试、错误映射、
+    # 工具调用累积、agent loop 装配全部原样复用。
+    #
+    # **判据**：只是“换个 header / 加个字段” → 用 ``custom_headers`` /
+    # ``custom_payload`` 就够；端点、请求体、响应体、流式事件任一
+    # **形状**不同 → 走这里的协议钩子。
+
+    def requires_api_key(self) -> bool:
+        """是否必须提供 API key。
+
+        本地 OpenAI 兼容端点（Ollama / LM Studio）返回 False——
+        缺 key 不该在发请求之前就炸。
+        """
+        return True
+
+    def auth_headers(self, config: Any) -> dict[str, str]:
+        """provider 专属的鉴权头（**替换**默认的 ``Authorization: Bearer``）。
+
+        返回空 dict = 用默认 Bearer 方案；返回非空 dict = 用它替换
+        Bearer（Anthropic 用 ``x-api-key``——它同时支持 OAuth 的
+        ``Authorization: Bearer`` 形式，两种鉴权同时出现语义未定义，
+        所以必须二选一）。
+
+        要“完全不发鉴权头”，让 ``requires_api_key()`` 返回 False。
+        """
+        return {}
+
+    def chat_url(self, base_url: str) -> str:
+        """Chat Completions 的完整 URL（base_url 已含版本前缀）。"""
+        return f"{base_url.rstrip('/')}/chat/completions"
+
+    def supports_stream_options(self) -> bool:
+        """provider 是否接受 OpenAI 的 ``stream_options`` 字段。
+
+        Anthropic 的 Messages API 是严格 schema（多余字段直接 400），
+        不接受 ``stream_options``。
+        """
+        return True
+
+    def normalize_response(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """把 provider 响应归一化成 OpenAI Chat Completions 形状。
+
+        默认原样返回（OpenAI 兼容协议本身就是这个形状）。
+        """
+        return raw
+
+    def normalize_stream_payload(
+        self, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """把一个流式事件载荷归一化成 OpenAI chunk 形状。
+
+        返回 None = 忽略该事件。默认原样返回。
+        """
+        return payload
+
     # ── Error Handling ────────────────────────────────────────────
 
     def extract_error_code(self, body: Any) -> str:
