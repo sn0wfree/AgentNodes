@@ -84,7 +84,7 @@
 
 （b）正是上一轮 survey §3.3 的**顺位 3**，一直没做。注意它与**已经收敛**的「读 .env」是同一族：
 
-> `config_audit.py:112` `_read_env` 与 `interfaces/cli/commands/llm.py:108` `_read_dotenv` —— **两份都只是转调** `foundation/utils/io_utils.read_dotenv`，实现唯一。
+> `config_audit.py:112` `_read_env` 与 `interfaces/cli/commands/llm.py:122` `_read_dotenv` —— **两份都只是转调** `foundation/utils/io_utils.read_dotenv`，实现唯一。
 
 ⇒ **「读 .env」这条路已经走通了，「读 llm.json」还没跟上。** 本批补上。
 
