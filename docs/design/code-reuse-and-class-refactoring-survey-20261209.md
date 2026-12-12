@@ -110,7 +110,7 @@ AST 骨架哈希跑出的重复组里，**绝大多数是「协议形状相同�
 ### 3.3 LLM 配置读取：2 处独立实现
 
 - `foundation/llm/config_audit.py:99` `_read_llm_json(path)`
-- `interfaces/cli/onboard.py:246` `_read_llm_json(path)`
+- `interfaces/cli/onboard.py:257` `_read_llm_json(path)`
 
 **两份实现完全相同**（3 条语句：不存在返回 `{}`、`json.loads` 失败返回 `{}`、非 dict 返回 `{}`）。前者 L4、后者 L1 —— **L1 → L4 是合法方向**，onboard 应直接 import foundation 的版本。
 
