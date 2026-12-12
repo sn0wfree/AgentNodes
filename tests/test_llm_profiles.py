@@ -641,7 +641,8 @@ class TestAttachProfile:
         out = _attach_profile(llm, provider["ollama"])
         profile = out["profiles"]["ollama"]
         assert "api_key" not in profile
-        assert profile["base_url"] == "http://localhost:11434"
+        # Ollama 的 OpenAI 兼容端点在 ``/v1`` 下——旧值缺前缀就是 404。
+        assert profile["base_url"] == "http://localhost:11434/v1"
         assert profile["model"] == "qwen2.5:32b"
         assert out["active_profile"] == "ollama"
 

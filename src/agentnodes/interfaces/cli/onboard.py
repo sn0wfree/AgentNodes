@@ -178,17 +178,22 @@ class Provider:
     default_model: str
     key_prefix: str | None
     suggested_models: tuple[str, ...]
-    base_url: str | None     # None for Ollama (could be configured)
-    key_required: bool       # False for Ollama
+    base_url: str | None     # None = 用 provider 适配器的默认端点
+    key_required: bool       # False = 本地端点（不需要 API key）
 
 
-# Default base URLs for each provider. Ollama is None (auto-detected at runtime).
+# Default base URLs for each provider.
+#
+# 本地端点（Ollama / LM Studio）的 OpenAI 兼容路径**必须带 ``/v1``**——
+# 端点在 ``http://<host>:<port>/v1/chat/completions``，少写前缀就是 404。
 _DEFAULT_BASE_URLS: Final[dict[str, str]] = {
     "openai":     "https://api.openai.com/v1",
     "anthropic":  "https://api.anthropic.com/v1",
     "openrouter": "https://openrouter.ai/api/v1",
     "minimax":    "https://api.minimaxi.com/v1",
     "nvidia":     "https://integrate.api.nvidia.com/v1",
+    "ollama":     "http://localhost:11434/v1",
+    "lmstudio":   "http://localhost:1234/v1",
 }
 
 
@@ -200,9 +205,9 @@ PROVIDERS: Final[tuple[Provider, ...]] = (
         _DEFAULT_BASE_URLS["openai"], True,
     ),
     Provider(
-        "anthropic", "Anthropic", "Claude direct",
-        "claude-3-5-sonnet-latest", "sk-ant-",
-        ("claude-3-5-sonnet-latest", "claude-3-opus-latest"),
+        "anthropic", "Anthropic", "Claude direct (native Messages API)",
+        "claude-sonnet-4-6", "sk-ant-",
+        ("claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5"),
         _DEFAULT_BASE_URLS["anthropic"], True,
     ),
     Provider(
@@ -221,7 +226,13 @@ PROVIDERS: Final[tuple[Provider, ...]] = (
         "ollama", "Ollama", "Local — free, no API key",
         "qwen2.5:32b", None,
         ("qwen2.5:32b", "llama3.3:70b", "deepseek-r1:14b"),
-        "http://localhost:11434", False,
+        _DEFAULT_BASE_URLS["ollama"], False,
+    ),
+    Provider(
+        "lmstudio", "LM Studio", "Local — free, no API key",
+        "qwen/qwen3-coder-30b", None,
+        ("qwen/qwen3-coder-30b", "qwen/qwen3-30b-a3b-2507"),
+        _DEFAULT_BASE_URLS["lmstudio"], False,
     ),
     Provider(
         "nvidia", "NVIDIA NIM", "NVIDIA-hosted models (GLM/DeepSeek/… via integrate.api.nvidia.com)",
@@ -711,8 +722,8 @@ def _step_key(
         from agentnodes.interfaces.cli.theme import Theme
 
         msg = (
-            "Ollama runs locally — no API key needed."
-            if provider.key == "ollama"
+            f"{provider.label} runs locally — no API key needed."
+            if provider.key in ("ollama", "lmstudio")
             else "This provider does not require an API key."
         )
         Console().print(f"  {msg}", style=Theme.muted)

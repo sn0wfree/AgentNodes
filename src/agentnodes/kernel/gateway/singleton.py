@@ -82,11 +82,13 @@ def get_gateway(
             try:
                 client = get_client()
             except Exception as exc:  # noqa: BLE001 —— 解析失败给出可操作错误
+                from agentnodes.foundation.llm.provider import _REGISTRY  # noqa: PLC2701
+
                 raise RuntimeError(
                     f"LLM provider/model 解析失败：{exc}。"
                     f"请检查 {PathsConfig.current().display_llm_json_path()} "
                     "的 provider 是否为已注册值"
-                    "（deepseek/kimi/minimax/nvidia/openai/qwen/siliconflow）。"
+                    f"（{'/'.join(sorted(_REGISTRY))}）。"
                 ) from exc
         # P5-1b：默认装配内置工具链（shell 工具需显式 opt-in，见
         # build_default_registry 的注释）。无 workspace 时用只读工具集。
