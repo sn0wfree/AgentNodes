@@ -41,7 +41,9 @@ _QUEUE_LIMIT = 10
 # exceeds this duration is killed (CancelledError → mark_failed). This
 # prevents a single hung tool call / LLM stream from permanently
 # blocking the session's queue. Set to 0 to disable.
-_CHAT_ATTEMPT_TIMEOUT = int(EnvConfig.current().get_str("AGENTNODES_CHAT_ATTEMPT_TIMEOUT"))
+# 2026-12-12（缺陷 C）：get_int —— 非法值回落声明默认值（600）；原先的
+# int(get_str(...)) 会在 import 期抛 ValueError，让整个进程起不来。
+_CHAT_ATTEMPT_TIMEOUT = EnvConfig.current().get_int("AGENTNODES_CHAT_ATTEMPT_TIMEOUT", 600)
 
 
 from agentnodes.kernel.session.loop_events import (  # noqa: E402,F401

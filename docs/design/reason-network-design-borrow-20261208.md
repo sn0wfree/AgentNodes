@@ -65,7 +65,7 @@ Cursor 的 `todo_write`、opencode 的会话标题与 todos）。
 | todo 工具直接发事件 | `src/agentnodes/kernel/agent/builtin_tools/todo_tools.py:207`（`emit_event("todo_updated", ...)`） |
 | todo 快照进上下文 | `src/agentnodes/kernel/agent/context/providers.py:161`（`TodoContextProvider`，产出 `kind="todo"` 贡献） |
 | 上下文装配点 | `src/agentnodes/kernel/gateway/singleton.py:264`（`hub.register(TodoContextProvider())`） |
-| 标题自动生成 | `src/agentnodes/kernel/session/service.py:1913`（`auto_title_session`，首个用户消息起标题） |
+| 标题自动生成 | `src/agentnodes/kernel/session/service.py:1915`（`auto_title_session`，首个用户消息起标题） |
 | 标题落库 | `src/agentnodes/kernel/session/db.py:78`（`title TEXT NOT NULL DEFAULT '新会话'`） |
 
 **差距不是「缺采集」，是「缺目录类消费者能读到的一行摘要」**：

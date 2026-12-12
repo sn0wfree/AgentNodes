@@ -84,29 +84,37 @@ class CacheConfig:
     @classmethod
     def from_env(cls) -> "CacheConfig":
         """Build config from AN_CACHE_* env vars, then validate."""
+        # 2026-12-12（缺陷 C）：全部改用 EnvConfig 的 get_int / get_float ——
+        # 非法值回落**声明默认值**而非在 import/初始化期抛 ValueError。
         config = cls(
-            write_policy=WritePolicy(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_WRITE_POLICY")
+            write_policy=_enum_setting(
+                WritePolicy,
+                EnvConfig.current().get_str("AGENTNODES_CACHE_WRITE_POLICY"),
+                "AGENTNODES_CACHE_WRITE_POLICY",
+                WritePolicy.WRITE_THROUGH,
             ),
-            eviction_policy=EvictionPolicy(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_EVICTION")
+            eviction_policy=_enum_setting(
+                EvictionPolicy,
+                EnvConfig.current().get_str("AGENTNODES_CACHE_EVICTION"),
+                "AGENTNODES_CACHE_EVICTION",
+                EvictionPolicy.LRU,
             ),
-            min_entries=int(EnvConfig.current().get_str("AGENTNODES_CACHE_MIN_ENTRIES")),
-            max_entries=int(EnvConfig.current().get_str("AGENTNODES_CACHE_MAX_ENTRIES")),
-            avg_tokens_per_message=int(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_AVG_TOKENS_FALLBACK")
+            min_entries=EnvConfig.current().get_int("AGENTNODES_CACHE_MIN_ENTRIES", 1000),
+            max_entries=EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES", 1000),
+            avg_tokens_per_message=EnvConfig.current().get_int(
+                "AGENTNODES_CACHE_AVG_TOKENS_FALLBACK", 200
             ),
-            avg_tokens_estimation_window=int(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_WINDOW")
+            avg_tokens_estimation_window=EnvConfig.current().get_int(
+                "AGENTNODES_CACHE_WINDOW", 100
             ),
-            avg_tokens_safety_factor=float(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_SAFETY_FACTOR")
+            avg_tokens_safety_factor=EnvConfig.current().get_float(
+                "AGENTNODES_CACHE_SAFETY_FACTOR", 2.0
             ),
-            avg_tokens_min_samples=int(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_MIN_SAMPLES")
+            avg_tokens_min_samples=EnvConfig.current().get_int(
+                "AGENTNODES_CACHE_MIN_SAMPLES", 10
             ),
-            chars_per_token=float(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_CHARS_PER_TOKEN")
+            chars_per_token=EnvConfig.current().get_float(
+                "AGENTNODES_CACHE_CHARS_PER_TOKEN", 3.0
             ),
             # 批次 B：声明 kind=bool/default=True，但**原语义只认字面 "true"**
             # （`os.environ.get(X, "true").lower() == "true"`），不认 1/yes/on。
@@ -116,10 +124,10 @@ class CacheConfig:
                 (EnvConfig.current().get("AGENTNODES_CACHE_COMPACTION_LINKED", "true") or "true").lower()
                 == "true"
             ),
-            re_resolve_interval_seconds=float(
-                EnvConfig.current().get_str("AGENTNODES_CACHE_RE_RESOLVE_SEC")
+            re_resolve_interval_seconds=EnvConfig.current().get_float(
+                "AGENTNODES_CACHE_RE_RESOLVE_SEC", 60.0
             ),
-            ttl_seconds=float(EnvConfig.current().get_str("AGENTNODES_CACHE_TTL")),
+            ttl_seconds=EnvConfig.current().get_float("AGENTNODES_CACHE_TTL", 60.0),
         )
         return ConfigValidator.validate(config)
 
@@ -163,6 +171,27 @@ class CacheConfig:
         )
         ratio = getattr(compact, "llm_summarize_ratio", 0.95)
         return int(threshold * ratio)
+
+
+def _enum_setting(
+    enum_cls: type[Enum], raw: str | None, var: str, default: Enum
+) -> Enum:
+    """把 env 原始值转成枚举；非法值回落声明默认，不让 from_env 崩掉。
+
+    2026-12-12（缺陷 C）：``Enum(get_str(...))`` 遇到非法值抛 ValueError ——
+    而本模块的 ConfigValidator 职责恰恰是「净化坏 env」，不该在净化之前先崩。
+
+    ``raw`` 由调用方用 ``get_str("变量名")`` 取出（字面量形态，settings 死声明
+    门禁要扫得到），``var`` 仅用于告警文案。
+    """
+    try:
+        return enum_cls(raw)
+    except ValueError:
+        logger.warning(
+            "[cache] env %s=%r 不是合法 %s，回落默认值 %s",
+            var, raw, enum_cls.__name__, getattr(default, "value", default),
+        )
+        return default
 
 
 # ── ConfigValidator ───────────────────────────────────────────────────

@@ -143,7 +143,11 @@ class _LoopEventForwarder:
         import hashlib as _hashlib
 
         out = dict(data)
-        threshold = int(EnvConfig.current().get_str("AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD"))
+        # 2026-12-12（缺陷 C）：get_int —— 非法值回落声明默认值（4096），
+        # 而非 int(get_str(...)) 直接抛 ValueError 让事件外置整体失败。
+        threshold = EnvConfig.current().get_int(
+            "AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD", 4096
+        )
 
         # Locate the sidecar dir next to the event DB: <dir>/trace-blobs/.
         blob_root = None
