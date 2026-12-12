@@ -138,6 +138,51 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(found.status, JobStatus.PENDING)
         self.assertGreater(found.next_run_at, time.time())
 
+    async def test_recurring_interval_failure_keeps_failed_status(self) -> None:
+        """recurring job 失败后必须留下 FAILED，不能被重排成 PENDING。
+
+        回归点（缺陷 B，2026-12-12）：``_schedule_next`` 无条件把 status 重置为
+        PENDING，把 ``_dispatch_async`` 刚写入的 FAILED 覆盖掉 —— recurring job
+        的失败永远不落库，运维看到的永远是 pending。
+
+        契约依据：``ScheduledResearchJob.is_due`` 明确排除 FAILED
+        （tests/test_scheduled_research.py::test_is_due_failed），即「FAILED = 失败
+        即停，等人工介入」；batch3 设计 §5.1 也要求「调度记录留 FAILED + 可读原因」。
+        """
+        async def fn(job):
+            raise RuntimeError("boom")
+
+        executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
+        job = ScheduledResearchJob(
+            id="int_fail", workspace="/ws", strategy_name="s1",
+            interval_ms=60_000, next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        await executor._tick()
+
+        found = self.store.get("int_fail")
+        self.assertEqual(found.status, JobStatus.FAILED)
+        self.assertIn("boom", found.config.get("last_error", ""))
+
+    async def test_recurring_cron_failure_keeps_failed_status(self) -> None:
+        """cron 形式的 recurring job 同样必须留下 FAILED。"""
+        async def fn(job):
+            raise RuntimeError("boom")
+
+        executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
+        job = ScheduledResearchJob(
+            id="cron_fail", workspace="/ws", strategy_name="s1",
+            cron="0 * * * *", next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        await executor._tick()
+
+        found = self.store.get("cron_fail")
+        self.assertEqual(found.status, JobStatus.FAILED)
+        self.assertIn("boom", found.config.get("last_error", ""))
+
     async def test_sync_dispatch_fn_supported(self) -> None:
         calls: list[str] = []
         executor = ScheduledResearchExecutor(

@@ -248,7 +248,13 @@ class ScheduledResearchExecutor:
                 job.next_run_at = next_cron_trigger(job.cron)
             elif job.interval_ms > 0:
                 job.next_run_at = time.time() + job.interval_ms / 1000
-            job.status = JobStatus.PENDING  # Reset for next run
+            # 2026-12-12（缺陷 B）：失败状态必须留得住。原实现无条件重置为
+            # PENDING，把 _dispatch_async / _dispatch 里刚写入的 FAILED 覆盖掉 ——
+            # recurring job 的失败永远不落库，运维看到的永远是 pending。
+            # 契约依据：ScheduledResearchJob.is_due 明确排除 FAILED（失败即停、
+            # 等人工介入），batch3 设计 §5.1 亦要求「调度记录留 FAILED + 可读原因」。
+            if job.status != JobStatus.FAILED:
+                job.status = JobStatus.PENDING  # Reset for next run
         except Exception as exc:  # noqa: BLE001
             logger.error("Failed to compute next_run_at for %s: %s", job.id, exc)
             job.status = JobStatus.FAILED
