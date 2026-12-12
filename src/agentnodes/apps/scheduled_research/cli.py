@@ -318,7 +318,10 @@ def add_schedule_subparsers(subparsers: argparse._SubParsersAction) -> None:
     create_p = schedule_sub.add_parser("create", help="创建定时任务")
     create_p.add_argument("--workspace", "-w", required=True, help="工作区路径")
     create_p.add_argument("--strategy", "-s", required=True, help="策略名称")
-    create_p.add_argument("--cron", "-c", help="Cron 表达式 (5字段)")
+    create_p.add_argument(
+        "--cron", "-c",
+        help="Cron 表达式 (5字段；星期字段为标准口径 0=周日…6=周六，7=周日别名)",
+    )
     create_p.add_argument("--interval", "-i", type=int, help="间隔秒数")
     create_p.add_argument("--prompt", "-p", help="研究目标（映射 study objective）")
     create_p.add_argument("--max-rounds", "-m", type=int, default=1, help="每次最大轮数")
