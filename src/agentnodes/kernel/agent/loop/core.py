@@ -90,7 +90,11 @@ _TOOL_RESULT_MAX = 50_000
 # Tool result 入 LLM history 前的统一截断上限（字符）。
 # 超长输出在中间截断，保留头尾并标记 [truncated]。
 # 环境变量 AGENTNODES_TOOL_RESULT_MAX_CHARS 可覆盖（0 = 不截断）。
-_TOOL_RESULT_HISTORY_MAX = int(EnvConfig.current().get_str("AGENTNODES_TOOL_RESULT_MAX_CHARS"))
+# 2026-12-12（缺陷 C）：get_int —— 非法值回落声明默认值（30000）；原先的
+# int(get_str(...)) 会在 import 期抛 ValueError，让整个进程起不来。
+_TOOL_RESULT_HISTORY_MAX = EnvConfig.current().get_int(
+    "AGENTNODES_TOOL_RESULT_MAX_CHARS", 30000
+)
 
 
 # ── Cached GoalStore (goal-snapshot injection) ─────────────────────
