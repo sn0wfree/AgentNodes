@@ -203,8 +203,21 @@ async def schedule_run(request: Request, job_id: str, session_id: str):
 
     job = _load_job_owned(request, job_id, session_id)
 
-    with ScheduledResearchStore() as store:
-        executor = ScheduledResearchExecutor(store)
-        task = asyncio.create_task(executor.run_once_async(job.id))
-        task.add_done_callback(log_task_exception)
+    # 2026-12-12（缺陷 A）：store 的生命周期必须覆盖后台 task 的执行期。
+    # 原实现在 ``with ScheduledResearchStore()`` **块内**建 task —— with 退出
+    # 即 close()，而 task 尚未开跑，``run_once_async`` 第一行 ``store.get()``
+    # 就撞上已关闭的连接（sqlite3.ProgrammingError: Cannot operate on a closed
+    # database）。端点照样返回 ok/dispatched=true，但派发根本没发生，失败只落
+    # 在日志里。现在把 store 的关闭交给 task 自己的 finally。
+    store = ScheduledResearchStore()
+    executor = ScheduledResearchExecutor(store)
+
+    async def _dispatch() -> None:
+        try:
+            await executor.run_once_async(job.id)
+        finally:
+            store.close()
+
+    task = asyncio.create_task(_dispatch())
+    task.add_done_callback(log_task_exception)
     return {"status": "ok", "job_id": job.id, "dispatched": True}
