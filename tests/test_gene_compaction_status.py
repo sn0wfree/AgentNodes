@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agentnodes.interfaces.cli import _build_parser, _dispatch_gene
+from agentnodes.interfaces.cli import _ALIAS_WARNED, _build_parser, _dispatch_gene
 from agentnodes.interfaces.cli.commands.gene import (
     AUDIT_FILE,
     MIGRATION_PROPOSAL_ID,
@@ -50,6 +50,21 @@ def _clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("AN_WORKSPACE_PATH", raising=False)
     monkeypatch.delenv("SR_WORKSPACE_PATH", raising=False)
     monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _reset_alias_warnings():
+    """进程级告警去重集合在每个测试前清空（否则告警只出现一次）。
+
+    CLI 的 hidden alias 告警按「每个旧 flag 整个进程只喊一次」去重
+    （agentnodes.interfaces.cli._ALIAS_WARNED）。同进程内若前一个用例已经
+    消费过 --workspace 的告警，后一个用例就再也拿不到 stderr —— 断言
+    "[deprecated] in err" 会随用例顺序随机失败。逐例清空即可让每个用例
+    都观察到一次告警。
+    """
+    _ALIAS_WARNED.clear()
+    yield
+    _ALIAS_WARNED.clear()
 
 
 def _write_chain(ws: Path, *, proposal: str | None = None) -> None:
