@@ -255,6 +255,13 @@ class ScheduledResearchExecutor:
         if job.status == JobStatus.CANCELLED:
             return
         if not job.is_recurring():
+            # 2026-12-12（D-05）：一次性任务跑完不再排下一次。此前这里直接
+            # return，next_run_at 仍停在过去的时间点，而 ScheduledResearchJob.
+            # is_due 允许 COMPLETED 状态 —— 于是每个 tick 都被判为到期并
+            # 重新派发一遍（实测 3 次 tick → 3 次派发）。
+            # 失败（FAILED）时保留原 next_run_at 供排查。
+            if job.status == JobStatus.COMPLETED:
+                job.next_run_at = 0.0
             return
         try:
             if job.cron:

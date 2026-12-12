@@ -184,6 +184,36 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(found.status, JobStatus.FAILED)
         self.assertIn("boom", found.config.get("last_error", ""))
 
+    async def test_one_shot_job_is_not_dispatched_twice(self) -> None:
+        """一次性 job（无 cron / interval）跑完后不再被 tick 重复派发（D-05）。
+
+        回归点：``ScheduledResearchJob.is_due`` 允许 ``COMPLETED`` 状态，而
+        ``_schedule_next`` 对**非 recurring** 的 job 直接 return、不推进
+        ``next_run_at`` —— 一次性 job 成功后 next_run_at 仍停在过去的时间点，
+        于是每个 tick 都被判为到期并重新派发（实测 3 次 tick → 3 次派发）。
+        """
+        dispatched: list[str] = []
+
+        async def fn(job):
+            dispatched.append(job.id)
+            return "ok"
+
+        executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
+        job = ScheduledResearchJob(
+            id="once_1", workspace="/ws", strategy_name="s1",
+            next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        await executor._tick()
+        await executor._tick()
+        await executor._tick()
+
+        self.assertEqual(dispatched, ["once_1"], "一次性 job 被重复派发")
+        found = self.store.get("once_1")
+        self.assertEqual(found.status, JobStatus.COMPLETED)
+        self.assertFalse(found.is_due(), "一次性任务跑完后仍被判为到期")
+
     async def test_sync_dispatch_fn_supported(self) -> None:
         calls: list[str] = []
         executor = ScheduledResearchExecutor(
