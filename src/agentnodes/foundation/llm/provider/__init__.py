@@ -24,9 +24,12 @@ from agentnodes.foundation.llm.provider.base import ProviderAdapter
 from agentnodes.foundation.llm.provider.deepseek import DeepSeekAdapter
 from agentnodes.foundation.llm.provider.fallback import FallbackAdapter
 from agentnodes.foundation.llm.provider.kimi import KimiAdapter
+from agentnodes.foundation.llm.provider.lmstudio import LMStudioAdapter
 from agentnodes.foundation.llm.provider.minimax import MiniMaxAdapter
 from agentnodes.foundation.llm.provider.nvidia import NvidiaAdapter
+from agentnodes.foundation.llm.provider.ollama import OllamaAdapter
 from agentnodes.foundation.llm.provider.openai import OpenAIAdapter
+from agentnodes.foundation.llm.provider.openrouter import OpenRouterAdapter
 from agentnodes.foundation.llm.provider.qwen import QwenAdapter
 from agentnodes.foundation.llm.provider.siliconflow import SiliconFlowAdapter
 
@@ -41,6 +44,10 @@ _REGISTRY: dict[str, type[ProviderAdapter]] = {
     # 原生 Anthropic Messages API（协议不同——见 provider/anthropic.py）
     "anthropic": AnthropicAdapter,
     # 本地 OpenAI 兼容端点（免 API key）
+    "ollama": OllamaAdapter,
+    "lmstudio": LMStudioAdapter,
+    # OpenAI 兼容中转
+    "openrouter": OpenRouterAdapter,
 }
 
 
@@ -58,6 +65,8 @@ MODELS_DEV_ID: dict[str, str] = {
     "nvidia": "nvidia",
     "siliconflow": "siliconflow",
     "anthropic": "anthropic",
+    "lmstudio": "lmstudio",
+    "openrouter": "openrouter",
     # ``ollama`` 故意**不映射**：models.dev 只有云端 ``ollama-cloud``，
     # 本地 Ollama 的模型 id 不在 models.dev 里（目录查不到时回退到
     # adapter 默认值，不影响使用）。
@@ -142,6 +151,9 @@ __all__ = [
     "KimiAdapter",
     "SiliconFlowAdapter",
     "AnthropicAdapter",
+    "OllamaAdapter",
+    "LMStudioAdapter",
+    "OpenRouterAdapter",
     "FallbackAdapter",
     "get_provider",
     "register_provider",
