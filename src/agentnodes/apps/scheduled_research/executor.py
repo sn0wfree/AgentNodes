@@ -136,10 +136,23 @@ class ScheduledResearchExecutor:
     # ── internals ──────────────────────────────────────────────────
 
     def _run_loop_sync(self) -> None:
-        """Run the event loop in a thread (CLI mode)."""
+        """Run the event loop in a thread (CLI mode).
+
+        2026-12-12（D-04）：**只跑 start() 已建好的那个 task**。此前这里
+        又 ``self._run_loop()`` 新建一份协程，与 start() 里的
+        ``ensure_future(self._run_loop(), loop=...)`` 叠成两份调度循环 ——
+        同一个 loop 上跑两份 tick（DB 轮询与派发翻倍），且 stop() 取消的是
+        没在跑的那一份，真正在跑的循环收不到取消信号。
+        """
         asyncio.set_event_loop(self._loop)
         assert self._loop is not None
-        self._loop.run_until_complete(self._run_loop())
+        assert self._task is not None
+        try:
+            self._loop.run_until_complete(self._task)
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001 —— stop() 取消即退出
+            # stop() 取消 task → run_until_complete 抛 CancelledError；
+            # 线程到此结束即可，不外泄异常噪声。
+            pass
 
     async def _run_loop(self) -> None:
         """Main scheduler loop."""

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -331,6 +332,81 @@ class ExecutorThreadModeTest(unittest.TestCase):
         found = self.store.get("run_1")
         self.assertEqual(found.status, JobStatus.COMPLETED)
         self.assertEqual(found.last_run_id, "ran_once")
+
+    def test_thread_mode_runs_a_single_scheduler_loop(self) -> None:
+        """线程模式只允许**一个**调度循环（D-04）。
+
+        回归点：``start()`` 线程分支此前既 ``ensure_future(self._run_loop())``
+        建了一份 task，又让线程 ``run_until_complete(self._run_loop())`` 再建
+        一份协程 —— 同一个 loop 上跑两份调度循环（实测 2 份），DB 轮询与
+        任务派发都翻倍，且 stop() 取消的是没在跑的那一份。
+        """
+        started: list[int] = []
+
+        class _CountingExecutor(ScheduledResearchExecutor):
+            async def _run_loop(self):
+                started.append(1)
+                await super()._run_loop()
+
+        executor = _CountingExecutor(
+            self.store, tick_interval=0.05, dispatch_fn=lambda job: None,
+        )
+        executor.start()
+        try:
+            time.sleep(0.2)
+        finally:
+            executor.stop()
+
+        self.assertEqual(
+            len(started), 1,
+            f"线程模式起了 {len(started)} 个调度循环（应为 1）",
+        )
+
+    def test_thread_mode_stop_interrupts_the_running_dispatch(self) -> None:
+        """stop() 之后，正在执行的派发必须被取消（D-04 修复后的行为保证）。
+
+        修复前 stop() 取消的是 ``ensure_future`` 那份 task，而线程里
+        ``run_until_complete`` 等的是另一份 —— 真正在跑的那份收不到取消信号。
+
+        **这条不是回归判据**：修复前究竟哪份 task 抢到派发取决于调度顺序，
+        因此修复前可能偶然通过。真正的回归判据是上一个用例
+        （一个 executor 只能有一个调度循环）。本用例只保证修复后的行为。
+        """
+        entered = threading.Event()
+        cancelled = threading.Event()
+
+        async def fn(job):
+            entered.set()
+            try:
+                await asyncio.sleep(30)  # 卡在**可取消**的 await 点
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        job = ScheduledResearchJob(
+            id="stuck_1", workspace="/ws", strategy_name="s1",
+            next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        executor = ScheduledResearchExecutor(
+            self.store, tick_interval=0.05, dispatch_fn=fn,
+        )
+        executor.start()
+        try:
+            self.assertTrue(entered.wait(5.0), "调度循环没有开始派发")
+            executor.stop()
+            self.assertTrue(
+                cancelled.wait(5.0),
+                "stop() 的取消没有到达正在执行的派发",
+            )
+            executor._thread.join(timeout=5.0)
+            self.assertFalse(
+                executor._thread.is_alive(),
+                "stop() 没有停掉正在运行的调度循环",
+            )
+        finally:
+            executor.stop()
 
 
 if __name__ == "__main__":
