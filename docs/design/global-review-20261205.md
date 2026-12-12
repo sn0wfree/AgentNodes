@@ -171,3 +171,15 @@
 ```
 
 诚实边界：本快照采于 broad-except 改造窗口（70+ 文件在途）；门禁收紧合并项他们已做 C901 + 体量 strict 部分，我的分支覆盖独立锚仍未做；本轮只梳理未改测试代码。
+
+## 11. B 档冲刺收官（2026-12-12 续）
+
+**B 研究域 88.6% → 91.6%，跨过 90% 门禁**（miss 266 → 195）。新增 `tests/test_goal_tail_defensive_paths.py`（35 例，`d27dd950`）：workflow_config 12 / workflow_hook 5 / checkpoint_store 7 / store 11，四模块的未覆盖**防御分支**全命中（_validate_config 六类 raise、坏 YAML 跳过、.bak 原子写失败恢复、RunStore 失败吞没、审计四分支、hypothesis 联动 best-effort 三态等）。
+
+**重大口径发现（subagent 之外的独立确认）**：锚文件 note 显示**分支覆盖已开启**（`.coveragerc` 的 `branch=True` 生效，coverage 报告含 branch/brpart 列）——这正是合并项「门禁收紧」的 P0-B（分支覆盖独立锚），并行会话已落地。B 档 91.6% 是**分支覆盖口径**下的达标，含金量高于行覆盖。至此合并项「门禁收紧」的三部分（他们的 C901 / 体量 strict、他们的分支覆盖+独立锚）全部完成。
+
+**最终验证**：全量 **10138 passed / 0 failed**（185 skipped / 13 xfailed，2:46）；四档 **A 93.2 ✅ / B 91.6 ✅ / C 92.7 ✅ / H 86.9**（分支口径）/ 合计 **89.9%**，三档达标、只剩 H；`batch_gate.cmd` **ALL GREEN**。锚已重算（floor，分支口径）：A 93.2 / B 91.6 / C 92.7 / H 86.9 / total 89.9。
+
+**goal 尾部测试的关键发现**（测试按真实契约钉住，未改 src）：store.py 三处 reload `RuntimeError`（:854/:931/:1027）位于 `write_transaction` 块**外**——异常抛出前写入已持久化，是「提交后」防御而非「回滚」语义；首版测试误假设回滚，被实际行为证伪后按真实契约钉住，docstring 注明行号语义。
+
+**下一步**：H 档是唯一未达标档位（分支口径 86.9%，缺口 2591 行分散在交互层与装配层）；P3 交互层补测建议等 broad-except 契约改造落地后评估。
