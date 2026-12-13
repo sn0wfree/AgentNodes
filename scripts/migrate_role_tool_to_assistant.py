@@ -37,6 +37,13 @@ import sqlite3
 import sys
 from pathlib import Path
 
+# 复用生产端的用户库路径规则（同一份解析 = 不会各读各的库）。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from agentnodes.foundation.storage.user_db_paths import (  # noqa: E402
+    resolve_user_db_path,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -46,7 +53,7 @@ def _get_default_db_path() -> Path:
     **批 E-2**：原先读 ``os.environ["AN_WORKSPACE_PATH"]``（旧名，已不再被
     读取）+ 硬编码 ``~/.quantnodes`` 回退——旧名失效后会静默落到旧品牌目录。
     """
-    return Path.home() / ".agentnodes" / "quantnodes_agentnodes_user.db"
+    return resolve_user_db_path(Path.home() / ".agentnodes")
 
 
 def _ensure_message_parts_table(conn: sqlite3.Connection) -> None:

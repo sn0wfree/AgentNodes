@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import math
 import os
 from pathlib import Path
 from typing import Any, Mapping
@@ -485,13 +486,15 @@ class LLMConfig:
             out["api_key"] = os.environ.get(api_key[4:], "")
 
         # Typed conversions
-        LLMConfig.coerce_int(out, "timeout_s", raw.get("timeout"))
+        # timeout 走 coerce_float：小数按原值保留（0.5 秒 ≠ 0 秒）。
+        LLMConfig.coerce_float(out, "timeout_s", raw.get("timeout"))
         LLMConfig.coerce_int(out, "max_retries", raw.get("max_retries"))
         LLMConfig.coerce_int(out, "max_tokens", raw.get("max_tokens"))
         LLMConfig.coerce_int(out, "max_iterations", raw.get("max_iterations"))
         LLMConfig.coerce_int(out, "agent_max_iterations", raw.get("agent_max_iterations"))
-        if "timeout_s" in out:
-            out.pop("timeout", None)
+        # llm.json 的 "timeout" 是桥接层的旧键名（映射到 timeout_s）——
+        # 无论解析成功与否都从透传字典里摘掉，脏键不进 merge。
+        out.pop("timeout", None)
 
         for int_field in (
             "model_context_tokens",
@@ -772,13 +775,65 @@ class LLMConfig:
 
     @staticmethod
     def coerce_int(out: dict[str, Any], dst: str, src: Any) -> None:
-        """Convert ``src`` to int and write to ``out[dst]``. No-op on failure."""
+        """Convert ``src`` to int and write to ``out[dst]``. No-op on failure.
+
+        **不静默截断**：非整数的浮点过去被 ``int()`` 截断（``0.5`` → ``0``）
+        ——对超时这类字段是语义改变，不是取整。现在记 warning 并跳过，保留
+        默认值。bool 也拒绝（``True`` 不是计数）。
+        """
         if src is None or src == "":
             return
+        if isinstance(src, bool):
+            logger.warning("bridge: %s %r is not an int (bool) — ignored", dst, src)
+            return
+        if isinstance(src, int):
+            out[dst] = src
+            return
         try:
-            out[dst] = int(src)
+            value = float(src)
         except (TypeError, ValueError):
-            logger.debug("bridge: cannot parse %s %r as int", dst, src)
+            logger.warning("bridge: cannot parse %s %r as int — ignored", dst, src)
+            return
+        if not value.is_integer():
+            logger.warning(
+                "bridge: %s %r is not an integer — ignored (截断会改变语义)",
+                dst, src,
+            )
+            return
+        out[dst] = int(value)
+
+    @staticmethod
+    def coerce_float(
+        out: dict[str, Any], dst: str, src: Any, *, allow_zero: bool = False
+    ) -> None:
+        """Convert ``src`` to float and write to ``out[dst]``. No-op on failure.
+
+        **不静默截断**：小数按原值写入——``0.5`` 秒超时就是 0.5 秒，不是 0 秒
+        （``coerce_int`` 会把它截成 0，httpx 收到 0 立刻超时）。
+
+        非法 / 边界值记 warning 后跳过，保留默认值，不再无声吞掉：
+        非数字（``"abc"``）、bool、负数、NaN/inf；``allow_zero=True`` 时 0 合法
+        （wallclock 超时用 0 表示「不设上限」）。
+        """
+        if src is None or src == "":
+            return
+        if isinstance(src, bool):
+            logger.warning("bridge: %s %r is not a number (bool) — ignored", dst, src)
+            return
+        try:
+            value = float(src)
+        except (TypeError, ValueError):
+            logger.warning("bridge: cannot parse %s %r as float — ignored", dst, src)
+            return
+        if not math.isfinite(value):
+            logger.warning("bridge: %s %r is not a finite number — ignored", dst, src)
+            return
+        if value < 0 or (value == 0 and not allow_zero):
+            logger.warning(
+                "bridge: %s %r out of range (must be > 0) — ignored", dst, src,
+            )
+            return
+        out[dst] = value
 
     @staticmethod
     def coerce_bool(out: dict[str, Any], dst: str, src: Any) -> None:
@@ -812,10 +867,10 @@ class LLMConfig:
             overrides["model"] = env[ENV_MODEL]
         wc_raw = env.get("AGENTNODES_LLM_WALLCLOCK_TIMEOUT", "").strip()
         if wc_raw:
-            try:
-                overrides["wallclock_timeout_s"] = float(wc_raw)
-            except ValueError:
-                pass
+            # 0 合法（表示「不设上限」）；非法值记 warning 后保留默认值。
+            LLMConfig.coerce_float(
+                overrides, "wallclock_timeout_s", wc_raw, allow_zero=True,
+            )
         return overrides
 
     @staticmethod
@@ -850,7 +905,7 @@ class LLMConfig:
             elif field == "top_p":
                 overrides["top_p"] = float(value)
             elif field == "timeout":
-                overrides["timeout_s"] = float(value)
+                LLMConfig.coerce_float(overrides, "timeout_s", value)
             elif field == "max_retries":
                 overrides["max_retries"] = int(value)
             elif field == "seed":
@@ -962,7 +1017,7 @@ PROVIDER_DEFAULTS: dict[str, dict[str, Any]] = LLMConfig._build_provider_default
 # ── llm.json 键 → LLMConfig 字段 ─────────────────────────────────────
 #
 # llm.json 的键名与 dataclass 字段名**不完全同名**：桥接层把 llm.json 的
-# "timeout" 翻译成 "timeout_s"（见 _load_bridge_dict 的 _coerce_int 调用）。
+# "timeout" 翻译成 "timeout_s"（见 load_bridge_dict 的 coerce_float 调用）。
 # 任何「这个键缺了会取到什么值」的问题都必须跟着这张映射走 —— 表住在
 # config.py（唯一知道该改名的地方），调用方只引用结果。
 _LLM_JSON_KEY_TO_CONFIG_FIELD: dict[str, str] = {

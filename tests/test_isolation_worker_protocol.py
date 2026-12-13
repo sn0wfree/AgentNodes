@@ -183,6 +183,73 @@ class TestEnvelopeValidation:
         assert _results(frames)[-1]["status"] == "ok"
 
 
+# ── 2b. 非法 JSON 任务行（父 → worker 方向）─────────────────────────
+
+
+class TestMalformedTaskLine:
+    """父进程发来非法 JSON —— worker 必须活着（缺陷收尾项 2）。
+
+    **缺陷**：``_worker_loop`` 里 ``task = json.loads(line)`` 没有 try，
+    父侧发来一行非法 JSON 就让 worker 进程抛异常退出——常驻 worker 被
+    毒化，后续任务全灭。父侧读 stdout 时对脏行是容忍的（跳过 ValueError），
+    两侧不对称。
+
+    修复：解析失败回一条结构化错误行并继续服务下一条任务。
+    """
+
+    def test_invalid_json_does_not_kill_worker(self, monkeypatch):
+        """非法 JSON → 错误行 + worker 继续服务下一条任务。"""
+        frames, rc = _run_worker(
+            monkeypatch,
+            [
+                "{not json\n",
+                json.dumps(_task("probe_context", {"payload": "after"})) + "\n",
+            ],
+        )
+        assert rc == 0, "非法 JSON 不得让 worker 进程退出"
+        results = _results(frames)
+        assert results[0]["status"] == "error"
+        assert "invalid task JSON" in results[0]["error"]
+        assert results[-1]["status"] == "ok"
+        assert results[-1]["echo"] == "after"
+
+    def test_non_object_task_line_is_rejected(self, monkeypatch):
+        """非对象 JSON（[1,2]）→ 错误行（修复前 task.get 抛 AttributeError）。"""
+        frames, rc = _run_worker(
+            monkeypatch,
+            [
+                "[1, 2]\n",
+                json.dumps(_task("probe_context", {"payload": "after"})) + "\n",
+            ],
+        )
+        assert rc == 0
+        results = _results(frames)
+        assert results[0]["status"] == "error"
+        assert "not a JSON object" in results[0]["error"]
+        assert results[-1]["status"] == "ok"
+        assert results[-1]["echo"] == "after"
+
+    def test_invalid_permission_response_does_not_kill_worker(self, monkeypatch):
+        """父侧审批响应行也是 JSON —— 非法时同样不能带崩 worker。"""
+        frames, rc = _run_worker(
+            monkeypatch,
+            [
+                json.dumps(
+                    _task("probe_permission", {"id": "p-1", "tool": "write"})
+                ) + "\n",
+                "}{oops\n",
+                json.dumps(_task("probe_context", {"payload": "after"})) + "\n",
+            ],
+        )
+        assert rc == 0
+        results = _results(frames)
+        errors = [r for r in results if r.get("status") == "error"]
+        assert errors, "非法审批响应必须回结构化错误行"
+        assert "invalid task JSON" in errors[0]["error"]
+        assert results[-1]["status"] == "ok"
+        assert results[-1]["echo"] == "after"
+
+
 # ── 3. ctx 解码（白名单边界）────────────────────────────────────────
 
 
