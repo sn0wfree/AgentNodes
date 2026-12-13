@@ -7,12 +7,39 @@ suite; these tests override it locally to exercise the production paths.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
 from agentnodes.interfaces.api.routers.auth import _verify_password
 from agentnodes.interfaces.api.user_db import UserDB, seed_admin_if_empty
+
+
+@pytest.fixture(autouse=True)
+def _isolated_password_file(tmp_path, monkeypatch):
+    """把 ``Path.home()`` 指向本用例专属目录（跨 worker 隔离）。
+
+    **为什么需要**（2026-12-13）：``user_db._persist_admin_password()`` 把随机
+    播种口令写到 ``Path.home()/.agentnodes/admin_password.txt``——而测试沙箱
+    home（``_home_sandbox.SANDBOX_HOME``）是**跨 xdist worker 共享**的
+    （per-worker 隔离只覆盖 user DB 目录，见 ``_home_sandbox.worker_user_db_dir``）。
+    于是本文件里两个「删掉 ``AGENTNODES_ADMIN_PASSWORD`` 后走随机播种」的用例，
+    会与**其它 worker** 的随机播种争抢同一个密码文件：谁后写谁覆盖，
+    先跑的用例读回的是别人的口令 ⇒ ``_verify_password(stored, hash)`` 随机失败
+    （实测 ``-n 12`` / ``-n 8`` 全量偶发红 1 条，红的是本文件两条随机播种用例之一；
+    基线树 ``8779b9ef`` 注入同一条新测试后同样复现 ⇒ 与本批产品代码无关）。
+
+    **修法**：把 ``Path.home()`` 指向 per-worker 专属目录（手法与
+    ``worker_user_db_dir`` 同源：按 ``PYTEST_XDIST_WORKER`` 区分），
+    让本文件的密码文件不与其它 worker 争抢。**只改测试隔离**——
+    不改产品行为、不改任何断言、不改被测的播种路径语义。
+    """
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "") or "master"
+    home = tmp_path / f"home_{worker}"
+    (home / ".agentnodes").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    yield home
 
 
 @pytest.fixture
