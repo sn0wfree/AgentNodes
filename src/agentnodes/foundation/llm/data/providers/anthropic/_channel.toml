@@ -1,0 +1,16 @@
+# Anthropic 渠道默认行为（所有 Claude 模型共享）
+#
+# 模型 toml 写 ``extends = "anthropic"`` 即继承本文件的 [channel] 段。
+
+[channel]
+# Claude 的思考内容是**独立的 ``thinking`` content block**（流式是
+# ``thinking_delta`` 事件）——协议翻译层把它落到 OpenAI 的
+# ``reasoning_content`` 字段，所以思考提取按这个字段名声明。
+thinking_fields = ["reasoning_content"]
+
+# Anthropic 特有：529 = overloaded（容量不足，可重试）。
+# 401 / 429 交给默认映射（auth / rate）。
+[[channel.error_rules]]
+status = [529]
+kind = "server"
+message = "Anthropic: overloaded —— 服务容量不足，稍后重试"

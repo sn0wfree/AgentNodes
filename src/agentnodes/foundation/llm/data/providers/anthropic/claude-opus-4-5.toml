@@ -1,0 +1,31 @@
+name = "Claude Opus 4.5"
+description = "Anthropic's most capable Claude model for deep reasoning and long-horizon coding work"
+family = "claude"
+release_date = "2025-11-01"
+last_updated = "2026-12-12"
+attachment = true
+reasoning = true
+temperature = true
+tool_call = true
+structured_output = true
+open_weights = false
+
+extends = "anthropic"
+
+[[reasoning_options]]
+type = "toggle"
+
+[cost]
+input = 5.00
+output = 25.00
+
+[limit]
+context = 200_000
+output = 64_000
+
+[modalities]
+input = ["text", "image"]
+output = ["text"]
+
+[channel]
+thinking_fields = ["reasoning_content"]

@@ -80,11 +80,62 @@ provider/模型，密钥输入留空 = 不修改。
 profile、以及各家的默认 base_url/模型/上下文窗口：
 
 `nvidia` · `minimax` · `openai` · `deepseek` · `qwen` · `kimi` ·
-`siliconflow`（硅基流动，默认 `deepseek-ai/DeepSeek-V4-Flash`）
+`siliconflow`（硅基流动，默认 `deepseek-ai/DeepSeek-V4-Flash`）·
+`anthropic`（**原生 Messages API**，见 4.1）· `openrouter` ·
+`ollama` / `lmstudio`（**本地 OpenAI 兼容端点**，见 4.2）
 
-**registry 之外的服务（智谱/硅基流动/Gemini/Groq 等）不能 `--use`
+**registry 之外的服务（智谱/Gemini/Groq 等）不能 `--use`
 直接创建**，需手动加 profile（见下文「接入步骤」）；运行时对未知
 provider 名回退 OpenAI 兼容行为，所以手动 profile 也可用。
+
+### 4.1 Anthropic —— 原生 Messages API（不是 OpenAI 兼容）
+
+Anthropic **没有** OpenAI 兼容端点：`/v1/messages` 端点、`x-api-key` +
+`anthropic-version` 鉴权、`system` 顶层参数、`tools[].input_schema`、
+响应是 `content[]` blocks、流式是 `event:` 型 SSE——五处都与 OpenAI 不同。
+
+内置 `anthropic` adapter 已按原生协议实现（翻译层见
+`src/agentnodes/foundation/llm/provider/_anthropic_protocol.py`），
+框架内部统一归一化成 OpenAI 形状，所以工具调用、思考流、agent loop
+全部照常工作：
+
+```bash
+agentnodes llm --add-key anthropic   # 交互录入 ANTHROPIC_API_KEY
+agentnodes llm --use anthropic       # 自动创建 profile + 切换
+agentnodes llm --show
+```
+
+或手动写 profile（`api_key` 用 `env:` 引用）：
+
+```json
+"anthropic": {
+  "provider": "anthropic",
+  "model": "claude-sonnet-4-6",
+  "api_key": "env:ANTHROPIC_API_KEY",
+  "base_url": "https://api.anthropic.com/v1"
+}
+```
+
+> 已知限制：多模态 content 里的**图片块会被丢弃**（翻译层只搬文本）；
+> `thinking`（扩展思考）参数未接入——Claude 默认的思考内容能正常提取。
+
+### 4.2 本地 OpenAI 兼容端点（Ollama / LM Studio）
+
+本地端点**不需要 API key**，OpenAI 兼容路径在 `/v1` 下：
+
+| provider | 默认 base_url | 说明 |
+|---|---|---|
+| `ollama` | `http://localhost:11434/v1` | 模型 id 形如 `qwen2.5:32b`（本地 tag） |
+| `lmstudio` | `http://localhost:1234/v1` | 模型 id 是 LM Studio 里加载的模型 key，如 `qwen/qwen3-coder-30b` |
+
+```bash
+agentnodes llm --use ollama      # 不需要 key
+agentnodes llm --use lmstudio
+```
+
+> **端点必须带 `/v1`**——少写这个前缀就是 404（Ollama 自己的原生端点
+> 是 `/api/chat`，与本框架走的 OpenAI 兼容路径不是一回事）。
+> 端点可以改：`llm.json` 里写 `base_url` 即可（框架不擅自改写用户端点）。
 
 ## 供应商接入参数
 
@@ -114,7 +165,7 @@ provider 名回退 OpenAI 兼容行为，所以手动 profile 也可用。
 | **Cloudflare Workers AI** | `https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1` | `@cf/meta/llama-4-*` 等 | `CLOUDFLARE_API_TOKEN` | 每日免费额度（约 10k neurons） |
 | **Mistral** | `https://api.mistral.ai/v1` | `mistral-small-latest` | `MISTRAL_API_KEY` | 免费 tier 有月额度 |
 | **Cerebras** | `https://api.cerebras.ai/v1` | `llama-4-*` | `CEREBRAS_API_KEY` | 免费 tier 有速率限制 |
-| **OpenRouter** | `https://openrouter.ai/api/v1` | `deepseek/deepseek-chat:free` | `OPENROUTER_API_KEY` | `:free` 后缀模型免费（可能排队） |
+| **OpenRouter**（已内置） | `https://openrouter.ai/api/v1` | `deepseek/deepseek-chat:free` | `OPENROUTER_API_KEY` | `:free` 后缀模型免费（可能排队） |
 
 ## 接入步骤
 

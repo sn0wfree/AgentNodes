@@ -250,7 +250,8 @@ class TestRunOnboarding:
         assert data["llm"]["active_profile"] == "ollama"
         profile = data["llm"]["profiles"]["ollama"]
         assert "api_key" not in profile
-        assert profile["base_url"] == "http://localhost:11434"
+        # Ollama 的 OpenAI 兼容端点在 ``/v1`` 下——旧值缺前缀就是 404。
+        assert profile["base_url"] == "http://localhost:11434/v1"
         assert profile["model"] == "qwen2.5:32b"
 
     def test_skip_tushare_short_circuits_final_step(self, fresh):
@@ -847,6 +848,7 @@ class TestStepProviderSwitch:
             # api_key (OpenAI credential) dropped — Ollama has no key
             assert "api_key" not in llm
             # base_url now points to Ollama's default (not OpenAI's)
-            assert llm["base_url"] == "http://localhost:11434"
+            # ——OpenAI 兼容端点在 /v1 下（少了前缀就是 404）
+            assert llm["base_url"] == "http://localhost:11434/v1"
             # model was re-cleared so user re-picks in step 2
             assert "model" not in llm

@@ -120,7 +120,7 @@ class LLMConfig:
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
     model: str = "gpt-4o-mini"
-    provider: str = "auto"                         # auto|openai|deepseek|kimi|qwen|minimax|nvidia|custom
+    provider: str = "auto"                         # auto|<注册表里的 provider 名>|custom
 
     # ── Sampling ────────────────────────────────
     temperature: float = 0.7
