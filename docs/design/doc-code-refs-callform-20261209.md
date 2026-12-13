@@ -15,7 +15,7 @@
 
 ```
 1) 引用后紧跟调用形态：
-   `config.py:423` 的 `LLMConfig.coerce_int(out, "timeout_s", ...)`
+   `config.py:774` 的 `LLMConfig.coerce_int(out, "timeout_s", ...)`
                 ^^^^^^^^^^^ 含括号 -> 非 _IDENT -> 取不到 -> 静默跳过
 
 2) 符号写在引用左边（表格最常见形态）：

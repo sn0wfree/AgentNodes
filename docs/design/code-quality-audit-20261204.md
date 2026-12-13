@@ -73,7 +73,7 @@
 ### P1-5 单轮 chat 请求重复加载 LLM 配置 3 次
 
 - **位置**：`interfaces/api/routers/chat.py:167`（`_build_llm_config`）、`apps/chat/send_turn.py:451`（`_precheck_history` 内）、`send_turn.py:519`（`_admit_images`）、`kernel/session/service.py:1020`（`_run_attempt`）。正常路径 `prevalidated_history` 虽跳过一次，仍有 **3 次** `LLMConfig.load()`。
-- **现状**：每次 `load()`（`foundation/llm/config.py:219`）都会 `_try_load_dotenv()` + 读 bridge JSON + 合并环境变量 + 4 层 merge。
+- **现状**：每次 `load()`（`foundation/llm/config.py:262`）都会 `_try_load_dotenv()` + 读 bridge JSON + 合并环境变量 + 4 层 merge。
 - **影响范围**：所有 chat 请求；子 agent 每调用一次还会在 `kernel/agent/builtin_tools/subagent_tool.py:258` 再加载一次。单次成本不高（毫秒级），但乘以轮数和并发很明显，且每次读取的结果本应一致。
 - **执行步骤**：
   1. 在 `SendTurnDeps` / `HistoryDeps` 增加一个 `cfg` 字段，由组合根在请求入口加载一次并透传。
