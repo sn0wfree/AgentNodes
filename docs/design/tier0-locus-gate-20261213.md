@@ -168,3 +168,26 @@
 
 **本轮未做（上游 §4 的其余项）**：P1-1 快照含治理文本、P1-2 Tier 0 值漂移闸、
 P2-1 三套口径归一——均不在本轮范围。
+
+### 7.1 验收期遇到的既有红项（非本轮引入）
+
+全量跑批里出现过一次 `tests/test_gene_compaction_status.py::test_cli_accepts_old_alias_and_keeps_both` 失败，同一棵树重跑即绿（三次跑批：绿 / 红 / 绿）。**根因与本轮无关**：
+
+- `interfaces/cli/__init__.py` 的 `_ALIAS_WARNED` 是**进程级「告警一次」集合**；
+- `tests/test_gene_compaction_status.py` 断言 stderr 里出现 `[deprecated]`，
+  但该文件**不清空**这个进程级集合；
+- `tests/test_cli_command_surface.py::TestPlatformArg::test_alias_still_works`
+  会先消费掉 `--workspace` 的告警名额（两个文件按字母序排在同一 worker 时）。
+
+确定性复现（同一进程内先跑前者）：
+
+```
+pytest tests/test_cli_command_surface.py::TestPlatformArg::test_alias_still_works \
+       tests/test_gene_compaction_status.py::test_cli_accepts_old_alias_and_keeps_both
+→ 1 failed, 1 passed（assert '[deprecated]' in ''）
+```
+
+**归属**：CLI 别名告警那一条线的**跨文件测试隔离**问题（两文件都不在本轮改动面，
+本轮 diff 只动 `kernel/evolution/` 与 docs）。**未修**——按「只动自己这条线」的要求
+留给该线负责人；最小修法是给 `test_gene_compaction_status.py` 补一个与
+`test_cli_an_prefix.py::_reset_alias_warnings` 同形的清空 fixture。
