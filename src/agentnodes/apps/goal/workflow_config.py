@@ -250,7 +250,7 @@ def list_goal_workflows() -> list[dict[str, str]]:
                     "description": data.get("description", ""),
                     "path": str(yaml_file),
                 })
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  列举内置预设时单个坏 YAML 只 warning，其余预设照常列出
                 logger.warning("Failed to load %s: %s", yaml_file, exc)
 
     # Search user workflows directory
@@ -263,7 +263,7 @@ def list_goal_workflows() -> list[dict[str, str]]:
                     "description": data.get("description", ""),
                     "path": str(yaml_file),
                 })
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  同上（用户工作流目录）：单个坏 YAML 只 warning，其余照常列出
                 logger.warning("Failed to load %s: %s", yaml_file, exc)
 
     return results
@@ -462,7 +462,7 @@ def save_goal_workflow(
         # mkstemp-created files are 0600; preserve that (workflow YAMLs
         # can embed nothing secret today, but keep least privilege)
         atomic_write_text(path, yaml_str, mode=0o600)
-    except Exception:
+    except Exception:  # noqa: BLE001  原子写失败先用 .bak 恢复旧内容再原样重抛：写坏的工作流定义不能让调用方以为已保存
         # Restore from backup on failure
         if backup and path.exists():
             bak_path = path.with_suffix(path.suffix + ".bak")

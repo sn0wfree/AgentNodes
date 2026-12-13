@@ -137,7 +137,7 @@ def _profile_effective(
                 effective_api_key = cfg.api_key or ""
                 if effective_api_key and api_key_source == "none":
                     api_key_source = "config"
-    except Exception:
+    except Exception:  # noqa: BLE001  读不到 llm.json 时保留已解析的 profile 值，不覆盖为未知
         pass
     return provider, model, effective_api_key, api_key_source
 

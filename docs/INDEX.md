@@ -52,15 +52,16 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（239 份，2026-12-13 刷新）
+## 2. design/ — 仍生效的设计与契约（242 份，2026-12-13 合流后实测）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-13 实测）**：本节 **239 份** = `design/` 顶层 md **236** + `adr/` md **3**；
-> 2026-12-10 新增 3 份：[`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md) · [`design-pattern-reuse-survey-20261210.md`](design/design-pattern-reuse-survey-20261210.md) · [`python-idiom-survey-20261210.md`](design/python-idiom-survey-20261210.md)；
-> 2026-12-13 新增 2 份（Tier 0 真闸这批）：[`tier0-vs-30-loci-gap-20261210.md`](design/tier0-vs-30-loci-gap-20261210.md) · [`tier0-locus-gate-20261213.md`](design/tier0-locus-gate-20261213.md)；
+> **份数口径（2026-12-13 合流后实测）**：本节 **242 份** = `design/` 顶层 md **239** + `adr/` md **3**；
+> 2026-12-10 新增 5 份：[`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md) · [`design-pattern-reuse-survey-20261210.md`](design/design-pattern-reuse-survey-20261210.md) · [`python-idiom-survey-20261210.md`](design/python-idiom-survey-20261210.md) · [`broad-except-contract-plan-20261210.md`](design/broad-except-contract-plan-20261210.md) · [`broad-except-classification-20261210.md`](design/broad-except-classification-20261210.md)；
+> 2026-12-13 新增 3 份（Tier 0 真闸 + 审批不阻塞这批）：[`tier0-vs-30-loci-gap-20261210.md`](design/tier0-vs-30-loci-gap-20261210.md) · [`tier0-locus-gate-20261213.md`](design/tier0-locus-gate-20261213.md) · [`loop-approval-nonblocking-20261213.md`](design/loop-approval-nonblocking-20261213.md)；
 > **份数漂移说明**：本索引 12-10 刷新时写 235 份，实际当时已 237 份（此前漏计 2 份）；
-> 2026-12-13 按实测重算为 239 份（含本批 2 份）。
+> 12-13 按实测重算为 239 份（含 Tier 0 真闸这批 2 份）；四分支合流并入主分支 tip 后按合并后树实测为 **242 份**。
+> `design/release-notes-20261213-four-branch-integration.md` 为本次合流的发布说明草稿，同样计入该数字。
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
 
@@ -348,6 +349,7 @@
 | [`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md) | **代码工厂 / 注册表维度复用梳理**（现状测绘 + 判据，基线 commit `6b384931` 干净树、AST 探针实测）：工厂/注册表类 **20** 个、module 级 `register_*` **41** 个、字符串派发链 14 条（映射表**零重复**）；通用基类 `Registry[T]` **生产消费者 0**（12 个手搓注册表要的**不是同一件事** ⇒ 不迁移）；本批实施 **3 项真重复**：`read_json_dict`（llm.json 读取 3 → 1，顺带**修复** `llm_config_check` 缺 `isinstance` 判定的 `AttributeError`）、`KeyedLockMap`（锁映射 2 → 1，L4 公共件）、`Registry.restricted()` 保留子类类型 |
 | [`design-pattern-reuse-survey-20261210.md`](design/design-pattern-reuse-survey-20261210.md) | **设计模式维度复用梳理**（第四维度，基线 commit `6b384931` 干净 worktree、AST + **逐字实现体哈希**比对）：策略/观察者/空对象**已用对**（观察者两套并存是「进程内扇出」vs「持久化+回放」⇒ 不合并）；本批实施 **2 项逐字真重复**：provider 层 DSML 过滤器 6 方法**逐字相同** → 抽**模板方法**基类 `DsmlFilteringAdapter`（既有 `test_provider_dsml.py` 未改一行即绿）、`UserDB.user_count` 转调 `count_users` |
 | [`python-idiom-survey-20261210.md`](design/python-idiom-survey-20261210.md) | **Python 惯用法维度调研**（第五维度，基线 commit `6b384931`、AST 实测 + 运行时复现）：结构化类型**已是主流**（Protocol **32** vs ABC **4** · dataclass **90** · PEP 604 **1751**）⇒ 不需再引入新模式；真正缺口是**异常层级不完整**——`ConfigError` 曾**被定义两份**（同名不同类，两处 except 捕获集合互不相交）、**9 个异常类游离在家族外** ⇒ 本轮全部收口（6 个真错误并入 `StrategyResearchError`、3 个控制流信号改走 `BaseException`，并加 `tests/test_exception_hierarchy_contract.py` 回归锁）；`match`/`singledispatch`/`cached_property` 实测**收益不足**（§4 附理由） |
+| [`broad-except-contract-plan-20261210.md`](design/broad-except-contract-plan-20261210.md) | **宽泛 `except Exception` 显式契约化计划**（目标二，**方案不改代码**；基线 HEAD `2efd6978` AST 实测）：`except Exception` **558** 处 / 163 文件，未标注 **176** 处（log 54 · pass 49 · other 35 · return_default 28 · raise_wrap 10）；裸重抛 **16** 处（其中 **7** 处 log+raise 重复记录候选）；`raise` 缺 `from` **7** 处（`routers/goal.py` ×5 · `routers/workflow.py` ×2）；`except BaseException` 仅 **1** 处（sync_bridge，勿动）；未标注最集中 `interfaces/cli/tui/app.py` **34 处（19%）**；`ruff --select BLE001` 实测 **132** 处（与 176 差 44：ruff 不报「捕获后立即重抛」）；手法 4（BaseException 信号对齐）已由 `05353d73` 完成 ⇒ 只剩验收；门禁受 `test_no_looser_complexity_anchor_is_wired_into_gates` 红线约束 |
 | [`timestamp-helper-consolidation-20261209.md`](design/timestamp-helper-consolidation-20261209.md) | **A 类时间戳 helper 收敛到 `now_iso`**（实施设计 + 实测回填）：5 份 tz-aware ISO 实现收进公共件 `foundation/storage/sqlite.py::now_iso`（**5 → 1**，输出格式逐字节不变）；B 类 4 处（秒级 + `Z`，事件 schema 约束）与 C 类 1 处（naive，逐字节兼容不变量）**零改动**；`kernel/session/{models,store}.py` 保留 `_utc_now_iso` 委托（迁移契约钉死名字与 `__module__`）；新增 `tests/test_timestamp_helper_consolidation.py`（17 用例，AST 锁死实现唯一性）；顺带修 `data_store.py` 的 pandas 顶层导入（仅类型注解用），4 模块导入链不再拖 pandas（`model_catalog` 0.410s→0.311s）；实测 9,933 passed / 2 failed（既存漂移，已隔离归因） |
 | [`industry-survey-knowledge-base-20261106.md`](design/industry-survey-knowledge-base-20261106.md) | 业界调研知识库 |
 | [`ui-ua-reuse-assessment-20261122.md`](design/ui-ua-reuse-assessment-20261122.md) | U-A 复用评估（UI 轨道） |

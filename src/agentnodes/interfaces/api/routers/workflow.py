@@ -35,7 +35,7 @@ def _prune_runners() -> None:
     for goal_id, entry in list(_active_runners.items()):
         try:
             progress = entry["runner"].get_progress()
-        except Exception:
+        except Exception:  # noqa: BLE001  取 runner 进度失败按「已结束」处理并回收，避免僵尸 runner 堆积
             terminal.append(goal_id)
             continue
         if progress.get("status") in ("completed", "error") or progress.get("hook_completed"):
@@ -125,8 +125,8 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
         }
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f"Workflow '{req.workflow_name}' not found") from exc
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 500（已有 from，异常链完整）
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/status")
@@ -463,8 +463,8 @@ async def orchestrate_session(body: OrchestrateSessionRequest, request: Request)
     from agentnodes.interfaces.api.routers.web_session import WebSessionCreate, create_session
     try:
         session = await create_session(WebSessionCreate(title=f"DAG 编排 · {dag_id}", id=session_id), request)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"session error: {exc}")
+    except Exception as exc:  # noqa: BLE001  同上（session 创建与编排失败转 500，已有 from）
+        raise HTTPException(status_code=500, detail=f"session error: {exc}") from exc
     return {"status": "ok", "session_id": session["id"]}
 
 

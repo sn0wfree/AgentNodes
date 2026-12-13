@@ -368,5 +368,5 @@ def record_event(
                 trace_id=trace_id,
                 round_num=round_num,
             )
-    except Exception:
+    except Exception:  # noqa: BLE001  观测写入绝不阻断主流程：挂起事件落库失败静默丢弃
         pass

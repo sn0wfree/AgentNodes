@@ -47,7 +47,7 @@ def atomic_write_text(
             os.chmod(path, mode)
         except OSError:
             pass
-    except Exception:
+    except Exception:  # noqa: BLE001  原子写失败必须删掉 mkstemp 临时文件再原样重抛（unlink 失败不覆盖原始异常）
         try:
             os.unlink(tmp_name)
         except OSError:

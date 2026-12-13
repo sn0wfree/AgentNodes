@@ -207,7 +207,7 @@ def cmd_status(args: argparse.Namespace) -> int:
                 count = row[0] if row else 0
                 print(f"  - {table_name}: {count} 行")
             conn.close()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  status 展示 best-effort：读 duckdb 失败只打印警告，不让 status 命令崩
             print(f"  ⚠️  读取失败: {e}")
     else:
         print("\n🗄️  DuckDB: 不存在")

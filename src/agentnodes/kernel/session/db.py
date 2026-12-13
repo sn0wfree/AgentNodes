@@ -829,13 +829,13 @@ def ensure_session_row(db_path: Path, session_id: str, title: str) -> None:
             (session_id, title, owner, time.time(), time.time()),
         )
         conn.commit()
-    except Exception:
+    except Exception:  # noqa: BLE001  确保 session 行存在是 best-effort：失败记 warning（带 traceback），不阻断主流程
         logger.warning("ensure_session_row failed for %s", session_id, exc_info=True)
     finally:
         if conn is not None:
             try:
                 conn.close()
-            except Exception:
+            except Exception:  # noqa: BLE001  conn.close() 失败已无补救，吞掉以免掩盖主流程结果
                 pass
 
 

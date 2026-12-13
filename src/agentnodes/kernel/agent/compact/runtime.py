@@ -80,7 +80,7 @@ def make_compactor(
                     session_id=session_id or "",
                 )
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  L4 压缩失败必须退回未压缩的完整历史：宁可不压缩也不能丢历史
             logger.exception("L4 compaction failed; keeping full history")
             return original, []
 
@@ -91,7 +91,7 @@ def make_compactor(
             if persist is not None:
                 try:
                     persist(summary_text, recent_text or "", new_messages)
-                except Exception:
+                except Exception:  # noqa: BLE001  压缩结果持久化失败回滚到原历史，避免历史与摘要不一致
                     logger.exception(
                         "compaction persistence failed; rolling back",
                     )

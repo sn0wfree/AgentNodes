@@ -246,7 +246,7 @@ class LoopCompactionMixin:
                     "compaction event persisted (legacy): %s (summary=%d chars, recent=%d chars)",
                     comp.id, len(comp.summary), len(comp.recent),
                 )
-        except Exception:
+        except Exception:  # noqa: BLE001  理由见处理体内注释（必须带完整 traceback 传播，由调用方回滚历史）
             # Critical: propagate with full traceback. The caller will see
             # the error and roll back messages to keep full history intact.
             logger.exception("compaction persistence failed")

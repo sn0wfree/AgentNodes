@@ -133,7 +133,7 @@ class ChatSession:
         if self.app is not None:
             try:
                 self.app.update_goal_panel()
-            except Exception:
+            except Exception:  # noqa: BLE001  刷新 goal 面板失败静默跳过：面板是可选增强，不得打断 dispatch 主流程
                 pass
 
         # If plain text and an LLM client is bound, route the user
@@ -290,7 +290,7 @@ class ChatSession:
                 from agentnodes.interfaces.cli.tui.widgets.mode_bar import ModeBar
                 bar = self.app.query_one("#mode-bar", ModeBar)
                 bar.update_mode(self.ctx.interactive_mode)
-            except Exception:
+            except Exception:  # noqa: BLE001  ModeBar 未挂载或未就绪时静默跳过，模式切换本身已生效
                 pass
 
     def _update_header_stats(self) -> None:
@@ -379,7 +379,7 @@ class ChatSession:
         if self.app is not None:
             try:
                 self.app.update_goal_panel()
-            except Exception:
+            except Exception:  # noqa: BLE001  同上（toggle 后刷新面板）：面板刷新失败不得打断切换动作
                 pass
 
     # ------------------------------------------------------------------ evidence detection

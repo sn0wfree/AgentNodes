@@ -165,7 +165,7 @@ def build_chat_agent_loop(
     if registry is None:
         try:
             registry = build_default_registry()
-        except Exception:
+        except Exception:  # noqa: BLE001  默认注册表构建失败则 registry=None（按无工具运行），不让 agent 构造整体失败
             registry = None
 
     # Gate shell tools: remove from registry when not allowed

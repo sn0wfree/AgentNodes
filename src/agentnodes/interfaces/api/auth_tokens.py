@@ -179,7 +179,7 @@ def verify_token(token: str, *, expected_ver: Optional[int] = None) -> Optional[
         if expected_ver is not None and int(payload.get("ver", 0)) != expected_ver:
             return None
         return payload.get("sub")
-    except Exception:
+    except Exception:  # noqa: BLE001  令牌格式、签名、base64 任一环节失败都视为无效令牌返回 None，AuthMiddleware 据此回 401，不向外暴露失败细节
         return None
 
 
@@ -189,5 +189,5 @@ def token_version(token: str) -> int:
         encoded, _ = token.rsplit(".", 1)
         payload = json.loads(_b64_decode(encoded))
         return int(payload.get("ver", 0))
-    except Exception:
+    except Exception:  # noqa: BLE001  版本号解析失败退回 0（最保守），使旧令牌按最低版本处理
         return 0

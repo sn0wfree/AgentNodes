@@ -187,7 +187,7 @@ class SessionStore:
             msgs = proj.project_to_messages(session_id, limit=limit)
             logger.debug("[STORE] loaded %d messages (event_log)", len(msgs))
             return msgs
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  event_log 回放失败转 HistoryReadError（已有 from，链完整）交上层处理
             from agentnodes.kernel.session.state.memory_manager import HistoryReadError
 
             raise HistoryReadError(

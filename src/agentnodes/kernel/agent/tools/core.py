@@ -993,7 +993,7 @@ class ToolRegistry:
             if ctx is not None:
                 invoke_kwargs["ctx"] = ctx
             return tool.invoke(invoke_kwargs)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  权限校验与 invoke 的任意异常：权限拒绝转结构化拒绝（permission_denied=True）给模型看，其它错误记 exception 后同样作为 JSON 值返回
             from agentnodes.kernel.permission import PermissionDeniedError
 
             if isinstance(exc, PermissionDeniedError):

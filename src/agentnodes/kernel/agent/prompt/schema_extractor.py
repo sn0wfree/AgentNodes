@@ -386,7 +386,7 @@ def _read_prompt_text(role: str, prompt_dir: Path | None) -> str | None:
         return None
     try:
         return prompt_path.read_text(encoding="utf-8")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  读 prompt 文件失败返回 None，该 role 视为无 prompt 模板
         logger.warning("Failed to read prompt for role=%s: %s", role, exc)
         return None
 

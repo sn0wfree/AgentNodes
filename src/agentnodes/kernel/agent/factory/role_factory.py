@@ -79,7 +79,7 @@ def should_use_real_llm() -> bool:
         if not cfg.api_key or cfg.api_key in ("", "your-api-key-here", "sk-placeholder"):
             return False
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001  配置探测失败视为「无 LLM」，走 stub 路径
         return False
 
 

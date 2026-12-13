@@ -120,7 +120,7 @@ def _duckduckgo_search(query: str, max_results: int) -> str:
             ],
         }, ensure_ascii=False)
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  搜索任意失败（DDGS 网络、限流、解析）作为 JSON 值返回给 LLM
         logger.warning("web_search failed for %r: %s", query, exc)
         return json.dumps({
             "status": "error",

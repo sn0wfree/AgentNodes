@@ -262,7 +262,7 @@ def timed_deco(logger, *, level: str = "info", timer: bool = True, extra_name: s
                 log_fn(f"start to execute {label}!")
             try:
                 result = func(*args, **kwargs)
-            except Exception:
+            except Exception:  # noqa: BLE001  计时包装器必须先记耗时与 traceback 再原样重抛（异常不吞）
                 spend = time.perf_counter() - start
                 logger.warning(f"{label} failed! spend: {spend:.3f}s", exc_info=True)
                 raise

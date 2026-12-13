@@ -606,7 +606,7 @@ class LLMConfig:
             from agentnodes.foundation.llm.model_catalog import get_model_info
 
             info = get_model_info(provider, model)
-        except Exception:
+        except Exception:  # noqa: BLE001  模型目录查询是可选增强，失败＝窗口未知返回 None，由上层按未知处理
             return None
         if output:
             value = info.max_output_tokens
@@ -743,7 +743,7 @@ class LLMConfig:
                 # **绑定当前模型**（V5）：adapter 的窗口/下限随模型而变
                 # （读该模型 toml 的 [limit]），不绑就是渠道默认值。
                 adapter = get_provider(self.provider, self.model)
-            except Exception:
+            except Exception:  # noqa: BLE001  provider 适配器解析失败退回渠道默认窗口与下限（adapter=None），不阻断配置解析
                 adapter = None
 
         floor = getattr(adapter, "min_output_tokens", None)

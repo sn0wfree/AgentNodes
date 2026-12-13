@@ -220,7 +220,7 @@ class GoalEvidenceCollector:
                 ),
             )
             return 1
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  单 agent 证据收集失败只记 0：其余 agent 的证据仍要收集
             logger.warning("Failed to collect evidence from %s: %s", agent_id, exc)
             return 0
 
@@ -460,7 +460,7 @@ class GoalWorkflowRunner:
                     return
             except asyncio.CancelledError:
                 return
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  后台监控循环：单次检查失败不能终止循环，下一轮仍要检查
                 logger.warning("Monitor check failed for %s: %s", self._goal_id, exc)
 
     def _run_monitor_check(self, strategy_name: str | None = None) -> dict[str, float] | None:
@@ -485,7 +485,7 @@ class GoalWorkflowRunner:
             )
             if result.get("success"):
                 return result.get("metrics", {})
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  监控回测是可选能力（工具包可能已删），失败按无指标处理
             logger.debug("Monitor backtest failed: %s", exc)
         return None
 
@@ -549,7 +549,7 @@ class GoalWorkflowRunner:
 
         try:
             return await self._start_inner(objective)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  失败要落成 error 状态并发 workflow_failed 事件，调用方拿 goal_id 而非异常（错误作为状态值）
             self._state.status = "error"
             self._state.error_message = str(exc)
             self._event_bus.emit("workflow_failed", error=str(exc))
@@ -644,7 +644,7 @@ class GoalWorkflowRunner:
                 self._goal_id, self._state.status, self._hook.evidence_count,
             )
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  同 552（runtime.execute 路径）：失败落 error 状态 + 事件，不向调用方抛
             self._state.status = "error"
             self._state.error_message = str(exc)
             self._event_bus.emit("workflow_failed", error=str(exc))
@@ -791,7 +791,7 @@ class GoalWorkflowRunner:
                 "Goal workflow resumed+finished: goal_id=%s status=%s evidence=%d",
                 self._goal_id, self._state.status, self._hook.evidence_count,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  同 552（恢复路径）：恢复失败同样落 error 状态 + 事件
             self._state.status = "error"
             self._state.error_message = str(exc)
             self._event_bus.emit("workflow_failed", error=str(exc))
@@ -896,7 +896,7 @@ class GoalWorkflowRunner:
                 "Sub-workflow finished: parent=%s child=%s status=%s",
                 parent_goal_id, self._goal_id, self._state.status,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  同 552（子 workflow）：子流程失败落 error 状态 + 事件
             self._state.status = "error"
             self._state.error_message = str(exc)
             self._event_bus.emit("workflow_failed", error=str(exc))

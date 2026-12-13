@@ -294,7 +294,7 @@ def _serialize_tool_result(content: str, tool_max_chars: int) -> str:
                 is_error = True
                 error_msg = parsed.get("message") or parsed.get("error") or str(parsed)
                 truncated = error_msg
-        except Exception:
+        except Exception:  # noqa: BLE001  工具结果不是 JSON 时按原文本处理（截断文本仍要保留）
             pass
     if is_error:
         return f"[Tool error]: {truncated}"
@@ -375,7 +375,7 @@ def _score_turn(turn: list[dict[str, Any]], turn_index: int, total_turns: int) -
                     parsed = json.loads(content[:2000])
                     if isinstance(parsed, dict) and parsed.get("status") == "error":
                         content_weight = max(content_weight, 1.5)
-                except Exception:
+                except Exception:  # noqa: BLE001  同上（打分路径）：非 JSON 内容不加权，按原文本计分
                     pass
             else:
                 content_weight = max(content_weight, 1.2)

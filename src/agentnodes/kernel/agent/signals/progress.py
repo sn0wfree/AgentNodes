@@ -77,6 +77,6 @@ class HeartbeatTimer:
             elapsed = time.perf_counter() - self._t0
             try:
                 self._emit({"tool": self._tool_name, "elapsed_s": round(elapsed, 2)})
-            except Exception:
+            except Exception:  # noqa: BLE001  理由见处理体内注释（回调失败不得崩心跳线程）
                 # A failing callback must not crash the heartbeat thread.
                 pass

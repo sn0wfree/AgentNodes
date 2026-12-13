@@ -285,7 +285,7 @@ class SubAgentTool(BaseTool):
                 ensure_ascii=False,
             )
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  子 agent 执行失败转 subagent_failed 事件 + 结构化 JSON 返回，不打断父 agent
             logger.exception("SubAgentTool failed")
             _forward_event(emit_event, agent_id, message_id, "subagent_failed", {
                 "agent_id": agent_id,

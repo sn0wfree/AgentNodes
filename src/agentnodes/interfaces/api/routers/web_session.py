@@ -176,7 +176,7 @@ def persist_message(
             (ts, session_id),
         )
         conn.commit()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  消息落库失败要可见（error + traceback）但不阻断当前请求
         logger.error("persist_message failed for session %s: %s", session_id, exc, exc_info=True)
     return msg_id
 
@@ -347,7 +347,7 @@ def delete_messages(session_id: str, message_ids: list[str]) -> None:
             (deleted, time.time(), session_id),
         )
         conn.commit()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  同上（批量删除）：失败记 error 但不阻断响应
         logger.error("delete_messages failed for session %s: %s", session_id, exc)
 
 

@@ -580,7 +580,7 @@ async def _send_via_gateway(
     }
     try:
         result = await usecase.send_turn(inp, deps)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  按 error_map 做 isinstance 分派映射 HTTP status，未命中原样 raise（不是吞错）
         status = None
         for etype, code in error_map.items():
             if isinstance(exc, etype):
@@ -665,7 +665,7 @@ async def chat_events(
                     f"Study: {session_id}",
                 )
                 enforce_session_owned(request, session_id)
-            except Exception as inner:
+            except Exception as inner:  # noqa: BLE001  404 自动重建失败时抛外层 404 并把内层挂成 cause（不吞内层原因）
                 raise exc from inner
         else:
             raise
@@ -806,7 +806,7 @@ async def get_session_trace(
                 "total": len(events),
                 "source": "event_log",
             }
-    except Exception:
+    except Exception:  # noqa: BLE001  主投影失败降级到 trace 文件读取：两条数据源互为兜底
         logger.exception("TraceProjection failed for session %s", session_id)
 
     # Fallback: legacy trace.jsonl (backward compat for pre-A2 sessions).
@@ -829,7 +829,7 @@ async def get_session_trace(
             "total": len(records),
             "source": "trace.jsonl",
         }
-    except Exception:
+    except Exception:  # noqa: BLE001  trace 文件读取失败作为值返回（error 字段），不抛给前端
         logger.exception("Failed to read trace for session %s", session_id)
         return {"events": [], "session_id": session_id, "error": "failed to read trace"}
 

@@ -207,7 +207,7 @@ def _resolve_max_iterations() -> int:
         from agentnodes.foundation.llm.config import LLMConfig
 
         return int(LLMConfig.load().max_iterations)
-    except Exception:
+    except Exception:  # noqa: BLE001  配置读取失败退回默认 50 轮，不让网关构造失败
         return 50
 
 

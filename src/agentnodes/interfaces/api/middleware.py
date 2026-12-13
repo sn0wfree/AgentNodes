@@ -157,7 +157,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if user is None:
                 return True
             return bool(user.get("is_active", 1))
-        except Exception:
+        except Exception:  # noqa: BLE001  fail closed：用户状态查询失败视为不活跃，拒绝放行
             return False
 
     def _check_user(self, user_id: str, token: str) -> str:
@@ -188,7 +188,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if int(user.get("token_epoch", 0)) != token_version(token):
                 return "revoked"
             return "ok"
-        except Exception:
+        except Exception:  # noqa: BLE001  理由见处理体内注释（fail closed 且大声记日志），此处只把 noqa 标到 except 行
             # Fail closed, and log loudly so an outage is diagnosable
             # (the old comment said "never fail-open" while returning
             # True — exactly the opposite).

@@ -156,7 +156,7 @@ class CacheConfig:
                 )
                 derived = max(1, trigger_tokens // max(avg, 1))
                 return max(self.min_entries, min(derived, SANITY_MAX_ENTRIES))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  Layer 1 估算失败降级到下一层（记 warning）
                 logger.warning("derive_max_entries (Layer 1) failed: %s", exc)
 
         if self.max_entries >= self.min_entries:
@@ -357,7 +357,7 @@ class CascadeEstimator:
                 result = self._sanity_clamp(result, layer.name)
                 self._last_active_layer = layer.name
                 return result
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  逐层估算：单层失败记失败计数与 warning 后 continue，最后一层 hardcoded 必须成功
                 self._failure_counts[layer.name] = (
                     self._failure_counts.get(layer.name, 0) + 1
                 )

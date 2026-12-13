@@ -178,35 +178,35 @@ async def _consume_async_stream(astream, messages, app) -> str:
 def _start_thinking(app: Any) -> None:
     try:
         app.start_thinking()
-    except Exception:
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 回调：回调失败不得中断流式主流程（app 可能尚未挂载组件）
         pass
 
 
 def _stop_thinking(app: Any) -> None:
     try:
         app.stop_thinking()
-    except Exception:
+    except Exception:  # noqa: BLE001  同上（停止 thinking 指示器）
         pass
 
 
 def _start_streaming(app: Any) -> None:
     try:
         app.start_streaming()
-    except Exception:
+    except Exception:  # noqa: BLE001  同上（开始流式指示）
         pass
 
 
 def _update_streaming(app: Any, full_text: str) -> None:
     try:
         app.update_streaming(full_text)
-    except Exception:
+    except Exception:  # noqa: BLE001  同上（更新流式文本）
         pass
 
 
 def _end_streaming(app: Any, suffix: str = "") -> None:
     try:
         app.end_streaming(suffix=suffix)
-    except Exception:
+    except Exception:  # noqa: BLE001  同上（结束流式）
         pass
 
 
@@ -221,7 +221,7 @@ def _make_writer(app: Any):
     def _write(content: Any) -> None:
         try:
             tv = app.query_one(TranscriptView)
-        except Exception:
+        except Exception:  # noqa: BLE001  TranscriptView 未挂载时丢弃该行输出：桥层没有兜底路径
             return
         try:
             tv.post_message(WriteTranscript(content=content))

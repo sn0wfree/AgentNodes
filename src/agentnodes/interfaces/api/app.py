@@ -215,7 +215,7 @@ def create_app(
                 task.cancel()
                 try:
                     await task
-                except (asyncio.CancelledError, Exception):
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001  lifespan 收尾：cancel 后 await task 抛什么都吞掉，取消或失败都不该让关闭流程炸
                     pass
             finally:
                 from agentnodes.interfaces.api.composition import close_resources
@@ -263,7 +263,7 @@ def create_app(
         try:
             from agentnodes.apps.workspace_setup import smart_init_workspace_templates
             smart_init_workspace_templates(workspace_path)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  启动期脚手架 best-effort：失败只 warning，不阻断 API 启动
             logger.warning("Smart scaffold failed: %s", exc)
 
     # CORS
@@ -464,7 +464,7 @@ async def _refresh_model_catalog_async() -> None:
             info.context_tokens,
             info.source,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  后台刷新模型目录 best-effort：失败只 warning，不影响已加载配置
         logger.warning("Model catalog refresh failed: %s", exc)
 
 

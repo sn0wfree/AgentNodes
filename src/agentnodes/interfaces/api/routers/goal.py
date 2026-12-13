@@ -84,8 +84,8 @@ async def goal_start(req: GoalStartRequest, request: Request):
         return {"status": "ok", "goal_id": goal.goal_id}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 HTTP 500（已补 from e 保留链）；HTTPException 由前置 except HTTPException: raise 原样放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/status")
@@ -125,8 +125,8 @@ async def goal_status(session_id: str, request: Request):
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  同 goal_start：边界转 500，HTTPException 由前置分支放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/list")
@@ -163,8 +163,8 @@ async def goal_list(
                 for g in goals
             ],
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 HTTP 500（已补 from e）；本端点 try 内不调 _session_owned，不会抛 HTTPException
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/evidence")
@@ -205,8 +205,8 @@ async def goal_evidence(req: GoalEvidenceRequest, request: Request):
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  同 goal_start：边界转 500，HTTPException 由前置分支放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/complete")
@@ -251,8 +251,8 @@ async def goal_complete(req: GoalCompleteRequest, request: Request):
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  同 goal_start：边界转 500，HTTPException 由前置分支放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 def _goal_evidence_truncate_chars() -> int:

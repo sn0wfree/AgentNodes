@@ -118,7 +118,7 @@ def _maybe_run_onboarding(console) -> bool:
         from agentnodes.interfaces.cli.commands.llm import reload_user_dotenv
 
         reload_user_dotenv()
-    except Exception:
+    except Exception:  # noqa: BLE001  dotenv 重载可选：失败用已有环境变量继续，不阻断自动引导
         pass
     return True
 

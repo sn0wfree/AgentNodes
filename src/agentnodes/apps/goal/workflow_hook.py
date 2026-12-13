@@ -263,7 +263,7 @@ class GoalWorkflowHook:
                     self._run_id, agent_id,
                     {"answer": output_text, "agent_id": agent_id},
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  hook 写 RunStore 失败只 warning，不阻断 agent 完成后的主流程
                 logger.warning("RunStore save failed for %s: %s", agent_id, exc)
 
         if self._event_bus:
@@ -406,7 +406,7 @@ class GoalWorkflowHook:
                 ),
             )
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  单个 criterion 的证据收集失败返回 False（该条视为未满足），不影响其它 criterion
             logger.warning("Evidence collection failed for %s: %s", agent_id, exc)
             return False
 
@@ -461,7 +461,7 @@ class GoalWorkflowHook:
             if self._event_bus:
                 self._event_bus.emit("workflow_completed", goal_id=self._goal_id)
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  自动完成失败要可见（error 日志 + workflow_failed 事件）但 hook 内不抛，避免打断收尾
             logger.error("Auto-completion failed: %s", exc)
             if self._event_bus:
                 self._event_bus.emit("workflow_failed", error=str(exc))
