@@ -14,7 +14,7 @@
 > | **S3** class 化批次 5（`settings` → `EnvConfig`） | ✅ 已完成，**已并入主分支** | `e6221f5d`（批次 5 自身），合并提交 `3b42c4c7` |
 > | **S4** class 化批次 4（`paths` → `PathsConfig`） | ✅ 已完成，**已并入主分支**（纯快进，无合并提交）；**未推送** | `b5ac3a6c`（分支 `feature/s4-paths-config`，隔离工作树 `.worktrees/s3-env-config`，父提交 `3b42c4c7`；主分支 `refactor/session-lifecycle-kernel` 已快进到 `b5ac3a6c`） |
 > | **S5** workspace 枚举 | ✅ 已完成（2026-12-12） | 已提交到分支 `feature/s5-workspace-enum`（隔离工作树 `.worktrees/s5-workspace-enum`，父提交 `8f967a50`）；**未并入主分支、未推送** |
-> | **S6** `ConfigHub` facade | ⏸ 未开工（前置批次 3/4/5 已全部完成） | — |
+> | **S6** `ConfigHub` facade | ✅ 已完成（2026-12-13），**未并入主分支、未推送** | 已提交到分支 `feat/auto-20261213-s6-config-hub`（隔离工作树 `.worktrees/feat-auto-20261213-s6-config-hub`，父提交 `e5154089`） |
 >
 > **上游规格**：
 > - `docs/design/foundation-param-layers-20261207.md`（三层体系）
@@ -49,7 +49,7 @@
 | 项 | 台账/规格记载 | 实测结论 | 证据 |
 |---|---|---|---|
 | **H1**（装配点显式化） | ✅ 已施工（裁决 15，口径 A） | ✅ **已入库，核实通过** | `harness_resolver.py:273` 有 `assemble()`；`loop/core.py:646` `_effective_compact_config` 消费其结果；`harness_resolver.py:98` `_apply_compaction_overrides` 不再自行解析 |
-| **class 化批次 1**（config_hub） | ✅ 已完成 | ✅ **已入库** | `config_hub.py:59` `PlatformConfig`；`:81` `load`；`:131` `fingerprint`；旧模块级函数全仓 0 命中 |
+| **class 化批次 1**（config_hub） | ✅ 已完成 | ✅ **已入库** | `config_hub.py:71` `PlatformConfig`；`:93` `load`；`:143` `fingerprint`；旧模块级函数全仓 0 命中 |
 | **class 化批次 2**（compact_config） | ✅ 已完成 | ✅ **已入库** | `compact_config.py:153` `effective_keep_all` 等 5 个方法已进类；模块级只剩 `_coerce_int` 1 个私有辅助 |
 | **class 化批次 3**（llm/config） | ✅ 已完成（提交 `7a86e025`） | ✅ **已入库，规格写「15 个函数」是错的，实际 17 个** | AST 实测：`llm/config.py` 顶层函数 **0 个**，`LLMConfig` 类成员 **22 个**（含 2 个实例方法 `resolve_max_tokens` / `apply_api_key`） |
 | **M1**（未知键 + 废弃键告警、show 标来源） | ✅ 已施工（`6f75165b`） | ✅ **已入库** | `llm/config.py:543` `build_compact_config` 内未知键 / 废弃键两路 warning；`compact_show.py:239` `_print_sources` |
@@ -134,16 +134,17 @@
 | **可回滚性** | 中（同批次 5 的删除纪律）。 |
 | **实施结果（2026-12-11）** | ✅ 已完成。**形态**：10 个模块级纯函数 → `PathsConfig` 实例方法；唯一推荐入口 `PathsConfig.current()`（进程级共享实例）；旧模块级函数**删净、不留转发壳**；`PROFILES` / `DEFAULT_PROFILE` / `PROFILE_ENV` / `PROFILE_ENV_LEGACY` / `LEGACY_DIRS` / `DataProfile` **常量留模块级**（§4.3 K5 裁决已执行）；**profile 不绑实例**（每次调用重读 env ⇒ 零行为变化）。<br>**落地**：提交 `b5ac3a6c`，分支 `feature/s4-paths-config`，隔离工作树 `.worktrees/s3-env-config`，父提交 `3b42c4c7`；42 文件 +683/−336；**已纯快进并入主分支 `refactor/session-lifecycle-kernel`（主分支 tip = `b5ac3a6c`，快进 ⇒ 无合并提交）；未推送**。<br>**验收**：旧函数零残留（AST + grep）；逐值差分 11 种环境态 × 20 项能力 = **220 次比对、0 差异**；全量 pytest **10081 passed / 190 skipped / 13 xfailed / 0 failed**；`batch_gate.cmd` **19/19 ALL GREEN**；体量 **483 文件 / 107,998 行**，跨层边 L1→L4 **88**（不变）。<br>**与本节规划口径的出入**：① 本节只扫了 `src/` + `tests/`，**漏列根级消费者 `install.py` / `install.sh`**（已一并迁移）；② tests 侧 fan-in **实测 12 文件 / 57 处**（本节写 8 文件 / 51 处）；③ src 侧 **实测 39 处函数调用 + 2 处常量引用**（`PROFILES` / `LEGACY_DIRS`），文件数 20 准确（本节写 40 处调用，差异来自口径）。 |
 
-### 2.6 `ConfigHub` facade（组合式，进程级单例）（⏸ 未开工；前置批次 3/4/5 已全部完成）
+### 2.6 `ConfigHub` facade（组合式，进程级单例）（✅ 已施工 2026-12-13；前置批次 3/4/5 已全部完成）
 
 | 维度 | 内容 |
 |---|---|
-| **改动范围（实测）** | **完全未开工**。需新建 facade 模块（建议 `src/agentnodes/foundation/config/hub.py`）+ `ConfigHub` 类，组合 5 个域：`env`/`paths`/`llm`/`compact`/`platform`。已有可直接复用的域类：`config_hub.py:59` `PlatformConfig`（含 `config_hub.py:81` `load` 与 `config_hub.py:131` `fingerprint`）、`CompactConfig`（批次 2 已成）、`LLMConfig`（批次 3 已成，含 `load`）；**尚不存在**：`PathsConfig`（批次 4）、`EnvConfig`（批次 5）⇒ **facade 强依赖批次 4/5 先完成**。<br>**facade 的调用点**（本轮**不**改全仓调用点，只提供入口）：现有 `LLMConfig.load()` 调用点 **42 处 / 23 文件**，`PlatformConfig.load()` 2 处 —— facade 若只做「入口」，改动面 ≈ 新增 1 文件 + 1 测试文件；若同时把全仓调用点切过去，则等于把 42 + 2 处重写一遍，**建议不做**（超出「剩余施工项」范围）。 |
+| **改动范围（实测）** | **已施工**（2026-12-13）：新建 `src/agentnodes/foundation/config/hub.py` + `ConfigHub` 类，组合 5 个域：`env`/`paths`/`llm`/`compact`/`platform`——五个域类均已就位（批次 1–5 已完成），前置依赖已满足。
 | **前置依赖** | 批次 3/4/5 **全部完成**（facade 要组合 5 个域类）。 |
-| **风险** | ① **缓存语义 = 最大的回归风险**（见 §6 Q1）：`LLMConfig.load()` 现在是**每次调用都重新读盘**（`llm/config.py:199`），admin 端 `PUT /system/llm` 写完 llm.json 后 `GET /system/info` 期望立即读到新值。facade 若把 llm/compact 缓存在单例里 ⇒ **「改了配置不生效」**，是明确的回归。② **`compact` 的生效值拿不到**：生效行为轴值要 `task_signature` + workspace 才能由 `assemble()` 解析；facade 里只能放**基线**，不能放「生效值」，否则又是假保证。③ **告警去重状态需要单例**（同批次 5）⇒ facade 的单例化是解药，但也意味着 facade 的引入时机影响告警行为。④ **命名与模块冲突**：`foundation/config/config_hub.py` 已经在（装 `PlatformConfig`），其 docstring 本身就叫「ConfigHub 骨架」；另 `kernel/orchestration/budget_gate.py:12` 与 `contracts.py:95` 的注释里把「ConfigHub」当作「缺省预算提供方」在用（尚未实现的语义承诺）。新建同名类会加剧概念混淆。⑤ **import 路径与规则冲突**：规格写 `from agentnodes.foundation.config import ConfigHub`，但 `foundation/config/__init__.py:19` 明写「本包不做 re-export」（R-014 / agent-dir-structuring-plan §3.3）。 |
+| **风险** | （以下为**施工前**的风险评估，实测结论见本节「实施结果」行）① **缓存语义 = 最大的回归风险**（见 §6 Q1）：`LLMConfig.load()` 现在是**每次调用都重新读盘**（`llm/config.py:199`），admin 端 `PUT /system/llm` 写完 llm.json 后 `GET /system/info` 期望立即读到新值。facade 若把 llm/compact 缓存在单例里 ⇒ **「改了配置不生效」**，是明确的回归。② **`compact` 的生效值拿不到**：生效行为轴值要 `task_signature` + workspace 才能由 `assemble()` 解析；facade 里只能放**基线**，不能放「生效值」，否则又是假保证。③ **告警去重状态需要单例**（同批次 5）⇒ facade 的单例化是解药，但也意味着 facade 的引入时机影响告警行为。④ **命名与模块冲突**：`foundation/config/config_hub.py` 已经在（装 `PlatformConfig`），其 docstring 本身就叫「ConfigHub 骨架」；另 `kernel/orchestration/budget_gate.py:12` 与 `contracts.py:95` 的注释里把「ConfigHub」当作「缺省预算提供方」在用（尚未实现的语义承诺）。新建同名类会加剧概念混淆。⑤ **import 路径与规则冲突**：规格写 `from agentnodes.foundation.config import ConfigHub`，但 `foundation/config/__init__.py:19` 明写「本包不做 re-export」（R-014 / agent-dir-structuring-plan §3.3）。 |
 | **不可回退点** | 删除 facade 文件与测试（纯新增 ⇒ 可回滚）。**真正不可回退的是「把全仓调用点切到 facade」**——一旦切了，回退要逐个改回，且 monkeypatch 目标全变。建议**先不切调用点**。 |
 | **门禁与验收** | ① 单例语义测试：两次 `ConfigHub.current()` 同一实例；② **不缓存测试**：改 llm.json 后再取 `hub.llm` 必须读到新值（若拍板「提供 refresh 语义」，测 refresh）；③ `check_dangling_imports.py --layers`（facade 在 foundation L4，不得上行依赖）；④ `check_env_access.py` 仍绿；⑤ 全量 pytest 0 failed + `batch_gate.cmd` ALL GREEN。 |
 | **可回滚性** | 高（纯新增）。若连带切调用点 ⇒ 中（需逐点回退）。 |
+| **实施结果（2026-12-13）** | ✅ 已完成。**形态**：新模块 `src/agentnodes/foundation/config/hub.py` + 类 `ConfigHub`（**组合式**，非继承式——继承会静默丢字段并遮蔽 `__post_init__`）；五域经 facade 统一取用；**llm / compact / platform 每次取用都重新装载**（不缓存，§6 Q1 落地）；`env` / `paths` 走进程级共享实例（告警去重集是进程级状态）。**import 走完整路径** `from agentnodes.foundation.config.hub import ConfigHub`，**未在 `foundation/config/__init__.py` 做 re-export**（R-014）。**同名不同义已订正**：`config_hub.py` 的 `PlatformConfig`（平台域值对象）≠ facade（组合它，不替代它），两处 docstring 已写清区别；`kernel/orchestration/budget_gate.py` / `contracts.py` 里「ConfigHub 管缺省预算」的旧说法已订正（该承诺**仍未实现**，facade 不接管预算域，§6 Q5）。**落地**：分支 `feat/auto-20261213-s6-config-hub`，隔离工作树 `.worktrees/feat-auto-20261213-s6-config-hub`，父提交 `e5154089`；**未并入主分支、未推送**。**验收**：新增 11 条 facade 测试，含 admin `PUT /system/llm` → `hub.llm` 立即生效的端到端证明（**故意把 facade 改成缓存 llm 会让 3 条测试转红**——已实测，非假绿）。 |
 
 ### 2.7 workspace 枚举能力（存卡 `0678ad01` · 属本次范围）
 
@@ -204,7 +205,7 @@ S2  簇内计数写回工具（c6460a22）                      ← 可与 S0 �
 S3  class 化批次 5（settings → EnvConfig）             ← 串行（依赖 S0）  ✅ e6221f5d → 已并入主分支 3b42c4c7
 S4  class 化批次 4（paths → PathsConfig）              ← 串行（依赖 S3）  ✅ b5ac3a6c（已快进并入主分支 / 未推送）
 S5  workspace 枚举（0678ad01）                        ← 可与 S3/S4 并行  ✅ 已完成（2026-12-12）
-S6  ConfigHub facade                                   ← 串行（依赖 S3+S4）⏸ 未开工（前置已满足）
+S6  ConfigHub facade                                   ← 串行（依赖 S3+S4）✅ 已完成（2026-12-13，未并入主分支）
 ```
 
 **为什么批次 5 先于批次 4（与规格相反）**：`paths.py:113` 与 `:142` 惰性 import `settings.get_legacy`/`get_str`。若先做批次 4（`paths` 类化，settings 仍是模块函数），批次 5 再把 settings 改成类方法 ⇒ `paths.py` 的内部调用点必须**二次修改**，且这两批的 diff 会在同一个文件上打架。先做批次 5，`paths.py` 在批次 4 里一次性改成新形态。

@@ -1,13 +1,25 @@
-"""ConfigHub 骨架（E1 段：gateway / mailbox 两节）。
+"""宿主/平台侧参数域（E1 段：gateway / mailbox 两节）。
+
+**「ConfigHub」一名两义**（2026-12-13 订正）——本模块**不是** facade：
+
+- 本模块装的是**平台域值对象**（``PlatformConfig`` / ``GatewayConfig`` /
+  ``MailboxConfig``）+ 装载 / 校验 / 指纹。旧 docstring 把它称作「ConfigHub
+  骨架」——那是 2026-10 E1 时期的叫法，**已订正**。
+- 另有**同名不同义**的组合式 facade：``agentnodes.foundation.config.hub`` 里的
+  ``ConfigHub``（2026-12-13 S6 施工）= 三层配置体系的五域统一入口
+  （env / paths / llm / compact / platform）。facade **组合**本模块的
+  ``PlatformConfig``，不替代它。
+
+两者同在 foundation（L4），同层，无循环依赖。
 
 **位置**：宿主/平台侧参数域的载体，物理归属 foundation（L4）。
 2026-12-07 裁决 5：由 kernel/orchestration 下沉至此（kernel→foundation
 是合法向下依赖）。对外公开名仍从 ``agentnodes.kernel.orchestration`` 转出。
 
-依据决策 17（ConfigHub 配置中心）与 roadmap 1b：
+依据决策 17（配置中心）与 roadmap 1b：
 - 分层装载：代码默认 < 配置文件 < 环境变量
 - 启动校验 fail-fast：未知键、错误类型直接拒启
-- 脱敏指纹：canonical JSON 的 sha256（本骨架两节无敏感项；
+- 脱敏指纹：canonical JSON 的 sha256（本模块两节无敏感项；
   provider/密钥节加入后必须在指纹前剔除，见 SENSITIVE_KEYS）
 
 实现刻意零依赖（不用 pydantic）：两节共 ~10 个字段，手工类型表
@@ -28,7 +40,7 @@ class GatewayConfig:
 
     workers 在 `__post_init__` 中强制校验——**结构性钉死**，不是约定：
     任何构造路径（直接构造、文件层、env 层、replace()）传入非 1 值都会
-    立即失败。ConfigHub 的文件/env 层另有前置检查给出更友好的错误信息。
+    立即失败。``PlatformConfig`` 的文件/env 层另有前置检查给出更友好的错误信息。
     """
 
     workers: int = 1
@@ -131,7 +143,7 @@ class PlatformConfig:
     def fingerprint(self) -> str:
         """脱敏指纹：canonical JSON（排序键）的 sha256（16 位）。进事件流用于审计与对账。
 
-        指纹前剔除 ``SENSITIVE_KEYS``（本骨架两节无敏感项；
+        指纹前剔除 ``SENSITIVE_KEYS``（本模块两节无敏感项；
         provider/密钥节加入后机制已在）。
         """
         payload = asdict(self)

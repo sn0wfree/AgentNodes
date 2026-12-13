@@ -6,7 +6,7 @@
 - CI（0.5）再对清单做静态断言（import guard 等），双层防护。
 
 不变量清单（2026-10-26，随刀号增长）：
-  INV-1 workers=1：多 worker = 多 Gateway = mailbox 分裂（ConfigHub 结构钉死）
+  INV-1 workers=1：多 worker = 多 Gateway = mailbox 分裂（GatewayConfig 结构钉死）
   INV-2 事件只追加：event_log 无 UPDATE/DELETE 路径（PlatformStore 承诺）
   INV-3 唯一开 turn 路径 = admission（mailbox 消费只在控制器）
   INV-4 产物落库必过 fence（写路径出示 FenceToken 且 validate 通过）
@@ -16,7 +16,7 @@
   INV-8 配置 fail-fast（ConfigError 拒启，不猜默认）
 
 本模块 v1 提供：清单注册表 + 可执行的结构检查（能程序化验证的部分）
-+ verify_all()。**检查点本体在各自模块**（ConfigHub/fence/EventStore）——
++ verify_all()。**检查点本体在各自模块**（PlatformConfig/fence/EventStore）——
 这里收录它们的验证入口，而非复制逻辑。
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ class InvariantViolation(StrategyResearchError):
 
 
 def _inv_workers_pinned() -> bool:
-    """INV-1：ConfigHub 的 workers 字段不可配置且恒为 1。"""
+    """INV-1：GatewayConfig 的 workers 字段不可配置且恒为 1。"""
     from agentnodes.foundation.config.config_hub import GatewayConfig
 
     try:
