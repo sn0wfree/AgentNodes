@@ -627,7 +627,7 @@ class SwarmRuntime:
                 output=output,
                 elapsed_s=round(time.perf_counter() - t0, 2),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  python executor 分支失败转 AgentResult(ERROR)：错误作为值，不连坐其它分支
             return AgentResult(
                 agent_id=agent_call.agent_name,
                 status=AgentStatus.ERROR,
@@ -676,7 +676,7 @@ class SwarmRuntime:
                 output=output,
                 elapsed_s=round(time.perf_counter() - t0, 2),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  同上（evaluator 分支）：失败转 AgentResult(ERROR)，不连坐其它分支
             return AgentResult(
                 agent_id=agent_call.agent_name,
                 status=AgentStatus.ERROR,

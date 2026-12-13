@@ -144,7 +144,7 @@ class CheckpointStore:
                 "layer_results": json.loads(results_file.read_text(encoding="utf-8")),
                 "meta": json.loads(meta_file.read_text(encoding="utf-8")),
             }
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  读 checkpoint 的 state/layer_results/meta 任一失败（缺文件、坏 JSON、权限）都降级为「无 checkpoint」返回 None，恢复流程继续
             logger.warning("Failed to load checkpoint %s: %s", cp_dir, exc)
             return None
 
@@ -184,7 +184,7 @@ class CheckpointStore:
                 try:
                     meta = json.loads(meta_file.read_text(encoding="utf-8"))
                     results.append(meta)
-                except Exception:
+                except Exception:  # noqa: BLE001  单个 meta.json 损坏只跳过该条，列表其余条目照常返回
                     pass
         return results
 

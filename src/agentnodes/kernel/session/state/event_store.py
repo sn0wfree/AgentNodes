@@ -265,7 +265,7 @@ class EventStore:
             )
             try:
                 self._persist(event)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  事件持久化失败必须可见并继续上抛（事件不落库不能静默）；本处 log+raise 若上层也记日志则属重复记录
                 logger.exception("event_log persist failed: %s", exc)
                 raise
         return event
@@ -384,7 +384,7 @@ class EventStore:
         if self._sse_pusher:
             try:
                 self._sse_pusher(session_id, event)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  SSE 推送失败不阻断事件已落库的事实（推送是投递副本）
                 logger.warning("SSE push failed: %s", exc)
 
         # Live subscribers
@@ -436,13 +436,13 @@ class EventStore:
         with self._backend._lock if hasattr(self._backend, "_lock") else _noop_cm():  # type: ignore[attr-defined]
             try:
                 self._persist(event)
-            except Exception:
+            except Exception:  # noqa: BLE001  publish 路径的持久化失败只记录不抛：调用方是事件发射方，抛出会打断发射序列
                 logger.exception("event_log persist failed (publish)")
         self._cache.append(event.aggregate_id, event)
         if self._sse_pusher:
             try:
                 self._sse_pusher(event.aggregate_id, event)
-            except Exception:
+            except Exception:  # noqa: BLE001  SSE 推送失败静默丢弃：事件已持久化，投递失败不影响事实成立
                 pass
         self._broadcast_live(event.aggregate_id, event)
         self._fan_out_parent(event.aggregate_id, event)
@@ -481,7 +481,7 @@ class EventStore:
                 replay = self._replay(session_id)
             except ProtocolVersionError:
                 raise
-            except Exception:
+            except Exception:  # noqa: BLE001  tail replay 失败降级到缓存 replay：订阅不能因回放失败而建立不了
                 logger.exception("subscribe: tail replay failed for %s", session_id)
                 replay = cached
             seen = {event.id for event in replay}
@@ -710,7 +710,7 @@ class EventStore:
                 if session_id is None:
                     return sum(len(v) for v in data.values())
                 return len(data.get(session_id, []))
-        except Exception:
+        except Exception:  # noqa: BLE001  计数读失败返回 0：调用方是展示与限额提示，不能因计数失败而抛
             logger.exception("count: read failed for %s", session_id)
             return 0
 
@@ -789,7 +789,7 @@ class EventStore:
             # 伪装成「这台机器上还没有事件」，调用方会静默按空历史继续跑，
             # 用不兼容的语义重建状态。必须穿透到调用方（P2.1）。
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001  理由见处理体内注释（[] 契约保留但失败必须可见）
             # 其他读取失败（DB 打不开、行损坏）仍按既有契约降级为 []：
             # callers treat [] as "no history", which is indistinguishable
             # from a corrupt/unreadable DB unless we log. Keep the contract
@@ -810,7 +810,7 @@ class EventStore:
                 # (which holds projected messages, not raw events).
                 events = self._in_memory_events.get(session_id, [])
                 return max((ev.seq for ev in events), default=0) + 1
-        except Exception:
+        except Exception:  # noqa: BLE001  seq 预览失败从 1 开始：真实分配在 append_event_row 内原子完成，预览值本就可能偏大
             return 1
 
     def _broadcast_live(self, session_id: str, event: EventV2) -> None:

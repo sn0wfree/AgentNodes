@@ -189,7 +189,7 @@ class WorkflowWorker:
         """Wire the GoalPanel widget as an event observer."""
         try:
             panel = self._app.query_one("#goal-panel")
-        except Exception:
+        except Exception:  # noqa: BLE001  goal 面板未就绪时 panel=None，后续按无面板处理
             panel = None
         if panel is None:
             return

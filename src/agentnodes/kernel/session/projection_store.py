@@ -294,10 +294,10 @@ class ProjectionStore:
                     self._save_snapshot(conn, state)
 
                 conn.execute("COMMIT")
-            except Exception:
+            except Exception:  # noqa: BLE001  事务体失败必须先 ROLLBACK 再原样重抛（内层回滚失败不覆盖原始异常）
                 try:
                     conn.execute("ROLLBACK")
-                except Exception:
+                except Exception:  # noqa: BLE001  ROLLBACK 本身失败已无补救，吞掉以免掩盖原始异常
                     pass
                 raise
 

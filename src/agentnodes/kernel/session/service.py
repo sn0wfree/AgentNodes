@@ -186,7 +186,7 @@ class SessionService:
                     "archived": bool(row["archived"]) if row else False,
                 }
                 self.event_bus.emit(session_id, "session_meta_updated", meta_update)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  自动标题是可选增强：失败不得影响消息已落库的主流程
             logger.warning("auto_title_session failed: %s", exc)
 
     # ── Fork（分叉，2026-11-28 实施规划 B1）────────────────────────────
@@ -952,7 +952,7 @@ class SessionService:
                     self._paused_sessions.pop(session_id, None)
                     queue.task_done()
                     continue
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001  队列消费循环：单条 attempt 失败不能终止循环，其余 attempt 仍待处理
                     logger.exception(
                         "Queue consumer: attempt %s failed: %s",
                         attempt.attempt_id,
@@ -1260,7 +1260,7 @@ class SessionService:
                 "status": "cancelled", "summary": "", "error": "cancelled",
             })
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  AgentLoop 失败要落成 attempt failed 状态并发 ATTEMPT_FAILED 事件（错误作为状态值，非吞掉）
             logger.exception("AgentLoop failed for attempt %s", attempt.attempt_id)
             attempt.mark_failed(error=str(exc))
             self.store.update_attempt(attempt)
@@ -1430,7 +1430,7 @@ class SessionService:
         while True:
             try:
                 loop_result = await agent.arun(attempt.prompt, history=history)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  守卫层把 AgentLoop 异常统一转成 RuntimeError 交上层判定（已有 from，链完整）
                 logger.exception("AgentLoop.arun failed")
                 raise RuntimeError(str(exc)) from exc
 
@@ -1560,7 +1560,7 @@ class SessionService:
                     if comp_part:
                         parts.append(comp_part.get("summary", content))
                         continue
-                except Exception:
+                except Exception:  # noqa: BLE001  单条消息的 parts_json 解析失败只跳过该条的摘要提取，不影响其余消息
                     pass
                 parts.append(content)
             # Legacy format: content starts with [context summary]
@@ -1672,7 +1672,7 @@ class SessionService:
                 try:
                     from agentnodes.foundation.llm import OpenAICompatClient
                     llm_client = OpenAICompatClient(cfg)
-                except Exception:
+                except Exception:  # noqa: BLE001  无可用 LLM 时跳过压缩：本函数本就是可选压缩路径，不得因此整体抛错
                     pass
 
             compressed, layers, _l4_summary, _l4_recent = compact_messages(
@@ -1739,7 +1739,7 @@ class SessionService:
                             "compacted_until_seq": compacted_until_seq,
                         },
                     )
-                except Exception:
+                except Exception:  # noqa: BLE001  compact.count 观测事件 emit 失败不阻断压缩结果（压缩已完成）
                     logger.exception("failed to emit compact event")
 
             return {
@@ -1945,7 +1945,7 @@ def auto_title_session(session_id: str, content: str, max_len: int = 30) -> Opti
         )
         conn.commit()
         return title
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  标题生成失败返回 None（调用方按未命名处理），不抛进消息落库链路
         logger.error("auto_title_session failed: %s", exc)
         return None
 

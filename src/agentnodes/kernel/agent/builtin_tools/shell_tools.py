@@ -146,7 +146,7 @@ class ShellExecTool(BaseTool):
                 fix="check that /bin/sh or /bin/bash exists",
                 tool="shell",
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  命令执行任意失败（OSError、超时、编码）作为 err_actionable 值返回给 LLM
             return err_actionable(
                 f"command execution failed: {exc}",
                 received=command,

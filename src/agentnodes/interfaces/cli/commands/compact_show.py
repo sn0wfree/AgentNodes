@@ -74,7 +74,7 @@ def _build_effective_config() -> CompactConfig:
 
         config = LLMConfig.load()
         return config.compact_config or CompactConfig()
-    except Exception:
+    except Exception:  # noqa: BLE001  理由见处理体内注释（llm.json 缺失或损坏时回退默认 CompactConfig）
         # If llm.json is missing or invalid, fall back to defaults
         return CompactConfig()
 
@@ -86,7 +86,7 @@ def _get_model_context() -> tuple[int | None, int | None]:
 
         config = LLMConfig.load()
         return config.model_context_tokens, config.model_max_output_tokens
-    except Exception:
+    except Exception:  # noqa: BLE001  读不到配置时返回 (None, None)，交调用方 _print_config 处理，不阻断 compact 配置查看
         return None, None
 
 

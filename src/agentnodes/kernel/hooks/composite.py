@@ -110,7 +110,7 @@ class CompositeHook(AgentHook):
             try:
                 method = getattr(hook, method_name)
                 await _maybe_await(method(*args, **kwargs))
-            except Exception:
+            except Exception:  # noqa: BLE001  扇出 hook 单个失败只 warning（带 traceback），不影响其它 hook
                 logger.warning(
                     "Hook %s.%s failed", hook.name, method_name, exc_info=True,
                 )
@@ -125,7 +125,7 @@ class CompositeHook(AgentHook):
                 result = await _maybe_await(method(ctx, current))
                 if result is not None:
                     current = result
-            except Exception:
+            except Exception:  # noqa: BLE001  pipeline 中 hook 失败必须中断并上抛（与 _fire 扇出语义相反）
                 logger.exception(
                     "Hook %s.%s raised in pipeline", hook.name, method_name,
                 )

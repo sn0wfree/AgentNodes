@@ -162,7 +162,7 @@ class DAGView(Vertical):
         """Re-render the DAG into the Static widget."""
         try:
             renderer = self.query_one("#dag-renderer", Static)
-        except Exception:
+        except Exception:  # noqa: BLE001  DAG 渲染器未就绪直接 return，下一帧再试
             return
 
         text = render_dag(

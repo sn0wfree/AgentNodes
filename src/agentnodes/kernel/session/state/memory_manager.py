@@ -258,7 +258,7 @@ class DynamicAvgTokenEstimator:
             estimated = int(
                 p86_plus_sigma * self._config.avg_tokens_safety_factor
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  p86 统计失败退回 mean：估算器逐级降级，不是吞错
             mean = statistics.mean(samples)
             estimated = int(mean * self._config.avg_tokens_safety_factor)
 
@@ -438,7 +438,7 @@ class UnifiedMemoryManager:
                 return list(cached)
         try:
             msgs = self._backend.list_messages(session_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  严格读失败自动从 event_log 重建（自愈路径）；重建也失败才在 _derive_from_event_log 抛 HistoryReadError
             msgs = self._derive_from_event_log(session_id, on_behalf=f"get: {exc}")
             logger.warning(
                 "history strict read: projection failed for %s; "
@@ -456,7 +456,7 @@ class UnifiedMemoryManager:
         """
         try:
             return await self.get(session_id, use_cache=False)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  降级读失败返回空：degraded read 契约，调用方容忍无数据
             logger.warning(
                 "history degraded read for %s returned no data: %s",
                 session_id, exc,
@@ -477,7 +477,7 @@ class UnifiedMemoryManager:
             # leave the next strict read broken again.
             state = projector.project_and_flush(session_id)
             return state.to_messages()
-        except Exception as repair_exc:
+        except Exception as repair_exc:  # noqa: BLE001  投影与回放都失败时转 HistoryReadError（已 from repair_exc，链完整）
             raise HistoryReadError(
                 f"history read failed for session {session_id!r}: "
                 f"projection unavailable ({on_behalf}) and event_log replay/repair "
@@ -561,7 +561,7 @@ class UnifiedMemoryManager:
         """生产零调用（C5 退役候选）。"""
         try:
             return self._backend.list_recent_sessions(limit)
-        except Exception:
+        except Exception:  # noqa: BLE001  列会话失败返回空列表：调用方是展示入口，不能因列举失败而抛
             return []
 
     def health_report(self) -> HealthReport:

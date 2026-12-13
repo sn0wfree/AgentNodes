@@ -265,6 +265,6 @@ def migrate_event_log_unique(conn: sqlite3.Connection) -> bool:
             conn.execute(ddl)
         conn.commit()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001  DDL 迁移失败必须先 rollback 事务再原样重抛，避免留下半迁移状态
         conn.rollback()
         raise

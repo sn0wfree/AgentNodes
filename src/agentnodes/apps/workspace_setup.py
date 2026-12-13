@@ -69,7 +69,7 @@ def smart_init_workspace_templates(
     # 1. Ensure top-level templates dir exists.
     try:
         ws_templates.mkdir(parents=True, exist_ok=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  模板目录 mkdir 失败汇总进 errors 列表返回，不抛：脚手架失败不阻断启动
         msg = f"mkdir {ws_templates}: {exc}"
         logger.warning(msg)
         return {"copied": [], "skipped": [], "errors": [msg]}
@@ -142,7 +142,7 @@ def _scaffold_entry(
             if verbose:
                 logger.debug("dir ensured: %s", rel_key)
             return None, None, None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  逐条脚手架：单条 mkdir 失败记 msg 返回，循环继续处理其余条目
             msg = f"mkdir {rel_key}: {exc}"
             logger.warning("failed to mkdir %s: %s", rel_key, exc)
             return None, None, msg
@@ -159,7 +159,7 @@ def _scaffold_entry(
         if verbose:
             logger.info("scaffolded: %s", rel_key)
         return rel_key, None, None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  同上（copy2 拷贝单条模板失败）：记 msg 返回，其余条目继续
         msg = f"copy {rel_key}: {exc}"
         logger.warning("failed to copy %s: %s", rel_key, exc)
         return None, None, msg

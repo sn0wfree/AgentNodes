@@ -351,7 +351,7 @@ class GoalStore:
                 return {r["id"]: (r["user_id"] or "anonymous") for r in rows}
             finally:
                 conn.close()
-        except Exception:
+        except Exception:  # noqa: BLE001  跨库解析 session 归属是 best-effort 增强，失败退回「无归属」空映射，不阻断 goal 查询
             return {}
 
     @synchronized

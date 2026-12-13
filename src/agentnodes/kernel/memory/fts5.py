@@ -115,7 +115,7 @@ class MemoryFTS5:
                     (query, max_results),
                 )
                 return [dict(row) for row in cursor]
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  FTS5 搜索失败（表缺失、语法、IO）返回空列表（无结果），不让检索崩
             logger.warning("FTS5 search failed: %s", e)
             return []
 

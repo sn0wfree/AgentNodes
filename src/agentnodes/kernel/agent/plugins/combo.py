@@ -95,7 +95,7 @@ class CompositeTool(BaseTool):
             if tool is not None:
                 try:
                     schema = tool.to_openai_schema()["function"]["parameters"]
-                except Exception:
+                except Exception:  # noqa: BLE001  单个工具 schema 提取失败则 None（该工具不带 schema），不影响其它工具
                     schema = None
             for pname, ref in (step.get("params") or {}).items():
                 if isinstance(ref, str) and ref.startswith("input."):

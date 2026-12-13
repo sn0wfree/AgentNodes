@@ -136,25 +136,25 @@ def build_default_registry(workspace: Path | None = None) -> ToolRegistry:
     try:
         from agentnodes.kernel.agent.builtin_tools.web_tools import register_web_tools
         register_web_tools(r)
-    except Exception:
+    except Exception:  # noqa: BLE001  可选 web 工具包注册失败不阻断默认注册表构建；try 覆盖 import 与 register 两步，异常集合不可枚举，故不收窄到 ImportError
         pass
     # Display tools (agent-driven right panel: show_chart / show_report)
     try:
         from agentnodes.kernel.agent.builtin_tools.display_tools import register_display_tools
         register_display_tools(r)
-    except Exception:
+    except Exception:  # noqa: BLE001  同上（display 工具包）
         pass
     # Shell tools (opt-in, gated by allow_shell_tools)
     try:
         from agentnodes.kernel.agent.builtin_tools.shell_tools import register_shell_tools
         register_shell_tools(r)
-    except Exception:
+    except Exception:  # noqa: BLE001  同上（shell 工具包，opt-in 门控）
         pass
     # Background-command tools (opt-in, same gate; long-task nohup mode)
     try:
         from agentnodes.kernel.agent.builtin_tools.bg_tools import register_bg_tools
         register_bg_tools(r)
-    except Exception:
+    except Exception:  # noqa: BLE001  同上（bg 工具包，opt-in 门控）
         pass
     # Tool documentation (self-referential; registered last)
     r.register(ToolHelpTool(r))

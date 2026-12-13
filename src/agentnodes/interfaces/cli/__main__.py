@@ -102,7 +102,7 @@ def _build_llm_client():
         from agentnodes.interfaces.cli.commands.llm import reload_user_dotenv
 
         reload_user_dotenv()
-    except Exception:
+    except Exception:  # noqa: BLE001  dotenv 重载可选：失败用已有环境变量继续，不阻断 CLI 启动
         pass
     try:
         from agentnodes.foundation.llm.config import LLMConfig
@@ -111,7 +111,7 @@ def _build_llm_client():
         if not cfg.api_key:
             return None, cfg.model or "unknown"
         return OpenAICompatClient(cfg), cfg.model or "unknown"
-    except Exception:
+    except Exception:  # noqa: BLE001  构建 LLM 客户端失败降级为「无可用 LLM」提示返回，不让 CLI 启动崩
         return None, "unknown"
 
 

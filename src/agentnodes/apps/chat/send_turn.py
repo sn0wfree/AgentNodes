@@ -701,7 +701,7 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
             ),
             max_pending=inp.max_pending,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001  提交失败必须先退订事件桥（_unsub）再原样重抛：订阅不清理会泄漏，异常不能被吞
         _unsub()
         raise
     if not receipt.accepted:

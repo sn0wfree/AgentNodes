@@ -82,7 +82,7 @@ def apply_event(event: EventV2, state: ProjectedSession) -> None:
         return
     try:
         handler(event, state)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  单个投影 handler 失败记 exception，不阻断事件流（其余投影照常）
         logger.exception(
             "Projector: handler for %s raised: %s", event.type, exc,
         )

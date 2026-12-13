@@ -151,7 +151,7 @@ class _LoopEventForwarder:
             db_path = getattr(self.event_bus, "_db_path", None)
             if db_path is not None:
                 blob_root = Path(db_path).parent / "trace-blobs"
-        except Exception:
+        except Exception:  # noqa: BLE001  取 event_bus 的 _db_path 失败则 blob_root=None，本次不外移大字段
             blob_root = None
 
         for field in fields:
@@ -193,7 +193,7 @@ class _LoopEventForwarder:
                     ensure_blob_refs_schema(conn_refs)
                     record_blob_offload(conn_refs, out[field + "_path"])
                     conn_refs.commit()
-            except Exception:
+            except Exception:  # noqa: BLE001  blob_refs 台账记录失败只 debug：数据已外移，清理台账下次补记
                 logger.debug(
                     "blob_refs record failed for %s; cleanup will not "
                     "track this offload until the next one",

@@ -166,7 +166,7 @@ class ResearchApp(App):
                 session_id=sid,
                 connection_status="idle",
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  on_mount 首帧更新头部：挂载期组件可能尚未就绪，不能让首帧初始化失败中断启动
             pass
 
         # 2) Construct the session and bind it to the dispatch surface.
@@ -231,7 +231,7 @@ class ResearchApp(App):
             if cfg.model:
                 model = cfg.model
                 self._model = model
-        except Exception:
+        except Exception:  # noqa: BLE001  配置读不到时保留 __init__ 传入的 model（docstring 规则 1），不阻断启动
             pass
 
         # 2) Generate fresh session id if still the bare "cli"
@@ -240,7 +240,7 @@ class ResearchApp(App):
             try:
                 import uuid
                 sid = f"cli-{uuid.uuid4().hex[:8]}"
-            except Exception:
+            except Exception:  # noqa: BLE001  UUID 生成失败退回字面量 cli-fallback（docstring 已定契约：头部总要显示点什么）
                 sid = "cli-fallback"
             self.ctx.session_id = sid
 
@@ -258,7 +258,7 @@ class ResearchApp(App):
         try:
             from agentnodes.kernel.session.reader import list_sessions
             sessions = list_sessions(limit=1)
-        except Exception:
+        except Exception:  # noqa: BLE001  历史会话探测失败返回 None（= 无历史、不弹恢复弹窗），不得把探测失败抛进 on_mount
             return None
         if not sessions:
             return None
@@ -296,7 +296,7 @@ class ResearchApp(App):
                 list_sessions,
             )
             sessions = list_sessions(limit=1)
-        except Exception:
+        except Exception:  # noqa: BLE001  历史会话列表读取失败则提示并放弃恢复：恢复是可选能力，不该抛给 TUI
             self._write_transcript("[muted]Could not load prior session.[/muted]")
             return
         if not sessions:
@@ -316,7 +316,7 @@ class ResearchApp(App):
                 # Skip compaction events (opencode-aligned, hidden from UI)
                 and (m.get("message_type") or m["role"]) != "compaction"
             ][-6:]
-        except Exception:
+        except Exception:  # noqa: BLE001  消息读取失败则空历史继续恢复（session_id 已定），避免恢复路径整体失败
             history = []
         self.ctx.history = history
         self._write_transcript(
@@ -329,7 +329,7 @@ class ResearchApp(App):
         """Forward a Renderable into the mounted TranscriptView."""
         try:
             transcript = self.query_one(TranscriptView)
-        except Exception:
+        except Exception:  # noqa: BLE001  TranscriptView 未挂载时静默丢弃：write_transcript 的调用方（事件路由/恢复提示）没有兜底路径
             return
         transcript.post_message(WriteTranscript(content=content))
 
@@ -346,7 +346,7 @@ class ResearchApp(App):
         """Forward an agent event into the mounted ToolsRail."""
         try:
             rail = self.query_one(ToolsRail)
-        except Exception:
+        except Exception:  # noqa: BLE001  ToolsRail 未挂载时静默丢弃：事件已到达但无处渲染，不得反向打断事件路由
             return
         rail.handle_event(event_type, data)
 
@@ -354,7 +354,7 @@ class ResearchApp(App):
         """Update the StatusHeader with new values."""
         try:
             header = self.query_one(StatusHeader)
-        except Exception:
+        except Exception:  # noqa: BLE001  StatusHeader 未挂载时静默丢弃：头部是纯展示，缺失不影响会话
             return
         header.update_status(**kwargs)
 
@@ -362,7 +362,7 @@ class ResearchApp(App):
         """Update the ToolsRail goal section."""
         try:
             rail = self.query_one(ToolsRail)
-        except Exception:
+        except Exception:  # noqa: BLE001  ToolsRail 未挂载时静默丢弃：goal 区是纯展示，缺失不影响会话
             return
         rail.update_goal(**kwargs)
 
@@ -411,7 +411,7 @@ class ResearchApp(App):
             try:
                 tv = self.query_one(TranscriptView)
                 tv.append_done()
-            except Exception:
+            except Exception:  # noqa: BLE001  iter_end 收尾标记写入失败不影响后续事件路由（transcript 组件可能已卸载）
                 pass
         elif event_type == "thinking_start":
             self.start_thinking()
@@ -443,7 +443,7 @@ class ResearchApp(App):
             tv.write_assistant_message(reformat_body_content(body_content))
             self._finalized_text_ids.clear()
             self._active_text_id = None
-        except Exception:
+        except Exception:  # noqa: BLE001  assistant_message 是非流式兜底路径，写入失败不阻断事件路由（流式路径已覆盖主流程）
             pass
 
     def _route_iter_start(self, data: dict) -> None:
@@ -456,7 +456,7 @@ class ResearchApp(App):
         try:
             rail = self.query_one(ToolsRail)
             rail.set_iter(data.get("iteration", 0), data.get("max_iterations", 0))
-        except Exception:
+        except Exception:  # noqa: BLE001  ToolsRail 未挂载时 iter 计数无法显示，不阻断本轮迭代
             pass
 
     def _route_error_event(self, data: dict) -> None:
@@ -470,14 +470,14 @@ class ResearchApp(App):
             else:
                 friendly = f"[red]Agent error:[/red] {message}"
             tv.post_message(WriteTranscript(content=friendly))
-        except Exception:
+        except Exception:  # noqa: BLE001  错误事件渲染失败不能吞掉后续事件（错误提示本身是 best-effort）
             pass
 
     def _route_tool_event(self, event_type: str, data: dict) -> None:
         """Inline tool events into TranscriptView (stage C)."""
         try:
             tv = self.query_one(TranscriptView)
-        except Exception:
+        except Exception:  # noqa: BLE001  TranscriptView 未挂载时丢弃工具事件：工具仍在执行，不阻断 agent
             return
         if event_type == "tool_call":
             call_id = data.get("call_id", "")
@@ -500,7 +500,7 @@ class ResearchApp(App):
                 tool_count=self._tool_total,
                 tool_ok=self._tool_ok,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  头部计数刷新失败不影响工具调用本身（计数是纯展示）
             pass
 
     def _record_tool_result(self, *, ok: bool) -> None:
@@ -512,40 +512,40 @@ class ResearchApp(App):
                 tool_count=self._tool_total,
                 tool_ok=self._tool_ok,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  头部成功计数刷新失败不影响工具结果处理（计数是纯展示）
             pass
 
     def start_thinking(self) -> None:
         try:
             spinner = self.query_one(ThinkingSpinner)
             spinner.start()
-        except Exception:
+        except Exception:  # noqa: BLE001  ThinkingSpinner 未挂载或启动失败不影响 thinking 状态机
             pass
 
     def stop_thinking(self) -> None:
         try:
             spinner = self.query_one(ThinkingSpinner)
             spinner.stop()
-        except Exception:
+        except Exception:  # noqa: BLE001  ThinkingSpinner 未挂载或停止失败不影响 thinking 状态机
             pass
 
     def start_streaming(self) -> None:
         try:
             spinner = self.query_one(ThinkingSpinner)
             spinner.stop()
-        except Exception:
+        except Exception:  # noqa: BLE001  开始流式前停 spinner 失败不影响随后的流式段
             pass
         try:
             tv = self.query_one(TranscriptView)
             tv.begin_streaming()
-        except Exception:
+        except Exception:  # noqa: BLE001  TranscriptView 未挂载时无法开始流式段，事件路由继续（后端仍在产出 delta）
             pass
 
     def update_streaming(self, full_text: str) -> None:
         try:
             tv = self.query_one(TranscriptView)
             tv.update_streaming(full_text)
-        except Exception:
+        except Exception:  # noqa: BLE001  全量文本更新失败不影响流式段继续累积
             pass
 
     def update_streaming_delta(self, delta: str) -> None:
@@ -563,14 +563,14 @@ class ResearchApp(App):
             rendered = streamer.render()
             if rendered:
                 tv.write(rendered)
-        except Exception:
+        except Exception:  # noqa: BLE001  delta 累积失败不得让事件路由中断（丢一条 delta 可接受，整条流中断不可接受）
             pass
 
     def end_streaming(self, suffix: str = "") -> str:
         try:
             tv = self.query_one(TranscriptView)
             return tv.end_streaming(suffix=suffix)
-        except Exception:
+        except Exception:  # noqa: BLE001  无 TranscriptView 时返回空串：调用方只把返回值用于后缀拼接
             return ""
 
     # ------------------------------------------------------------------ PR2 (tui-text-routing)
@@ -597,7 +597,7 @@ class ResearchApp(App):
                 tv.end_streaming()
             tv.begin_streaming()
             self._active_text_id = text_id
-        except Exception:
+        except Exception:  # noqa: BLE001  开始流式段失败不阻断后续 text.started / text_delta 事件
             pass
 
     def end_streaming_session(self) -> None:
@@ -617,7 +617,7 @@ class ResearchApp(App):
             if self._active_text_id is not None:
                 self._finalized_text_ids.add(self._active_text_id)
             self._active_text_id = None
-        except Exception:
+        except Exception:  # noqa: BLE001  结束流式段失败不阻断后续事件（该段可能已卸载）
             pass
 
     async def on_synthesize_input(self, message: SynthesizeInput) -> None:
@@ -639,7 +639,7 @@ class ResearchApp(App):
         """
         try:
             selected = self.screen.get_selected_text()
-        except Exception:
+        except Exception:  # noqa: BLE001  取选中文本失败按无选中处理，从而落到 kill switch 分支（Ctrl+C 的主语义）
             selected = None
         if selected:
             self.copy_to_clipboard(selected)
@@ -673,7 +673,7 @@ class ResearchApp(App):
             render_help_table(console=RichConsole(file=buf, force_terminal=False))
             if buf.getvalue():
                 self.write_transcript(buf.getvalue())
-        except Exception:
+        except Exception:  # noqa: BLE001  帮助表渲染失败退回占位提示（TUI v1 未接好 help 渲染），不得让 F1 抛错
             self.write_transcript("[muted]/help not yet rendered in TUI v1.[/muted]")
 
     async def action_clear_transcript(self) -> None:
@@ -681,7 +681,7 @@ class ResearchApp(App):
         try:
             tv = self.query_one(TranscriptView)
             tv.clear_log()
-        except Exception:
+        except Exception:  # noqa: BLE001  清空日志失败不影响随后清空内存历史（Ctrl+L 的主语义在后面那段）
             pass
         # Also wipe memory for the session so re-runs start clean.
         if self.session is not None:
@@ -699,7 +699,7 @@ class ResearchApp(App):
                 sidebar.remove_class("hidden")
             else:
                 sidebar.add_class("hidden")
-        except Exception:
+        except Exception:  # noqa: BLE001  侧栏未挂载时切换失败不抛（Ctrl+1 是纯视图操作）
             pass
 
     def action_toggle_tools_rail(self) -> None:
@@ -710,7 +710,7 @@ class ResearchApp(App):
                 rail.remove_class("hidden")
             else:
                 rail.add_class("hidden")
-        except Exception:
+        except Exception:  # noqa: BLE001  工具栏未挂载时切换失败不抛（Ctrl+2 是纯视图操作）
             pass
 
     def action_toggle_fold(self) -> None:
@@ -718,7 +718,7 @@ class ResearchApp(App):
         try:
             tv = self.query_one(TranscriptView)
             tv.toggle_fold()
-        except Exception:
+        except Exception:  # noqa: BLE001  折叠切换失败不抛（Ctrl+E 是纯视图操作）
             pass
 
     def action_toggle_mode(self) -> None:
@@ -732,7 +732,7 @@ class ResearchApp(App):
         try:
             bar = self.query_one("#mode-bar", ModeBar)
             bar.update_mode(new_mode)
-        except Exception:
+        except Exception:  # noqa: BLE001  模式条未挂载时模式仍已切换（ctx 已改），仅视觉未更新
             pass
         # Show brief notification in transcript
         label = "策略研究（JSON 输出）" if new_mode == "goal" else "普通聊天（自然语言）"
@@ -794,7 +794,7 @@ class ResearchApp(App):
         """
         try:
             panel = self.query_one("#goal-panel", GoalPanel)
-        except Exception:
+        except Exception:  # noqa: BLE001  GoalPanel 未挂载时跳过刷新：本方法是 Ctrl+G 与 _sync_interactive_mode 的调用点，不能抛
             return
         panel.clear_goal()
 

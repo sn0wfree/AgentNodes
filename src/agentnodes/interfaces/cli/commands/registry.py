@@ -136,12 +136,12 @@ def wire_commands(
     for name in sorted(_REGISTRARS):
         try:
             _REGISTRARS[name](subparsers)
-        except Exception:
+        except Exception:  # noqa: BLE001  单个命令注册失败只记 exception，其余命令照常挂载（CLI 不能因一个坏命令起不来）
             logger.exception("Failed to register command %s", name)
     for reg in extra_registrars or []:
         try:
             reg(subparsers)
-        except Exception:
+        except Exception:  # noqa: BLE001  同上（legacy 命令注册）：失败只记 exception，其余照常挂载
             logger.exception("Failed to register legacy command")
 
 

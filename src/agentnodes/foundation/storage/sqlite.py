@@ -248,7 +248,7 @@ def write_transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     try:
         yield conn
         conn.commit()
-    except Exception:
+    except Exception:  # noqa: BLE001  事务体失败必须 rollback 再原样重抛，连接不留未提交事务
         conn.rollback()
         raise
 

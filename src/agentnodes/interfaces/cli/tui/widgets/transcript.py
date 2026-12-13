@@ -145,7 +145,7 @@ class TranscriptView(RichLog):
                 console = RichConsole(file=buf, force_terminal=False, width=200)
                 console.print(content, end="")
                 self._plain_lines.append(buf.getvalue().rstrip("\n"))
-            except Exception:
+            except Exception:  # noqa: BLE001  rich 标记渲染失败退回纯文本行：内容不能因样式渲染失败而丢
                 self._plain_lines.append(str(content))
         return super().write(content, *args, **kwargs)
 
@@ -176,7 +176,7 @@ class TranscriptView(RichLog):
                         "screen--selection"
                     )
                     strip.stylize_before(sel_style, start, end)
-                except Exception:
+                except Exception:  # noqa: BLE001  取选区样式失败只丢高亮，不影响该行文本渲染
                     pass
 
         return strip
