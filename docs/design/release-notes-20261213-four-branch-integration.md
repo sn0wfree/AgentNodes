@@ -2,11 +2,11 @@
 
 > **状态**：草稿，待用户确认后并入 `CHANGELOG.md` 或随发布提交。
 > **合流分支**：`integration/20261213-four-branch-merge`
-> **基线**：`refactor/session-lifecycle-kernel` @ `30ac64c5`（主目录已把 71 条在途改动提交为「broad except 补 noqa BLE001 理由并入库两份设计文档」）
-> **基线关系**：集成分支**直接以主分支 tip 为起点**（`git merge-base 30ac64c5 integration/20261213-four-branch-merge` = `30ac64c5` 本身；`git merge-base --is-ancestor` 退出码 0）。
-> 因此集成分支**领先基线 36 个提交、落后 0 个**，`git merge --ff-only` 在拓扑上可用。
-> **本批合入**：4 条分支的 **28 个原始提交** + 5 个合流 merge commit + 4 个合流后文档提交
-> = **领先基线 36 个提交**（`git rev-list --count 30ac64c5..integration/20261213-four-branch-merge` = 36）
+> **基线**：`refactor/session-lifecycle-kernel` @ `8779b9ef`（「docs: 入库 code-logic-architecture-review 设计文档并更新索引」）
+> **基线关系**：集成分支**直接以主分支 tip 为起点**（`git merge-base 8779b9ef integration/20261213-four-branch-merge` = `8779b9ef` 本身；`git merge-base --is-ancestor` 退出码 0）。
+> 因此集成分支**领先基线 39 个提交、落后 0 个**，`git merge --ff-only` 在拓扑上可用。
+> **本批合入**：4 条分支的 **28 个原始提交** + 6 个合流 merge commit + 5 个合流后文档提交
+> = **领先基线 39 个提交**（`git rev-list --count 8779b9ef..integration/20261213-four-branch-merge` = 39）
 > · src +1,551 / −85 行 · tests +1,705 / −8 行（新增测试用例 83 例）
 
 ---
@@ -146,7 +146,7 @@
 | `batch_gate.cmd` | **19/19 ALL GREEN** |
 | ruff（src + scripts/arch） | 0 violations |
 | `check_framework_numbers.py --strict` | OK（一致） |
-| `check_doc_code_refs.py` | OK（2249 引用解析，无新增漂移） |
+| `check_doc_code_refs.py` | OK（2308 引用解析，无新增漂移） |
 
 **基线对照**：`df65789c` 上同环境全量 10133 passed / 190 skipped / 13 xfailed / 0 failed（本批 +157 例）。
 
@@ -155,25 +155,26 @@
 **拓扑已就绪**（实测，非推断）：
 
 ```
-$ git rev-list --count integration/20261213-four-branch-merge..30ac64c5   # => 0（落后 0）
-$ git merge-base --is-ancestor 30ac64c5 integration/20261213-four-branch-merge  # => exit 0
-$ git merge-base 30ac64c5 integration/20261213-four-branch-merge           # => 30ac64c5…（基线本身）
+$ git rev-list --count integration/20261213-four-branch-merge..8779b9ef   # => 0（落后 0）
+$ git merge-base --is-ancestor 8779b9ef integration/20261213-four-branch-merge  # => exit 0
+$ git merge-base 8779b9ef integration/20261213-four-branch-merge           # => 8779b9ef…（基线本身）
 ```
 
 **历史沿革**：主目录原先有 71 条在途未提交改动（另一会话的宽 except 标注工作），
 其中 8 个文件与本批合流内容重叠，当时 `git merge --ff-only` 会被 git 拒绝
 （`Your local changes … would be overwritten by merge`）。
-该批改动已由主目录提交为 `30ac64c5`（「docs: broad except 补 noqa BLE001 理由并入库两份设计文档」），
-本集成分支**已把该提交合入**，冲突全部解决（见下），
+该批改动已由主目录提交为 `30ac64c5`，随后又提交 `8779b9ef`
+（「docs: 入库 code-logic-architecture-review 设计文档并更新索引」）；
+本集成分支**已把两个提交都合入**，冲突全部解决（见下），
 因此当前 `git merge --ff-only integration/20261213-four-branch-merge` **可直接使用**。
 
-### 合入主分支 tip 的冲突解决（`git merge 30ac64c5`）
+### 合入主分支 tip 的冲突解决
 
-共 2 处冲突，6 个重叠文件自动合并成功。**两侧内容都保住**：
+**`git merge 30ac64c5`**：共 2 处冲突，6 个重叠文件自动合并成功。**两侧内容都保住**：
 
 | 文件 | 冲突 | 解决方式 |
 |---|---|---|
-| `docs/INDEX.md` | 两侧各按自己树的实测写了 design 份数（239 vs 237） | **按合并后树实测重算为 242 份**（`design/` 顶层 md 239 + `adr/` md 3），两侧新增文档清单合并保留 |
+| `docs/INDEX.md` | 两侧各按自己树的实测写了 design 份数（239 vs 237） | **按合并后树实测重算**（见下表最终口径），两侧新增文档清单合并保留 |
 | `docs/design/tier0-vs-30-loci-gap-20261210.md` | add/add：两侧各自新增同名文件 | 行号引用按**合并后树实测**裁决：`genome_proposals.py:40-47`（TIER0_COMPONENTS）、`validation_gate.py:392`（二次拒绝）。主分支侧的 `31-38` / `387` 基于未含 Tier 0 真闸的旧树，已漂移 |
 
 6 个自动合并文件（`foundation/llm/config.py`、`interfaces/cli/onboard.py`、`kernel/gateway/singleton.py`、
@@ -181,10 +182,21 @@ $ git merge-base 30ac64c5 integration/20261213-four-branch-merge           # => 
 均为**功能改动 + noqa 注释共存**——功能改动一行未丢，
 `# noqa: BLE001` 及其逐处理由落在对应的 `except` 行上。
 
-**体量数字与引用基线**：noqa 注释不计入 AST 语句行，故
-`check_framework_numbers.py --write` / `sync_architecture_diagram.py --write` /
-`check_cluster_counts.py --write` 回写后**无改动**（仍 491 文件 / 109,734 行）；
-`check_doc_code_refs.py` 引用数由 2247 增至 **2249**（新增 2 份入库设计文档的引用），无新增漂移。
+**`git merge 8779b9ef`**：仅 1 处冲突（`docs/INDEX.md`），
+两侧各自写的 design 份数口径冲突——主分支侧写 237 且自注「上面的份数口径未重测」，
+本批侧写 242。**按合并后树实测重算为 243 份**
+（`design/` 顶层 md **240** + `adr/` md **3**），
+两侧新增文档清单（Tier 0 真闸 3 份 + `code-logic-architecture-review` 1 份）合并保留；
+主分支侧新增的表格索引条目自动合并成功、位置正确。
+
+**体量数字与引用基线**：
+
+| 项 | 结果 |
+|---|---|
+| `check_framework_numbers.py --write` | 无改动（仍 491 文件 / 109,734 行）——新提交只含文档，不动 AST 语句行 |
+| `sync_architecture_diagram.py --write` | 无改动（跨层边 77/153/91/49/24/127，上行违规 0） |
+| `check_cluster_counts.py --write` | 无改动（L3 三带、L4 六桶计数一致） |
+| `check_doc_code_refs.py` | 引用数 2251 → **2308**（+57，新增入库设计文档的引用全部解析），**无新增漂移**，基线无需刷新 |
 
 ### 并入主分支的命令
 
@@ -193,12 +205,8 @@ cd D:\Github\AgentNodes
 git merge --ff-only integration/20261213-four-branch-merge
 ```
 
-**注意**：本批交付时主目录又出现了另一会话的在途改动——`docs/INDEX.md` 已修改
-（新增 `code-logic-architecture-review-20261213.md` 索引行）+ 未跟踪的
-`docs/design/code-logic-architecture-review-20261213.md` 与 `_tmp_msgs.txt`。
-其中 `docs/INDEX.md` 与本批合流内容重叠，**需先由该会话提交或暂存**，
-否则 ff-only 会报 `Your local changes … would be overwritten by merge`（HEAD 不移动，安全中止）。
-两个未跟踪文件均**不在**集成分支中，不会被 ff-only 覆盖。
+主目录当前只剩未跟踪的 `_tmp_msgs.txt`（临时文件，与本批无关，未纳入、未删）——
+它**不在**集成分支中，不会被 ff-only 覆盖。
 
 > 本批**不代为提交、不暂存、不移动主分支指针**——在途改动归属另一会话。
 
