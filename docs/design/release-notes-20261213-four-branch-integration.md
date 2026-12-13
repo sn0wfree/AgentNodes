@@ -136,7 +136,7 @@
   回写用官方工具 `check_framework_numbers.py --write` / `sync_architecture_diagram.py --write` /
   `check_cluster_counts.py --write`，非手改。
 - `tests/baselines/doc_code_refs.json` 基线随 `3657c0d9` 分支一并刷新；
-  `check_doc_code_refs.py` 复核 **2247 条 file:line 引用全部解析，无新增漂移**。
+  `check_doc_code_refs.py` 复核 **2308 条 file:line 引用全部解析，无新增漂移**。
 
 ## 验收结果（合流工作树 `D:\Github\AgentNodes\.worktrees\integration-4branch`）
 
@@ -147,6 +147,35 @@
 | ruff（src + scripts/arch） | 0 violations |
 | `check_framework_numbers.py --strict` | OK（一致） |
 | `check_doc_code_refs.py` | OK（2308 引用解析，无新增漂移） |
+
+### ⚠️ 已知红项：`tests/test_admin_seed_password.py` 的跨 worker 竞态（概率性）
+
+**现象**：`-n 12` 全量跑批**偶发**红 1 条——`test_random_seed_when_no_env` 或
+`test_seed_warning_points_at_the_actual_password_file` 报
+`assert _verify_password(stored, user["password_hash"])` 失败
+（`stored` 是密码文件内容，与 DB 里的 hash 对不上）。`-n 8` 跑批稳定绿。
+
+**根因**：`user_db._persist_admin_password()` 把随机播种口令写到
+`Path.home()/.agentnodes/admin_password.txt`——而 `tests/_home_sandbox.py` 的
+`SANDBOX_HOME` 是**跨 xdist worker 共享**的（刻意如此：整 home 按 worker 拆分会
+导致 6 failed + 3 errors，见 `_home_sandbox.py::worker_user_db_dir` 注释；
+per-worker 隔离只覆盖 user DB 目录）。于是**多个 worker 各自播种随机 admin 时
+会互相覆盖同一个密码文件**，读到别人的口令自然验不过。
+
+**归属**：**本批引入**（缺陷分支 D-08 的新增测试 `test_seed_warning_points_at_the_actual_password_file`
+会 `delenv AGENTNODES_ADMIN_PASSWORD` 后再 `seed_admin_if_empty`，即**又一次触发随机播种与写文件**，
+扩大了竞态窗口）。**不是产品代码缺陷**——本批对 `user_db.py` 的改动仅是
+docstring 与告警文案里的路径（`~/.quantnodes` → `~/.agentnodes`），不触碰密码生成或写入逻辑。
+
+**基线复现证据**：在**基线树 `8779b9ef`（不含本批任何产品代码改动）**上，
+仅注入本批那一个新增测试后跑 `-n 8` 全量 ⇒ **同一红项复现**
+（`1 failed, 10133 passed`，红的是同文件另一条用例——竞态落在谁身上随机）；
+不加注入时基线 `-n 12` 全量绿（`10133 passed`）。**红项随测试注入出现、与本批产品代码无关**。
+
+**最小修法（未在本批做，属该测试线）**：让该文件的随机播种用例把密码文件
+指向 per-worker 路径（如 monkeypatch `Path.home` 或直接 monkeypatch
+`user_db._persist_admin_password` 的落盘目标），避免与其它 worker 争抢共享文件；
+或给该文件加 `xdist_group` 标记与其它 seed 用例串行化。
 
 **基线对照**：`df65789c` 上同环境全量 10133 passed / 190 skipped / 13 xfailed / 0 failed（本批 +157 例）。
 
