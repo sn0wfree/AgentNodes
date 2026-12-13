@@ -27,6 +27,7 @@ B3 的 skeleton 在三个闸位（precheck / after_reason / after_act）按序
 
 from __future__ import annotations
 
+import inspect
 from enum import Enum
 from typing import Any
 
@@ -367,6 +368,11 @@ class NoProgressDecider(Decider):
         self._step.record_hash(ctx, hash_value)
 
     def decide(self, input: Any, ctx: LoopContext) -> tuple[Decision, str | None]:
+        """纯判定 + **同步**审批闸。
+
+        异步审批闸（等待审批不阻塞事件循环）只能经 :meth:`handle`——
+        同步 decide 无法求值 awaitable（保守：按 EXIT 处理，不放行）。
+        """
         if not self._step.is_no_progress(ctx):
             return Decision.PROCEED, None
 
@@ -375,15 +381,60 @@ class NoProgressDecider(Decider):
         # 并写好 result.finished_reason（user_rejected /
         # approval_timeout_rejected）。decider 只翻译成 Decision。
         if self._gate is not None:
+            if inspect.iscoroutinefunction(self._gate):
+                # 异步闸：同步 decide 无法求值 → 保守退出；
+                # 正常路径由 handle 的异步分支处理（见 handle）。
+                return Decision.EXIT, "no_progress"
             tool_hashes = input if isinstance(input, list) else []
             try:
                 should_exit = self._gate(tool_hashes)
             except Exception:  # noqa: BLE001 —— gate 失败按退出处理（保守）
                 return Decision.EXIT, "no_progress"
-            if should_exit:
+            if inspect.isawaitable(should_exit):
+                # 防御：非 coroutinefunction 却返回 awaitable → 同上
+                _close = getattr(should_exit, "close", None)
+                if callable(_close):
+                    _close()
                 return Decision.EXIT, "no_progress"
-            return Decision.PROCEED, "no_progress_approved"
+            return self._translate(should_exit)
 
         if self._approved:
             return Decision.PROCEED, "no_progress_approved"
         return Decision.EXIT, "no_progress"
+
+    def handle(self, input: Any, ctx: Any) -> Any:
+        """闸位入口——审批闸可能是**异步**的（等待审批不阻塞事件循环）。
+
+        - 无 gate → 同步返回 ``StepResult``（既有调用方与测试形状不变）；
+        - 有 gate → 返回 coroutine，由引擎 await（``engine._run_gate_once``：
+          ``r = decider.handle(...)``；非 ``StepResult`` 则 await）。
+
+        返回类型标注 ``Any``（而非 ``StepResult | Awaitable``）——基类
+        ``Decider.handle`` 标注的是 ``StepResult``，收窄基类会让本方法
+        触发 pyright 的「协变返回」告警；运行时形状由引擎双栖协议保证。
+        """
+        if self._gate is None:
+            decision, reason = self.decide(input, ctx)
+            return StepResult.ok((decision, reason))
+        return self._handle_approval(input, ctx)
+
+    async def _handle_approval(self, input: Any, ctx: LoopContext) -> StepResult:
+        """走审批闸：闸返回 awaitable 时 await 它（等审批，不阻塞事件循环）。"""
+        if not self._step.is_no_progress(ctx):
+            return StepResult.ok((Decision.PROCEED, None))
+        tool_hashes = input if isinstance(input, list) else []
+        try:
+            should_exit = self._gate(tool_hashes)
+            if inspect.isawaitable(should_exit):
+                should_exit = await should_exit
+        except Exception:  # noqa: BLE001 —— gate 失败按退出处理（保守）
+            return StepResult.ok((Decision.EXIT, "no_progress"))
+        decision, reason = self._translate(should_exit)
+        return StepResult.ok((decision, reason))
+
+    @staticmethod
+    def _translate(should_exit: Any) -> tuple[Decision, str | None]:
+        """闸结论 → Decision 四值（闸 True = 拒绝/超时拒绝 → EXIT）。"""
+        if should_exit:
+            return Decision.EXIT, "no_progress"
+        return Decision.PROCEED, "no_progress_approved"

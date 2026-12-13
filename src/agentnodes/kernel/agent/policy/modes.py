@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from agentnodes.kernel.agent._core_types import maybe_await
 from agentnodes.kernel.agent.policy.deciders import (
     BudgetDecider,
     CircuitBreakerDecider,
@@ -78,19 +79,21 @@ def _make_approval_gate(loop: Any, strategy: Any) -> Any | None:
     if check_fn is None:
         return None
 
-    def _gate(tool_hashes: list[str]) -> bool:
+    async def _gate(tool_hashes: list[str]) -> bool:
         # decider 的 decide 拿到的 ctx 是引擎 state（LoopContext）
         # 但 gate 是闭包——需要当前 ctx。用 loop 上暂存的最近 ctx。
         ctx = getattr(loop, "_skeleton_ctx", None)
         if ctx is None:
             return True  # 无 ctx = 保守退出
-        return bool(check_fn(
+        # 审批闸是**异步**的（等待审批不阻塞事件循环）→ await 它。
+        # maybe_await 兼容同步闸（duck-typed loop 的闸可能仍是同步的）。
+        return bool(await maybe_await(check_fn(
             tool_hashes,
             getattr(ctx, "response", None),
             getattr(ctx, "result", None),
             getattr(ctx, "iteration", 0),
             hashes_pre_recorded=True,
-        ))
+        )))
 
     return _gate
 
