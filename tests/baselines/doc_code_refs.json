@@ -1,8 +1,8 @@
 {
   "note": "docs/ 里 file:line 引用的**既存漂移**基线。门禁只拦**新增**漂移；条目随文档修正而减少（脚本会报告哪些基线条目已不再漂移）。键 = 文档路径|被引目标（不含文档行号）。",
-  "checked_references": 1809,
-  "scanned_files": 268,
-  "skipped": 1538,
+  "checked_references": 2237,
+  "scanned_files": 278,
+  "skipped": 1967,
   "known_drift": [
     "docs/design/agent-loop-intrusion-map-20261203.md|core.py:1310",
     "docs/design/agent-loop-intrusion-map-20261203.md|loop/lifecycle.py",
@@ -122,7 +122,6 @@
     "docs/design/settings-declaration-hygiene-20261111.md|paths.py:105",
     "docs/design/step-protocol-migration-20261112.md|deciders.py:181",
     "docs/design/step-protocol-migration-20261112.md|deciders.py:255",
-    "docs/design/step-protocol-migration-20261112.md|deciders.py:339",
     "docs/design/step-protocol-migration-20261112.md|loop.py",
     "docs/design/step-protocol-migration-20261112.md|loop_engine.py",
     "docs/design/step-protocol-migration-20261112.md|loop_engine_adapters.py",
