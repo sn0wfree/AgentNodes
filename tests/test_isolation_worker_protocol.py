@@ -288,8 +288,8 @@ class TestToolExecution:
                 return _Boom() if name == "boom" else None
 
         # 替身要跟真实签名一致：worker 用 include_mcp=False 建表（不在隔离
-    # 子进程里再拉起外部 MCP server），所以替身接受任意关键字参数。
-    monkeypatch.setattr(bt, "build_default_registry", lambda *a, **k: _Reg())
+        # 子进程里再拉起外部 MCP server），所以替身接受任意关键字参数。
+        monkeypatch.setattr(bt, "build_default_registry", lambda *a, **k: _Reg())
         frames, _ = _feed(monkeypatch, _task("boom", {}))
         result = _results(frames)[-1]
         assert result["status"] == "error"
