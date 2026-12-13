@@ -136,10 +136,23 @@ class ScheduledResearchExecutor:
     # ── internals ──────────────────────────────────────────────────
 
     def _run_loop_sync(self) -> None:
-        """Run the event loop in a thread (CLI mode)."""
+        """Run the event loop in a thread (CLI mode).
+
+        2026-12-12（D-04）：**只跑 start() 已建好的那个 task**。此前这里
+        又 ``self._run_loop()`` 新建一份协程，与 start() 里的
+        ``ensure_future(self._run_loop(), loop=...)`` 叠成两份调度循环 ——
+        同一个 loop 上跑两份 tick（DB 轮询与派发翻倍），且 stop() 取消的是
+        没在跑的那一份，真正在跑的循环收不到取消信号。
+        """
         asyncio.set_event_loop(self._loop)
         assert self._loop is not None
-        self._loop.run_until_complete(self._run_loop())
+        assert self._task is not None
+        try:
+            self._loop.run_until_complete(self._task)
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001 —— stop() 取消即退出
+            # stop() 取消 task → run_until_complete 抛 CancelledError；
+            # 线程到此结束即可，不外泄异常噪声。
+            pass
 
     async def _run_loop(self) -> None:
         """Main scheduler loop."""
@@ -242,13 +255,26 @@ class ScheduledResearchExecutor:
         if job.status == JobStatus.CANCELLED:
             return
         if not job.is_recurring():
+            # 2026-12-12（D-05）：一次性任务跑完不再排下一次。此前这里直接
+            # return，next_run_at 仍停在过去的时间点，而 ScheduledResearchJob.
+            # is_due 允许 COMPLETED 状态 —— 于是每个 tick 都被判为到期并
+            # 重新派发一遍（实测 3 次 tick → 3 次派发）。
+            # 失败（FAILED）时保留原 next_run_at 供排查。
+            if job.status == JobStatus.COMPLETED:
+                job.next_run_at = 0.0
             return
         try:
             if job.cron:
                 job.next_run_at = next_cron_trigger(job.cron)
             elif job.interval_ms > 0:
                 job.next_run_at = time.time() + job.interval_ms / 1000
-            job.status = JobStatus.PENDING  # Reset for next run
+            # 2026-12-12（缺陷 B）：失败状态必须留得住。原实现无条件重置为
+            # PENDING，把 _dispatch_async / _dispatch 里刚写入的 FAILED 覆盖掉 ——
+            # recurring job 的失败永远不落库，运维看到的永远是 pending。
+            # 契约依据：ScheduledResearchJob.is_due 明确排除 FAILED（失败即停、
+            # 等人工介入），batch3 设计 §5.1 亦要求「调度记录留 FAILED + 可读原因」。
+            if job.status != JobStatus.FAILED:
+                job.status = JobStatus.PENDING  # Reset for next run
         except Exception as exc:  # noqa: BLE001
             logger.error("Failed to compute next_run_at for %s: %s", job.id, exc)
             job.status = JobStatus.FAILED

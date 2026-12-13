@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -137,6 +138,81 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
         found = self.store.get("cron_1")
         self.assertEqual(found.status, JobStatus.PENDING)
         self.assertGreater(found.next_run_at, time.time())
+
+    async def test_recurring_interval_failure_keeps_failed_status(self) -> None:
+        """recurring job 失败后必须留下 FAILED，不能被重排成 PENDING。
+
+        回归点（缺陷 B，2026-12-12）：``_schedule_next`` 无条件把 status 重置为
+        PENDING，把 ``_dispatch_async`` 刚写入的 FAILED 覆盖掉 —— recurring job
+        的失败永远不落库，运维看到的永远是 pending。
+
+        契约依据：``ScheduledResearchJob.is_due`` 明确排除 FAILED
+        （tests/test_scheduled_research.py::test_is_due_failed），即「FAILED = 失败
+        即停，等人工介入」；batch3 设计 §5.1 也要求「调度记录留 FAILED + 可读原因」。
+        """
+        async def fn(job):
+            raise RuntimeError("boom")
+
+        executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
+        job = ScheduledResearchJob(
+            id="int_fail", workspace="/ws", strategy_name="s1",
+            interval_ms=60_000, next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        await executor._tick()
+
+        found = self.store.get("int_fail")
+        self.assertEqual(found.status, JobStatus.FAILED)
+        self.assertIn("boom", found.config.get("last_error", ""))
+
+    async def test_recurring_cron_failure_keeps_failed_status(self) -> None:
+        """cron 形式的 recurring job 同样必须留下 FAILED。"""
+        async def fn(job):
+            raise RuntimeError("boom")
+
+        executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
+        job = ScheduledResearchJob(
+            id="cron_fail", workspace="/ws", strategy_name="s1",
+            cron="0 * * * *", next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        await executor._tick()
+
+        found = self.store.get("cron_fail")
+        self.assertEqual(found.status, JobStatus.FAILED)
+        self.assertIn("boom", found.config.get("last_error", ""))
+
+    async def test_one_shot_job_is_not_dispatched_twice(self) -> None:
+        """一次性 job（无 cron / interval）跑完后不再被 tick 重复派发（D-05）。
+
+        回归点：``ScheduledResearchJob.is_due`` 允许 ``COMPLETED`` 状态，而
+        ``_schedule_next`` 对**非 recurring** 的 job 直接 return、不推进
+        ``next_run_at`` —— 一次性 job 成功后 next_run_at 仍停在过去的时间点，
+        于是每个 tick 都被判为到期并重新派发（实测 3 次 tick → 3 次派发）。
+        """
+        dispatched: list[str] = []
+
+        async def fn(job):
+            dispatched.append(job.id)
+            return "ok"
+
+        executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
+        job = ScheduledResearchJob(
+            id="once_1", workspace="/ws", strategy_name="s1",
+            next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        await executor._tick()
+        await executor._tick()
+        await executor._tick()
+
+        self.assertEqual(dispatched, ["once_1"], "一次性 job 被重复派发")
+        found = self.store.get("once_1")
+        self.assertEqual(found.status, JobStatus.COMPLETED)
+        self.assertFalse(found.is_due(), "一次性任务跑完后仍被判为到期")
 
     async def test_sync_dispatch_fn_supported(self) -> None:
         calls: list[str] = []
@@ -286,6 +362,81 @@ class ExecutorThreadModeTest(unittest.TestCase):
         found = self.store.get("run_1")
         self.assertEqual(found.status, JobStatus.COMPLETED)
         self.assertEqual(found.last_run_id, "ran_once")
+
+    def test_thread_mode_runs_a_single_scheduler_loop(self) -> None:
+        """线程模式只允许**一个**调度循环（D-04）。
+
+        回归点：``start()`` 线程分支此前既 ``ensure_future(self._run_loop())``
+        建了一份 task，又让线程 ``run_until_complete(self._run_loop())`` 再建
+        一份协程 —— 同一个 loop 上跑两份调度循环（实测 2 份），DB 轮询与
+        任务派发都翻倍，且 stop() 取消的是没在跑的那一份。
+        """
+        started: list[int] = []
+
+        class _CountingExecutor(ScheduledResearchExecutor):
+            async def _run_loop(self):
+                started.append(1)
+                await super()._run_loop()
+
+        executor = _CountingExecutor(
+            self.store, tick_interval=0.05, dispatch_fn=lambda job: None,
+        )
+        executor.start()
+        try:
+            time.sleep(0.2)
+        finally:
+            executor.stop()
+
+        self.assertEqual(
+            len(started), 1,
+            f"线程模式起了 {len(started)} 个调度循环（应为 1）",
+        )
+
+    def test_thread_mode_stop_interrupts_the_running_dispatch(self) -> None:
+        """stop() 之后，正在执行的派发必须被取消（D-04 修复后的行为保证）。
+
+        修复前 stop() 取消的是 ``ensure_future`` 那份 task，而线程里
+        ``run_until_complete`` 等的是另一份 —— 真正在跑的那份收不到取消信号。
+
+        **这条不是回归判据**：修复前究竟哪份 task 抢到派发取决于调度顺序，
+        因此修复前可能偶然通过。真正的回归判据是上一个用例
+        （一个 executor 只能有一个调度循环）。本用例只保证修复后的行为。
+        """
+        entered = threading.Event()
+        cancelled = threading.Event()
+
+        async def fn(job):
+            entered.set()
+            try:
+                await asyncio.sleep(30)  # 卡在**可取消**的 await 点
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        job = ScheduledResearchJob(
+            id="stuck_1", workspace="/ws", strategy_name="s1",
+            next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+
+        executor = ScheduledResearchExecutor(
+            self.store, tick_interval=0.05, dispatch_fn=fn,
+        )
+        executor.start()
+        try:
+            self.assertTrue(entered.wait(5.0), "调度循环没有开始派发")
+            executor.stop()
+            self.assertTrue(
+                cancelled.wait(5.0),
+                "stop() 的取消没有到达正在执行的派发",
+            )
+            executor._thread.join(timeout=5.0)
+            self.assertFalse(
+                executor._thread.is_alive(),
+                "stop() 没有停掉正在运行的调度循环",
+            )
+        finally:
+            executor.stop()
 
 
 if __name__ == "__main__":

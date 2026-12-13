@@ -105,6 +105,33 @@ class TestNextCronTrigger(unittest.TestCase):
         # Should skip to Monday (0)
         self.assertIn(next_dt.weekday(), {0, 1, 2, 3, 4})
 
+    def test_dow_zero_means_sunday(self) -> None:
+        """dow=0 必须是**周日**（标准 cron 口径），此前实际匹配周一（D-07）。
+
+        回归点：``parse_cron`` 把 dow 解析成 0-6 的裸数字，再与
+        ``datetime.weekday()``（0=周一）直接比对 —— 于是 0 匹配的是周一，
+        与标准 cron（0=周日）正好相反。实测："0 10 * * 0" 的触发日落在周一。
+        """
+        fields = parse_cron("0 10 * * 0")
+        self.assertEqual(fields.days_of_week, {0})
+
+        # 2026-12-13 是周日
+        sunday = datetime(2026, 12, 13, 10, 0)
+        ts = next_cron_trigger(
+            "0 10 * * 0", after=(sunday - timedelta(days=1)).timestamp()
+        )
+        got = datetime.fromtimestamp(ts)
+        self.assertEqual(
+            (got.year, got.month, got.day), (2026, 12, 13),
+            "dow=0 的触发日不是周日",
+        )
+        self.assertEqual(got.weekday(), 6, "dow=0 应当落在周日")
+
+    def test_dow_seven_is_sunday_alias(self) -> None:
+        """标准 cron 允许 7 表示周日（与 0 等价）。"""
+        self.assertEqual(parse_cron("0 10 * * 7").days_of_week, {0})
+        self.assertTrue(validate_cron("0 10 * * 7"))
+
     def test_no_valid_trigger_raises(self) -> None:
         now = datetime.now()
         ts = now.timestamp()

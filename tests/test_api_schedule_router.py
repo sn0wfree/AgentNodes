@@ -6,6 +6,7 @@ ScheduledResearchStore 默认路径 monkeypatch 到 tmp。
 """
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 
 import pytest
@@ -417,3 +418,57 @@ class TestPermissionRespond:
             json={"tool_call_id": "tc-5", "action": "allow"},
         )
         assert res2.status_code == 403
+
+
+# ── schedule run：后台派发必须真的执行 ─────────────────────────────────────
+
+
+class TestScheduleRunDispatch:
+    """``/api/schedule/run/{job_id}`` 把派发丢进后台 task 后立刻返回 ok。
+
+    回归点（缺陷 A，2026-12-12）：端点原本在 ``with ScheduledResearchStore()``
+    **块内**创建后台 task —— ``with`` 退出即 ``store.close()``，而 task 还没开始
+    跑，于是 ``run_once_async`` 的第一行 ``store.get()`` 就撞上已关闭的连接：
+    ``sqlite3.ProgrammingError: Cannot operate on a closed database``。
+
+    后果：HTTP 仍返回 ``{"status":"ok","dispatched":true}``，但派发**根本没跑**，
+    失败只落在日志里 —— 用户以为任务已启动，实际上什么也没发生。
+    """
+
+    async def test_run_dispatches_job_in_background(self, client, monkeypatch):
+        import agentnodes.interfaces.api.routers.schedule as schedule_mod
+        from agentnodes.apps.scheduled_research.store import ScheduledResearchStore
+
+        client_obj, tmp_path = client
+        res = client_obj.post(
+            "/api/schedule/create", headers=auth_header(),
+            json={"session_id": "sess-1", "workspace_path": str(tmp_path), **WORKSPACE_ARGS},
+        )
+        assert res.status_code == 200
+        job_id = res.json()["job_id"]
+
+        # 直接驱动端点协程（TestClient 的事件循环在请求返回后不再泵动，
+        # 后台 task 无从完成），所有权校验在本用例里不是被测项。
+        monkeypatch.setattr(
+            schedule_mod, "_require_owner", lambda request, session_id: None
+        )
+        out = await schedule_mod.schedule_run(
+            request=None, job_id=job_id, session_id="sess-1",
+        )
+        assert out["status"] == "ok" and out["dispatched"] is True
+
+        # 让后台 task 真正跑完
+        await asyncio.sleep(0.2)
+
+        store = ScheduledResearchStore()
+        try:
+            job = store.get(job_id)
+        finally:
+            store.close()
+
+        assert job is not None
+        # last_run_at 只在 executor._mark_running 里写入并落库 —— 后台派发
+        # 真的执行过才会有值。store 被提前关闭时任务在第一行就崩了。
+        assert job.last_run_at is not None, (
+            "后台派发没有真正执行（last_run_at 仍为空）——store 生命周期与 task 不匹配"
+        )
