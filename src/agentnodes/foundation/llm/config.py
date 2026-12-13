@@ -107,6 +107,39 @@ _MIN_OUTPUT_TOKENS = 256
 # Thinking providers override ``min_output_tokens`` to at least this.
 _THINKING_MIN_OUTPUT_TOKENS = 4096
 
+#: 回退链的**备选数量**上限（主 provider 不计入）。
+#:
+#: 口径：业界（OpenRouter / LiteLLM / Anthropic 官方指引）普遍只建议
+#: 1~2 个备选——备选越多，一次故障要串行试的端点越多，最坏耗时越长，
+#: 且「到底退到了哪一家」越难排查。3 是本仓的硬上限：超出部分在**解析
+#: 配置时截断并告警**（不允许静默丢弃，见 ``parse_fallback_chain``）。
+MAX_FALLBACK_CHAIN_LEN = 3
+
+
+@dataclasses.dataclass(frozen=True)
+class FallbackSpec:
+    """回退链上的一个备选 provider。
+
+    落点是既有 ``llm.json`` 的 ``llm`` 段或任一 ``profiles.<name>``
+    （走既有 bridge → LLMConfig 合并，不新增加载方式）。
+
+    两种写法（见 ``parse_fallback_chain``）：
+
+    - 字符串 ``"ollama"`` → 只给 provider 名（端点/模型取 registry 默认，
+      密钥继承主配置）；
+    - 对象 ``{"provider": ..., "model": ..., "base_url": ..., "api_key": ...}``
+      → 逐项覆盖；``api_key`` 支持 ``env:VAR`` 引用（R-006：密钥不内联明文）。
+    """
+
+    provider: str
+    model: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Plain-dict view (used by ``LLMConfig.to_dict``)."""
+        return dataclasses.asdict(self)
+
 
 @dataclasses.dataclass(frozen=True)
 class LLMConfig:
@@ -160,6 +193,13 @@ class LLMConfig:
     # ── Thinking ─────────────────────────────────
     enable_thinking: bool = True                   # emit thinking tokens (when provider supports them)
 
+    # ── Fallback chain ─────────────────────────────
+    # 主 provider 调用失败（且失败属于「可回退」类）时按顺序退到的备选
+    # provider。**空元组 = 不回退**——此时客户端走改造前的原路径，行为
+    # 逐字不变（默认路径不得因为加了这个能力而改变语义）。
+    # 上限 MAX_FALLBACK_CHAIN_LEN；口径见 docs/design/llm-fallback-chain-20261213.md。
+    fallback_chain: tuple[FallbackSpec, ...] = ()
+
     # ── Model metadata overrides ─────────────────
     # When set, these values override whatever the ModelCatalog would
     # otherwise derive (from models.dev fetch or bundled fallback). When
@@ -174,8 +214,27 @@ class LLMConfig:
 
     # ── Methods ──────────────────────────────────
 
+    def __post_init__(self) -> None:
+        """规范化 ``fallback_chain``（frozen dataclass 也保证字段形态一致）。
+
+        直接 ``LLMConfig(fallback_chain=[{...}])`` 构造时字段拿到的是**原始
+        list**，不是 ``tuple[FallbackSpec, ...]`` —— 形态不统一会让下游
+        （provider 层解析、``to_dict``、掩码）各写一套分支。这里统一收口。
+        """
+        chain = getattr(self, "fallback_chain", ())
+        if not isinstance(chain, tuple) or not all(
+            isinstance(item, FallbackSpec) for item in chain
+        ):
+            object.__setattr__(
+                self, "fallback_chain", LLMConfig.parse_fallback_chain(chain)
+            )
+
     def with_config(self, **kwargs: Any) -> "LLMConfig":
         """Return a new LLMConfig with the given fields overridden."""
+        if "fallback_chain" in kwargs:
+            kwargs["fallback_chain"] = LLMConfig.parse_fallback_chain(
+                kwargs["fallback_chain"]
+            )
         return dataclasses.replace(self, **kwargs)
 
     def to_dict(self) -> dict[str, Any]:
@@ -191,6 +250,10 @@ class LLMConfig:
                 d["api_key"] = key[:4] + "***" + key[-4:]
             else:
                 d["api_key"] = "***"
+        # 回退链里的密钥同样要掩码（否则 --show / 日志会漏出备选 provider 的 key）
+        for entry in d.get("fallback_chain") or []:
+            if isinstance(entry, dict) and entry.get("api_key"):
+                entry["api_key"] = "***"
         return d
 
     # ── Factory ──────────────────────────────────
@@ -280,7 +343,9 @@ class LLMConfig:
         kwargs: dict[str, Any] = {}
         for key, value in data.items():
             if key in valid_fields and value is not None:
-                if key == "stop" and isinstance(value, list):
+                if key == "fallback_chain":
+                    kwargs[key] = LLMConfig.parse_fallback_chain(value)
+                elif key == "stop" and isinstance(value, list):
                     kwargs[key] = tuple(value)
                 elif field_types.get(key) == "int" and not isinstance(value, int):
                     # Keep the current (default) value rather than injecting
@@ -579,6 +644,91 @@ class LLMConfig:
                 out["max_tokens"] = user_output
             elif defaults.get("max_tokens"):
                 out["max_tokens"] = defaults["max_tokens"]
+
+    @staticmethod
+    def parse_fallback_chain(value: Any) -> tuple[FallbackSpec, ...]:
+        """把 llm.json 的 ``fallback_chain`` 解析成 ``tuple[FallbackSpec, ...]``。
+
+        接受数组，元素两种写法：
+
+        - 字符串 ``"ollama"`` → 只给 provider 名（端点/模型取 registry 默认，
+          密钥继承主配置）；
+        - 对象 ``{"provider": ..., "model": ..., "base_url": ..., "api_key": ...}``
+          → 逐项覆盖（``api_key`` 支持 ``env:VAR`` 引用）。
+
+        **未知键 / 非法条目 / 超长链一律告警**（R-012：静默丢弃 = 白改且无信号）。
+        超长链截断到 ``MAX_FALLBACK_CHAIN_LEN``。
+        """
+        if value is None:
+            return ()
+        if isinstance(value, (str, dict)):
+            value = [value]          # 单条也接受（少写一对括号）
+        if not isinstance(value, (list, tuple)):
+            logger.warning(
+                "llm.json fallback_chain 必须是数组，已忽略（类型=%s）",
+                type(value).__name__,
+            )
+            return ()
+        specs: list[FallbackSpec] = []
+        for index, item in enumerate(value):
+            spec = LLMConfig._parse_fallback_entry(item, index)
+            if spec is not None:
+                specs.append(spec)
+        if len(specs) > MAX_FALLBACK_CHAIN_LEN:
+            logger.warning(
+                "llm.json fallback_chain 有 %d 个备选，超过上限 %d——只保留前 %d 个，"
+                "其余被丢弃",
+                len(specs), MAX_FALLBACK_CHAIN_LEN, MAX_FALLBACK_CHAIN_LEN,
+            )
+            specs = specs[:MAX_FALLBACK_CHAIN_LEN]
+        return tuple(specs)
+
+    @staticmethod
+    def _parse_fallback_entry(item: Any, index: int) -> FallbackSpec | None:
+        """解析回退链上的一个条目；非法条目返回 None（已告警）。"""
+        if isinstance(item, FallbackSpec):
+            return item
+        if isinstance(item, str):
+            name = item.strip()
+            if not name:
+                logger.warning(
+                    "llm.json fallback_chain[%d] 是空字符串，已忽略", index,
+                )
+                return None
+            return FallbackSpec(provider=name)
+        if isinstance(item, dict):
+            known = {"provider", "model", "base_url", "api_key"}
+            unknown = sorted(set(item) - known)
+            if unknown:
+                logger.warning(
+                    "llm.json fallback_chain[%d] 含未知键（已忽略，疑似拼写错误）: %s",
+                    index, ", ".join(unknown),
+                )
+            provider = str(item.get("provider") or "").strip()
+            if not provider:
+                logger.warning(
+                    "llm.json fallback_chain[%d] 缺 provider，已忽略该条目", index,
+                )
+                return None
+
+            def _opt(key: str) -> str | None:
+                raw = item.get(key)
+                if raw is None:
+                    return None
+                text = str(raw).strip()
+                return text or None
+
+            return FallbackSpec(
+                provider=provider,
+                model=_opt("model"),
+                base_url=_opt("base_url"),
+                api_key=_opt("api_key"),
+            )
+        logger.warning(
+            "llm.json fallback_chain[%d] 类型不支持（%s），已忽略该条目",
+            index, type(item).__name__,
+        )
+        return None
 
     @staticmethod
     def catalog_window(
