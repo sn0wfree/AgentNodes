@@ -3,7 +3,11 @@
 > **状态**：草稿，待用户确认后并入 `CHANGELOG.md` 或随发布提交。
 > **合流分支**：`integration/20261213-four-branch-merge`
 > **基线**：`refactor/session-lifecycle-kernel` @ `df65789c`（未推送，领先 origin 30）
-> **本批合入**：4 条分支 · 32 个提交（含 4 个 merge commit）· src +1,551 / −85 行 · tests +1,705 / −8 行（新增测试用例 83 例）
+> **基线关系**：集成分支**直接以 `df65789c` 为起点切出**（`git merge-base df65789c integration/20261213-four-branch-merge` = `df65789c` 本身；`git merge-base --is-ancestor` 退出码 0）。
+> 因此集成分支**领先基线 34 个提交、落后 0 个**，`git merge --ff-only` 在拓扑上可用。
+> **本批合入**：4 条分支的 **28 个原始提交** + 4 个合流 merge commit + 2 个合流后文档提交
+> = **领先基线 34 个提交**（`git rev-list --count df65789c..integration/20261213-four-branch-merge` = 34）
+> · src +1,551 / −85 行 · tests +1,705 / −8 行（新增测试用例 83 例）
 
 ---
 
@@ -144,7 +148,54 @@
 | `check_framework_numbers.py --strict` | OK（一致） |
 | `check_doc_code_refs.py` | OK（2247 引用解析，无新增漂移） |
 
-**基线对照**：`df65789c` 上同环境全量 10138 passed / 0 failed（+152 用例＝本批新增与既有测试增量）。
+**基线对照**：`df65789c` 上同环境全量 10133 passed / 190 skipped / 13 xfailed / 0 failed（本批 +157 例）。
+
+## 并入主分支：拓扑可行，阻塞点是主目录在途改动
+
+**拓扑已就绪**（实测，非推断）：
+
+```
+$ git rev-list --count integration/20261213-four-branch-merge..df65789c   # => 0（落后 0）
+$ git merge-base --is-ancestor df65789c integration/20261213-four-branch-merge  # => exit 0
+$ git merge-base df65789c integration/20261213-four-branch-merge           # => df65789c…（基线本身）
+```
+
+**在干净工作树上实测 `git merge --ff-only integration/20261213-four-branch-merge` ⇒ Fast-forward 成功**
+（73 files changed, 4010 insertions, 140 deletions）。
+
+**真实阻塞点**：主目录当前有 71 条在途未提交改动（属另一会话的宽 except 标注工作），
+其中 8 个文件与本批合流内容重叠：
+
+| 文件 | 性质 |
+|---|---|
+| `docs/INDEX.md` | 已修改，会被合流覆盖 |
+| `src/agentnodes/foundation/llm/config.py` | 已修改，会被合流覆盖 |
+| `src/agentnodes/interfaces/cli/onboard.py` | 已修改，会被合流覆盖 |
+| `src/agentnodes/kernel/gateway/singleton.py` | 已修改，会被合流覆盖 |
+| `src/agentnodes/kernel/session/loop_events.py` | 已修改，会被合流覆盖 |
+| `src/agentnodes/kernel/session/service.py` | 已修改，会被合流覆盖 |
+| `src/agentnodes/kernel/session/state/cache.py` | 已修改，会被合流覆盖 |
+| `docs/design/tier0-vs-30-loci-gap-20261210.md` | 未跟踪，会被合流内容覆盖 |
+
+实测 ff-only 在此状态下报错（HEAD 不移动，安全中止）：
+
+```
+error: Your local changes to the following files would be overwritten by merge:
+        docs/INDEX.md
+        src/agentnodes/foundation/llm/config.py
+        src/agentnodes/interfaces/cli/onboard.py
+        src/agentnodes/kernel/gateway/singleton.py
+        src/agentnodes/kernel/session/loop_events.py
+        src/agentnodes/kernel/session/service.py
+        src/agentnodes/kernel/session/state/cache.py
+error: The following untracked working tree files would be overwritten by merge:
+        docs/design/tier0-vs-30-loci-gap-20261210.md
+Aborting
+```
+
+**因此并入主分支的正确顺序**：先由持有那批在途改动的会话提交（或暂存）其改动，
+主目录回到干净树后再执行 `git merge --ff-only integration/20261213-four-branch-merge`。
+本批**不代为提交、不暂存、不移动主分支指针**——在途改动归属另一会话。
 
 > **跑测注意**：本机 `agentnodes` 是 editable 安装（`__editable__.quantnodes_strategy_research-0.6.0.pth`
 > 硬指向主目录 `D:\Github\AgentNodes\src`）。**在 worktree 里跑测试必须显式设**
