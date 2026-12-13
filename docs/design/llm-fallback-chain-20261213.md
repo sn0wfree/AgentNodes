@@ -153,7 +153,34 @@ Date: 2026-12-13
 
 测试文件：`tests/test_llm_fallback_chain.py`（32 条）。
 
-## 7. 回滚方式
+## 7. 已实施记录（实测，2026-12-13）
+
+| 项 | 实测 |
+|---|---|
+| 落点 | `feat/auto-20261213-fallback-chain`（隔离工作树 `.worktrees/feat-auto-20261213-fallback-chain`），基于 `refactor/session-lifecycle-kernel` tip `e5154089` |
+| 新增测试 | `tests/test_llm_fallback_chain.py` **32 条**（全部绿） |
+| 全量 pytest | **10322 passed / 190 skipped / 13 xfailed / 0 failed**（基线 `e5154089` 同口径为 10290 passed；差额 = 本批新增 32 条） |
+| 既有 LLM 测试面 | `test_llm_client / config / profiles / retry / retry_logic / quantnodes_bridge / wallclock / max_tokens_auto / parser_edge_cases / request_event / node` 共 **325 passed / 2 skipped**（无回归） |
+| batch_gate | **ALL GREEN**（19/19 步全绿；`[cov]` 因无 coverage 日志记 SKIP，非失败） |
+| ruff | `ruff check src scripts/arch` → **All checks passed** |
+| 体量数字 | `check_framework_numbers.py --write` 回写：L4 76 → **77 文件 / 14,411 → 15,210 行**；总计 491 → **492 文件 / 109,734 → 110,533 行**；`--strict` 复核绿 |
+| file:line 引用 | 本次改动位移了 4 处引用（config.py 的 219 / 478 / 423 行、openai_client.py 的 283 行）→ 已按新位置同步（262 / 543 / 774 / 290），`check_doc_code_refs.py` 绿 |
+
+### 7.1 实测中发现的既有脆弱性（与本次改动无关，但必须记在案）
+
+**`tests/test_goal_workflow_v051.py::TestCmdWorkflows::test_path_subcommand` 在
+「工作树路径 > 120 字符」时必红。**
+
+- 机理：CLI 用 Rich 控制台打印 preset 路径，`console.export_text()` 拿到的是**折行后**
+  的文本（宽度 120 处插入换行）→ `Path(out).exists()` 断言失败。
+- 证据：**基线提交 `e5154089`（不含本次任何改动）在长路径工作树下同样红**，
+  同一提交在短路径工作树下绿；本次分支在短路径工作树下也绿。
+  （长路径 = 131 字符，红；短路径 = 101 字符，绿。）
+- 结论：**既有测试脆弱性**，不是本次改动引入；本次分支代码本身在该测试上无回归。
+- 未修（超出本批范围，且属于别的会话的待办面）：修法应是断言前 `Path(out.replace(chr(10), ""))`
+  或改 CLI 打印宽度无关的路径——留待独立批次。
+
+## 8. 回滚方式
 
 - 代码回滚：revert 本分支提交即可；`fallback_chain` 是可选字段，不配置即回到原行为。
 - 配置回滚：删掉 `llm.json` 里的 `fallback_chain` 键即可，无需改代码。
