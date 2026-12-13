@@ -5,6 +5,81 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Added（2026-12-13 · 四分支合流：缺陷修复 · 模型接入补齐 · Tier 0 真闸 · 审批不阻塞）
+
+本批把 4 条已完成分支经集成分支 `integration/20261213-four-branch-merge` 快进并入主分支
+`refactor/session-lifecycle-kernel`（主分支 tip `ca9005c4`，**未推送**）。逐条分支的贡献：
+
+| 分支 | 提交数 | 带来了什么 |
+|---|---|---|
+| `feature/defect-sweep-integration` | 14 | 阶段 0 + 阶段 1 缺陷修复批：D-04 ~ D-09 调度器/存储/API 六项缺陷 + 4 项额外修复 + 1 项既有 flaky 修复 |
+| `feat/auto-20261212-6b2a474c` | 8 | 模型接入补齐：Anthropic 原生 Messages API、本地 Ollama / LM Studio 免 key 端点、OpenRouter |
+| `feat/auto-20261213-a797e4ed` | 3 | Tier 0 真闸：治理 locus 一律不可提案（提案入口 + 验证闸双道拦截） |
+| `feat/auto-20261213-3657c0d9` | 3 | 审批等待不阻塞事件循环 |
+
+合流拓扑、冲突解决、体量数字回写与验收结果见存档：
+[docs/design/release-notes-20261213-four-branch-integration.md](docs/design/release-notes-20261213-four-branch-integration.md)。
+
+### ⚠ 行为变更 1 · cron 星期字段改标准 cron 口径（0=周日）—— 旧配置必须迁移
+
+`schedule` 的 5 字段 cron 表达式，第 5 字段（星期）此前按 `datetime.weekday()` 解读
+（**0=周一 … 6=周日**），与标准 cron 正好相反——按标准 cron 写 `0 2 * * 0`（周日）实际会在**周一**跑。
+现统一为**标准 cron 口径**（**0=周日 … 6=周六**，并接受 `7` 作为周日的别名）。
+
+**迁移**：已创建的定时任务若第 5 字段写了具体数字，按 **新 = (旧 + 1) % 7** 换算后重写
+（第 5 字段写 `*` 的不受影响）；区间同理——旧 `1-5`（周二至周六）→ 新 `2-6`、旧 `0`（周一）→ 新 `1`。
+**注意旧 `1-5` 与新 `1-5` 数字相同但含义不同**（旧=周二至周六，新=周一至周五）——必须换算，不能照抄。
+
+逐值换算表与改动位置、回归测试见下方条目
+「Changed（2026-12-12 · 定时任务 cron 的星期字段改为标准 cron 口径）」（此处不重复记录）。
+
+### ⚠ 行为变更 2 · 治理 locus 一律不可提案（提案入口 + 验证闸双道拦截）
+
+仓库里有两套身份体系，此前**互不相通**：权限口径（`budget` / `stop_policy` / `state_machine` /
+`methodology` / `prompt` / `skill` / `tool_set` / `compaction`）与身份口径（`L0-P01..L0-P10` +
+`R-001..R-020` + 2 个结构块 `L0-S01` / `L0-S02`）。此前「locus 全属稳定层」只是一句纸面保证——
+manifest 里的 `tier` 标签全仓只被当字符串传递、零决策消费，locus ID 也从来不是提案靶面。
+
+现在**治理 locus 一律不是提案靶面**，提它们一律被拒：
+
+| 道 | 位置 | 行为 |
+|---|---|---|
+| **第一道闸** | `GenomeProposal` 构造时（`genome_proposals.py`） | 违规在最靠近源头处暴露，抛 `TierViolation` |
+| **第二道闸** | `validation_gate.py` | 野生对象（如从 DB 反序列化）也被拦住，与 Tier 0 二次拒绝同位 |
+
+**判定源**是新增的 `src/agentnodes/kernel/evolution/locus_targets.py` 映射表（**32 条位点逐条有归属、
+无孤儿**，**不读 manifest 的 `tier` 字段**——那是标签，不是真相）；当前 32 条**全部为 `frozen`**
+（治理文本本身，其内容域与 Tier 1 四组件逐条对照无一条交集）。保留 Tier 1 组件名这个取值域，
+是为了让「闸可开」成为**结构性质**而不是硬编码——映射表放行一条，提案就进 gate（反向注入用例钉住这条）。
+
+详见 [docs/design/tier0-locus-gate-20261213.md](docs/design/tier0-locus-gate-20261213.md)。
+
+### 新增能力
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| **Anthropic 原生 Messages API** | `provider/_anthropic_protocol.py` + `provider/anthropic.py` | `/v1/messages`、`x-api-key` + `anthropic-version`、顶层 `system`、`tools[].input_schema`、`content[]` blocks、事件型 SSE 五处均与 OpenAI 不同，框架内部统一归一化成 OpenAI 形状 |
+| **本地 OpenAI 兼容端点（免 key）** | `provider/ollama.py`、`provider/lmstudio.py`、`provider/_local_openai.py` | 默认端点 `http://localhost:11434/v1`（Ollama）/ `http://localhost:1234/v1`（LM Studio）——**端点必须带 `/v1`** |
+| **OpenRouter 注册** | `provider/openrouter.py` | 3 个 Anthropic 模型预设 + 1 个 LM Studio 模型预设 |
+| **审批等待不阻塞事件循环** | `kernel/agent/loop/core.py` | `_check_no_progress` 改 `async def`；审批等待从 `threading.Event.wait`（默认 1800s **同步阻塞事件循环线程**）改为 asyncio 原语 + `call_soon_threadsafe` 跨线程唤醒，并以 `_approval_lock` 防丢信号 |
+
+**审批不阻塞**的修复前 / 修复后：修复前，API 进程一旦触发 no-progress 审批，同进程其它请求全部停摆
+最长 30 分钟（聊天、其它 session 的 loop、审批接口自身都在同一事件循环上）；修复后，等待期间事件循环
+继续推进，**超时语义、`user_rejected` / `approval_timeout_rejected` 口径、事件序列均不变**。
+
+**配套修正**：onboard 预设与实现不一致（anthropic / ollama / lmstudio）已对齐；`llm --list` 如实显示免 key
+（本地端点不再被误报为缺 key）；用户文档 [docs/guides/llm-provider-setup.md](docs/guides/llm-provider-setup.md)
+新增 §4.1（Anthropic）与 §4.2（本地端点）。
+
+**回归测试**：`tests/test_cron_parser.py`、`tests/test_provider_anthropic.py`、
+`tests/test_provider_local_endpoints.py`、`tests/test_onboard_provider_consistency.py`、
+`tests/test_tier0_locus_gate.py`、`tests/test_loop_approval_nonblocking.py`。
+
+### 已知限制
+
+- **多模态图片块未接入**：Anthropic `content[]` 里的图片块目前被丢弃。
+- **Anthropic `thinking` 参数未接入**：扩展思考相关参数暂不支持。
+
 ## Changed（2026-12-12 · 定时任务 cron 的星期字段改为标准 cron 口径）
 
 **行为变更（需迁移既有配置）**：`schedule` 的 5 字段 cron 表达式，第 5 字段（星期）

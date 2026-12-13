@@ -1,6 +1,6 @@
 # 发布说明草稿 · 四分支合流（2026-12-13）
 
-> **状态**：草稿，待用户确认后并入 `CHANGELOG.md` 或随发布提交。
+> **状态**：**内容已并入 `CHANGELOG.md`**（见「Added（2026-12-13 · 四分支合流）」段），此处保留作详细存档。
 > **合流分支**：`integration/20261213-four-branch-merge`
 > **基线**：`refactor/session-lifecycle-kernel` @ `8779b9ef`（「docs: 入库 code-logic-architecture-review 设计文档并更新索引」）
 > **基线关系**：集成分支**直接以主分支 tip 为起点**（`git merge-base 8779b9ef integration/20261213-four-branch-merge` = `8779b9ef` 本身；`git merge-base --is-ancestor` 退出码 0）。
