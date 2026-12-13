@@ -9,6 +9,8 @@
 **Tier 划分（H3）**：
 - Tier 0（冻结，不可提）：预算 / 停止 / 状态机 / 方法论
 - Tier 1（可提，需验证）：prompt / skill / 图形状
+- 治理 locus（**不是提案靶面**）：30 个 locus 是治理文本的身份，
+  不是组件——提它们一律被拒（2026-12-13，见 ``locus_targets``）
 - Tier 2（研究产物）：strategy.py 等，由研究域自改，不经 validation_gate
 """
 
@@ -18,6 +20,11 @@ import uuid
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
+
+from agentnodes.kernel.evolution.locus_targets import (
+    is_locus_id,
+    resolve_locus_component,
+)
 
 
 class ProposalStatus(str, Enum):
@@ -197,13 +204,35 @@ class GenomeProposal:
 
         在**构造时**就拒绝 Tier 0，而不是等 validation_gate——让违规
         在最靠近源头的地方暴露，而不是跨进程/跨阶段后才被发现。
+
+        **治理 locus 同样在构造时被拒**（2026-12-13）：30 个 locus 是
+        治理文本的**身份**（``L0-P01..P10`` / ``R-001..R-020``），不是
+        提案靶面。判定读 ``locus_targets`` 的**映射表**，不读 manifest
+        的 ``tier`` 标签——那是标签，不是真相（改它不改变任何行为）。
         """
         if target_component in TIER0_COMPONENTS:
             raise TierViolation(
                 f"Tier 0 component is frozen and cannot be proposed: "
                 f"{target_component!r} (allowed: {sorted(TIER1_COMPONENTS)})"
             )
-        if target_component not in TIER1_COMPONENTS:
+        # 治理 locus 不是提案靶面（2026-12-13）：映射表是判定源。
+        if is_locus_id(target_component):
+            locus_component = resolve_locus_component(target_component)
+            if locus_component is None:
+                raise TierViolation(
+                    f"locus {target_component!r} is not a proposal target: "
+                    f"frozen governance locus (definition source is "
+                    f"read-only); proposable targets: {sorted(TIER1_COMPONENTS)}"
+                )
+            if locus_component not in TIER1_COMPONENTS:
+                raise TierViolation(
+                    f"locus {target_component!r} maps to unknown component "
+                    f"{locus_component!r} "
+                    f"(allowed Tier 1: {sorted(TIER1_COMPONENTS)})"
+                )
+            # 归某个可提案组件管辖 → 按该组件提案（target_component 归一）
+            target_component = locus_component
+        elif target_component not in TIER1_COMPONENTS:
             raise TierViolation(
                 f"unknown target_component {target_component!r} "
                 f"(allowed Tier 1: {sorted(TIER1_COMPONENTS)})"

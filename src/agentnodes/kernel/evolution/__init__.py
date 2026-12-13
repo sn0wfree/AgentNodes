@@ -3,6 +3,7 @@
 模块职责：
 
     holdout.py             只读的验证轨迹集（H5）+ 确定性抽样
+    locus_targets.py       locus ↔ target_component 映射（治理 locus 不是提案靶面）
     genome_proposals.py    GenomeProposal / Tier 划分 / 状态机
     validation_gate.py     验证、±20% 阈值、连续 3 次失败回滚（通过→pending_review）
     proposal_service.py    审批/生效三段式（D7：approve 必须带 reviewed_by）
@@ -36,6 +37,12 @@ from agentnodes.kernel.evolution.holdout import (
     sample,
 )
 from agentnodes.kernel.evolution.isolated_replay import IsolatedSlotReplay, SlotUnavailable
+from agentnodes.kernel.evolution.locus_targets import (
+    FROZEN_TARGET,
+    LOCUS_TARGET_COMPONENT,
+    is_locus_id,
+    resolve_locus_component,
+)
 from agentnodes.kernel.evolution.proposal_service import ProposalService
 from agentnodes.kernel.evolution.proposal_store import ProposalStore
 from agentnodes.kernel.evolution.skill_memory import EffectiveHarnessConfig
@@ -56,6 +63,7 @@ __all__ = [
     "COST_TRADE_ESCALATION_THRESHOLD",
     "DEGRADATION_THRESHOLD",
     "EVOLUTION_TOOLS",
+    "FROZEN_TARGET",
     "EffectiveHarnessConfig",
     "EvolutionAgent",
     "EvolutionContext",
@@ -63,6 +71,7 @@ __all__ = [
     "HOLDOUT_STATUSES",
     "HoldoutSet",
     "IsolatedSlotReplay",
+    "LOCUS_TARGET_COMPONENT",
     "MIN_COST_SAMPLES",
     "ProposalService",
     "ProposalStore",
@@ -77,6 +86,8 @@ __all__ = [
     "ValidationGate",
     "ValidationResult",
     "compute_task_signature",
+    "is_locus_id",
     "resolve_harness",
+    "resolve_locus_component",
     "sample",
 ]

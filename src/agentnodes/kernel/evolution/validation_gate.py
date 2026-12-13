@@ -62,11 +62,12 @@ emit 告警事件，但 ``halted=False`` 会如实写进事件，不假装护栏
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Protocol
 
 from agentnodes.kernel.evolution.genome_proposals import (
     TIER0_COMPONENTS,
+    TIER1_COMPONENTS,
     ChangeShapeError,
     GenomeProposal,
     ProposalStatus,
@@ -74,6 +75,10 @@ from agentnodes.kernel.evolution.genome_proposals import (
     validate_change,
 )
 from agentnodes.kernel.evolution.holdout import HoldoutSet
+from agentnodes.kernel.evolution.locus_targets import (
+    is_locus_id,
+    resolve_locus_component,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -391,9 +396,36 @@ class ValidationGate:
                 escalated=False,
             )
 
+        # 规则 1b：治理 locus 不是提案靶面（2026-12-13）。野生对象
+        # （绕过 new()，例如从 DB 反序列化）也必须在这里被拦住——
+        # 与 Tier 0 的二次拒绝同位。
+        effective_component = proposal.target_component
+        if is_locus_id(proposal.target_component):
+            locus_component = resolve_locus_component(proposal.target_component)
+            if locus_component is None:
+                return self._reject(
+                    proposal,
+                    f"locus {proposal.target_component!r} is not a proposal "
+                    f"target: frozen governance locus (definition source "
+                    f"is read-only)",
+                    escalated=False,
+                )
+            if locus_component not in TIER1_COMPONENTS:
+                return self._reject(
+                    proposal,
+                    f"locus {proposal.target_component!r} maps to unknown "
+                    f"component {locus_component!r} "
+                    f"(allowed Tier 1: {sorted(TIER1_COMPONENTS)})",
+                    escalated=False,
+                )
+            effective_component = locus_component
+            # 野生对象的 target_component 仍是 locus ID：归一化，否则
+            # activate() 会把 tier1_active["R-002"] 这类脏键写进基因组。
+            proposal = replace(proposal, target_component=locus_component)
+
         # D8-2：野生对象（绕过 new）也要过 change 形状校验；no-op 在入口拒。
         try:
-            validate_change(proposal.target_component, proposal.change)
+            validate_change(effective_component, proposal.change)
         except ChangeShapeError as exc:
             return self._reject(proposal, str(exc), escalated=False)
 
