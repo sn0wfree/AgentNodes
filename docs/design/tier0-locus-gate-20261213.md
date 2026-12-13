@@ -146,6 +146,25 @@
 
 ---
 
+
 ## 7. 实测回填（施工后回填）
 
-> 待施工完成后回填（pytest / batch_gate / ruff 实测数字）。
+> 基线：主分支 `refactor/session-lifecycle-kernel` @ `df65789c`
+> （本分支起点；工作树原基线落后 30 个提交，已 `git merge --ff-only` 对齐后再开工）。
+> 环境：本机 Python 3.13（pytest）+ Python 3.12（arch 门禁），`-n 8 --dist loadgroup`。
+
+| 项 | 实测 |
+|---|---|
+| 全量 pytest | **10180 passed / 190 skipped / 13 xfailed / 0 failed**（137.19s） |
+| 基线同环境对照 | 10133 passed / 190 skipped / 13 xfailed / 0 failed（收集 10336）⇒ 本轮 **净增 47 条**（= 新增用例数），**0 失败** |
+| batch_gate.cmd | **ALL GREEN**（19/19 步全绿） |
+| ruff check src tests | All checks passed |
+| 体量数字回写 | L3 241 文件 / 58,997 行；合计 485 文件 / 108,638 行（架构图 + 框架文档 md/HTML 已按实测回写） |
+| doc 代码引用门禁 | 新增漂移 0（顺带订正 `gene-system-memory-20261205.md` 一处被本轮改动推走的行号引用） |
+
+**与预计的差异**：无。映射表 32 条全 frozen、提案入口与 gate 两处拒绝、
+两条注入（标签改 mutable 仍拒 / 映射放行则进 gate）、无孤儿判据，
+均按上游 §4 P0-1 / P0-2 的验收原文落地。
+
+**本轮未做（上游 §4 的其余项）**：P1-1 快照含治理文本、P1-2 Tier 0 值漂移闸、
+P2-1 三套口径归一——均不在本轮范围。
