@@ -4,9 +4,9 @@
 > **合流分支**：`integration/20261213-four-branch-merge`
 > **基线**：`refactor/session-lifecycle-kernel` @ `8779b9ef`（「docs: 入库 code-logic-architecture-review 设计文档并更新索引」）
 > **基线关系**：集成分支**直接以主分支 tip 为起点**（`git merge-base 8779b9ef integration/20261213-four-branch-merge` = `8779b9ef` 本身；`git merge-base --is-ancestor` 退出码 0）。
-> 因此集成分支**领先基线 39 个提交、落后 0 个**，`git merge --ff-only` 在拓扑上可用。
-> **本批合入**：4 条分支的 **28 个原始提交** + 6 个合流 merge commit + 5 个合流后文档提交
-> = **领先基线 39 个提交**（`git rev-list --count 8779b9ef..integration/20261213-four-branch-merge` = 39）
+> 因此集成分支**领先基线 42 个提交、落后 0 个**，`git merge --ff-only` 在拓扑上可用。
+> **本批合入**：4 条分支的 **28 个原始提交** + 8 个合流 merge commit + 6 个合流后提交（5 文档 + 1 竞态修复）
+> = **领先基线 42 个提交**（`git rev-list --count 8779b9ef..integration/20261213-four-branch-merge` = 42）
 > · src +1,551 / −85 行 · tests +1,705 / −8 行（新增测试用例 83 例）
 
 ---
@@ -148,7 +148,7 @@
 | `check_framework_numbers.py --strict` | OK（一致） |
 | `check_doc_code_refs.py` | OK（2308 引用解析，无新增漂移） |
 
-### ⚠️ 已知红项：`tests/test_admin_seed_password.py` 的跨 worker 竞态（概率性）
+### ✅ 已修复红项：`tests/test_admin_seed_password.py` 的跨 worker 竞态（本批发现并修掉）
 
 **现象**：`-n 12` 全量跑批**偶发**红 1 条——`test_random_seed_when_no_env` 或
 `test_seed_warning_points_at_the_actual_password_file` 报
@@ -166,16 +166,18 @@ per-worker 隔离只覆盖 user DB 目录）。于是**多个 worker 各自播�
 会 `delenv AGENTNODES_ADMIN_PASSWORD` 后再 `seed_admin_if_empty`，即**又一次触发随机播种与写文件**，
 扩大了竞态窗口）。**不是产品代码缺陷**——本批对 `user_db.py` 的改动仅是
 docstring 与告警文案里的路径（`~/.quantnodes` → `~/.agentnodes`），不触碰密码生成或写入逻辑。
+**本批已在集成分支上修掉该竞态**（见下「修复」段）。
 
 **基线复现证据**：在**基线树 `8779b9ef`（不含本批任何产品代码改动）**上，
 仅注入本批那一个新增测试后跑 `-n 8` 全量 ⇒ **同一红项复现**
 （`1 failed, 10133 passed`，红的是同文件另一条用例——竞态落在谁身上随机）；
 不加注入时基线 `-n 12` 全量绿（`10133 passed`）。**红项随测试注入出现、与本批产品代码无关**。
 
-**最小修法（未在本批做，属该测试线）**：让该文件的随机播种用例把密码文件
-指向 per-worker 路径（如 monkeypatch `Path.home` 或直接 monkeypatch
-`user_db._persist_admin_password` 的落盘目标），避免与其它 worker 争抢共享文件；
-或给该文件加 `xdist_group` 标记与其它 seed 用例串行化。
+**修复（已在本批做完）**：给该文件加 autouse fixture `_isolated_password_file`，
+把 `Path.home()` 指向 per-worker 专属目录（手法与 `_home_sandbox.worker_user_db_dir`
+同源：按 `PYTEST_XDIST_WORKER` 区分），让本文件的密码文件不与其它 worker 争抢。
+**只改测试隔离**——不改产品行为、不改任何断言、不改被测的播种路径语义。
+修复后 `-n 12` 与 `-n 8` 全量跑批均绿（`10290 passed`）。
 
 **基线对照**：`df65789c` 上同环境全量 10133 passed / 190 skipped / 13 xfailed / 0 failed（本批 +157 例）。
 
