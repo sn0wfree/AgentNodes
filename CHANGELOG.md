@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Added（2026-12-13 · 外部 MCP server 接入 —— AgentNodes 作为 MCP **client**）
+
+AgentNodes 此前只能**被** MCP 调用（`agentnodes mcp serve`，server 侧）；任何外部能力
+都得改写成内置工具或插件、每次都要动内核。现在 AgentNodes 也能作为 **MCP client**
+连接外部 MCP server，把它们的工具在**运行期**接进 agent 的可用工具表。
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| MCP 协议与传输（client 侧） | `foundation/mcp/{protocol,transport,client}.py` | stdio（子进程管道，换行分隔 JSON-RPC）+ streamable HTTP（JSON 与 SSE 两种响应形态）；**零第三方依赖** |
+| 外部 server 配置域 | `foundation/config/mcp.py` | `MCPConfig`：`~/.agentnodes/mcp.yaml`（用户级，默认生效）+ `<workspace>/.agentnodes/mcp.yaml`（工作区级，**默认不生效**——仓库不能替你启动进程） |
+| 运行期动态注册桥 | `kernel/agent/tools/mcp_bridge.py` | 把远端工具包成 `BaseTool` 并注册进 `ToolRegistry`；同一 server 声明按指纹**进程级复用连接** |
+| 自检命令 | `agentnodes mcp servers` | 列出已配置的外部 server 及其工具（输出名即注册名） |
+
+外部工具的注册名是 **`<server>_<tool>`**，**直接进入既有权限层**（未新增权限机制）：
+新接入的外部工具**默认需审批**（ASK）；用户可在 `~/.agentnodes/permissions.yaml` 里按
+`demo_echo`（单工具）或 `demo_*`（整 server）放行 / 拒绝；**deny 命中时调用被拒，
+且根本不会打到远端**。内置工具表与内置工具数量**不变**（内置工具是刻意收敛的），
+外部工具是运行期动态追加。
+
+⚠ **信任边界**：外部 MCP server 是**用户自己引入的可执行程序或远程服务**——框架**不做**
+沙箱隔离、代码审计、来源判断，也不限制 server 内部行为；框架唯一提供的是「能不能调这个
+工具」这一层判定。**安全责任在用户侧**。配置示例与完整说明见
+[docs/guides/mcp-client.md](docs/guides/mcp-client.md) 与
+[examples/mcp_servers.example.yaml](examples/mcp_servers.example.yaml)。
+
 ## Added（2026-12-13 · 四分支合流：缺陷修复 · 模型接入补齐 · Tier 0 真闸 · 审批不阻塞）
 
 本批把 4 条已完成分支经集成分支 `integration/20261213-four-branch-merge` 快进并入主分支

@@ -13,6 +13,7 @@
 | 会话数据和消息历史 | [API 容器](../../src/agentnodes/interfaces/api/container.py)、[EventStore](../../src/agentnodes/kernel/session/state/event_store.py)、[Projector](../../src/agentnodes/kernel/session/projector.py)、[SessionStore](../../src/agentnodes/kernel/session/store.py) |
 | 前端页面、启动与设计进度 | [前端路由](../../webui/frontend/src/App.tsx)、[前端 README](../../webui/frontend/README.md)、[U-A 执行计划及后续回填](../design/ui-ua-frontend-execution-plan-20261122.md) |
 | 运行测试、门禁及扩展点 | [测试 lane](test-marker-lanes-design.md)、[脚本说明](../../scripts/README.md)、[扩展点](extension-points.md)、[项目规则](../../.rules/rules.md) |
+| 外部 MCP server 接入（client 侧） | [MCP client 指南](mcp-client.md)；协议与传输 [foundation/mcp](../../src/agentnodes/foundation/mcp/)、配置域 [foundation/config/mcp.py](../../src/agentnodes/foundation/config/mcp.py)、动态注册桥 [kernel/agent/tools/mcp_bridge.py](../../src/agentnodes/kernel/agent/tools/mcp_bridge.py) |
 
 ### 1. 当前目录和职责
 
@@ -42,10 +43,10 @@ Python 包发现和包内模板打包规则见 [pyproject.toml](../../pyproject.
 
 | 层 | 当前物理目录 | 主要职责和入口 |
 |---|---|---|
-| L1 | [interfaces](../../src/agentnodes/interfaces/) | `api/` 路由、认证及依赖容器；`cli/` 的 CLI/TUI/REPL；`mcp/`；`gateway_wiring.py`、`rsi_wiring.py` 等装配入口 |
+| L1 | [interfaces](../../src/agentnodes/interfaces/) | `api/` 路由、认证及依赖容器；`cli/` 的 CLI/TUI/REPL；`mcp/`（**server 侧**：本仓被外部调用；接外部 server 见 [MCP client 指南](mcp-client.md)）；`gateway_wiring.py`、`rsi_wiring.py` 等装配入口 |
 | L2 | [apps](../../src/agentnodes/apps/) | `chat/` 发送用例与策略；`goal/` 长程目标；`evolution/` 进化领域策略与驱动；`agent_plugins/`、`algo/`、`scheduled_research/`、`swarm_presets/`；能力注册和工作区装配等平文件 |
 | L3 | [kernel](../../src/agentnodes/kernel/) | `gateway/` 准入与会话控制；`orchestration/` 请求、队列及任务身份；`runtimes/` 通用图执行；`agent/` 循环、工具、策略与隔离；`session/` 会话与事件投影；`workflow/`、`swarm/`、`evolution/` 及上下文、权限、记忆、技能、hooks |
-| L4 | [foundation](../../src/agentnodes/foundation/) | `config/` 配置和路径；`llm/` 客户端与供应商；`storage/` 持久化；`observability/` 日志；`utils/`、`web/` 与基础协议 |
+| L4 | [foundation](../../src/agentnodes/foundation/) | `config/` 配置和路径（含外部 MCP server 配置域 `config/mcp.py`）；`llm/` 客户端与供应商；`mcp/` 外部 MCP 协议与传输（client 侧）；`storage/` 持久化；`observability/` 日志；`utils/`、`web/` 与基础协议 |
 | 旁挂 | [evals](../../src/agentnodes/evals/) | 评估集与执行器跨层读取被测对象；`layer_matrix.py` 将其登记为 L3 门禁记账位，而不是将其定义为 L3 业务包 |
 
 依赖方向以层归属表的最长前缀匹配为准：L1 → L2 → L3 → L4，只允许向下或同层

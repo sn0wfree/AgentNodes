@@ -9,6 +9,10 @@
     paths.py          原 ``foundation/paths.py`` —— 数据路径唯一来源
                       （PROFILES / data_dir / session_db_filename，R-005）
     config_loader.py  原 ``foundation/config_loader.py`` —— 通用四层配置加载器
+    mcp.py            外部 MCP server 配置域（`MCPConfig`：用户级
+                      `~/.agentnodes/mcp.yaml` + 工作区级
+                      `<workspace>/.agentnodes/mcp.yaml`；S6 `ConfigHub` facade
+                      由并行任务实现，本模块不依赖它）
     config_hub.py    原 ``kernel/orchestration/config_hub.py`` —— 宿主/平台侧参数域
                       （PlatformConfig / GatewayConfig / MailboxConfig；
                       装载与指纹已收进类内：``PlatformConfig.load()`` /
