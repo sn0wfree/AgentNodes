@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Added（2026-12-13 · 阶段 3 四分支合流：MCP client · LLM 回退链 · ConfigHub facade · 缺陷收尾批）
+
+本批把 4 条从 `e5154089` 切出的分支合到集成分支 `integration/20261213-stage3-merge`
+（隔离工作树 `.worktrees/m3`）。**未推送、未并入主分支**——主分支仍停在 `e5154089`。
+这条分支将成为后续工作树的基线，因此合流后行为同时满足四条分支各自的测试。
+
+| 分支 | 提交数 | 带来了什么 |
+|---|---:|---|
+| `feat/auto-20261213-mcp-client` | 3 | 外部 MCP server 接入（client 侧）——见下方「外部 MCP server 接入」条目 |
+| `feat/auto-20261213-fallback-chain` | 4 | LLM provider 失败回退链：`fallback_chain` 解析（上限 3）、失败自动换下一家、可观测 |
+| `feat/auto-20261213-s6-config-hub` | 3 | 组合式 `ConfigHub` facade（三层配置体系 S6）：五域组合，llm / compact **不缓存** |
+| `feat/auto-20261213-defect-tail` | 5 | 缺陷收尾批 4 项：调度 store 退出时显式关闭、isolation worker 非法 JSON 不退出、用户库规范名、llm timeout 小数不再截断 |
+
+### ⚠ 行为变更 1 · llm.json 的 `timeout` 不再被截断为整数
+
+桥接层原先用 `coerce_int` 读 `timeout`，`timeout: 0.5` 会被写成 `timeout_s = 0`（0 秒超时 = 立刻超时）。
+现改走 `coerce_float`：**小数按原值保留**；非法 / 边界值（非数字、bool、≤0、NaN/inf）记 warning 后
+**保留默认值**，不再静默截断。`max_retries` / `max_tokens` 等真整数字段仍走 `coerce_int`，语义不变。
+
+### ⚠ 行为变更 2 · 回退链是**新能力**，默认路径逐字不变
+
+`fallback_chain` 为空元组时，客户端走改造前的原路径，行为逐字不变；只有显式配置回退链才启用换家。
+
+### 合流冲突与三处行为交汇
+
+11 处内容冲突 + 4 处自动合并需核对，逐处清单（文件 / 两侧意图 / 合并取舍）见
+[docs/design/release-notes-20261213-stage3-integration.md](docs/design/release-notes-20261213-stage3-integration.md)。
+三处行为交汇——回退链解析 × timeout 小数保留、非法 JSON 不退出 × `include_mcp=False`、
+MCP 配置域 × ConfigHub facade 并存且**两侧都不 re-export**——均有测试佐证。
+
 ## Added（2026-12-13 · 外部 MCP server 接入 —— AgentNodes 作为 MCP **client**）
 
 AgentNodes 此前只能**被** MCP 调用（`agentnodes mcp serve`，server 侧）；任何外部能力
