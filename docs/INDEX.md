@@ -52,12 +52,15 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（235 份，2026-12-10 刷新）
+## 2. design/ — 仍生效的设计与契约（239 份，2026-12-13 刷新）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-10 实测）**：本节 **235 份** = `design/` 顶层 md **232** + `adr/` md **3**；
+> **份数口径（2026-12-13 实测）**：本节 **239 份** = `design/` 顶层 md **236** + `adr/` md **3**；
 > 2026-12-10 新增 3 份：[`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md) · [`design-pattern-reuse-survey-20261210.md`](design/design-pattern-reuse-survey-20261210.md) · [`python-idiom-survey-20261210.md`](design/python-idiom-survey-20261210.md)；
+> 2026-12-13 新增 2 份（Tier 0 真闸这批）：[`tier0-vs-30-loci-gap-20261210.md`](design/tier0-vs-30-loci-gap-20261210.md) · [`tier0-locus-gate-20261213.md`](design/tier0-locus-gate-20261213.md)；
+> **份数漂移说明**：本索引 12-10 刷新时写 235 份，实际当时已 237 份（此前漏计 2 份）；
+> 2026-12-13 按实测重算为 239 份（含本批 2 份）。
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
 
@@ -253,6 +256,8 @@
 | [`gene-a1-prime-reading-20261206.md`](design/gene-a1-prime-reading-20261206.md) | **A1' 最小实验读数**：researcher prompt 删自检条款；**已完成（go）**——基线 held-in 0.915 / held-out 0.840（0 错误），候选 0.965 / 0.860 双门全过并已激活；含 run-to-run 方差边界 |
 | [`gene-locus-cut-20261205.md`](design/gene-locus-cut-20261205.md) | 基因位点切分（原则级）：AGENTS.md + rules.md 的只读实测 + 逻辑切分方案——口径修订为不按 bullet 切、每条原则 / R-规则本身即一个 locus |
 | [`gene-locus-manifest-20261206.md`](design/gene-locus-manifest-20261206.md) | 30 个原则级 locus 的只读清单（ID/标题/行段/内容哈希/清单指纹；生成器 `scripts/dev/gene_locus_inventory.py`） |
+| [`tier0-vs-30-loci-gap-20261210.md`](design/tier0-vs-30-loci-gap-20261210.md) | **Tier 0 与「30 项原则」缺口分析**（差距分析 + 补齐建议，不含实现）：两套身份体系无映射（G1）、30 个 stable 是标签不是闸（G2）、快照不含治理文本（G3）、漂移闸方向不对称（G4）；§4 给出 P0-1 映射表 / P0-2 真闸两条施工项 |
+| [`tier0-locus-gate-20261213.md`](design/tier0-locus-gate-20261213.md) | **Tier 0 真闸施工方案**（P0-1 映射表 + P0-2 真闸）：新增 `locus_targets` 映射表（30 locus 全部有归属、无孤儿），提案入口与 validation_gate 两处按映射表拒绝「治理 locus 不是提案靶面」；判定读映射表而非 manifest 的 `tier` 标签（注入法双证） |
 | [`locus-manifest-packaging-20261208.md`](design/locus-manifest-packaging-20261208.md) | **位点清单装包可达性修复**：清单搬入包内随 wheel 分发（修「装包后 RuleObserver 静默失效」）+ 装包布局回归钉 + 失败显式可诊断 |
 | [`package-data-runtime-assets-20261208.md`](design/package-data-runtime-assets-20261208.md) | **随包运行期数据补齐**：swarm preset / held-in 评测集 / 模型目录的打包声明（修「装包后三类能力失效」）+ 声明覆盖回归钉 + held-out 隔离闸 |
 | [`tui-stylesheet-packaging-20261209.md`](design/tui-stylesheet-packaging-20261209.md) | **TUI 样式表随包分发**：修「装包后 Textual 启动即崩（StylesheetError）」+ 打包声明通用断言（新增数据文件忘声明即红） |

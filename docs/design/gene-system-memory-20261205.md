@@ -246,7 +246,7 @@ MATCH = False   |  disk chain rows = 4   disk cursor = 2
 **[已确认 · 本轮读码] P0-3 · 审批与生效未分离（F3）**
 
 - `validation_gate.py:397-403`：`result.ok` 后**直接** `working.to_approved()` + `self.genome.activate(...)`。
-- `ProposalStatus`（`genome_proposals.py:22-27`）只有 DRAFT / VALIDATING / APPROVED / REJECTED /
+- `ProposalStatus`（`genome_proposals.py:30-36`）只有 DRAFT / VALIDATING / APPROVED / REJECTED /
   ROLLED_BACK ——**无 `pending_review`**。
 - `activate(proposal_id)` 只收一个字符串，**不反查提案是否存在或已批准**。
 - ⇒ 与「初期不得由 Agent 自行修改或生效、须维护者评审后处理」的裁决直接冲突；
