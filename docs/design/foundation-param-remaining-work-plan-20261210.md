@@ -52,7 +52,7 @@
 | **class 化批次 1**（config_hub） | ✅ 已完成 | ✅ **已入库** | `config_hub.py:59` `PlatformConfig`；`:81` `load`；`:131` `fingerprint`；旧模块级函数全仓 0 命中 |
 | **class 化批次 2**（compact_config） | ✅ 已完成 | ✅ **已入库** | `compact_config.py:153` `effective_keep_all` 等 5 个方法已进类；模块级只剩 `_coerce_int` 1 个私有辅助 |
 | **class 化批次 3**（llm/config） | ✅ 已完成（提交 `7a86e025`） | ✅ **已入库，规格写「15 个函数」是错的，实际 17 个** | AST 实测：`llm/config.py` 顶层函数 **0 个**，`LLMConfig` 类成员 **22 个**（含 2 个实例方法 `resolve_max_tokens` / `apply_api_key`） |
-| **M1**（未知键 + 废弃键告警、show 标来源） | ✅ 已施工（`6f75165b`） | ✅ **已入库** | `llm/config.py:478` `build_compact_config` 内未知键 / 废弃键两路 warning；`compact_show.py:239` `_print_sources` |
+| **M1**（未知键 + 废弃键告警、show 标来源） | ✅ 已施工（`6f75165b`） | ✅ **已入库** | `llm/config.py:543` `build_compact_config` 内未知键 / 废弃键两路 warning；`compact_show.py:239` `_print_sources` |
 | **M2**（gene migrate-compaction） | ✅ 已施工（`3252d2f2`） | ✅ **已入库** | `interfaces/cli/commands/gene.py:91` `cmd_gene_migrate_compaction`；审计写 `compaction-migration.jsonl`；命令面快照含 `gene` |
 | **M3**（行为轴旧键退役） | ✅ 已施工（2026-12-10，提交 `6b384931`） | ✅ **已入库，核实通过** | `llm/config.py` 的 `retired_keys` 分支拦行为轴 4 项并指名告警；`compact_show.py` 行为轴改标 `gene domain`；`gene.py` 提供迁移命令。评测交叉覆盖缺陷同批修复（`76440fd8`） |
 | **class 化批次 4**（paths） | ✅ 已完成（2026-12-11，提交 `b5ac3a6c`） | ✅ **已完成；已并入主分支（纯快进，无合并提交），未推送**；入口 `PathsConfig.current()` | `paths.py` 顶层 AST FunctionDef **0 个**（10 个能力全为 `PathsConfig` 实例方法，旧模块级函数删净、无转发壳）；`PROFILES` 等常量留模块级；profile 不绑实例（每次调用重读 env） |
@@ -220,7 +220,7 @@ S6  ConfigHub facade                                   ← 串行（依赖 S3+S4
 
 | 冲突点 | 冲突内容 | 消解 |
 |---|---|---|
-| **K1（历史冲突，已消）** | M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config` | **已消**：批次 3 已把该函数归位为 `LLMConfig.build_compact_config`（`llm/config.py:478`），M1/M3 改的是类方法 ⇒ 裁决 12 的冲突点不再存在。 |
+| **K1（历史冲突，已消）** | M1/M3 与批次 3 都改 `llm/config.py::_build_compact_config` | **已消**：批次 3 已把该函数归位为 `LLMConfig.build_compact_config`（`llm/config.py:543`），M1/M3 改的是类方法 ⇒ 裁决 12 的冲突点不再存在。 |
 | **K2（现存）** | M3 在途改动 vs 批次 4/5 对 `llm/config.py` 的改动（`_paths`/`_settings` 导入行与两个调用点） | S0 先提交，M3 与批次 4/5 分属不同 commit ⇒ 不冲突。 |
 | **K3（现存）** | 批次 4（paths）vs 批次 5（settings）在 `paths.py` 上的二次改动 | 顺序 5→4 消解（§4.1）。 |
 | **K4（现存）** | 批次 5 改 `settings.py` 的公开读取面 vs `scripts/arch/check_env_access.py:73` `_load_tables()` 直接取 `settings.ENV_TABLE`/`settings.EXTERNAL_ENV_VARS` | 门禁适配必须与批次 5 **同一个 commit**，否则中间态门禁红。 |

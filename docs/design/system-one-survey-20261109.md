@@ -90,7 +90,7 @@ SLA 承诺都必须回到 README 与 model card，不能用文章数字。
 （`provider/__init__.py:32` 的 7 个）都是「OpenAI payload 塑形器」，
 `model_hub.py:54` 对未注册 provider **显式拒绝而非降级**。因此 Kev
 **不能**作为 `provider` 值塞进现有 `llm.json`，也**不能**复用
-`OpenAICompatClient`（`openai_client.py:283`）。它必须是一条独立客户端家族。
+`OpenAICompatClient`（`openai_client.py:290`）。它必须是一条独立客户端家族。
 
 ---
 
