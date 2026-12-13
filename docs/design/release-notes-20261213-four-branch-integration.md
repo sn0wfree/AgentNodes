@@ -4,9 +4,10 @@
 > **合流分支**：`integration/20261213-four-branch-merge`
 > **基线**：`refactor/session-lifecycle-kernel` @ `8779b9ef`（「docs: 入库 code-logic-architecture-review 设计文档并更新索引」）
 > **基线关系**：集成分支**直接以主分支 tip 为起点**（`git merge-base 8779b9ef integration/20261213-four-branch-merge` = `8779b9ef` 本身；`git merge-base --is-ancestor` 退出码 0）。
-> 因此集成分支**领先基线 42 个提交、落后 0 个**，`git merge --ff-only` 在拓扑上可用。
-> **本批合入**：4 条分支的 **28 个原始提交** + 8 个合流 merge commit + 6 个合流后提交（5 文档 + 1 竞态修复）
-> = **领先基线 42 个提交**（`git rev-list --count 8779b9ef..integration/20261213-four-branch-merge` = 42）
+> 因此集成分支**领先基线、落后 0**，`git merge --ff-only` 在拓扑上可用。
+> **本批合入**：4 条分支的 **28 个原始提交** + 8 个合流 merge commit + 合流后新增提交（文档 + 竞态修复）
+> ⇒ 领先基线的提交数随合流后文档提交递增，**以 `git rev-list --count 8779b9ef..integration/20261213-four-branch-merge` 的实测值为准**
+> （本文档最后一次修订前实测 43）。
 > · src +1,551 / −85 行 · tests +1,705 / −8 行（新增测试用例 83 例）
 
 ---
