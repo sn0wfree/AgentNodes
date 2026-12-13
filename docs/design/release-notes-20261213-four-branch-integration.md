@@ -193,7 +193,14 @@ cd D:\Github\AgentNodes
 git merge --ff-only integration/20261213-four-branch-merge
 ```
 
-主目录当前只剩未跟踪的 `_tmp_msgs.txt`（临时文件，与本批无关，不受影响）。
+**注意**：本批交付时主目录又出现了另一会话的在途改动——`docs/INDEX.md` 已修改
+（新增 `code-logic-architecture-review-20261213.md` 索引行）+ 未跟踪的
+`docs/design/code-logic-architecture-review-20261213.md` 与 `_tmp_msgs.txt`。
+其中 `docs/INDEX.md` 与本批合流内容重叠，**需先由该会话提交或暂存**，
+否则 ff-only 会报 `Your local changes … would be overwritten by merge`（HEAD 不移动，安全中止）。
+两个未跟踪文件均**不在**集成分支中，不会被 ff-only 覆盖。
+
+> 本批**不代为提交、不暂存、不移动主分支指针**——在途改动归属另一会话。
 
 > **跑测注意**：本机 `agentnodes` 是 editable 安装（`__editable__.quantnodes_strategy_research-0.6.0.pth`
 > 硬指向主目录 `D:\Github\AgentNodes\src`）。**在 worktree 里跑测试必须显式设**
