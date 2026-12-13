@@ -92,7 +92,12 @@ class ExecutionSpec:
 
 @dataclass(frozen=True)
 class BudgetSpec:
-    """预算上限声明；None 字段=不设限，缺省值由会话默认补齐（ConfigHub）。"""
+    """预算上限声明；None 字段=不设限，缺省值由会话默认补齐。
+
+    缺省当前由 ``kernel/orchestration/budget_gate.py`` 的
+    ``DEFAULT_SESSION_BUDGET`` 常量提供——旧注释写的「（ConfigHub）」是早期
+    设计残留，仓内并无「缺省预算提供方」实现（订正 2026-12-13）。
+    """
 
     max_tokens: int | None = None
     max_llm_calls: int | None = None
