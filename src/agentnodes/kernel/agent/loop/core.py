@@ -786,9 +786,16 @@ class AgentLoop(
         self._iteration_timeout_s = folded.budget.iteration_timeout_s
         self._wrap_up_nudge = folded.budget.wrap_up_nudge
         self._force_final_text = folded.budget.force_final_text
-        self._approval_event = threading.Event()
         self._approval_response: str | None = None
         self._approval_thread: threading.Thread | None = None
+        # 审批等待态（**异步等待**，不阻塞事件循环）：
+        # - _approval_lock：注册等待器 / 投递决策的互斥锁（防丢信号）
+        # - _approval_waiter / _approval_loop：当前等待的 asyncio 事件
+        #   及其所属事件循环——外部 approve_loop 跨线程唤醒用
+        #   （call_soon_threadsafe）
+        self._approval_lock = threading.Lock()
+        self._approval_waiter: asyncio.Event | None = None
+        self._approval_loop: asyncio.AbstractEventLoop | None = None
         # ── 权限闸（批次 V2）────────────────────────────────────
         #
         # **实测背景**（2026-11-09 V2）：真实模型执行 `sudo echo ...` 时

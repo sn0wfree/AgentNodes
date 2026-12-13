@@ -1,6 +1,7 @@
 """W-split: llm error + no-progress/approval (from AgentLoop)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import TYPE_CHECKING, Any
@@ -21,10 +22,12 @@ def _tool_call_hash(tc):
 
 class LoopProgressMixin:
 # ── Host surface (provided by AgentLoop / AutoresearchRunner) ──
-    _approval_event: Any
+    _approval_lock: Any
+    _approval_loop: Any
     _approval_on_timeout: Any
     _approval_response: Any
     _approval_timeout: Any
+    _approval_waiter: Any
     _circuit_breaker: Any
     _detect_no_progress: Any
     _emit: Any
@@ -133,7 +136,7 @@ class LoopProgressMixin:
             }
             for tc in tool_calls
         ]
-    def _check_no_progress(
+    async def _check_no_progress(
         self, tool_hashes: list[str], response: LLMResponse,
         result: LoopResult, iteration: int,
         *,
@@ -142,6 +145,11 @@ class LoopProgressMixin:
         """Update _recent_hashes, detect no_progress. If triggered, ask
         the user for approval (opencode-style). Returns True if the
         loop should exit; False to continue.
+
+        **async**：审批等待是 `await` 的——等待期间事件循环照常处理别的
+        请求。原实现用 `threading.Event.wait` **同步阻塞调用线程**最长
+        `approval_timeout`（默认 1800s）；该调用在统一引擎的闸位内
+        （事件循环线程），等于整个 API 进程停摆。
 
         L7 v0.2: when ``hashes_pre_recorded=True`` (the strategy's
         ProgressStep already recorded the hashes into ``_recent_hashes``),
@@ -197,24 +205,19 @@ class LoopProgressMixin:
         }
         self._trace_and_emit("agent_approval_requested", approval_payload)
 
-        # 3. Wait for response (synchronous — caller's thread blocks here).
+        # 3. Wait for response (async — 等待期间事件循环不被阻塞).
         #
         # 决策可能**先于** gate 到达：生产里用户在 agent 还没走到这里时
         # 就点了批准/拒绝。此前实现在等待前无条件下 `clear()` 并把
         # `_approval_response` 置 None——提前到达的决策被静默丢弃，然后
         # 一路阻塞到 `approval_timeout`（默认 1800s）。
         #
-        # 顺序必须严格是 clear → 查 response → wait：这样任一时刻到达的
-        # 决策都只可能落在「response 已置」或「event 已置」其一，两端都
-        # 能接住，不会出现 event 被清而 response 仍在的空洞。
-        self._approval_event.clear()
-        if self._approval_response is not None:
-            approved = True          # 提前到达（或与 clear 擦肩），直接消费
-        else:
-            approved = self._approval_event.wait(timeout=self._approval_timeout)
+        # 顺序必须严格是 注册等待器 → 查 response → wait：这样任一时刻
+        # 到达的决策都只可能落在「response 已置」或「等待器已注册」其一，
+        # 两端都能接住，不会出现「决策已置但没人等」的空洞。
+        approved = await self._await_approval()
         decision = self._approval_response
-        self._approval_response = None
-        self._approval_event.clear()   # 消费完毕，复位供下一轮使用
+        self._approval_response = None   # 消费完毕，复位供下一轮使用
 
         if decision == "reject":
             result.finished_reason = "user_rejected"
@@ -265,6 +268,53 @@ class LoopProgressMixin:
         self._recent_hashes.clear()
         return False
 
+    async def _await_approval(self) -> bool:
+        """等一次外部审批决策（**不阻塞事件循环**）。
+
+        返回 True = 收到了决策（批准/拒绝都算「有响应」）；
+        False = 等待超时（由调用方按 ``approval_on_timeout`` 收尾）。
+
+        **为什么不用 ``threading.Event.wait``**：原实现同步阻塞调用线程最长
+        ``approval_timeout``（默认 1800s）——在 API 进程里那就是整个事件
+        循环停摆，同进程其它请求全部饿死。改成 asyncio 原语后，等待期间
+        事件循环照常处理别的请求。
+
+        **跨线程唤醒**：外部 ``approve_loop`` 可能在 HTTP 请求线程里调用 →
+        用 ``loop.call_soon_threadsafe`` 把信号投递回事件循环线程。
+
+        **三步序防丢信号**：注册等待器与投递决策共用 ``_approval_lock``，
+        两种时序都不会丢——
+
+        - 决策**早**到：投递方先拿锁写入 ``_approval_response`` → 本方法
+          随后读到 → 直接消费，不等待；
+        - 决策**晚**到：本方法先拿锁注册等待器 → 投递方随后拿到等待器
+          → 投递唤醒信号。
+        """
+        running = asyncio.get_running_loop()
+        waiter = asyncio.Event()
+        with self._approval_lock:
+            self._approval_waiter = waiter
+            self._approval_loop = running
+            early = self._approval_response is not None
+        try:
+            if early:
+                return True    # 提前到达（或与注册擦肩）→ 直接消费
+            await asyncio.wait_for(
+                waiter.wait(), timeout=self._approval_timeout,
+            )
+            return True
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            self._release_waiter(waiter)
+
+    def _release_waiter(self, waiter: Any) -> None:
+        """撤销等待器登记（等待结束 / 提前消费后调用）。"""
+        with self._approval_lock:
+            if self._approval_waiter is waiter:
+                self._approval_waiter = None
+                self._approval_loop = None
+
     def approve_loop(self, decision: str) -> None:
         """External hook to approve/reject a pending agent loop.
 
@@ -272,7 +322,17 @@ class LoopProgressMixin:
         the scheduler). ``decision`` is ``"approved"`` or ``"reject"``.
         Unblocks ``_check_no_progress`` if it's currently waiting.
         """
-        self._approval_response = decision
-        self._approval_event.set()
+        with self._approval_lock:
+            self._approval_response = decision
+            waiter = self._approval_waiter
+            running = self._approval_loop
+        if waiter is None or running is None:
+            # 没有等待中的闸 → 决策留在 ``_approval_response``，
+            # 供**下一次**闸消费（提前到达不丢，见 ``_await_approval``）。
+            return
+        try:
+            running.call_soon_threadsafe(waiter.set)
+        except RuntimeError:  # pragma: no cover — 事件循环已关闭
+            logger.debug("approval wakeup failed: event loop closed")
 
     # ── SwarmWorker parity helpers (unified engine) ──────────────
