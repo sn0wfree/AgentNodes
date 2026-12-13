@@ -217,3 +217,40 @@ def cmd_mcp_list_tools(args) -> int:
         print(f"  {t['name']:30s}  {param_str:30s}  {t['description'][:40]}")
 
     return 0
+
+
+def cmd_mcp_servers(args) -> int:
+    """列出已配置的外部 MCP server 及其工具（client 侧）。
+
+    与 ``mcp list-tools``（server 侧列出本仓暴露的工具）**不是一回事**：
+    这里列的是「本仓作为**客户端**接进来的外部 server」。
+
+    输出里的工具名就是注册进 agent 工具表里的名字（`<server>_<tool>`），
+    可直接照着写 ``permissions.yaml`` 规则。
+    """
+    from pathlib import Path
+
+    from agentnodes.kernel.agent.tools.mcp_bridge import (
+        close_mcp_clients,
+        mcp_server_status,
+    )
+
+    workspace = getattr(args, "workspace", None)
+    status = mcp_server_status(workspace=Path(workspace) if workspace else None)
+    try:
+        if not status:
+            print("未配置外部 MCP server。")
+            print("用户级配置文件：~/.agentnodes/mcp.yaml")
+            print("工作区级配置文件：<workspace>/.agentnodes/mcp.yaml（需用户显式放行）")
+            return 0
+        print(f"=== 外部 MCP Server (共 {len(status)} 个) ===")
+        for entry in status:
+            mark = "OK " if entry["ok"] else "ERR"
+            print(f"  [{mark}] {entry['name']} ({entry['transport']}) -> {entry['target']}")
+            if entry["error"]:
+                print(f"         错误：{entry['error']}")
+            for tool in entry["tools"]:
+                print(f"         - {tool}")
+        return 0
+    finally:
+        close_mcp_clients()

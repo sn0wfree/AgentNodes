@@ -106,7 +106,10 @@ def _run_tool(name: str, args: dict, tool_ctx: Any) -> dict:
     """在 worker 内解析工具并执行（注册表按名查找）。"""
     from agentnodes.kernel.agent.builtin_tools import build_default_registry
 
-    registry = build_default_registry()
+    # include_mcp=False：worker 是隔离执行的子进程——外部 MCP server
+    # 只在父进程侧连接（net effects ⇒ 本就不会走隔离路径），worker 里
+    # 再拉起一份只会多出进程与连接。
+    registry = build_default_registry(include_mcp=False)
     tool = registry.get(name)
     if tool is None:
         return {"status": "error", "error": f"unknown tool: {name}"}
