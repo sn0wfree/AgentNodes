@@ -158,7 +158,7 @@ def bind_agent_loop(self, agent_loop: Any) -> None:
 
 ### 4.2 ⚠️ 形态待议：`engine_adapters.py` 的 7 个 `__init__(self, loop)`
 
-`kernel/agent/loop/engine_adapters.py` 里 `LoopReasoner` / `LoopActor` / `LoopPrepare` / `LoopIterationStart` / `LoopHooks` / `LoopFinalize`（+ `kernel/agent/loop/tools.py:32` 的 `_ExecHost`，其 `__init__` 在 41 行）**各自**写 `def __init__(self, loop): self._loop = loop`。
+`kernel/agent/loop/engine_adapters.py` 里 `LoopReasoner` / `LoopActor` / `LoopPrepare` / `LoopIterationStart` / `LoopHooks` / `LoopFinalize`（+ `kernel/agent/loop/tools.py:44` 的 `_ExecHost`，其 `__init__` 在 53 行）**各自**写 `def __init__(self, loop): self._loop = loop`。
 
 **但这与 §4.1 不同**：这 7 个类是**并列的适配器**，不是同一族协议的子类。抽基类要判断它们是否真的共享行为 —— 若只共享 `self._loop = loop` 这一行，收益小于 §4.1。**本次不下结论，标为待评估**。
 
