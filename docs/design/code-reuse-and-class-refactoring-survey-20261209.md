@@ -164,6 +164,8 @@ def bind_agent_loop(self, agent_loop: Any) -> None:
 
 ### 4.3 ✅ 值得：`edit_backups.py` —— 0 个类，20 个函数共享 `workspace` 首参
 
+> **2026-12-14 已落地（R-01）**：本节的 `EditBackupStore` 已在阶段 4 批①实现，模块级函数保留为一行委托的兼容门面（R-015：删除排在最后）。下文行号与「442 行 / 25 个模块级函数 / 0 个类」是 2026-12-09 基线取证，保留作历史；锁归属按本节建议取「随装饰器保留」，类内方法不加锁。
+
 **实测**：`kernel/agent/builtin_tools/edit_backups.py` —— **442 行、25 个模块级函数、0 个类**，且其中 **20 个函数的第一个参数都是 `workspace`**：
 
 `backup_root:63`、`_index_path:89`、`_files_dir:93`、`_read_index:97`、`_write_index:115`、`_meta_path:121`、`_content_path:130`、`_legacy_candidates:138`、`record_backup:165`、`stage_backup:185`、`confirm_version:249`、`discard_staged:269`、`_read_meta:275`、`_legacy_versions:293`、`list_versions:325`、`read_version_content:343`、`prune:374`、`_prune:428`、`backup_store_path:435`、`clear_all:440`。
@@ -173,7 +175,7 @@ def bind_agent_loop(self, agent_loop: Any) -> None:
 - 每个函数都在算**同一组派生路径**（`backup_root` → `_files_dir` / `_index_path` / `_meta_path` / `_content_path`），而这些路径**只依赖 `workspace`**；
 - 有一份**共享的可变状态**（index：`relpath → [version_id, ...]`）需要 `read-modify-write`（`_read_index:97` / `_write_index:115`）。
 
-**并发控制已经存在，但位置要说清**：`kernel/agent/builtin_tools/edit_backups.py:67` 的 `workspace_locked` 装饰器用 SQLite `BEGIN IMMEDIATE` 做 **workspace 级串行**，但它挂在**工具调用边界**上（`kernel/agent/builtin_tools/file_tools.py:460`、`file_tools.py:598`、`restore_tools.py:116`），**不在模块函数内部**。class 化时要把这层归属讲清（锁随装饰器保留，还是收进类），**不要重复加一把锁**。
+**并发控制已经存在，但位置要说清**：`kernel/agent/builtin_tools/edit_backups.py:72` 的 `workspace_locked` 装饰器用 SQLite `BEGIN IMMEDIATE` 做 **workspace 级串行**，但它挂在**工具调用边界**上（`kernel/agent/builtin_tools/file_tools.py:460`、`file_tools.py:598`、`restore_tools.py:116`），**不在模块函数内部**。class 化时要把这层归属讲清（锁随装饰器保留，还是收进类），**不要重复加一把锁**。
 
 **建议形态**：`class EditBackupStore` 持有 `workspace`，派生路径成为**属性/方法**而非每次重算，`read-modify-write` 收进一个方法。
 
