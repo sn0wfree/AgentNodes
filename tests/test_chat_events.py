@@ -42,6 +42,9 @@ class TestChatEventVocabulary:
             "llm_usage", "session_total_tokens",
             # R-014 H1：7 段上下文构成事件（圆环 + hover 明细）
             "context.breakdown",
+            # G7（2026-12-14）：变更集事件直通前端审阅卡片（新增 2 项是
+            # **有意的 wire 扩展**，不是漂移；旧前端忽略未知类型即可）
+            "change_set", "change_set_decided",
         })
         for kind in STREAM_PASSTHROUGH_KINDS:
             assert translate_engine_event(kind) == kind

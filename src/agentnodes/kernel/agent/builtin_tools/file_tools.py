@@ -10,13 +10,16 @@ import logging
 import sqlite3
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from agentnodes.foundation.patch import apply_plan, parse_patch, unified_diff
 from agentnodes.foundation.patch.model import CHANGE_ADD, CHANGE_DELETE, PatchParseError
 from agentnodes.foundation.utils.io_utils import atomic_write_text
 from agentnodes.kernel.agent.builtin_tools import edit_backups
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
+from agentnodes.kernel.agent.changeset import gate as review_gate
 from agentnodes.kernel.agent.changeset.model import (
     FILE_APPLIED,
     FILE_FAILED,
@@ -54,6 +57,8 @@ MAX_LIST_ENTRIES = 200
 MAX_DIFF_CHARS = 64_000
 #: M3-A：write/edit 写前备份目录（工作区内、.agentnodes hard-deny 区）。
 EDIT_BACKUP_DIR = ".agentnodes/edit-backups"
+#: G7：变更集事件里单文件 diff 的上限（event_log / SSE 不该背 64k × N）。
+MAX_CHANGE_SET_DIFF_CHARS = 8_000
 
 # ── G3 patch 编辑：批量落盘编排（stage → 写 → confirm 三段契约）──────────
 #
@@ -74,6 +79,245 @@ def _patch_conflicts_payload(conflicts) -> list[dict]:
         }
         for conflict in conflicts
     ]
+
+
+@dataclass
+class _PatchPrepared:
+    """patch 的「零写盘」准备结果（解析 → 路径 → 现状 → 冲突 → AST）。
+
+    批次 ③ 的审阅闸在**异步前钩子**里先做这一步（此时不持锁、不写盘），
+    把变更集登记给用户审阅；``execute`` 拿回同一份准备结果在锁内落盘。
+    """
+
+    plan: Any
+    result: Any
+    resolved: dict[str, Path]
+    before: dict[str, str | None]
+
+
+@dataclass
+class _PatchReview:
+    """异步前钩子（审阅闸）留给 ``execute`` 的一次性结论。"""
+
+    change_set: Any
+    store: Any
+    prepared: _PatchPrepared | None
+    approved: frozenset[str]
+    error: str | None = None
+
+
+def _prepare_patch(
+    ctx: ToolContext, patch: str
+) -> tuple[_PatchPrepared | None, str | None]:
+    """把 patch 应用到内存：解析 → 路径白名单 → 读现状 → 冲突 → AST 守卫。
+
+    **全程零写盘**：语法错 / 路径越界 / 上下文冲突 / AST 不合法都在这里
+    返回错误，因此「整批不落盘并报出冲突位置」是结构保证。返回
+    ``(prepared, error_json)``，两者恰有一个非空。
+    """
+    workspace = ctx.workspace
+    try:
+        plan = parse_patch(patch)
+    except PatchParseError as exc:
+        return None, err_actionable(
+            f"patch syntax error: {exc}",
+            expected="*** Begin Patch ... *** End Patch, with "
+                "'*** Add File:' / '*** Update File:' / '*** Delete File:' sections",
+            fix="re-send the patch with the documented markers "
+                "(unified diff is not supported)",
+            tool="edit",
+            extra={"line": exc.line},
+        )
+
+    wl = PathWhitelist(
+        workspace=workspace,
+        write_roots=ctx.write_roots,
+        read_roots=ctx.read_roots,
+    )
+    resolved: dict[str, Path] = {}
+    for op in plan.ops:
+        try:
+            resolved[op.path] = wl.resolve_write(op.path)
+        except PathValidationError as exc:
+            return None, err_actionable(
+                f"patch path rejected: {op.path}: {exc}",
+                fix="patch paths must stay inside the workspace write roots",
+                tool="edit",
+                extra={"path": op.path},
+            )
+
+    before: dict[str, str | None] = {}
+    for op in plan.ops:
+        target = resolved[op.path]
+        if not target.exists() or not target.is_file():
+            before[op.path] = None
+            continue
+        try:
+            before[op.path] = target.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return None, err_actionable(
+                f"file is not valid UTF-8: {op.path}",
+                fix="patch only edits UTF-8 text files",
+                tool="edit",
+                extra={"path": op.path},
+            )
+        except OSError as exc:
+            return None, err_actionable(
+                f"read failed: {op.path}: {exc}",
+                fix="check file permissions",
+                tool="edit",
+            )
+
+    result = apply_plan(plan, before.get)
+    if not result.ok:
+        return None, err_actionable(
+            "patch conflicts; nothing was written",
+            fix="read the files again and regenerate the patch "
+                "with exact context lines",
+            tool="edit",
+            extra={"conflicts": _patch_conflicts_payload(result.conflicts)},
+        )
+
+    for file_result in result.results:
+        if file_result.new_content is None:
+            continue
+        if not file_result.path.endswith(".py"):
+            continue
+        ok, msg = validate_python_source(file_result.new_content)
+        if not ok:
+            return None, err_actionable(
+                f"AST validation failed after patch: "
+                f"{file_result.path}: {msg}",
+                fix="remove dangerous code (exec/eval, blocked imports); "
+                    "nothing was written",
+                tool="edit",
+                extra={"path": file_result.path},
+            )
+
+    return _PatchPrepared(
+        plan=plan, result=result, resolved=resolved, before=before
+    ), None
+
+
+def _verify_prepared_current(prepared: _PatchPrepared) -> list[dict]:
+    """审阅等待期间文件被改动？——落盘前重新对齐（改动则整批放弃）。
+
+    审阅闸在锁外等待（可能几分钟），这段窗口里别人可能改了文件。落盘段用
+    的是审阅时的快照，因此必须先逐文件复核当前内容仍等于快照：不等 ⇒
+    **零写盘**并报 ``stale_preview``（不静默用旧快照覆盖新内容）。
+    """
+    stale: list[dict] = []
+    for path, target in prepared.resolved.items():
+        saved = prepared.before.get(path)
+        current: str | None = None
+        if target.exists() and target.is_file():
+            try:
+                current = target.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                stale.append({
+                    "path": path,
+                    "reason": "unreadable",
+                    "detail": f"{type(exc).__name__}: {exc}",
+                })
+                continue
+        if current != saved:
+            stale.append({
+                "path": path,
+                "reason": "changed_since_review",
+                "detail": "file changed while the change set awaited review",
+            })
+    return stale
+
+
+def _change_set_files(
+    change_set: ChangeSet,
+    *,
+    applied=(),
+    rejected=(),
+    failed=(),
+    versions: dict[str, str] | None = None,
+    errors: dict[str, str] | None = None,
+) -> list[dict]:
+    """逐文件事件/展示载荷（status 用本次落盘结论覆盖持久化状态）。"""
+    versions = versions or {}
+    errors = errors or {}
+    applied_set = set(applied)
+    rejected_set = set(rejected)
+    failed_set = set(failed)
+    files: list[dict] = []
+    for change in change_set.changes:
+        if change.path in applied_set:
+            status = FILE_APPLIED
+            error = errors.get(change.path)
+        elif change.path in failed_set:
+            status = FILE_FAILED
+            error = "write failed; batch rolled back"
+        elif change.path in rejected_set:
+            status = FILE_REJECTED
+            error = "not approved"
+        else:
+            status = change.status
+            error = change.error
+        diff_text = change.diff_text
+        if diff_text and len(diff_text) > MAX_CHANGE_SET_DIFF_CHARS:
+            diff_text = diff_text[:MAX_CHANGE_SET_DIFF_CHARS] + "\n... (truncated)"
+        files.append({
+            "path": change.path,
+            "op": change.op,
+            "status": status,
+            "diff_text": diff_text,
+            "before_hash": change.before_hash,
+            "after_hash": change.after_hash,
+            "backup_version_id": versions.get(change.path)
+            or change.backup_version_id,
+            "error": error or None,
+            "comment": change.comment,
+        })
+    return files
+
+
+def change_set_event_payload(
+    ctx,
+    change_set: ChangeSet,
+    *,
+    status: str | None = None,
+    files: list[dict] | None = None,
+) -> dict:
+    """``change_set`` / ``change_set_decided`` 的事件载荷（与前端 part 同形）。"""
+    return {
+        "id": change_set.set_id,
+        "type": "change_set",
+        "set_id": change_set.set_id,
+        "source": change_set.source,
+        "status": status or change_set.status,
+        "files": files if files is not None else _change_set_files(change_set),
+        "message_id": getattr(ctx, "message_id", "") or "",
+    }
+
+
+def emit_change_set(
+    ctx,
+    change_set: ChangeSet,
+    kind: str,
+    *,
+    status: str | None = None,
+    files: list[dict] | None = None,
+) -> None:
+    """发变更集事件（best-effort：事件失败不影响落盘结论）。
+
+    ``kind`` 为 ``change_set``（落盘前，status=pending_review）或
+    ``change_set_decided``（终态）。两步打同一个 part id（= set_id），
+    投影器就地更新。
+    """
+    emit = getattr(ctx, "emit_event", None)
+    if emit is None:
+        return
+    try:
+        emit(kind, change_set_event_payload(
+            ctx, change_set, status=status, files=files
+        ))
+    except Exception:  # noqa: BLE001 — 事件失败不影响工具成功
+        logger.warning("change_set emit failed for %s", change_set.set_id, exc_info=True)
 
 
 def _build_patch_change_set(
@@ -280,12 +524,19 @@ def _emit_patch_events(ctx, written, by_path, before) -> None:
             _emit_file_edit(ctx, str(item["resolved"]), old_content, new_content)
 
 
-def _write_patch_atomic(ctx, workspace, plan, result, resolved, before, approved) -> str:
+def _write_patch_atomic(
+    ctx, workspace, plan, result, resolved, before, approved, *,
+    change_set=None, store=None,
+) -> str:
     """patch 落盘主流程：按 approved 过滤 → 变更集 → 原子批量写 → confirm。
 
-    ``approved`` 为 None 表示「不按文件过滤」（批次 ② 无审阅闸时的默认）；
-    给定时未列入的文件**不落盘**并记为 rejected——其余文件作为**一组原子**
-    落盘（任一写失败整体回滚）。批次 ③ 的审阅闸把逐文件用户裁决传给它。
+    ``approved`` 为 None 表示「不按文件过滤」（无审阅闸时的默认）；给定时
+    未列入的文件**不落盘**并记为 rejected——其余文件作为**一组原子**落盘
+    （任一写失败整体回滚）。
+
+    **审阅闸路径**（``change_set`` 非 None）：变更集已在异步前钩子里登记并
+    发过 ``change_set`` 事件，这里只做落盘 + 终态回填 + 发
+    ``change_set_decided``——不重复登记，避免一个 patch 两个变更集。
     """
     by_path = {item.path: item for item in result.results}
     approved_all = approved is None
@@ -297,15 +548,23 @@ def _write_patch_atomic(ctx, workspace, plan, result, resolved, before, approved
         op for op in plan.ops
         if not approved_all and op.path not in approved
     ]
-    change_set = _build_patch_change_set(
-        ctx, workspace, plan, by_path, before, {op.path for op in rejected}
-    )
-    store = _record_patch_change_set(workspace, change_set)
-    set_id = change_set.set_id if store is not None else None
+    if change_set is None:
+        change_set = _build_patch_change_set(
+            ctx, workspace, plan, by_path, before, {op.path for op in rejected}
+        )
+        store = _record_patch_change_set(workspace, change_set)
+        emit_change_set(ctx, change_set, "change_set")
+    set_id = change_set.set_id
 
     if not todo:
         _finalize_patch_change_set(
             store, set_id, [], [op.path for op in rejected], {}, [], SET_REJECTED
+        )
+        emit_change_set(
+            ctx, change_set, "change_set_decided", status=SET_REJECTED,
+            files=_change_set_files(
+                change_set, rejected=[op.path for op in rejected]
+            ),
         )
         return err_actionable(
             "patch rejected: no files were approved; nothing was written",
@@ -322,6 +581,12 @@ def _write_patch_atomic(ctx, workspace, plan, result, resolved, before, approved
         _finalize_patch_change_set(
             store, set_id, [], [], {}, [], SET_FAILED,
             failed=[op.path for op in plan.ops],
+        )
+        emit_change_set(
+            ctx, change_set, "change_set_decided", status=SET_FAILED,
+            files=_change_set_files(
+                change_set, failed=[op.path for op in plan.ops]
+            ),
         )
         return err_actionable(
             f"patch failed at {failure['path']}: {failure['error']}; "
@@ -344,6 +609,16 @@ def _write_patch_atomic(ctx, workspace, plan, result, resolved, before, approved
     _finalize_patch_change_set(
         store, set_id, applied_paths,
         [op.path for op in rejected], versions, confirm_errors, status,
+    )
+    emit_change_set(
+        ctx, change_set, "change_set_decided", status=status,
+        files=_change_set_files(
+            change_set,
+            applied=applied_paths,
+            rejected=[op.path for op in rejected],
+            versions=versions,
+            errors={item["path"]: item["error"] for item in confirm_errors},
+        ),
     )
     _emit_patch_events(ctx, written, by_path, before)
 
@@ -972,7 +1247,10 @@ class EditFileTool(BaseTool):
             )
         workspace = ctx.workspace
 
-        patch_result = self._dispatch_patch(ctx, path, old_string, patch)
+        review = self._consume_patch_review(ctx)
+        patch_result = self._dispatch_patch(
+            ctx, path, old_string, patch, review=review
+        )
         if patch_result is not None:
             return patch_result
 
@@ -1106,8 +1384,12 @@ class EditFileTool(BaseTool):
 
     # ── G3：patch 批量路径 ──────────────────────────────────────────
 
-    def _dispatch_patch(self, ctx: ToolContext, path, old_string, patch):
-        """二选一分流：patch 非空走批量路径（返回 None = 走片段替换路径）。"""
+    def _dispatch_patch(self, ctx: ToolContext, path, old_string, patch, *, review=None):
+        """二选一分流：patch 非空走批量路径（返回 None = 走片段替换路径）。
+
+        ``review`` 是异步前钩子留下的审阅结论（``_PatchReview``）：给它就
+        直接按「完整批准集合」落盘，不再重复准备/登记。
+        """
         patch_text = patch if isinstance(patch, str) else ""
         if not patch_text.strip():
             return None
@@ -1119,95 +1401,78 @@ class EditFileTool(BaseTool):
                 fix="call edit with patch='*** Begin Patch ...' only",
                 tool="edit",
             )
+        if review is not None:
+            if review.error is not None:
+                return err_actionable(
+                    f"patch review unavailable: {review.error}",
+                    fix="re-run the turn through the chat approval gateway",
+                    tool="edit",
+                    extra={"change_set_id": review.change_set.set_id},
+                )
+            return self._execute_patch(
+                ctx, patch_text,
+                approved_paths=review.approved,
+                prepared=review.prepared,
+                change_set=review.change_set,
+                store=review.store,
+            )
         return self._execute_patch(ctx, patch_text)
 
-    def _execute_patch(self, ctx: ToolContext, patch: str, *, approved_paths=None) -> str:
-        """解析 → 冲突检测（内存）→ AST 守卫 → 逐文件过滤 → 原子落盘。
+    def _execute_patch(
+        self,
+        ctx: ToolContext,
+        patch: str,
+        *,
+        approved_paths: frozenset[str] | None = None,
+        prepared: _PatchPrepared | None = None,
+        change_set: ChangeSet | None = None,
+        store: ChangeSetStore | None = None,
+    ) -> str:
+        """准备（零写盘）→ 复核/过滤 → 原子落盘。
 
-        ``approved_paths`` 是**审阅闸接缝**（批次 ③）：给定则只落盘这批文件，
-        其余记 rejected；None = 按权限层逐文件过滤（没有 evaluator 时全批准）。
+        ``approved_paths`` 是**审阅闸接缝**：给定即视为**完整**批准集合。
+        ``None`` 在落盘段等于「不按文件过滤 ⇒ 全批准」，所以只批准一部分时
+        必须传完整集合（未列入的即拒绝），否则逐文件裁决会退化成全批准。
+        ``None`` 的另一含义是「没有审阅闸」——此时按权限层逐文件过滤。
 
-        前三步**零写盘**：语法错 / 路径越界 / 上下文冲突 / AST 不合法都在
+        ``prepared`` / ``change_set`` / ``store`` 由异步前钩子（审阅闸）传入：
+        准备与登记只做一次；这里先复核文件在审阅期间未被改动，再落盘。
+
+        准备阶段**零写盘**：语法错 / 路径越界 / 上下文冲突 / AST 不合法都在
         落盘之前返回，因此「整批不落盘并报出冲突位置」是结构保证，不是尽力。
         """
         workspace = ctx.workspace
-        try:
-            plan = parse_patch(patch)
-        except PatchParseError as exc:
+        if prepared is None:
+            prepared, error = _prepare_patch(ctx, patch)
+            if error is not None:
+                return error
+        else:
+            stale = _verify_prepared_current(prepared)
+            if stale:
+                return err_actionable(
+                    "patch preview is stale: the files changed while the "
+                    "change set awaited review; nothing was written",
+                    fix="read the files again and regenerate the patch",
+                    tool="edit",
+                    extra={"stale": stale, "change_set_id": change_set.set_id},
+                )
+
+        plan = prepared.plan
+        result = prepared.result
+
+        if approved_paths is None and review_gate.review_required(
+            ctx, len(plan.ops)
+        ):
+            # 同步路径没有等待通道：需要审阅就必须拒绝（fail-closed），
+            # 不能按「规则没拦 ⇒ 全批准」静默写盘。
             return err_actionable(
-                f"patch syntax error: {exc}",
-                expected="*** Begin Patch ... *** End Patch, with "
-                    "'*** Add File:' / '*** Update File:' / '*** Delete File:' sections",
-                fix="re-send the patch with the documented markers "
-                    "(unified diff is not supported)",
+                "patch requires per-file review but this execution path has "
+                "no approval channel; nothing was written",
+                fix="run the patch through the async agent loop (SSE approval "
+                    "gateway), or retry with a single-file edit",
                 tool="edit",
-                extra={"line": exc.line},
+                extra={"paths": [op.path for op in plan.ops]},
             )
-
-        wl = PathWhitelist(
-            workspace=workspace,
-            write_roots=ctx.write_roots,
-            read_roots=ctx.read_roots,
-        )
-        resolved: dict[str, Path] = {}
-        for op in plan.ops:
-            try:
-                resolved[op.path] = wl.resolve_write(op.path)
-            except PathValidationError as exc:
-                return err_actionable(
-                    f"patch path rejected: {op.path}: {exc}",
-                    fix="patch paths must stay inside the workspace write roots",
-                    tool="edit",
-                    extra={"path": op.path},
-                )
-
-        before: dict[str, str | None] = {}
-        for op in plan.ops:
-            target = resolved[op.path]
-            if not target.exists() or not target.is_file():
-                before[op.path] = None
-                continue
-            try:
-                before[op.path] = target.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                return err_actionable(
-                    f"file is not valid UTF-8: {op.path}",
-                    fix="patch only edits UTF-8 text files",
-                    tool="edit",
-                    extra={"path": op.path},
-                )
-            except OSError as exc:
-                return err_actionable(
-                    f"read failed: {op.path}: {exc}",
-                    fix="check file permissions",
-                    tool="edit",
-                )
-
-        result = apply_plan(plan, before.get)
-        if not result.ok:
-            return err_actionable(
-                "patch conflicts; nothing was written",
-                fix="read the files again and regenerate the patch "
-                    "with exact context lines",
-                tool="edit",
-                extra={"conflicts": _patch_conflicts_payload(result.conflicts)},
-            )
-
-        for file_result in result.results:
-            if file_result.new_content is None:
-                continue
-            if not file_result.path.endswith(".py"):
-                continue
-            ok, msg = validate_python_source(file_result.new_content)
-            if not ok:
-                return err_actionable(
-                    f"AST validation failed after patch: "
-                    f"{file_result.path}: {msg}",
-                    fix="remove dangerous code (exec/eval, blocked imports); "
-                        "nothing was written",
-                    tool="edit",
-                    extra={"path": file_result.path},
-                )
 
         approved = (
             approved_paths
@@ -1215,8 +1480,75 @@ class EditFileTool(BaseTool):
             else self._approved_patch_paths(ctx, result)
         )
         return _write_patch_atomic(
-            ctx, workspace, plan, result, resolved, before, approved
+            ctx, workspace, plan, result, prepared.resolved, prepared.before,
+            approved, change_set=change_set, store=store,
         )
+
+    # ── G7：审阅闸（异步前钩子，Q3 拍板）──────────────────────────
+
+    async def apre_execute(self, kwargs, ctx) -> None:
+        """patch 的审阅闸：登记变更集 → 等逐文件裁决 → 暂存结论。
+
+        只在「patch 非空 + 有审批网关 + 多文件」时生效；其余情形立即返回，
+        ``execute`` 走既有路径（零行为变化）。语法错 / 冲突 / AST 不合法也
+        立即返回——由 ``execute`` 给出与既有逐字相同的错误（零写盘）。
+
+        为什么在异步钩子而不是 ``execute`` 里等：``execute`` 跑在事件循环
+        线程上，同步等审批会冻住 SSE（审批结果要靠同一个循环送达）⇒ 死锁。
+        """
+        if ctx is None or getattr(ctx, "workspace", None) is None:
+            return
+        patch_text = kwargs.get("patch")
+        if not isinstance(patch_text, str) or not patch_text.strip():
+            return
+        if str(kwargs.get("path") or "").strip() or kwargs.get("old_string"):
+            return  # 二选一冲突由 execute 报错
+        try:
+            parsed = parse_patch(patch_text)
+        except PatchParseError:
+            return  # 语法错由 execute 报（不重复造第二套文案）
+        if not review_gate.review_required(ctx, len(parsed.ops)):
+            return
+        prepared, error = _prepare_patch(ctx, patch_text)
+        if error is not None or prepared is None:
+            return  # 冲突 / 越界 / AST：由 execute 返回同一个错误（零写盘）
+
+        workspace = ctx.workspace
+        by_path = {item.path: item for item in prepared.result.results}
+        change_set = _build_patch_change_set(
+            ctx, workspace, prepared.plan, by_path, prepared.before, frozenset()
+        )
+        store = _record_patch_change_set(workspace, change_set)
+        emit_change_set(ctx, change_set, "change_set")
+
+        approved, review_error = await review_gate.request_review(ctx, change_set)
+        if review_error is not None:
+            failed = [change.path for change in change_set.changes]
+            _finalize_patch_change_set(
+                store, change_set.set_id, [], [], {}, [], SET_FAILED,
+                failed=failed,
+            )
+            emit_change_set(
+                ctx, change_set, "change_set_decided", status=SET_FAILED,
+                files=_change_set_files(change_set, failed=failed),
+            )
+            ctx.patch_review = _PatchReview(
+                change_set=change_set, store=store, prepared=None,
+                approved=frozenset(), error=review_error,
+            )
+            return
+        ctx.patch_review = _PatchReview(
+            change_set=change_set, store=store, prepared=prepared,
+            approved=approved if approved is not None else frozenset(),
+        )
+
+    def _consume_patch_review(self, ctx):
+        """取走异步钩子留下的审阅结论（一次性，避免下一次调用误用）。"""
+        review = getattr(ctx, "patch_review", None)
+        if review is None:
+            return None
+        ctx.patch_review = None
+        return review
 
     def _approved_patch_paths(self, ctx: ToolContext, result) -> frozenset[str] | None:
         """逐文件权限过滤（Q2）：规则 deny 的文件不进这一批。

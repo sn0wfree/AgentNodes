@@ -178,6 +178,9 @@ def backend_server(built_frontend: Path) -> Iterator[dict]:
         yield {
             "base_url": base_url,
             "proc": proc,
+            # 工作区路径：需要「在服务进程之外造数据」的测试（如变更集审阅）
+            # 要和后端操作同一个 workspace。
+            "workspace": str(ws),
         }
     finally:
         print("[conftest] Stopping backend...")

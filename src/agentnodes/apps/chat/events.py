@@ -66,6 +66,9 @@ STREAM_PASSTHROUGH_KINDS: frozenset[str] = frozenset({
     "llm_usage", "session_total_tokens",
     # R-014 H1：7 段上下文构成事件（圆环 + hover 明细的数据源）
     "context.breakdown",
+    # G7（2026-12-14）：变更集事件直通前端（审阅卡片）。经桥的 dispatch →
+    # publish 送到 SSE；不进 attempt 生命周期（body 只认 run.* / work.summarized）。
+    "change_set", "change_set_decided",
 })
 
 

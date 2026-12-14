@@ -1626,6 +1626,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/changeset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Change Sets
+         * @description 列本会话最近的变更集（时间倒序；归属校验走 ``enforce_session_owned``）。
+         */
+        get: operations["list_change_sets_api_chat_changeset_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/changeset/{set_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Change Set
+         * @description 取变更集详情（逐文件 diff / 状态 / 版本锚点）。
+         */
+        get: operations["get_change_set_api_chat_changeset__set_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/changeset/{set_id}/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Respond Change Set
+         * @description 提交逐文件裁决（解析挂在审阅闸上的 future）。
+         *
+         *     与 ``/api/chat/permission/respond`` 同构：这里是同一个
+         *     ``PermissionGateway``，只是键换成 ``changeset:<set_id>``，载荷多一组
+         *     ``extra["decisions"]``（逐文件 approve/reject）。
+         *
+         *     没有挂着等待的审阅（已超时 / 已裁决）⇒ ``status=expired``，不报错——
+         *     前端以 SSE ``change_set_decided`` 为准。
+         */
+        post: operations["respond_change_set_api_chat_changeset__set_id__respond_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/changeset/{set_id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert Change Set Endpoint
+         * @description 按版本链把变更集里已落盘的文件回退（冲突即拒，除非 force）。
+         *
+         *     回退本身登记一个新变更集（``source=restore``）⇒ 回退动作可审阅。
+         *     逐文件独立：某个文件冲突不挡住其余文件。
+         */
+        post: operations["revert_change_set_endpoint_api_chat_changeset__set_id__revert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/theme": {
         parameters: {
             query?: never;
@@ -1817,6 +1907,19 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /** ChangeSetResponseRequest */
+        ChangeSetResponseRequest: {
+            /** Decisions */
+            decisions?: components["schemas"]["FileDecision"][];
+        };
+        /** ChangeSetRevertRequest */
+        ChangeSetRevertRequest: {
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+        };
         /** ChatAttemptItem */
         ChatAttemptItem: {
             /** Attempt Id */
@@ -1906,6 +2009,16 @@ export interface components {
             edges: {
                 [key: string]: unknown;
             }[];
+        };
+        /** FileDecision */
+        FileDecision: {
+            /** Path */
+            path: string;
+            /**
+             * Action
+             * @description 'approve' | 'reject'
+             */
+            action: string;
         };
         /**
          * ForkSessionRequest
@@ -4737,6 +4850,147 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_change_sets_api_chat_changeset_get: {
+        parameters: {
+            query: {
+                session_id: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_change_set_api_chat_changeset__set_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    respond_change_set_api_chat_changeset__set_id__respond_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSetResponseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revert_change_set_endpoint_api_chat_changeset__set_id__revert_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ChangeSetRevertRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
                     };
                 };
             };
