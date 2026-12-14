@@ -155,6 +155,12 @@ class EventType:
 
     # Misc
     FILE_EDIT = "file_edit"
+    # 变更集（G7，2026-12-14）：一次改动尝试的聚合视图。与 ``file_edit`` 同范式——
+    # 落 event_log 并投影成 message_part（前端 ChangeSetBlock 逐文件审阅）。
+    # ``change_set`` 在落盘前发（status=pending_review），``change_set_decided``
+    # 在终态回填后发；两者共用同一个 part id（= set_id），重放幂等。
+    CHANGE_SET = "change_set"
+    CHANGE_SET_DECIDED = "change_set_decided"
     TABLE = "table"
     CHART = "chart"
     IMAGE = "image"

@@ -3630,6 +3630,226 @@
         }
       }
     },
+    "/api/chat/changeset": {
+      "get": {
+        "tags": [
+          "changeset"
+        ],
+        "summary": "List Change Sets",
+        "description": "列本会话最近的变更集（时间倒序；归属校验走 ``enforce_session_owned``）。",
+        "operationId": "list_change_sets_api_chat_changeset_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Change Sets Api Chat Changeset Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/changeset/{set_id}": {
+      "get": {
+        "tags": [
+          "changeset"
+        ],
+        "summary": "Get Change Set",
+        "description": "取变更集详情（逐文件 diff / 状态 / 版本锚点）。",
+        "operationId": "get_change_set_api_chat_changeset__set_id__get",
+        "parameters": [
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Set Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Change Set Api Chat Changeset  Set Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/changeset/{set_id}/respond": {
+      "post": {
+        "tags": [
+          "changeset"
+        ],
+        "summary": "Respond Change Set",
+        "description": "提交逐文件裁决（解析挂在审阅闸上的 future）。\n\n与 ``/api/chat/permission/respond`` 同构：这里是同一个\n``PermissionGateway``，只是键换成 ``changeset:<set_id>``，载荷多一组\n``extra[\"decisions\"]``（逐文件 approve/reject）。\n\n没有挂着等待的审阅（已超时 / 已裁决）⇒ ``status=expired``，不报错——\n前端以 SSE ``change_set_decided`` 为准。",
+        "operationId": "respond_change_set_api_chat_changeset__set_id__respond_post",
+        "parameters": [
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Set Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSetResponseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Respond Change Set Api Chat Changeset  Set Id  Respond Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/changeset/{set_id}/revert": {
+      "post": {
+        "tags": [
+          "changeset"
+        ],
+        "summary": "Revert Change Set Endpoint",
+        "description": "按版本链把变更集里已落盘的文件回退（冲突即拒，除非 force）。\n\n回退本身登记一个新变更集（``source=restore``）⇒ 回退动作可审阅。\n逐文件独立：某个文件冲突不挡住其余文件。",
+        "operationId": "revert_change_set_endpoint_api_chat_changeset__set_id__revert_post",
+        "parameters": [
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Set Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ChangeSetRevertRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Revert Change Set Endpoint Api Chat Changeset  Set Id  Revert Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/theme": {
       "get": {
         "tags": [
@@ -3939,6 +4159,30 @@
         ],
         "title": "ChangePassword"
       },
+      "ChangeSetResponseRequest": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/FileDecision"
+            },
+            "type": "array",
+            "title": "Decisions"
+          }
+        },
+        "type": "object",
+        "title": "ChangeSetResponseRequest"
+      },
+      "ChangeSetRevertRequest": {
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ChangeSetRevertRequest"
+      },
       "ChatAttemptItem": {
         "properties": {
           "attempt_id": {
@@ -4201,6 +4445,26 @@
           "edges"
         ],
         "title": "DraftRequest"
+      },
+      "FileDecision": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Path"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "'approve' | 'reject'"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "action"
+        ],
+        "title": "FileDecision"
       },
       "ForkSessionRequest": {
         "properties": {

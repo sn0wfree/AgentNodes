@@ -79,6 +79,35 @@ export interface HtmlPart {
   isStreaming?: boolean
 }
 
+/**
+ * G7 变更集（审阅 UI 的数据源）。
+ *
+ * 与后端 change_set_event_payload / 投影 _change_set_part_data 同形：
+ * set_id 既是 part 的去重键，也是 /api/chat/changeset/{set_id} 的 id。
+ * change_set（落盘前，status=pending_review）与 change_set_decided（终态）
+ * 打同一个 part —— 后者就地更新，所以这里不区分事件类型。
+ */
+export interface ChangeSetFileEntry {
+  path: string
+  op: string
+  status: string
+  diff_text?: string | null
+  before_hash?: string | null
+  after_hash?: string | null
+  backup_version_id?: string | null
+  error?: string | null
+  /** Q6：批注列预留，本轮不做 UI。 */
+  comment?: string | null
+}
+
+export interface ChangeSetPart {
+  type: 'change_set'
+  set_id: string
+  source: string
+  status: string
+  files: ChangeSetFileEntry[]
+}
+
 export interface AgentPart {
   type: 'agent'
   id: string
@@ -94,7 +123,7 @@ export interface AgentPart {
   isStreaming?: boolean
 }
 
-export type MessagePart = TextPart | ToolCallPart | ThinkingPart | FileEditPart | TablePart | ChartPart | ImagePart | HtmlPart | AgentPart
+export type MessagePart = TextPart | ToolCallPart | ThinkingPart | FileEditPart | TablePart | ChartPart | ImagePart | HtmlPart | ChangeSetPart | AgentPart
 
 export interface Message {
   id: string

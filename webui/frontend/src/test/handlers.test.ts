@@ -31,6 +31,7 @@ import {
   chart,
   image,
   html,
+  changeSet,
 } from '../hooks/sse/messageHandlers'
 import {
   messageReceived,
@@ -121,6 +122,8 @@ const EXPECTED: Record<string, unknown> = {
   tool_progress: toolProgress,
   assistant_message: assistantMessage,
   file_edit: fileEdit,
+  change_set: changeSet,
+  change_set_decided: changeSet,
   table,
   chart,
   image,

@@ -117,10 +117,22 @@ class TestToolSurface:
         assert "patch" not in params.get("required", [])
         assert schema.get("strict") is not True
 
-    def test_toolsets_unchanged(self):
+    def test_toolsets_still_hide_patch(self):
+        """``patch`` 不是独立工具（走 ``edit`` 的参数），不进任何 toolset。"""
         for name in ("coder", "general"):
             assert TOOLSETS[name].count("edit") == 1
             assert "patch" not in TOOLSETS[name]
+
+    def test_restore_file_reachable_from_coder_and_general(self):
+        """G7（2026-12-14）：``restore_file`` 早注册但不在任何 toolset ⇒ 角色化
+
+        agent 事实上不可达。加进 coder / general 是修这个既有缺陷，但会改变
+        角色化 agent 的工具面（行为变更，已写入设计文档 §4.3）。
+        """
+        for name in ("coder", "general"):
+            assert TOOLSETS[name].count("restore_file") == 1
+        for name in ("minimal", "explorer", "planner", "critic", "chat"):
+            assert "restore_file" not in TOOLSETS[name], name
 
 
 class TestFragmentPathUnchanged:

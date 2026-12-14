@@ -344,6 +344,13 @@ def create_app(
     # same base path as the rest of the chat surface.
     app.include_router(permission.router, prefix="/api/chat/permission", tags=["permission"])
 
+    # 变更集审阅与回退（G7）：逐文件批准/拒绝 + 按版本链回退。
+    # 与 permission 同挂 /api/chat 下，前端审阅卡片直接 POST 回同一基路径。
+    from agentnodes.interfaces.api.routers import changeset
+    app.include_router(
+        changeset.router, prefix="/api/chat/changeset", tags=["changeset"],
+    )
+
     # System info (settings modal)
     from agentnodes.interfaces.api.routers import system
     app.include_router(system.router, prefix="/api/system", tags=["system"])

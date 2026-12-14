@@ -470,6 +470,39 @@ class APIClient {
       ),
   }
 
+  // G7: 变更集审阅 / 回退。respond 复用权限网关（键 changeset:<set_id>），
+  // 逐文件裁决走 decisions；revert 按版本链回退（冲突需 force）。
+  changeset = {
+    list: (sessionId: string, limit = 20) =>
+      this.get<{
+        status: string
+        session_id: string
+        items: Array<Record<string, unknown>>
+      }>(
+        `/chat/changeset?session_id=${encodeURIComponent(sessionId)}&limit=${limit}`,
+      ),
+
+    get: (setId: string) =>
+      this.get<{ status: string; change_set: Record<string, unknown> }>(
+        `/chat/changeset/${encodeURIComponent(setId)}`,
+      ),
+
+    respond: (
+      setId: string,
+      decisions: Array<{ path: string; action: 'approve' | 'reject' }>,
+    ) =>
+      this.post<{ status: string; set_id?: string; path?: string }>(
+        `/chat/changeset/${encodeURIComponent(setId)}/respond`,
+        { decisions },
+      ),
+
+    revert: (setId: string, force = false) =>
+      this.post<{ status: string; result: Record<string, unknown>; set_id: string }>(
+        `/chat/changeset/${encodeURIComponent(setId)}/revert`,
+        { force },
+      ),
+  }
+
   personas = {
     list: () => this.get<PersonasResponse>('/chat/personas'),
   }

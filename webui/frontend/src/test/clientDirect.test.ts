@@ -127,6 +127,13 @@ const ROWS: Row[] = [
   ['permission.respond defaults', () => api.permission.respond({ tool_call_id: 't1', action: 'allow' }), 'POST', '/api/chat/permission/respond', { tool_call_id: 't1', action: 'allow', permanent: false, reason: '' }],
   ['permission.respond full', () => api.permission.respond({ tool_call_id: 't1', action: 'deny', permanent: true, reason: 'r' }), 'POST', '/api/chat/permission/respond', { tool_call_id: 't1', action: 'deny', permanent: true, reason: 'r' }],
 
+  // ── changeset (G7) ──
+  ['changeset.list', () => api.changeset.list('s 1', 5), 'GET', '/api/chat/changeset?session_id=s%201&limit=5', null],
+  ['changeset.get', () => api.changeset.get('cs 1'), 'GET', '/api/chat/changeset/cs%201', null],
+  ['changeset.respond', () => api.changeset.respond('cs1', [{ path: 'a.txt', action: 'approve' }]), 'POST', '/api/chat/changeset/cs1/respond', { decisions: [{ path: 'a.txt', action: 'approve' }] }],
+  ['changeset.revert defaults', () => api.changeset.revert('cs1'), 'POST', '/api/chat/changeset/cs1/revert', { force: false }],
+  ['changeset.revert force', () => api.changeset.revert('cs1', true), 'POST', '/api/chat/changeset/cs1/revert', { force: true }],
+
   // ── personas ──
   ['personas.list', () => api.personas.list(), 'GET', '/api/chat/personas', null],
 

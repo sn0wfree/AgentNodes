@@ -61,6 +61,10 @@ TOOLSETS: dict[str, list[str]] = {
         "grep",
         "edit",
         "write",
+        # G7（2026-12-14）：回退能力原先注册了却不在任何 toolset ⇒ 角色化
+        # agent 事实上不可达。加进 coder / general 是**修既有缺陷**（工具已
+        # 存在，不扩表），但会改变角色化 agent 的工具面 ⇒ 属行为变更。
+        "restore_file",
         "git_diff",
         "list_history",
         "shell",
@@ -101,6 +105,7 @@ TOOLSETS: dict[str, list[str]] = {
         "grep",
         "edit",
         "write",
+        "restore_file",
         "git_diff",
         "list_history",
         "websearch",

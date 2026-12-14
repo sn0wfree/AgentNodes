@@ -133,6 +133,10 @@ class ToolContext:
     data_store: Optional[Any] = None
     sandbox: Optional[Any] = None
     before_execute: Optional[Callable[[], None]] = None
+    # 工具私有暂存（**一次性消费**）：当前只有 ``edit`` 的 patch 审阅闸用——
+    # ``apre_execute`` 在异步路径上「解析 + 登记变更集 + 等逐文件裁决」，
+    # 结果放这里，``execute`` 取走后清空（同一次调用里是同一个 ctx 对象）。
+    patch_review: Optional[Any] = None
 
 
 class ToolError(StrategyResearchError):
@@ -672,10 +676,28 @@ class BaseTool(ABC):
         """
         if ctx is not None and ctx.permission_evaluator is not None:
             await self._enforce_permission(kwargs, ctx)
+        # 异步执行前钩子：需要「工具内阻塞等外部裁决」的工具在这里接（G7 审阅闸）。
+        # 同步路径（``invoke`` / ``ToolRegistry.execute``）不经过它 ⇒ fail-closed。
+        await self.apre_execute(kwargs, ctx)
         before_execute = getattr(ctx, "before_execute", None)
         if before_execute is not None:
             before_execute()
         return self.invoke(kwargs)
+
+    async def apre_execute(
+        self,
+        kwargs: Dict[str, Any],
+        ctx: Optional["ToolContext"],
+    ) -> None:
+        """异步执行前钩子（默认 no-op）——可 ``await`` 外部裁决。
+
+        与 ``before_execute`` 的分工：后者是同步、每次执行前的截止检查；
+        本钩子**只在 ``ainvoke`` 异步路径上**运行，因此能等审批网关的
+        future。同步执行器（``invoke`` / ``ToolRegistry.execute``）不经过
+        它 —— 需要审阅的工具在同步路径上必须自己 fail-closed（拒绝，
+        而不是静默放行）。
+        """
+        return None
 
     async def _enforce_permission(
         self,
