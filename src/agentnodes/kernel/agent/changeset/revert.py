@@ -4,7 +4,10 @@
 ``backup_version_id`` 指向写前那份快照，回退时读它而不是用变更集里的
 ``before_content`` 副本（副本只在前者为空时兜底）。冲突判定沿用
 ``restore_file`` 的 ``after_hash`` 语义：当前内容 != 改后哈希 ⇒ 已被人改动 ⇒
-**拒绝**（除非 ``force``）。
+**拒绝**（除非 ``force``）。文件缺失只有 ``update`` 型变更才算冲突：
+``op="delete"`` 的变更落盘后文件本就该消失，回退要做的正是把它写回来
+（2026-12-14 复核修正：旧实现一律判 ``file_missing`` ⇒ 删除型变更集在界面上
+回退不了）。
 
 回退**本身也登记一个变更集**（``source="restore"``）⇒ 「回退动作可审阅」
 （阶段 4 验收口径）。回退逐文件独立、失败如实上报：目标是「恢复已知内容」，
@@ -197,7 +200,9 @@ def _write_restored(
     state.reverted.append(change.path)
     state.new_changes.append(FileChange(
         path=change.path,
-        op="update",
+        # 回退把不存在的文件写回来 ⇒ 这份回退记录是 ``add``（UI 上不该显示
+        # update：那是「改已有文件」的语义）。
+        op="add" if current is None else "update",
         before_hash=edit_backups.sha1_text(current or ""),
         after_hash=edit_backups.sha1_text(restored),
         before_content=current,
@@ -231,7 +236,10 @@ def _revert_updated(
     if read_error is not None:
         _conflict(state, change.path, CONFLICT_UNREADABLE, read_error)
         return
-    if current is None and not force:
+    if current is None and not force and change.op != "delete":
+        # ``op="delete"`` 的变更落盘后，文件消失正是**期望态**（变更就是删它）
+        # ⇒ 回退 = 把内容写回去，不是冲突。只有 ``update`` 型变更的文件凭空
+        # 消失才需要 force（内容已被别处改动，写回会盖掉未知内容）。
         _conflict(
             state, change.path, CONFLICT_MISSING,
             "file is gone; pass force=true to recreate it",

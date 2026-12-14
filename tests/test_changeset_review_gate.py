@@ -2,7 +2,7 @@
 
 覆盖的硬约束：
 
-1. 只批准部分文件时，**必须传完整批准集合**（否则 ASK 被当批准 ⇒ 退化成全批准）；
+1. 只批准部分文件时，**必须传完整批准集合**；无逐文件裁决（通用 ALLOW）⇒ 零落盘；
 2. 被拒文件不落盘，其余作为**一组原子**落盘；
 3. 超时 / 整体拒绝 ⇒ 零落盘（fail-closed），不是异常；
 4. **同步路径**（无异步等待通道）需要审阅时一律拒绝；
@@ -163,16 +163,26 @@ class TestPartialApproval:
         stored = ChangeSetStore(env["ws"]).get(data["change_set_id"])
         assert stored.status == SET_REJECTED
 
-    def test_plain_allow_without_per_file_decisions_allows_all(self, env):
-        # 既有 PermissionRequestDialog 的「允许一次」不送逐文件裁决 ⇒ 全批准
+    def test_plain_allow_without_per_file_decisions_writes_nothing(self, env):
+        """通用模态的「允许一次」不送逐文件裁决 ⇒ **不能**推定逐文件批准。
+
+        复核缺陷 ②：旧口径把「无裁决 + ALLOW」折算成全批准，于是从
+        ``PermissionRequestDialog``（任何 ``permission_request`` 都会弹它）点一下
+        就绕过了逐文件审阅。该对话框的 allow 只表达「放行这个工具调用」，既无
+        逐文件裁决也无 diff 上下文 ⇒ 一律 fail-closed（零落盘）。
+        """
         env["ctx"].permission_gateway = FakeGateway(
             decisions=None, action=PermissionAction.ALLOW
         )
         _review(env)
         data = _payload(env["tool"].execute(env["ctx"], patch=PATCH_TWO))
-        assert data["status"] == "ok"
-        assert _read(env, "a.txt") == "a1\n"
-        assert _read(env, "b.txt") == "b1\n"
+
+        assert data["status"] == "error"
+        assert "no files were approved" in data["error"]
+        assert _read(env, "a.txt") == "a0\n"
+        assert _read(env, "b.txt") == "b0\n"
+        stored = ChangeSetStore(env["ws"]).get(data["change_set_id"])
+        assert stored.status == SET_REJECTED
 
     def test_timeout_style_deny_writes_nothing(self, env):
         # 网关超时会把 future resolve 成 DENY（approvals.py 的既有语义）

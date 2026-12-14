@@ -131,7 +131,9 @@ class TestToolSurface:
         """
         for name in ("coder", "general"):
             assert TOOLSETS[name].count("restore_file") == 1
-        for name in ("minimal", "explorer", "planner", "critic", "chat"):
+        for name in (
+            "minimal", "explorer", "planner", "critic", "chat", "orchestrator"
+        ):
             assert "restore_file" not in TOOLSETS[name], name
 
 

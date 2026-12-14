@@ -99,29 +99,30 @@ def approved_paths(
 ) -> frozenset[str]:
     """把网关响应折算成**完整**的批准集合。
 
-    口径（Q2 连带语义，用户拍板）：
+    口径（Q2 连带语义 + 2026-12-14 复核修正）：
 
     - 逐文件裁决存在 ⇒ 只批准 explicitly approve 的文件（其余全部拒绝）；
-    - 无逐文件裁决 + 整体 allow ⇒ 全部批准（既有 ``PermissionRequestDialog``
-      的 allow 语义）；
+    - **无逐文件裁决 ⇒ 空集合**（零落盘，fail-closed）；
     - 整体 deny ⇒ 空集合（零落盘）。
+
+    为什么不再把「无裁决 + allow」折算成全批准：通用
+    ``PermissionRequestDialog`` 的「允许一次」只表达「放行这个工具调用」，
+    **不携带逐文件裁决**，也没有 diff 上下文（args 里只有路径清单）⇒ 推定
+    「逐文件全批准」等于让绕开审阅 UI 的通用模态一键批准整批改动（复核缺陷 ②）。
+    要批准就得走变更集 UI 的逐文件裁决（``POST /api/chat/changeset/{id}/respond``）。
 
     **返回的是完整集合**：调用方必须把它整体传给落盘段（``approved_paths=``），
     不能再用 ``None``——``None`` 在落盘段等于「不按文件过滤 ⇒ 全批准」，
     部分批准会退化成全批准（批次 ② 留下的接缝约束）。
     """
     all_paths = frozenset(change.path for change in change_set.changes)
-    from agentnodes.kernel.permission.schema import PermissionAction
-
     decisions = _decisions_from_response(response)
-    if decisions is not None:
-        return frozenset(
-            path for path, action in decisions.items()
-            if action == DECISION_APPROVE and path in all_paths
-        )
-    if getattr(response, "action", None) == PermissionAction.ALLOW:
-        return all_paths
-    return frozenset()
+    if decisions is None:
+        return frozenset()  # 无逐文件裁决 ⇒ 零落盘（不信任整体 allow）
+    return frozenset(
+        path for path, action in decisions.items()
+        if action == DECISION_APPROVE and path in all_paths
+    )
 
 
 async def request_review(

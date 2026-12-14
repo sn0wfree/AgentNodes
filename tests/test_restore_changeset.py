@@ -48,6 +48,11 @@ PATCH_ADD = (
     "+hello\n"
     "*** End Patch"
 )
+PATCH_DELETE = (
+    "*** Begin Patch\n"
+    "*** Delete File: gone.txt\n"
+    "*** End Patch"
+)
 PATCH_TWO = (
     "*** Begin Patch\n"
     "*** Update File: a.txt\n@@\n-a0\n+a1\n"
@@ -213,6 +218,42 @@ class TestRevertAddedFile:
         outcome = revert_change_set(env["ws"], out["change_set_id"])
         assert outcome.conflicts[0]["reason"] == CONFLICT_MODIFIED
         assert (env["ws"] / "fresh.txt").exists()
+
+
+class TestRevertDeletedFile:
+    """``op="delete"`` 的回退 = 把内容写回来（复核缺陷 ③）。
+
+    旧实现按「文件缺失 ⇒ ``file_missing`` 冲突」一刀切，而删除型变更落盘后
+    文件本来就该消失 ⇒ 非 force 回退恒被拒，界面上删除型变更集永远回退不了。
+    """
+
+    def test_delete_op_revert_restores_content_without_force(self, env):
+        (env["ws"] / "gone.txt").write_text("bye\n", encoding="utf-8")
+        out = _payload(EditFileTool().execute(env["ctx"], patch=PATCH_DELETE))
+        assert out["status"] == "ok"
+        assert not (env["ws"] / "gone.txt").exists()
+
+        outcome = revert_change_set(env["ws"], out["change_set_id"])
+        assert outcome.status == SET_APPLIED
+        assert outcome.reverted == ("gone.txt",)
+        assert outcome.conflicts == ()
+        assert _read(env, "gone.txt") == "bye\n"
+
+        recorded = env["store"].get(outcome.change_set_id)
+        assert recorded.file("gone.txt").op == "add"
+        assert recorded.file("gone.txt").before_content is None
+
+    def test_reverted_delete_can_be_reverted_again(self, env):
+        """回退记录本身也是变更集 ⇒ 二次回退把文件再删掉（可反复）。"""
+        (env["ws"] / "gone.txt").write_text("bye\n", encoding="utf-8")
+        out = _payload(EditFileTool().execute(env["ctx"], patch=PATCH_DELETE))
+        first = revert_change_set(env["ws"], out["change_set_id"])
+        assert first.reverted == ("gone.txt",)
+
+        second = revert_change_set(env["ws"], first.change_set_id)
+        assert second.status == SET_APPLIED
+        assert second.reverted == ("gone.txt",)
+        assert not (env["ws"] / "gone.txt").exists()
 
 
 class TestRevertMissingFile:

@@ -64,6 +64,14 @@ def ctx(tmp_path, monkeypatch):
     workspace = tmp_path / "ws"
     workspace.mkdir()
     monkeypatch.setattr(router_mod, "_workspace", lambda: workspace)
+    # 会话库必须**一并**隔离（2026-12-14 复核缺陷 ①）：conftest 的 session 级
+    # autouse 把 ``AGENTNODES_WORKSPACE`` 指到共享的 ``session_workspace0``，
+    # 所有 ``create_app()`` 因此共用一个 ``.agentnodes_session.db``；本模块每个
+    # 用例都 ``POST /api/chat/session``，于是共享库里堆出十几条会话——同批其它
+    # 用例（CLI TUI 探针）读到「有历史会话」就 push ``ResumeOrNewModal`` 并撞上
+    # 其 Textual 8 导入缺陷 ⇒ 整棵树不再全绿。``AGENTNODES_SESSION_DB`` 在解析
+    # 序里优先于 workspace，用它把本模块的会话库钉在 tmp 内，共享库保持空。
+    monkeypatch.setenv("AGENTNODES_SESSION_DB", str(tmp_path / "session.db"))
 
     app = create_app(workspace_path=workspace)
     client = TestClient(app)

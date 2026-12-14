@@ -39,6 +39,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 `apps/chat/send_turn.py` 的 10 个 `_bridge_*` 模块级函数收进 `_BridgeCtx` 实例方法；
 `_event_bridge` 仍是模块级装配函数，签名不变。
 
+## Fixed（2026-12-14 · 阶段 4 批次③ 复核返工）
+
+复核方在 Python 3.13 口径下复跑不绿、且指出三处缺陷。逐项修法与取舍：
+
+- **全量 pytest 不绿的根因在测试侧**：`tests/test_changeset_api.py` 的每个用例都
+  `POST /api/chat/session`，而 conftest 的 session 级 autouse 把所有 `create_app()`
+  指向同一个共享会话库 ⇒ 库里堆出十几条会话，同批其它用例（CLI TUI 探针）读到
+  「有历史会话」就 push `ResumeOrNewModal` 并撞上其 Textual 8 导入缺陷。修法是给
+  该模块的 fixture 钉 `AGENTNODES_SESSION_DB`（解析序优先于 workspace），把会话库
+  隔离进 tmp —— 回归由本批新测试造数据引入，隔离是根因修复且零产品行为变更。
+- **通用权限模态可绕过逐文件审阅**（安全）：`gate.approved_paths` 原把「无逐文件
+  裁决 + ALLOW」折算成全批准，而任何 `permission_request` 都会弹通用对话框、它的
+  「允许一次」不带逐文件裁决 ⇒ 点一下就批准整批。现改为无裁决即空集（fail-closed）
+  零落盘，并让前端忽略 `changeset:` 前缀的审批事件（逐文件裁决只走 `ChangeSetBlock`）。
+- **删除型变更集回退不了**：`revert` 对「文件缺失」一律判 `file_missing` 冲突，而
+  `op="delete"` 落盘后文件本就该消失 ⇒ 非 `force` 回退恒被拒。现按操作语义区分：
+  `delete` 型的缺失是期望态（回退 = 写回内容），`update` 型的缺失仍需 `force`；
+  写回记录按「文件原不存在」记 `op="add"`（UI 不再把新建显示成 update）。
+- 另外把 `tests/test_edit_patch_tool.py` 的 toolset 反向断言补上 `orchestrator`
+  （此前 6 个非目标 toolset 只断言了 5 个）。
+
+### ⚠ 行为变更 3 · 逐文件审阅只能从变更集 UI 作出
+
+通用 `PermissionRequestDialog` 对 `changeset:` 键不再弹窗，其 ALLOW 也不再被折算成
+逐文件批准——要批准必须走变更集 UI（`POST /api/chat/changeset/{id}/respond`）送逐文件
+裁决。单文件 patch 仍只走既有权限闸，行为不变。
+
 ## Added（2026-12-13 · 阶段 3 四分支合流：MCP client · LLM 回退链 · ConfigHub facade · 缺陷收尾批）
 
 本批把 4 条从 `e5154089` 切出的分支合到集成分支 `integration/20261213-stage3-merge`
