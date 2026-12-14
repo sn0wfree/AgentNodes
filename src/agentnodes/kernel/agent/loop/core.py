@@ -821,6 +821,13 @@ class AgentLoop(
         """Counters, trace writer and the minimal-mode event short-circuit."""
         # Subagent delegation counter (reset per arun())
         self._subagent_count: list[int] = [0]  # mutable ref for SubAgentTool
+        # 阶段 5 批②：并行委派组（同一响应内多支 isolation=worktree）的安全件。
+        # - count_lock：占槽位是「读 → 判上限 → 写」的原子段，否则并行下第 6 支
+        #   能挤过 MAX_SUBAGENTS；
+        # - emit_lock：事件 / trace 出口今天假定单线程调用，而并行组的每一支都在
+        #   自己的工作线程里发 subagent_* 事件。可重入，允许回调里再 emit。
+        self._subagent_count_lock = threading.Lock()
+        self._emit_lock = threading.RLock()
         # Trace writer (optional)
         self._trace_writer: TraceWriter | None = None
         if self._minimal:
@@ -883,8 +890,18 @@ class AgentLoop(
         await _tel.afire_hooks(self, method_name, *args, **kwargs)
 
     def _emit(self, event_type: str, data: dict | None = None) -> None:
-        """Emit an event to the on_event callback (if set)."""
-        _tel.emit(self, event_type, data)
+        """Emit an event to the on_event callback (if set).
+
+        阶段 5 批②：并行委派组的各支在**自己的工作线程**里发 subagent_* 事件，
+        而 sink 一直假定单线程（fanout 曾专门用队列把分支事件回流父线程）。
+        这里用可重入锁串行化出口；没有锁对象（轻量替身构造的 host）时零开销。
+        """
+        lock = getattr(self, "_emit_lock", None)
+        if lock is None:
+            _tel.emit(self, event_type, data)
+            return
+        with lock:
+            _tel.emit(self, event_type, data)
 
     def _trace_and_emit(self, event_type: str, data: dict | None = None) -> None:
         """Write a trace entry AND emit it onto the event bus."""
@@ -1710,8 +1727,18 @@ class AgentLoop(
         """Write a trace entry if trace writer is active.
 
         批次 13 S3-b1：实现搬到 ``telemetry.agent_telemetry.trace``（全仓 32 处按
-        方法名引用，故名字保留在此）。"""
-        _tel.trace(self, entry)
+        方法名引用，故名字保留在此）。
+
+        阶段 5 批②：与 ``_emit`` 共用同一把锁 —— trace 写的是**同一个文件对象**
+        （``TraceWriter`` 只 open 一次后反复 write+flush），并行组的支线同时写
+        会让 JSONL 行互相穿插。
+        """
+        lock = getattr(self, "_emit_lock", None)
+        if lock is None:
+            _tel.trace(self, entry)
+            return
+        with lock:
+            _tel.trace(self, entry)
 
     def _make_event_bridge(self) -> tuple[list[dict[str, Any]], Callable[[], None]]:
         """统一引擎 U3：事件桥——把 ``_emit`` 的事件同时压进一个列表。

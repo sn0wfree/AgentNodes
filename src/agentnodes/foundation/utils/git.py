@@ -281,3 +281,59 @@ def git_worktree_prune(
     """清掉「有 git 管理记录、目录已不在」的残留（设计 §3.3 保险③）。"""
     return _run_git(["worktree", "prune", "--verbose"], cwd=workspace_path,
                     timeout_s=timeout_s)
+
+
+#: ``git status`` 的默认超时（秒）。只读、比 worktree 操作便宜；大仓库仍留余量。
+DEFAULT_STATUS_TIMEOUT_S = 30.0
+
+
+def parse_status_porcelain(text: str) -> tuple[str, ...]:
+    """把 ``git status --porcelain`` 解析成路径列表（重命名取目标路径）。
+
+    porcelain v1 每行形如 ``XY <path>``；重命名 / 复制行形如
+    ``R  old -> new`` ——「落盘后长什么样」取决于新路径，所以取箭头右侧。
+    含空格的路径被 git 加了双引号，这里去掉引号（**不做** C 风格转义还原：
+    本函数只服务「改了哪些文件」的展示与计数，路径真身一律从磁盘读）。
+    """
+    paths: list[str] = []
+    for raw in text.splitlines():
+        if len(raw) < 4:
+            continue
+        path = raw[3:]
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1]
+        path = path.strip()
+        if len(path) >= 2 and path.startswith('"') and path.endswith('"'):
+            path = path[1:-1]
+        if path:
+            paths.append(path)
+    return tuple(paths)
+
+
+def git_status_porcelain(
+    workspace_path: Path,
+    timeout_s: float = DEFAULT_STATUS_TIMEOUT_S,
+) -> GitResult:
+    """列出一个工作树里「相对 HEAD 有改动的路径」（不含被忽略文件）。
+
+    **只读**：不碰 index / HEAD / 工作树内容，可以安全地在 lease 里跑。
+    阶段 5 批② 用它回答「这支子 agent 改了哪些文件」——归并（批③）会复用
+    同一份清单做三方判据的输入。返回的 GitResult 永不抛：非 git 目录 /
+    git 不可用都是 ``ok=False``。
+    """
+    return _run_git(
+        ["status", "--porcelain", "--untracked-files=all"],
+        cwd=workspace_path,
+        timeout_s=timeout_s,
+    )
+
+
+def git_changed_paths(
+    workspace_path: Path,
+    timeout_s: float = DEFAULT_STATUS_TIMEOUT_S,
+) -> tuple[str, ...]:
+    """``git_status_porcelain`` 的便利形态：直接给出路径元组（失败 ⇒ 空）。"""
+    result = git_status_porcelain(workspace_path, timeout_s=timeout_s)
+    if not result.ok:
+        return ()
+    return parse_status_porcelain(result.stdout)

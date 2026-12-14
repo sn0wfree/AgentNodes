@@ -17,12 +17,14 @@ IMMEDIATE``。原因：deferred 事务「先读后写」在并发下会升级锁
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
+import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from agentnodes.foundation.config.paths import DEFAULT_PROFILE, PROFILES
 from agentnodes.kernel.agent.worktree.lease import (
@@ -74,6 +76,31 @@ _COLUMNS = (
 _UNSET: object = object()
 
 
+#: 每库一把进程内锁（键 = 归一化绝对路径）。
+#:
+#: **为什么需要它**（阶段 5 批② 实测）：``_connect()`` 每次都会执行
+#: ``PRAGMA journal_mode = WAL``，而这条语句在另一个连接持有事务时会**立刻**
+#: 返回 SQLITE_BUSY —— ``busy_timeout`` 对「改日志模式」不生效（批① 的 8 线程
+#: 用例是共享同一个连接序列化之后才过的，没覆盖「各自 new 连接」的形态）。
+#: 并行委派组正是「多线程各自建 WorktreeCoordinator」⇒ 实测报
+#: ``subagent lease acquire failed: database is locked``。
+#:
+#: 设计 §1.4-2（不拆多进程）⇒ 进程内锁就是完整解；跨进程不在本设计范围。
+_DB_LOCKS: dict[str, threading.RLock] = {}
+_DB_LOCKS_GUARD = threading.Lock()
+
+
+def _db_lock(db_path: Path) -> threading.RLock:
+    """取某个簿记库的进程内锁（懒建，RLock：一个操作内可能重入）。"""
+    key = os.path.normcase(os.path.abspath(str(db_path)))
+    with _DB_LOCKS_GUARD:
+        lock = _DB_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _DB_LOCKS[key] = lock
+        return lock
+
+
 def worktree_root(workspace: Path | str) -> Path:
     """lease 根目录：``<workspace>/<profile home>/worktrees``（R-005：目录名取 PROFILES）。"""
     home = PROFILES[DEFAULT_PROFILE].home_dir_name
@@ -114,6 +141,17 @@ class LeaseStore:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         return conn
 
+    @contextmanager
+    def _session(self) -> Iterator[sqlite3.Connection]:
+        """一次「连上 → 用完就关」，全程持有本库的进程内锁。
+
+        锁覆盖**整段**（建连 + 建表 + 事务），而不只是建连：WAL 模式切换要求
+        短暂独占，若另一线程此时正持事务，PRAGMA 会立刻 BUSY（见 _db_lock 注释）。
+        """
+        with _db_lock(self.db_path):
+            with closing(self._connect()) as conn:
+                yield conn
+
     # ── 写 ─────────────────────────────────────────────────────────
     def create(self, record: LeaseRecord) -> LeaseRecord:
         """插入一行（id 重复即抛 :class:`LeaseStateError`）。"""
@@ -123,7 +161,7 @@ class LeaseStore:
             created_at=record.created_at or stamp,
             updated_at=record.updated_at or stamp,
         )
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             try:
                 conn.execute(
                     f"INSERT INTO leases ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -159,7 +197,7 @@ class LeaseStore:
     ) -> LeaseRecord:
         """改状态（校验迁移）/ 记错 / 记活体时间；返回改后的记录。"""
         stamp = time.time() if now is None else float(now)
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 row = conn.execute(
@@ -202,19 +240,19 @@ class LeaseStore:
 
     def delete(self, lease_id: str) -> bool:
         """物理删一行（只给测试与人工排障用；回收请走状态机）。"""
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             cursor = conn.execute("DELETE FROM leases WHERE lease_id = ?", (lease_id,))
             return cursor.rowcount > 0
 
     def clear(self) -> None:
         """清空本工作区的簿记（测试辅助）。"""
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             conn.execute("DELETE FROM leases")
 
     # ── 读 ─────────────────────────────────────────────────────────
     def get(self, lease_id: str) -> Optional[LeaseRecord]:
         """按 id 取一行（不存在返回 None）。"""
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM leases WHERE lease_id = ?", (lease_id,)
             ).fetchone()
@@ -222,7 +260,7 @@ class LeaseStore:
 
     def list_all(self) -> list[LeaseRecord]:
         """全部记录（按创建时间升序：老的先回收）。"""
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 "SELECT * FROM leases ORDER BY created_at ASC, lease_id ASC"
             ).fetchall()
@@ -237,7 +275,7 @@ class LeaseStore:
         if not marks:
             return []
         placeholders = ", ".join("?" * len(marks))
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 f"SELECT * FROM leases WHERE status IN ({placeholders}) "
                 "ORDER BY created_at ASC, lease_id ASC",
@@ -249,7 +287,7 @@ class LeaseStore:
         """未收尾的 lease 数（占并发额；见 lease.LIVE_STATUSES）。"""
         marks = tuple(sorted(LIVE_STATUSES))
         placeholders = ", ".join("?" * len(marks))
-        with closing(self._connect()) as conn:
+        with self._session() as conn:
             row = conn.execute(
                 f"SELECT COUNT(*) AS n FROM leases WHERE status IN ({placeholders})",
                 marks,
