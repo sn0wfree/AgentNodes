@@ -228,15 +228,15 @@ _DECLARED: tuple[Setting, ...] = (
     Setting.of_int("AGENTNODES_CHANGESET_TTL_DAYS", "storage", 30,
        "变更集保留天数，0 表示不按时间清理"),
 
-    # ── worktree 隔离（domain: worktree，阶段 5 批①）───────────────
-    # 消费者：kernel/agent/worktree/coordinator.py（lease 的并行上限与 TTL）。
-    # 归并审阅开关（AGENTNODES_WORKTREE_REVIEW）不在此声明：它的消费者是批③
-    # 的归并路径，届时随消费者一起落地（tests/test_settings.py 的
-    # test_no_phantom_declarations 禁止「声明了没人读」）。
+    # ── worktree 隔离（domain: worktree，阶段 5 批①/批③）──────────
+    # 消费者：kernel/agent/worktree/coordinator.py（lease 的并行上限与 TTL）、
+    # kernel/agent/worktree/merge.py（归并是否走审阅闸）。
     Setting.of_int("AGENTNODES_WORKTREE_MAX_PARALLEL", "worktree", 4,
        "并行委派上限（与只读并行 max_workers<=4 对齐；acquire 侧兜底）"),
     Setting.of_int("AGENTNODES_WORKTREE_TTL_HOURS", "worktree", 24,
        "失败/冲突 lease 的保留小时数（0 = 立刻回收）"),
+    Setting.of_int("AGENTNODES_WORKTREE_REVIEW", "worktree", 1,
+       "归并是否走变更集审阅闸（1 = 一律审阅；0 只给测试，不作生产开关）"),
 
     # ── 引擎与 agent（domain: engine）──────────────────────────
     Setting.of_str("AGENTNODES_ENGINE", "engine", "",

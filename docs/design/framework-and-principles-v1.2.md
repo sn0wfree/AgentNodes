@@ -212,9 +212,9 @@ v1.2 追加一句：**执行面已收敛为单引擎（LoopEngine）**，结构�
 |---|---|---:|---:|---|
 | L1 | `interfaces/` | 124 | 24,407 | 渠道层 + 组装根（哑适配器 + 唯一知道 apps 的位置）|
 | L2 | `apps/` | 51 | 12,060 | 业务插件层（goal / chat / agent_plugins / swarm_presets / scheduled_research / builtin_tools / **algo** / **evolution**）|
-| L3 | `kernel/` | 251 | 63,383 | 平台机制（agent / workflow / gateway / orchestration / events / session / evolution / swarm / …）|
-| L4 | `foundation/` | 89 | 17,432 | 零业务原语 |
-| — | **合计** | **515** | **117282** | 上行违规 **0** |
+| L3 | `kernel/` | 252 | 64,263 | 平台机制（agent / workflow / gateway / orchestration / events / session / evolution / swarm / …）|
+| L4 | `foundation/` | 89 | 17,485 | 零业务原语 |
+| — | **合计** | **516** | **118215** | 上行违规 **0** |
 
 ### 2.2 构件落位表（语义 × 物理 · 状态已回填）
 

@@ -36,8 +36,10 @@ SET_STATUSES = frozenset(
     {SET_DRAFT, SET_PENDING_REVIEW, SET_APPLIED, SET_REJECTED, SET_PARTIAL, SET_FAILED}
 )
 
-#: 来源：谁发起的这批改动（patch / write / edit / restore）。
-SOURCES = frozenset({"patch", "write", "edit", "restore"})
+#: 来源：谁发起的这批改动（patch / write / edit / restore / worktree_merge）。
+#: ``worktree_merge`` 是阶段 5 批③ 的归并（一支 lease 的产物经审阅落到主工作区）；
+#: 读 ``source`` 做分支的前端/脚本必须容错（前端只做展示）。
+SOURCES = frozenset({"patch", "write", "edit", "restore", "worktree_merge"})
 
 
 @dataclass(frozen=True)

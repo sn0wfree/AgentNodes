@@ -337,3 +337,56 @@ def git_changed_paths(
     if not result.ok:
         return ()
     return parse_status_porcelain(result.stdout)
+
+
+def git_blob_id(
+    workspace_path: Path,
+    commit: str,
+    relpath: str,
+    timeout_s: float = DEFAULT_STATUS_TIMEOUT_S,
+) -> str | None:
+    """某提交里 ``relpath`` 的 blob id（该路径不在提交里 ⇒ None）。
+
+    **只读**（``rev-parse --verify --quiet``，不碰 index / HEAD），可以安全地在有
+    在途改动的工作区上跑。阶段 5 批③ 的三方判据用它取「基线版本」——与工作区文件
+    算出的 blob id 是**同一 git 对象口径**，可直接比对。
+
+    「拿不到」一律返回 None：非 git 目录 / 无效 commit / 路径不存在。调用方据此按
+    「base 无」处理；最坏结果是多报一条 conflict，而不是静默覆盖别人的改动。
+    """
+    result = _run_git(
+        ["rev-parse", "--verify", "--quiet", f"{commit}:{relpath}"],
+        cwd=workspace_path,
+        timeout_s=timeout_s,
+    )
+    if not result.ok:
+        return None
+    return result.stdout.strip() or None
+
+
+def git_file_blob_id(
+    workspace_path: Path,
+    relpath: str,
+    timeout_s: float = DEFAULT_STATUS_TIMEOUT_S,
+) -> str | None:
+    """工作树里一个文件的 blob id（**按 git 的过滤器口径**；不存在 ⇒ None）。
+
+    为什么不用「读字节自己算 sha1」：Windows 上 ``core.autocrlf`` / ``.gitattributes``
+    会让工作树字节（CRLF）与对象库里的 blob（LF）**不同**，自算的 id 与
+    ``git_blob_id`` 取到的基线 blob 不可比 ⇒ 每一条判据都成了假冲突（实测踩到）。
+    ``git hash-object`` 与 ``git add`` 走同一套 clean filter，因此这里得到的 id
+    与提交里的 blob 直接可比。
+
+    **只读**：不带 ``-w`` 就不写对象库。单文件一次进程调用（约 20ms），只对
+    「本支真的改过的文件」调用。
+    """
+    if not relpath or not (Path(workspace_path) / relpath).is_file():
+        return None
+    result = _run_git(
+        ["hash-object", "--", relpath],
+        cwd=workspace_path,
+        timeout_s=timeout_s,
+    )
+    if not result.ok:
+        return None
+    return result.stdout.strip() or None
