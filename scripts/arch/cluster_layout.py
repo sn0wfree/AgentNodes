@@ -18,7 +18,11 @@ read_text(encoding="utf-8", errors="replace").splitlines()。
 
 口径沿用 2026-11-04 v9.0 的原始分法：web·git = web/ + utils/git.py，
 utils 去掉 git.py，其余 = foundation 顶层 *.py + foundation/config/ +
-foundation/mcp/（外部 MCP client 的协议与传输，2026-12-13 起并入「其余」桶）。
+foundation/mcp/（外部 MCP client 的协议与传输，2026-12-13 起并入「其余」桶）+
+foundation/patch/（patch 语法/应用器，2026-12-14 起并入「其余」桶）。
+
+**新增 foundation 子包必须登记进「其余」桶**，否则「六桶之和 == L4 层体量」
+这条恒等校验会报「归属口径有漏」并拒绝写图（实测：漏 5 个文件即整步失败）。
 
 **本模块还承担两件事**（都是「唯一真源」的延伸，避免同一口径各写一份）：
 
@@ -130,7 +134,15 @@ L4_BUCKETS: list[tuple] = [
         _d("foundation/web") + _f("foundation/utils/git.py"),
         (),
     ),
-    ("其余", (1314, 1528), _d("foundation/config") + _d("foundation/mcp") + _t("foundation"), ()),
+    (
+        "其余",
+        (1314, 1528),
+        _d("foundation/config")
+        + _d("foundation/mcp")
+        + _d("foundation/patch")
+        + _t("foundation"),
+        (),
+    ),
 ]
 
 #: L4 层徽标（层体量归 sync_architecture_diagram 维护，这里只当尺子用）

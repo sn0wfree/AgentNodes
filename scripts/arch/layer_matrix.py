@@ -92,6 +92,8 @@ LAYER_MEMBERSHIP: dict[str, str] = {
     "agentnodes.foundation.observability": "L4",
     "agentnodes.foundation.utils": "L4",
     "agentnodes.foundation.web": "L4",
+    # 阶段 4（G3）：patch 文本解析 / 应用 / diff——纯函数、零 IO、无业务语义。
+    "agentnodes.foundation.patch": "L4",
     "agentnodes.foundation.utils.registry": "L4",
     "agentnodes.foundation.config.config_loader": "L4",
     "agentnodes.foundation": "L4",  # W0 试点：层目录 __init__
