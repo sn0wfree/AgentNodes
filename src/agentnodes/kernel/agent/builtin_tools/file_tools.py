@@ -7,12 +7,32 @@ M3-A（2026-12-01）：read 带行号+大小上限、list 递归+上限、write 
 from __future__ import annotations
 
 import logging
+import sqlite3
+import time
 import uuid
 from pathlib import Path
 
+from agentnodes.foundation.patch import apply_plan, parse_patch, unified_diff
+from agentnodes.foundation.patch.model import CHANGE_ADD, CHANGE_DELETE, PatchParseError
 from agentnodes.foundation.utils.io_utils import atomic_write_text
 from agentnodes.kernel.agent.builtin_tools import edit_backups
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
+from agentnodes.kernel.agent.changeset.model import (
+    FILE_APPLIED,
+    FILE_FAILED,
+    FILE_PENDING,
+    FILE_REJECTED,
+    SET_APPLIED,
+    SET_FAILED,
+    SET_PARTIAL,
+    SET_PENDING_REVIEW,
+    SET_REJECTED,
+    ChangeSet,
+    FileChange,
+    new_set_id,
+    workspace_fingerprint,
+)
+from agentnodes.kernel.agent.changeset.store import ChangeSetStore
 from agentnodes.kernel.agent.sandbox import (
     PathValidationError,
     PathWhitelist,
@@ -34,6 +54,323 @@ MAX_LIST_ENTRIES = 200
 MAX_DIFF_CHARS = 64_000
 #: M3-A：write/edit 写前备份目录（工作区内、.agentnodes hard-deny 区）。
 EDIT_BACKUP_DIR = ".agentnodes/edit-backups"
+
+# ── G3 patch 编辑：批量落盘编排（stage → 写 → confirm 三段契约）──────────
+#
+# 设计 §4.2.4：解析与冲突检测全在内存（零读写）→ 全部无冲突才进入落盘；
+# 任一写失败 ⇒ 用 stage 出来的原文还原已写文件 + 丢弃全部 staged ⇒ **零落盘**。
+# 锁不在这里加：``workspace_locked`` 已挂在工具调用边界，一次 patch = 一把锁。
+
+
+def _patch_conflicts_payload(conflicts) -> list[dict]:
+    """冲突 → 可 JSON 化的载荷（路径 / 原因码 / hunk 下标 / 候选行号）。"""
+    return [
+        {
+            "path": conflict.path,
+            "reason": conflict.reason,
+            "detail": conflict.detail,
+            "hunk_index": conflict.hunk_index,
+            "candidates": list(conflict.candidates),
+        }
+        for conflict in conflicts
+    ]
+
+
+def _build_patch_change_set(
+    ctx, workspace, plan, by_path, before, rejected_paths
+) -> ChangeSet:
+    """把 patch 的逐文件内容快照装成变更集（**此时还没落盘**）。"""
+    changes = []
+    for op in plan.ops:
+        file_result = by_path.get(op.path)
+        new_content = file_result.new_content if file_result is not None else None
+        old_content = before.get(op.path)
+        changes.append(
+            FileChange(
+                path=op.path,
+                op=op.kind,
+                before_hash=(
+                    edit_backups.sha1_text(old_content)
+                    if old_content is not None else None
+                ),
+                after_hash=(
+                    edit_backups.sha1_text(new_content)
+                    if new_content is not None else None
+                ),
+                before_content=old_content,
+                after_content=new_content,
+                diff_text=unified_diff(old_content, new_content, path=op.path),
+                status=(
+                    FILE_REJECTED if op.path in rejected_paths else FILE_PENDING
+                ),
+            )
+        )
+    return ChangeSet(
+        set_id=new_set_id(),
+        workspace_id=workspace_fingerprint(workspace),
+        source="patch",
+        status=SET_PENDING_REVIEW,
+        created_at=time.time(),
+        changes=tuple(changes),
+        session_id=getattr(ctx, "session_id", None),
+        attempt_id=getattr(ctx, "attempt_id", None),
+        tool_call_id=getattr(ctx, "tool_call_id", None),
+    )
+
+
+def _record_patch_change_set(workspace, change_set) -> ChangeSetStore | None:
+    """登记变更集；**簿记失败不阻断已批准的编辑**（返回 None + warning）。"""
+    try:
+        store = ChangeSetStore(workspace)
+        store.create(change_set)
+        return store
+    except (OSError, sqlite3.Error):
+        logger.warning(
+            "changeset record failed for %s", change_set.set_id, exc_info=True
+        )
+        return None
+
+
+def _finalize_patch_change_set(
+    store,
+    set_id,
+    applied,
+    rejected,
+    versions,
+    confirm_errors,
+    status,
+    *,
+    failed=(),
+) -> None:
+    """回填逐文件结论与终态（簿记失败只记 warning，不撤销已写内容）。"""
+    if store is None or set_id is None:
+        return
+    try:
+        for path in applied:
+            store.set_file_status(
+                set_id, path, FILE_APPLIED,
+                backup_version_id=versions.get(path),
+            )
+        for path in rejected:
+            store.set_file_status(set_id, path, FILE_REJECTED, error="not approved")
+        for path in failed:
+            store.set_file_status(
+                set_id, path, FILE_FAILED, error="write failed; batch rolled back"
+            )
+        for item in confirm_errors:
+            store.set_file_status(
+                set_id, item["path"], FILE_APPLIED, error=item["error"]
+            )
+        store.set_status(set_id, status)
+    except (OSError, sqlite3.Error):
+        logger.warning("changeset update failed for %s", set_id, exc_info=True)
+
+
+def _apply_patch_writes(
+    workspace, store, todo, by_path, resolved, before
+) -> tuple[list[dict], dict | None]:
+    """按序写盘；任一步**任何异常** ⇒ 还原已写文件 + 丢弃全部 staged（零落盘）。
+
+    为什么不是只捕 ``OSError``：落盘阶段还会碰两处非文件系统错误 ——
+    ``EditBackupStore.stage()`` 的内容/参数校验会抛 ``ValueError`` / ``TypeError``，
+    备份库（SQLite）会抛 ``sqlite3.Error``。只捕 ``OSError`` 会让这些异常在已写
+    若干文件后逃逸，留下**部分落盘**，违反「任一写失败整体回滚到零落盘」的契约。
+
+    返回 ``(written, failure)``；``failure`` 为 None 表示全部写成功。
+    """
+    written: list[dict] = []
+    staged: list[tuple[str, str]] = []
+    current = None
+    try:
+        for op in todo:
+            current = op
+            target = resolved[op.path]
+            new_content = by_path[op.path].new_content
+            if op.kind == CHANGE_ADD:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _write_atomic(target, new_content or "")
+                written.append({
+                    "path": op.path,
+                    "op": op.kind,
+                    "resolved": target,
+                    "before": None,
+                    "version_id": None,
+                })
+                continue
+            rel = target.relative_to(workspace).as_posix()
+            meta = store.stage(
+                rel,
+                before[op.path],
+                after_hash=(
+                    edit_backups.sha1_text(new_content)
+                    if new_content is not None else None
+                ),
+            )
+            staged.append((rel, meta["version_id"]))
+            if op.kind == CHANGE_DELETE:
+                target.unlink()
+            else:
+                _write_atomic(target, new_content or "")
+            written.append({
+                "path": op.path,
+                "op": op.kind,
+                "resolved": target,
+                "before": before[op.path],
+                "version_id": meta["version_id"],
+            })
+    except Exception as exc:  # noqa: BLE001 — 落盘阶段任何异常都必须回滚，不然留下部分落盘
+        rollback_errors = _rollback_patch(written, staged, store)
+        return written, {
+            "path": current.path if current is not None else "",
+            "error": f"{type(exc).__name__}: {exc}",
+            "rollback_errors": rollback_errors,
+        }
+    return written, None
+
+
+def _rollback_patch(written, staged, store) -> list[str]:
+    """把已写文件还原为改前内容（add 则删除），并丢弃全部 staged 版本。"""
+    errors: list[str] = []
+    for item in reversed(written):
+        target = item["resolved"]
+        try:
+            if item["before"] is None:
+                target.unlink(missing_ok=True)
+            else:
+                _write_atomic(target, item["before"])
+        except Exception as exc:  # noqa: BLE001 — 还原失败不能中断回滚，继续还原剩余文件
+            errors.append(f"{item['path']}: {type(exc).__name__}: {exc}")
+    for rel, version_id in staged:
+        try:
+            store.discard(rel, version_id)
+        except Exception as exc:  # noqa: BLE001 — 丢弃失败同样记为回滚错误，别吞成静默幻影版本
+            errors.append(f"{rel}: {type(exc).__name__}: {exc}")
+    return errors
+
+
+def _confirm_patch_writes(workspace, store, written) -> tuple[dict, list[dict]]:
+    """写成功后逐个 confirm（纳入 index + 裁剪）。失败如实收集，不回滚。"""
+    versions: dict[str, str] = {}
+    errors: list[dict] = []
+    for item in written:
+        version_id = item["version_id"]
+        if not version_id:
+            continue
+        rel = item["resolved"].relative_to(workspace).as_posix()
+        try:
+            store.confirm(rel, version_id)
+            versions[item["path"]] = version_id
+        except Exception as exc:  # noqa: BLE001 — 已写文件不回滚，版本登记失败如实上报
+            errors.append({
+                "path": item["path"],
+                "staged_version": version_id,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+    return versions, errors
+
+
+def _emit_patch_events(ctx, written, by_path, before) -> None:
+    """逐文件 emit ``file_edit``（add 首写无旧内容 = 不发，与 write 一致）。"""
+    for item in written:
+        old_content = before.get(item["path"])
+        if old_content is None:
+            continue
+        new_content = by_path[item["path"]].new_content or ""
+        if old_content != new_content:
+            _emit_file_edit(ctx, str(item["resolved"]), old_content, new_content)
+
+
+def _write_patch_atomic(ctx, workspace, plan, result, resolved, before, approved) -> str:
+    """patch 落盘主流程：按 approved 过滤 → 变更集 → 原子批量写 → confirm。
+
+    ``approved`` 为 None 表示「不按文件过滤」（批次 ② 无审阅闸时的默认）；
+    给定时未列入的文件**不落盘**并记为 rejected——其余文件作为**一组原子**
+    落盘（任一写失败整体回滚）。批次 ③ 的审阅闸把逐文件用户裁决传给它。
+    """
+    by_path = {item.path: item for item in result.results}
+    approved_all = approved is None
+    todo = [
+        op for op in plan.ops
+        if approved_all or op.path in approved
+    ]
+    rejected = [
+        op for op in plan.ops
+        if not approved_all and op.path not in approved
+    ]
+    change_set = _build_patch_change_set(
+        ctx, workspace, plan, by_path, before, {op.path for op in rejected}
+    )
+    store = _record_patch_change_set(workspace, change_set)
+    set_id = change_set.set_id if store is not None else None
+
+    if not todo:
+        _finalize_patch_change_set(
+            store, set_id, [], [op.path for op in rejected], {}, [], SET_REJECTED
+        )
+        return err_actionable(
+            "patch rejected: no files were approved; nothing was written",
+            fix="re-submit a patch for the files you want, or approve at least one",
+            tool="edit",
+            extra={"change_set_id": set_id, "rejected": [op.path for op in rejected]},
+        )
+
+    backup_store = edit_backups.EditBackupStore(workspace)
+    written, failure = _apply_patch_writes(
+        workspace, backup_store, todo, by_path, resolved, before
+    )
+    if failure is not None:
+        _finalize_patch_change_set(
+            store, set_id, [], [], {}, [], SET_FAILED,
+            failed=[op.path for op in plan.ops],
+        )
+        return err_actionable(
+            f"patch failed at {failure['path']}: {failure['error']}; "
+            "the batch was rolled back — no file was written",
+            fix="inspect the error (permissions / disk space), then retry",
+            tool="edit",
+            extra={
+                "change_set_id": set_id,
+                "failed_path": failure["path"],
+                "rolled_back": True,
+                "rollback_errors": failure["rollback_errors"],
+            },
+        )
+
+    versions, confirm_errors = _confirm_patch_writes(
+        workspace, backup_store, written
+    )
+    status = SET_APPLIED if not rejected else SET_PARTIAL
+    applied_paths = [item["path"] for item in written]
+    _finalize_patch_change_set(
+        store, set_id, applied_paths,
+        [op.path for op in rejected], versions, confirm_errors, status,
+    )
+    _emit_patch_events(ctx, written, by_path, before)
+
+    if confirm_errors:
+        return err_actionable(
+            "files written but version recording failed for "
+            + ", ".join(item["path"] for item in confirm_errors),
+            fix="写入已生效；版本链或清理可能未完成（备份保留在 "
+                ".agentnodes/edit-backups，请检查后再操作）",
+            tool="edit",
+            extra={"change_set_id": set_id, "staged_versions": confirm_errors},
+        )
+    return tool_ok({
+        "change_set_id": set_id,
+        "source": "patch",
+        "change_set_status": status,
+        "applied": applied_paths,
+        "rejected": [op.path for op in rejected],
+        "files": [
+            {
+                "path": item["path"],
+                "op": item["op"],
+                "backup_version": versions.get(item["path"]),
+            }
+            for item in written
+        ],
+    })
 
 
 def _backup_existing(
@@ -557,28 +894,46 @@ class WriteFileTool(BaseTool):
 
 
 class EditFileTool(BaseTool):
-    """精确编辑：old_string → new_string 唯一匹配替换（带备份 + 原子写回）。
+    """精确编辑：片段替换（old_string→new_string）或 patch 批量改（多文件）。
 
     # ── 工具说明书 ──────────────────────────────
-    # 版本: 1.0.0 (M3-A / D6=a)
+    # 版本: 1.1.0 (G3 patch 编辑, 2026-12-14)
+    # 变更: v1.1.0 加可选 patch 参数（*** Begin Patch 批量形态）；
+    #       old_string 片段替换路径**逐字不变**
     #
     # ## 用途
-    # 对工作区内已存在的文件做**精确片段替换**（先 read 取行号与原文，
-    # 再用本工具替换片段）——避免 write 整文件覆盖在大文件上丢内容。
+    # 两种改法，**二选一**：
+    # ① 片段替换：old_string → new_string（唯一匹配；大文件局部改）
+    # ② patch 批量改：patch 传 *** Begin Patch 文本，一次改多个文件
+    #    （add / update / delete）；全部无冲突才落盘，任一写失败整体回滚。
     #
     # ## 参数
-    # - path: 相对 workspace 的文件路径 (必填, 限写白名单)
-    # - old_string: 要替换的精确原文 (必填, 唯一匹配除非 replace_all)
-    # - new_string: 替换后的新文本 (必填, 可为空串=删除片段)
-    # - replace_all: 替换全部出现 (默认 false=必须唯一匹配)
+    # - path: 相对 workspace 的文件路径 (① 必填, 限写白名单)
+    # - old_string: 要替换的精确原文 (① 必填, 唯一匹配除非 replace_all)
+    # - new_string: 替换后的新文本 (① 必填, 可为空串=删除片段)
+    # - replace_all: 替换全部出现 (① 默认 false=必须唯一匹配)
+    # - patch: freeform patch 文本 (②)；给了 patch 就不要给 path/old_string
+    #
+    # ## patch 语法
+    # *** Begin Patch
+    # *** Update File: src/a.py
+    # @@ def f():
+    #  context line
+    # -old line
+    # +new line
+    # *** Add File: docs/new.md
+    # +text
+    # *** Delete File: docs/old.md
+    # *** End Patch
     #
     # ## 示例
     # {"path": "strategies/m/strategy.py",
     #  "old_string": "PARAMS = {}", "new_string": "PARAMS = {'n': 20}"}
     #
     # ## 边界
-    # 写工具 (effects=fs); .py 走 AST 守卫; 写前自动备份原文;
-    # old_string 不存在/多处出现且未 replace_all → error (actionable)。
+    # 写工具 (effects=fs); .py 走 AST 守卫（patch 在应用后逐文件校验）;
+    # 写前自动备份原文; patch 上下文按**整行**精确匹配，多处命中不猜 →
+    # 冲突并零落盘；不落盘的文件记 rejected，其余作为一组原子落盘。
     #
     # ## 相关工具
     # read_file (取行号与原文); write_file (整文件覆盖)
@@ -587,11 +942,14 @@ class EditFileTool(BaseTool):
 
     name = "edit"
     description = (
-        "精确替换文件片段: old_string→new_string (须唯一匹配, 或 "
-        "replace_all=true 全部替换); .py 做 AST 检查; 写前自动备份。"
+        "精确替换文件片段 (old_string→new_string, 唯一匹配或 replace_all) "
+        "或按 patch 文本批量改多文件 (*** Begin Patch, add/update/delete); "
+        ".py 做 AST 检查; 写前自动备份。"
     )
     repeatable = True
-    strict = True
+    # strict=False：path/old_string 与 patch 是**二选一**——strict 会把全部
+    # 属性塞进 required，无法表达「二选一」（G3, 2026-12-14）。
+    strict = False
     category = "文件"
     effects = frozenset({EFFECT_FS})
 
@@ -599,11 +957,13 @@ class EditFileTool(BaseTool):
     def execute(
         self,
         ctx: ToolContext,
-        path: str,
-        old_string: str,
-        new_string: str,
+        path: str = "",
+        old_string: str = "",
+        new_string: str = "",
         replace_all: bool = False,
+        patch: str = "",
     ) -> str:
+        """``patch`` 非空走批量路径；否则走原有片段替换路径（行为不变）。"""
         if ctx.workspace is None:
             return err_actionable(
                 "missing workspace context",
@@ -612,17 +972,13 @@ class EditFileTool(BaseTool):
             )
         workspace = ctx.workspace
 
-        for pname, val in (("path", path), ("old_string", old_string),
-                           ("new_string", new_string)):
-            if not isinstance(val, str) or not val:
-                if not (pname == "new_string" and val == ""):
-                    return err_actionable(
-                        f"missing or invalid '{pname}'",
-                        received=type(val).__name__,
-                        expected="non-empty string "
-                                 "(new_string may be empty = delete snippet)",
-                        tool="edit",
-                    )
+        patch_result = self._dispatch_patch(ctx, path, old_string, patch)
+        if patch_result is not None:
+            return patch_result
+
+        invalid = self._validate_fragment_args(path, old_string, new_string)
+        if invalid is not None:
+            return invalid
 
         # AST guard for .py files (same as write)
         if path.endswith(".py"):
@@ -732,3 +1088,153 @@ class EditFileTool(BaseTool):
             "backup": backup_path,
             "backup_version": staged[0] if staged is not None else None,
         })
+
+    def _validate_fragment_args(self, path, old_string, new_string):
+        """片段替换形态的必填校验（返回 error 串；None = 通过）。"""
+        for pname, val in (("path", path), ("old_string", old_string),
+                           ("new_string", new_string)):
+            if not isinstance(val, str) or not val:
+                if not (pname == "new_string" and val == ""):
+                    return err_actionable(
+                        f"missing or invalid '{pname}'",
+                        received=type(val).__name__,
+                        expected="non-empty string "
+                                 "(new_string may be empty = delete snippet)",
+                        tool="edit",
+                    )
+        return None
+
+    # ── G3：patch 批量路径 ──────────────────────────────────────────
+
+    def _dispatch_patch(self, ctx: ToolContext, path, old_string, patch):
+        """二选一分流：patch 非空走批量路径（返回 None = 走片段替换路径）。"""
+        patch_text = patch if isinstance(patch, str) else ""
+        if not patch_text.strip():
+            return None
+        if (isinstance(path, str) and path.strip()) or (
+            isinstance(old_string, str) and old_string
+        ):
+            return err_actionable(
+                "pass either 'patch' or 'path'+'old_string', not both",
+                fix="call edit with patch='*** Begin Patch ...' only",
+                tool="edit",
+            )
+        return self._execute_patch(ctx, patch_text)
+
+    def _execute_patch(self, ctx: ToolContext, patch: str, *, approved_paths=None) -> str:
+        """解析 → 冲突检测（内存）→ AST 守卫 → 逐文件过滤 → 原子落盘。
+
+        ``approved_paths`` 是**审阅闸接缝**（批次 ③）：给定则只落盘这批文件，
+        其余记 rejected；None = 按权限层逐文件过滤（没有 evaluator 时全批准）。
+
+        前三步**零写盘**：语法错 / 路径越界 / 上下文冲突 / AST 不合法都在
+        落盘之前返回，因此「整批不落盘并报出冲突位置」是结构保证，不是尽力。
+        """
+        workspace = ctx.workspace
+        try:
+            plan = parse_patch(patch)
+        except PatchParseError as exc:
+            return err_actionable(
+                f"patch syntax error: {exc}",
+                expected="*** Begin Patch ... *** End Patch, with "
+                    "'*** Add File:' / '*** Update File:' / '*** Delete File:' sections",
+                fix="re-send the patch with the documented markers "
+                    "(unified diff is not supported)",
+                tool="edit",
+                extra={"line": exc.line},
+            )
+
+        wl = PathWhitelist(
+            workspace=workspace,
+            write_roots=ctx.write_roots,
+            read_roots=ctx.read_roots,
+        )
+        resolved: dict[str, Path] = {}
+        for op in plan.ops:
+            try:
+                resolved[op.path] = wl.resolve_write(op.path)
+            except PathValidationError as exc:
+                return err_actionable(
+                    f"patch path rejected: {op.path}: {exc}",
+                    fix="patch paths must stay inside the workspace write roots",
+                    tool="edit",
+                    extra={"path": op.path},
+                )
+
+        before: dict[str, str | None] = {}
+        for op in plan.ops:
+            target = resolved[op.path]
+            if not target.exists() or not target.is_file():
+                before[op.path] = None
+                continue
+            try:
+                before[op.path] = target.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                return err_actionable(
+                    f"file is not valid UTF-8: {op.path}",
+                    fix="patch only edits UTF-8 text files",
+                    tool="edit",
+                    extra={"path": op.path},
+                )
+            except OSError as exc:
+                return err_actionable(
+                    f"read failed: {op.path}: {exc}",
+                    fix="check file permissions",
+                    tool="edit",
+                )
+
+        result = apply_plan(plan, before.get)
+        if not result.ok:
+            return err_actionable(
+                "patch conflicts; nothing was written",
+                fix="read the files again and regenerate the patch "
+                    "with exact context lines",
+                tool="edit",
+                extra={"conflicts": _patch_conflicts_payload(result.conflicts)},
+            )
+
+        for file_result in result.results:
+            if file_result.new_content is None:
+                continue
+            if not file_result.path.endswith(".py"):
+                continue
+            ok, msg = validate_python_source(file_result.new_content)
+            if not ok:
+                return err_actionable(
+                    f"AST validation failed after patch: "
+                    f"{file_result.path}: {msg}",
+                    fix="remove dangerous code (exec/eval, blocked imports); "
+                        "nothing was written",
+                    tool="edit",
+                    extra={"path": file_result.path},
+                )
+
+        approved = (
+            approved_paths
+            if approved_paths is not None
+            else self._approved_patch_paths(ctx, result)
+        )
+        return _write_patch_atomic(
+            ctx, workspace, plan, result, resolved, before, approved
+        )
+
+    def _approved_patch_paths(self, ctx: ToolContext, result) -> frozenset[str] | None:
+        """逐文件权限过滤（Q2）：规则 deny 的文件不进这一批。
+
+        ``None`` = 没有可用 evaluator（直接调用 / 单测）⇒ 不过滤。hard deny 已在
+        调用级闸门整批拒绝，走不到这里；这里只处理**可按文件拒绝**的规则 deny。
+        """
+        evaluator = getattr(ctx, "permission_evaluator", None)
+        query = getattr(evaluator, "evaluate_paths", None)
+        if query is None:
+            return None
+        from agentnodes.kernel.permission.schema import PermissionAction
+
+        decisions = query(
+            self.name, [item.path for item in result.results], audit=False
+        )
+        return frozenset(
+            path
+            for path, decision in decisions.items()
+            if decision.action != PermissionAction.DENY
+        )

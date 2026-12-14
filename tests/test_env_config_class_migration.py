@@ -127,7 +127,7 @@ class TestClassOwnership:
 
     def test_declaration_table_is_a_class_attribute(self):
         """声明表归位到类（唯一对外入口）。"""
-        assert len(EnvConfig.ENV_TABLE) == 71
+        assert len(EnvConfig.ENV_TABLE) == 72  # 71 个既有 + 变更集 TTL
         assert EnvConfig.ENV_TABLE["AGENTNODES_LOG_LEVEL"].kind == "str"
         assert "AGENTNODES_LOG_LEVEL" in EnvConfig.known_names(EnvConfig.current())
 

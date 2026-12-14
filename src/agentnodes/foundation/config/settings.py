@@ -169,7 +169,7 @@ class Setting:
 LegacyRisk = str
 
 
-# ── 声明表（71 个读取点的归纳，与现状逐条对齐）──────────────────────
+# ── 声明表（71 个既有读取点的归纳 + 变更集 TTL，共 72 条）───────────────
 #
 # **顺序即文档**：按 domain 分组，每组的 doc 说明这一组管什么。
 # 每条的 default 必须与既有代码的 `os.environ.get(NAME, DEFAULT)` 逐字一致，
@@ -225,6 +225,8 @@ _DECLARED: tuple[Setting, ...] = (
        "blob 清理 TTL（天，财务合规保留期）；消费者 scripts/cleanup_blobs.py"),
     Setting.of_int("AGENTNODES_EDIT_BACKUP_TTL_DAYS", "storage", 30,
        "编辑备份保留天数，0 表示不按时间清理"),
+    Setting.of_int("AGENTNODES_CHANGESET_TTL_DAYS", "storage", 30,
+       "变更集保留天数，0 表示不按时间清理"),
 
     # ── 引擎与 agent（domain: engine）──────────────────────────
     Setting.of_str("AGENTNODES_ENGINE", "engine", "",
