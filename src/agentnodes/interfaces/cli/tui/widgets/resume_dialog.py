@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from textual.containers import Horizontal, Vertical
+from textual.containers import Container, Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
 
@@ -74,8 +74,6 @@ class ResumeOrNewModal(ModalScreen[tuple[bool, Optional[str]]]):
         self._latest_title = (latest_session or "untitled")[:60]
 
     def compose(self) -> object:
-        from textual.widgets import Container
-
         yield Container(
             Vertical(
                 Label("Strategy-Research", classes="title"),
