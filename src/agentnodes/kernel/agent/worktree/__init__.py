@@ -6,7 +6,7 @@
 |---|---|---|
 | ① 底座（本次） | 建 / 收 / TTL 清扫 / 孤儿对账 | ``lease`` / ``store`` / ``coordinator`` |
 | ② 委派隔离 | ``task.isolation`` + 受控并行 | 复用本包（不改） |
-| ③ 归并审阅 | 三方判据 + 变更集 + 审阅闸 | ``merge``（届时新增） |
+| ③ 归并审阅 | 三方判据 + 变更集 + 审阅闸 | ``merge``（客户端导入该模块，不经本包转发） |
 
 **import 方向（设计 §3.2，``check_kernel_scc`` 会拦）**：本包只向 L4 与同层不
 成环的方向依赖 —— ``foundation/utils/git``（L4）与 ``foundation/config``（L4）。

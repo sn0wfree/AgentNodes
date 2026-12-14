@@ -26,6 +26,14 @@ the answer as a tool result to the parent agent.
 * **事件只扩字段**：``subagent_started`` / ``subagent_completed`` /
   ``subagent_failed`` 增 ``isolation`` / ``label`` / ``lease_id`` /
   ``worktree`` / ``changed_files`` —— **不新增事件类型**（前端零改动）。
+
+阶段 5 批③（2026-12-14）在这里落地的两件事：
+
+* **归并**：子 agent 成功且有改动 ⇒ ``kernel/agent/worktree/merge.py`` 走阶段 4 的
+  变更集审阅闸（路线 A：工具内 ``_run_coro_in_sync`` 阻塞等闸），批准后按三段落盘
+  落主工作区。失败 / 冲突 / 被拒 ⇒ lease 保留现场（TTL 24h），成功 ⇒ 即删。
+* **回执如实**：tool_result 增 ``merged`` / ``conflicts`` / ``merge_status`` /
+  ``change_set_id`` / ``lease_retained``；模型据此判断「改动是否已落主工作区」。
 """
 
 from __future__ import annotations
@@ -91,25 +99,6 @@ def _reserve_slot(count_ref: Any, lock: Any) -> str | None:
 def _isolation_of(kwargs: dict[str, Any]) -> str:
     """规整 ``isolation`` 参数（缺省 / 空 ⇒ none；大小写不敏感）。"""
     return str(kwargs.get("isolation") or ISOLATION_NONE).strip().lower()
-
-
-def _visible_changes(paths: Any) -> list[str]:
-    """从 git 改动清单里滤掉「不是子 agent 产物」的路径（设计 §3.5）。
-
-    过滤面：``.agentnodes/``（lease 簿记、变更集库、edit-backups 的锁文件）与
-    ``.git/``。归并（批③）用的是同一份口径 —— 这些路径永远不该进变更集。
-    """
-    visible: list[str] = []
-    for raw in paths or ():
-        path = str(raw).replace("\\", "/")
-        while path.startswith("./"):
-            path = path[2:]
-        head = path.split("/", 1)[0]
-        if head in {".agentnodes", ".git"}:
-            continue
-        if path:
-            visible.append(path)
-    return visible
 
 
 def _forward_event(
@@ -391,6 +380,7 @@ class SubAgentTool(BaseTool):
         result: Any = None
         failure: BaseException | None = None
         changed_files: list[str] = []
+        merge: Any = None
         # ── Build child agent via unified AgentExecutor ──────────
         try:
             from agentnodes.kernel.agent.plugins.dag_config import AgentNodeConfig
@@ -457,18 +447,16 @@ class SubAgentTool(BaseTool):
             failure = exc
             payload = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
         finally:
-            # 保险①：成功即删，失败保留（等 TTL），异常路径也一定走到这里
-            changed_files = self._close_lease(
-                coordinator, lease, failure=failure, result=result,
+            # 保险①：成功且无改动 ⇒ 即删；成功有改动 ⇒ 归并（含审阅闸）；失败 ⇒ 保留现场
+            changed_files, merge = self._finish_lease(
+                ctx=kwargs.get("ctx"), coordinator=coordinator, lease=lease,
+                failure=failure, result=result,
             )
 
-        if lease is not None:
-            payload["isolation"] = isolation
-            payload["lease_id"] = lease.lease_id
-            payload["worktree"] = lease.path
-            payload["changed_files"] = changed_files
-            # 归并属阶段 5 批③：这里如实告诉模型「改动还在 lease 里」
-            payload["merged"] = False
+        self._attach_lease_receipt(
+            payload=payload, isolation=isolation, lease=lease,
+            changed_files=changed_files, merge=merge,
+        )
 
         if failure is not None:
             _forward_event(emit_event, agent_id, message_id, "subagent_failed", {
@@ -480,49 +468,120 @@ class SubAgentTool(BaseTool):
                 **event_base,
                 "changed_files": changed_files,
                 "status": payload.get("status"),
+                "merged": payload.get("merged", []),
+                "conflicts": payload.get("conflicts", []),
+                "merge_status": payload.get("merge_status"),
             })
 
         return json.dumps(payload, ensure_ascii=False)
 
-    # ── lease 收尾（保险①）────────────────────────────────────────
+    # ── lease 回执（批②/批③ 的字段面）─────────────────────────────
     @staticmethod
-    def _close_lease(
+    def _attach_lease_receipt(
+        *,
+        payload: dict[str, Any],
+        isolation: str,
+        lease: Any,
+        changed_files: list[str],
+        merge: Any,
+    ) -> None:
+        """把 lease 回执写进 tool_result（非隔离委派是空操作）。
+
+        归并回执（批③）：改动到底落没落主工作区必须如实告诉模型 —— ``merged`` 是
+        真正落盘的路径（全部落盘才算成功）；``lease_retained`` 为真表示现场还在
+        lease 里（TTL 24h）等人工看；零落盘时给稳定 ``reason``。
+        """
+        if lease is None:
+            return
+        payload["isolation"] = isolation
+        payload["lease_id"] = lease.lease_id
+        payload["worktree"] = lease.path
+        payload["changed_files"] = changed_files
+        payload["merged"] = list(merge.merged) if merge is not None else []
+        if merge is None:
+            return
+        payload["merge_status"] = merge.status
+        payload["conflicts"] = [dict(item) for item in merge.conflicts]
+        payload["needs_manual"] = list(merge.needs_manual)
+        payload["rejected"] = list(merge.rejected)
+        payload["change_set_id"] = merge.change_set_id
+        payload["lease_retained"] = merge.lease_retained
+        if merge.error:
+            payload["merge_error"] = merge.error
+        if merge.conflicts:
+            # 冲突：即使其余文件落了盘也要报 stable reason + 三方哈希
+            payload["reason"] = "merge_conflict"
+        elif not merge.merged:
+            # 零落盘且无冲突（被拒 / 失败）：别让模型以为改动已进主工作区
+            payload["reason"] = "merge_failed"
+
+
+    # ── lease 收尾（保险①）+ 归并（批③）────────────────────────────
+    @staticmethod
+    def _finish_lease(
+        *,
+        ctx: Any,
         coordinator: Any,
         lease: Any,
-        *,
         failure: BaseException | None,
         result: Any,
-    ) -> list[str]:
-        """算出 lease 里的改动清单并收尾。
+    ) -> tuple[list[str], Any]:
+        """算改动清单 → 归并（成功且有改动）→ 收尾。返回 ``(changed, merge)``。
 
-        - 成功 ⇒ 删目录（``removed``）；
-        - 失败 ⇒ 置 ``failed`` 保留现场，等 TTL sweep 回收（用户 2026-12-14 口径：
-          「lease 成功即删、失败保留 24 小时」）；
+        四条路径（用户 2026-12-14 口径：lease 成功即删、失败或冲突保留 24 小时）：
+
+        - 子 agent 失败 ⇒ ``release(FAILED)``（保留现场，等 TTL sweep）；
+        - 成功但零改动 ⇒ ``release()``（即删，与批② 一致）；
+        - 成功有改动 ⇒ ``merge_lease``：审阅闸批准后落主工作区并按结论收尾
+          （merged / noop ⇒ 即删；conflict / partial / rejected / failed ⇒ 保留）；
         - 收尾本身失败**不抛** —— 保险②（sweep）会兜底，绝不能因为收不掉目录
           把一支成功的委派变成失败。
+
+        归并的清单直接用 ``git_changed_paths`` + ``visible_changes``（批② 的读取口径），
+        传给 ``merge_lease`` 以免它再跑一次 ``git status``。
         """
         if coordinator is None or lease is None:
-            return []
+            return [], None
 
         from agentnodes.foundation.utils.git import git_changed_paths
         from agentnodes.kernel.agent.worktree import LEASE_FAILED
+        from agentnodes.kernel.agent.worktree.merge import merge_lease, visible_changes
 
         try:
-            changed = _visible_changes(git_changed_paths(Path(lease.path)))
+            changed = visible_changes(git_changed_paths(Path(lease.path)))
         except Exception:  # noqa: BLE001  清单只用于汇报，不能盖掉委派结果
             logger.warning("列 lease 改动失败: %s", lease.lease_id, exc_info=True)
             changed = []
 
         failed = failure is not None or (result is not None and not result.success)
-        try:
-            if failed:
-                reason = str(failure) if failure is not None else (
-                    getattr(result, "error", None) or "subagent_failed"
-                )
+        if failed:
+            reason = str(failure) if failure is not None else (
+                getattr(result, "error", None) or "subagent_failed"
+            )
+            try:
                 coordinator.release(lease.lease_id, status=LEASE_FAILED, error=reason)
-            else:
+            except Exception:  # noqa: BLE001  收不动就交给保险②，不改变委派结论
+                logger.warning("lease %s 收尾失败（交给 TTL sweep）", lease.lease_id,
+                               exc_info=True)
+            return changed, None
+
+        if not changed:
+            try:
                 coordinator.release(lease.lease_id)
-        except Exception:  # noqa: BLE001  收不动就交给保险②，不改变委派结论
-            logger.warning("lease %s 收尾失败（交给 TTL sweep）", lease.lease_id,
+            except Exception:  # noqa: BLE001  同上：交给保险②，不改变委派结论
+                logger.warning("lease %s 收尾失败（交给 TTL sweep）", lease.lease_id,
+                               exc_info=True)
+            return [], None
+
+        try:
+            return changed, merge_lease(ctx, coordinator, lease, changed=changed)
+        except Exception:  # noqa: BLE001  归并崩溃也必须留下可解释结论 + 可回收状态
+            logger.warning("lease %s 归并崩溃（保留现场）", lease.lease_id,
                            exc_info=True)
-        return changed
+            try:
+                coordinator.release(
+                    lease.lease_id, status=LEASE_FAILED, error="merge crashed",
+                )
+            except Exception:  # noqa: BLE001  再收不动只能交给保险②
+                pass
+            return changed, None

@@ -5,7 +5,7 @@
   * 同一响应两个 ``isolation="worktree"``：各自在不同 lease 里写**同名文件**，
     两份内容互不覆盖，两次 tool_result 都成功；
   * 异常支：其 lease 置 failed 并保留现场，另一支不受连坐；
-  * 成功支：lease 目录被回收（成功即删）。
+  * 成功支：归并走审阅闸；无审批通道时 fail-closed（零落盘 + 保留现场）。
 
 模型见 ``tests/subagent_model_stub.py``：只换模型，委托链全部真跑。
 """
@@ -107,11 +107,16 @@ async def test_two_worktree_children_write_same_path(tmp_path, monkeypatch):
     assert "from-A" in branch_a["answer"], branch_a["answer"]
     assert "from-B" in branch_b["answer"], branch_b["answer"]
 
-    # 隔离生效 + 成功即删：主工作区没被写，两个 lease 目录都已回收
+    # 批③ 起：成功支要走归并审阅闸，而这条 loop 没有审批通道 ⇒ fail-closed
+    # （零落盘 + 保留现场）。「成功即删」只在归并成功时成立（见
+    # tests/test_worktree_merge_tool.py::TestFinishLease）。
     assert not (repo / "strategies" / "out.txt").exists()
-    assert not Path(branch_a["worktree"]).exists()
-    assert not Path(branch_b["worktree"]).exists()
-    assert branch_a["merged"] is False  # 归并属批③，这里如实报「尚未归并」
+    for branch in (branch_a, branch_b):
+        assert branch["merged"] == [], branch
+        assert branch["merge_status"] == "failed", branch
+        assert branch["lease_retained"] is True, branch
+        assert "review" in (branch["merge_error"] or ""), branch
+        assert Path(branch["worktree"]).exists(), "归并没落盘 ⇒ 现场必须保留"
 
 
 async def test_failed_branch_keeps_lease_and_other_branch_succeeds(
@@ -140,7 +145,12 @@ async def test_failed_branch_keeps_lease_and_other_branch_succeeds(
     assert failed_lease is not None
     assert failed_lease.status == "failed"
     assert Path(failed_lease.path).exists(), "失败支的 lease 应保留现场（等 TTL）"
-    assert not Path(payloads["c2"]["worktree"]).exists()
+    # 批③：成功支的子 agent 确实成功，但这条 loop 没有审批通道 ⇒ 归并 fail-closed，
+    # 同样保留现场（改动只在 lease 里，没进主工作区）
+    ok_lease = LeaseStore(repo).get(payloads["c2"]["lease_id"])
+    assert ok_lease is not None and ok_lease.status == "failed"
+    assert Path(ok_lease.path).exists()
+    assert not (repo / "strategies" / "out.txt").exists()
 
 
 async def test_default_isolation_keeps_parent_workspace(tmp_path, monkeypatch):
