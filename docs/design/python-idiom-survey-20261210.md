@@ -111,7 +111,7 @@ AST 断言「ConfigError 全仓唯一定义」+ 运行时断言「家族根能�
 | `ProtocolVersionError` | `foundation/protocol.py:22` | 2 | → `StrategyResearchError` |
 | `ToolError` | `kernel/agent/tools/core.py:138` | 3 | → `StrategyResearchError` |
 | `InvariantViolation` | `kernel/gateway/invariants.py:38` | 0 | → `StrategyResearchError` |
-| `PermissionDeniedError` | `kernel/permission/evaluator.py:54` | 0 | → `StrategyResearchError` |
+| `PermissionDeniedError` | `kernel/permission/evaluator.py:55` | 0 | → `StrategyResearchError` |
 | `PauseTimeout` | `kernel/agent/signals/pause.py:55` | 0 | → `BaseException`（控制流信号） |
 | `RunCancelled` | `kernel/runtimes/cancel_scope.py:20` | 1 | → `BaseException`（控制流信号） |
 | `GraphInterrupt` | `kernel/runtimes/graph_engine.py:102` | 4 | → `BaseException`（控制流信号） |
