@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Added（2026-12-14 · 阶段 4 批次③：G7 变更集审阅与回退 · R-04 事件桥方法化）
+
+分支 `feat/stage4-changeset-review`（隔离工作树 `.worktrees/stage4-r03`，从批次② tip
+`3b397c0b` 切出）。**未推送、未并入主分支、未与另两条批次分支合并**。
+
+- **逐文件审阅闸**：多文件 patch（≥2 文件且有审批网关）落盘前先等逐文件裁决；
+  闸门接在 `BaseTool.apre_execute`（异步前钩子，只在 `ainvoke` 路径），复用
+  `PermissionGateway` 的 future + SSE，网关键 `changeset:<set_id>`，超时即拒绝。
+- **逐文件裁决**：`POST /api/chat/changeset/{set_id}/respond`，载荷
+  `decisions: [{path, action}]`；被拒文件不落盘，其余作为一组原子落盘，任一写失败
+  整体回滚到零落盘。
+- **变更集回退**：`POST /api/chat/changeset/{set_id}/revert` 按 `backup_version_id`
+  对齐版本链回退、`after_hash` 判冲突（除非 `force`）；逐文件独立；回退本身再登记
+  一个 `source=restore` 的变更集。
+- **事件与投影**：`change_set`（落盘前）/ `change_set_decided`（终态）投影成
+  `message_part`，part id 即 `set_id`，就地更新 ⇒ 重放幂等。
+- **前端**：`ChangeSetBlock`（待审阅时逐文件批准/拒绝 + 一次提交；终态只读 + 回退
+  入口），接在 `AssistantMessage` 的 part 渲染链上。
+
+### ⚠ 行为变更 1 · `restore_file` 进入 `coder` / `general` 两个 toolset
+
+该工具早已注册却不在任何 toolset，角色化 agent 事实上不可达。加入后角色化 agent
+的工具面变化（内置工具表仍是 21 个，不新增工具）。
+
+### ⚠ 行为变更 2 · 多文件 patch 必须先过逐文件审阅
+
+≥2 文件且存在审批网关时，patch 落盘前阻塞等待逐文件裁决；没有审阅通道的同步调用
+（`execute` 直调）一律 fail-closed 报错，不再静默全量落盘。
+
+### R-04 · 事件桥方法化
+
+`apps/chat/send_turn.py` 的 10 个 `_bridge_*` 模块级函数收进 `_BridgeCtx` 实例方法；
+`_event_bridge` 仍是模块级装配函数，签名不变。
+
 ## Added（2026-12-13 · 阶段 3 四分支合流：MCP client · LLM 回退链 · ConfigHub facade · 缺陷收尾批）
 
 本批把 4 条从 `e5154089` 切出的分支合到集成分支 `integration/20261213-stage3-merge`
