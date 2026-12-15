@@ -252,6 +252,11 @@ _DECLARED: tuple[Setting, ...] = (
     # 注意：源码是 float(...)，允许小数（如 0.5 秒）；声明必须是 float。
     Setting.of_float("AGENTNODES_BACKTEST_STALL_TIMEOUT", "engine", 300.0,
        "后台进程停滞判定秒数（源码 float，允许小数）"),
+    # 阶段 6 批①（G14）：技能 frontmatter 校验严格模式。默认关=兼容优先
+    # （不合规只告警并放行）；开=不合规技能不进 registry。消费者：
+    # kernel/skills/loader.py::strict_format_enabled。
+    Setting.of_bool("AGENTNODES_SKILLS_STRICT_FORMAT", "engine", False,
+       "技能 frontmatter 严格校验（默认关；开=不合规技能不进 registry）"),
 
     # ── 缓存（domain: cache）───────────────────────────────────
     Setting.of_str("AGENTNODES_CACHE_WRITE_POLICY", "cache", "write_through",
