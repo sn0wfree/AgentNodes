@@ -28,7 +28,7 @@
   <h1>架构 v10.3 · 四层堆叠 · 功能模块化 · Loop step 化</h1>
   <p class="sub">
     依赖只向下流：<b>L1 interfaces → L2 apps → L3 kernel → L4 foundation</b>。
-    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（516 文件 / 118,481 行，层体量 <b>2026-12-10</b> AST 实测；L2/L3 簇内容仍按 2026-12-02 实测刷新，簇内计数 2026-12-10 复验一致）。
+    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（516 文件 / 118,916 行，层体量 <b>2026-12-10</b> AST 实测；L2/L3 簇内容仍按 2026-12-02 实测刷新，簇内计数 2026-12-10 复验一致）。
     违规仅剩 0 条（<code>L3→L1</code> 0 · <code>L2→L1</code> 0），<code>L3→L2</code> 已清零。
     <b>2026-11-05 做减法批次 5</b>：移除数据域（data_source · compute_factor · db ·
     tools · data_import · data_readiness · preflight，22 文件 6,822 行），
@@ -200,7 +200,7 @@
   <text x="86" y="974" class="lyr" text-anchor="middle">kernel</text>
   <text x="86" y="996" class="lyrsub" text-anchor="middle">平台机制</text>
   <text x="86" y="1022" class="loc" text-anchor="middle">252 文件</text>
-  <text x="86" y="1040" class="loc" text-anchor="middle">64.5k 行</text>
+  <text x="86" y="1040" class="loc" text-anchor="middle">65.0k 行</text>
 
   <rect x="160" y="902" width="1416" height="448" rx="12" class="band"/>
   <text x="180" y="930" class="dom">业务无关的平台机制 · 三个子带（同层自由互调，只向下依赖）· 2026-12-02 按实测刷新</text>
@@ -253,18 +253,18 @@
   <!-- L3 strip 3: 能力面 -->
   <rect x="1052" y="946" width="504" height="372" rx="9" class="dombox"/>
   <text x="1068" y="972" class="dom">能力面（agent 全簇）</text>
-  <text x="1068" y="992" class="loc">34.3k 行 · 150 文件</text>
+  <text x="1068" y="992" class="loc">34.7k 行 · 150 文件</text>
   <rect x="1066" y="1004" width="476" height="100" rx="6" class="modhi"/>
   <text x="1078" y="1024" class="st" font-weight="600">agent/loop ★ + agent/strategy ★（step 化对象）</text>
   <text x="1078" y="1042" class="sm">loop 14/4,929：core 1,780（含 legacy 270）· engine 562</text>
   <text x="1078" y="1060" class="sm">strategy 21/1,615：9 默认 step + 4 判定 Protocol + 注册表</text>
   <text x="1078" y="1078" class="sm">step 化进行中 → 见本图下方「Loop step 化」专节</text>
-  <text x="1078" y="1096" class="loc">34 文件 7,208</text>
+  <text x="1078" y="1096" class="loc">34 文件 7,223</text>
   <rect x="1066" y="1110" width="476" height="76" rx="6" class="mod"/>
   <text x="1078" y="1130" class="st" font-weight="600">agent 其余 16 项</text>
   <text x="1078" y="1148" class="sm">builtin_tools 4,356 · tools 3,157 · compact 1,444</text>
   <text x="1078" y="1166" class="sm">telemetry 1,182 · plugins 1,127 · prompt 1,124 · 其余 10 项 ≈ 4.1k</text>
-  <text x="1078" y="1182" class="loc">94 文件 22,740</text>
+  <text x="1078" y="1182" class="loc">94 文件 23,155</text>
   <rect x="1066" y="1192" width="232" height="56" rx="6" class="mod"/>
   <text x="1078" y="1212" class="st" font-weight="600">permission</text>
   <text x="1078" y="1230" class="sm">evaluator + gateway · ASK 审批闸</text>
@@ -331,7 +331,7 @@
   <text x="1314" y="1466" class="bt">其余</text>
   <text x="1314" y="1486" class="sm">errors · protocol · registry</text>
   <text x="1314" y="1504" class="sm">config_loader · compact_config · structured_output</text>
-  <text x="1314" y="1528" class="loc">4.2k</text>
+  <text x="1314" y="1528" class="loc">4.3k</text>
 
   <!-- ══════════════ 门禁 ══════════════ -->
   <rect x="160" y="1602" width="700" height="164" rx="10" class="dombox"/>
@@ -568,7 +568,7 @@
 <tbody>
 <tr><td class="k">L1 interfaces</td><td>124 文件<br>24.4k 行</td><td>唯一出口：把外部请求包成 WorkRequest，订阅事件流回给调用方。不含业务判断。</td><td>按<b>渠道</b>分（api / cli / mcp）+ 一个<b>组装根</b>。组装根是唯一允许知道 apps 具体实现的 L1 模块。</td></tr>
 <tr><td class="k">L2 apps</td><td>51 文件<br>12.1k 行</td><td>业务能力所在：goal（目标与研究闭环，最大域 6.2k）、chat（对话用例层）、scheduled_research、evolution（RSI 领域侧）、agent_plugins、algo 与三个顶层门面。</td><td>按<b>业务能力</b>分功能域；域间不互相 import，协作走 L3 的端口或事件流。</td></tr>
-<tr><td class="k">L3 kernel</td><td>252 文件<br>64.5k 行</td><td>业务无关的平台机制：控制、执行、能力供给、领域中立算法（algo，2026-11-14 新增 backtest）。不认识研究语义。</td><td>按<b>机制职责</b>分四个子带（控制面 / 执行面 / 能力面 / 算法面）；同层自由互调，只向下依赖。</td></tr>
+<tr><td class="k">L3 kernel</td><td>252 文件<br>65.0k 行</td><td>业务无关的平台机制：控制、执行、能力供给、领域中立算法（algo，2026-11-14 新增 backtest）。不认识研究语义。</td><td>按<b>机制职责</b>分四个子带（控制面 / 执行面 / 能力面 / 算法面）；同层自由互调，只向下依赖。</td></tr>
 <tr><td class="k">L4 foundation</td><td>89 文件<br>17.5k 行</td><td>零业务知识的基础设施。被上面三层共同依赖。</td><td>按<b>技术能力</b>分（llm / storage / utils / observability / web）。晋升门槛＝去掉 run/session 语义可独立成库。</td></tr>
 </tbody>
 </table>
@@ -597,7 +597,7 @@
 </table>
 
 <footer>
-  数据：层体量 <b>2026-12-10</b> AST 实测（516 文件 / 118,481 行）· L2/L3 簇内容仍按 2026-12-02 实测刷新 · 矩阵边数 2026-12-10 复验 · 门禁：<code>check_dangling_imports.py --layers</code> ·
+  数据：层体量 <b>2026-12-10</b> AST 实测（516 文件 / 118,916 行）· L2/L3 簇内容仍按 2026-12-02 实测刷新 · 矩阵边数 2026-12-10 复验 · 门禁：<code>check_dangling_imports.py --layers</code> ·
   版本史：<code>docs/architecture-diagram-changelog.md</code> · 设计：<code>docs/layered-skeleton-design-20261103.md</code>
 </footer>
 </div>
