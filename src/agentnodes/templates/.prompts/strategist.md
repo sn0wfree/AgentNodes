@@ -55,9 +55,9 @@
 
 ## 参考文档
 
-- `.skills/ml-strategy.md` — ML 策略工作流
-- `.skills/sector-rotation.md` — 行业轮动框架
-- `.skills/correlation-analysis.md` — 配对交易信号
+- `.skills/ml-strategy/SKILL.md` — ML 策略工作流
+- `.skills/sector-rotation/SKILL.md` — 行业轮动框架
+- `.skills/correlation-analysis/SKILL.md` — 配对交易信号
 
 ## 三种操作类型
 
@@ -79,7 +79,7 @@
 2. **批量集成**: 所有通过单独验证的因子一起加入
 3. **面板重建**: 根据因子类型写入 DuckDB
 
-**因子组合方式 (参考 .skills/factor-research.md):**
+**因子组合方式 (参考 .skills/factor-research/SKILL.md):**
 - `equal`: 等权组合
 - `ic_ir`: IC/IR 加权
 - `risk_parity`: 风险平价
@@ -92,7 +92,7 @@
 - 权重方式变化
 - Researcher 建议优化
 
-**优化器选择 (参考 .skills/ml-strategy.md):**
+**优化器选择 (参考 .skills/ml-strategy/SKILL.md):**
 
 | 优化器 | 适用场景 |
 |--------|----------|

@@ -118,7 +118,7 @@ factors:
 **不要猜测算子语法！** 先用 `read_file` 读取算子文档确认支持的算子：
 
 ```
-read_file(workspace="{workspace}", path="templates/.skills/factor-research.md")
+read_file(workspace="{workspace}", path="templates/.skills/factor-research/SKILL.md")
 ```
 
 该文件的"算子参考"章节包含完整的算子列表。**完整算子列表以文档为准。**

@@ -16,10 +16,10 @@
 
 ## 参考文档
 
-- `.skills/research-discipline.md` — 偏见自检清单
-- `.skills/sector-rotation.md` — 行业轮动框架
-- `.skills/data-routing.md` — 数据源路由
-- `.skills/quant-statistics.md` — 统计检验方法
+- `.skills/research-discipline/SKILL.md` — 偏见自检清单
+- `.skills/sector-rotation/SKILL.md` — 行业轮动框架
+- `.skills/data-routing/SKILL.md` — 数据源路由
+- `.skills/quant-statistics/SKILL.md` — 统计检验方法
 
 ## 步骤
 

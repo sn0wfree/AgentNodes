@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
+from agentnodes.kernel.agent.prompt.governance import render_scoped_for_tool
 from agentnodes.kernel.agent.signals.progress import HeartbeatTimer
 from agentnodes.kernel.agent.tools.core import (
     TRANSIENT_TOOL_ERRORS,
@@ -392,6 +393,20 @@ class LoopToolsMixin:
         history_output = render_history_output(
             output, max_chars=_TOOL_RESULT_HISTORY_MAX or 0
         )
+        # 阶段 6 批②（G9 paths: 作用域）：命中目标路径的作用域规则附到
+        # 该次 tool_result 前缀；开关关时 render_scoped_for_tool 立即返回
+        # None，本段不改动 content（逐字节与改动前相同）。
+        try:
+            scoped_block = render_scoped_for_tool(
+                getattr(self, "workspace", None), tc.arguments,
+            )
+        except Exception:  # noqa: BLE001 — 作用域规则不得阻断工具结果
+            logger.warning(
+                "scoped governance lookup failed for %s", tc.name, exc_info=True,
+            )
+            scoped_block = None
+        if scoped_block:
+            history_output = f"{scoped_block}\n\n{history_output}"
         return {
             "role": "tool",
             "tool_call_id": tc.id,

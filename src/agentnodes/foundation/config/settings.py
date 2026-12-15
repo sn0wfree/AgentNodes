@@ -196,6 +196,11 @@ _DECLARED: tuple[Setting, ...] = (
        "AGENTS.md 路径覆盖（空=关闭；相对路径按 workspace 解析）"),
     Setting.of_int("AGENTNODES_GOVERNANCE_MAX_BYTES", "paths", 32768,
        "AGENTS.md 单次注入字节上限（超限显式 TRUNCATED 标记）"),
+    # 阶段 6 批②（G9）：治理分层发现开关与子目录深度上限。
+    Setting.of_bool("AGENTNODES_GOVERNANCE_LAYERS_ENABLED", "paths", False,
+       "治理分层发现开关（false=只读根单文件；true=根+子目录 AGENTS.md）"),
+    Setting.of_int("AGENTNODES_GOVERNANCE_MAX_DEPTH", "paths", 3,
+       "治理子目录发现深度上限（workspace 根为 0 层）"),
     Setting.of_str("AGENTNODES_MODEL_CATALOG_DIR", "paths", "",
        "model catalog 缓存目录覆盖"),
     Setting.of_str("AGENTNODES_CHECKPOINTS_DIR", "paths", "",

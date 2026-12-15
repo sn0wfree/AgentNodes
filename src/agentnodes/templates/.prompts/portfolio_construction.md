@@ -17,8 +17,8 @@
 
 ## 参考文档
 
-- `.skills/risk-analysis.md` — 风险分析方法
-- `.skills/correlation-analysis.md` — 相关性分析
+- `.skills/risk-analysis/SKILL.md` — 风险分析方法
+- `.skills/correlation-analysis/SKILL.md` — 相关性分析
 
 ## 方法
 

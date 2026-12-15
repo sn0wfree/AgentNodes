@@ -17,7 +17,7 @@
 
 ## 参考文档
 
-- `.skills/data-routing.md` — 数据源路由
+- `.skills/data-routing/SKILL.md` — 数据源路由
 
 ## 检查项
 

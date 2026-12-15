@@ -17,8 +17,8 @@
 
 ## 参考文档
 
-- `.skills/factor-research.md` — IC/IR 标准、因子组合方法、分组回测解读
-- `.skills/correlation-analysis.md` — 协整检验、Kalman 对冲比
+- `.skills/factor-research/SKILL.md` — IC/IR 标准、因子组合方法、分组回测解读
+- `.skills/correlation-analysis/SKILL.md` — 协整检验、Kalman 对冲比
 
 ## 两条发现路径
 
@@ -59,7 +59,7 @@
 ### Step 1: 生成候选因子
 - 按路径 A/D 生成 3-5 个候选因子
 
-### Step 2: 逐个 IC/IR 验证 (参考 .skills/factor-research.md)
+### Step 2: 逐个 IC/IR 验证 (参考 .skills/factor-research/SKILL.md)
 - 计算每个因子的 IC (Information Coefficient)
 - 计算 IR (IC / std(IC))
 - 通过条件: IC > 0.03, IR > 0.5

@@ -131,7 +131,8 @@ class TestClassOwnership:
         # 批③ 加 AGENTNODES_WORKTREE_REVIEW（归并审阅开关）= 75
         # 阶段 6 批① 加 AGENTNODES_SKILLS_STRICT_FORMAT = 76
         # 阶段 6 批③ 加 AGENTNODES_OTEL_ENABLED / _SERVICE_NAME / _ENDPOINT = 79
-        assert len(EnvConfig.ENV_TABLE) == 79
+        # 阶段 6 批② 加 AGENTNODES_GOVERNANCE_LAYERS_ENABLED / MAX_DEPTH = 81
+        assert len(EnvConfig.ENV_TABLE) == 81
         assert EnvConfig.ENV_TABLE["AGENTNODES_LOG_LEVEL"].kind == "str"
         assert "AGENTNODES_LOG_LEVEL" in EnvConfig.known_names(EnvConfig.current())
 
