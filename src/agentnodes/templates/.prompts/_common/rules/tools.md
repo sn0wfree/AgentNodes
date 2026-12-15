@@ -8,7 +8,7 @@
 |---|---|---|
 | 是什么 | 因子表达式里的函数，如 `ts_return(close, 20)`、`rank(...)` | 工具调用的参数，如 `list_files(path=...)`、`run_backtest(strategy_name=...)` |
 | 出错后果 | Python 解析失败 / 静默错误结果 | 工具调用报错或返回错误 |
-| 验证方法 | **读文档**（`.skills/*.md`） | **实际探查**（`list_files` / `read_file` 跑一下看返回） |
+| 验证方法 | **读文档**（`templates/.skills/<name>/SKILL.md`） | **实际探查**（`list_files` / `read_file` 跑一下看返回） |
 | 不确定性来源 | 算子是否支持、参数顺序、参数类型 | 参数名、参数取值范围、目录是否存在 |
 
 ## 核心约定
