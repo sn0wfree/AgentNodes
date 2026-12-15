@@ -61,6 +61,12 @@ engine = [
     "pydantic>=2.5",
     "QuantOPT>=0.1.1",
 ]
+otel = [
+    # 阶段 6 批③（G10）：**可选** extra。不进 dependencies——默认关时
+    # otel.py 不 import 这两个包，装了也只是多占磁盘。
+    "opentelemetry-api>=1.20",   # span/tracer API（无 SDK 时 span 是 no-op）
+    "opentelemetry-sdk>=1.20",   # TracerProvider + console/OTLP 导出器
+]
 langgraph = [
     "langgraph>=0.2",
     "langgraph-checkpoint-sqlite>=2.0",

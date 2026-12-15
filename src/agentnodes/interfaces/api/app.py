@@ -240,6 +240,12 @@ def create_app(
                 from agentnodes.interfaces.api.composition import close_resources
 
                 close_resources(container)
+                # 阶段 6 批③（G10）：OTel 导出器收尾 flush。未启用 / 未装 /
+                # 从未产生 span 时 otel.shutdown() 是纯 no-op（provider 为
+                # None 直接返回），所以测试里 create_app 的收尾不受影响。
+                from agentnodes.foundation.observability import otel as _otel
+
+                _otel.shutdown()
 
     app = FastAPI(
         title="Strategy Research API",

@@ -12,6 +12,7 @@ import functools
 import inspect
 import json
 import logging
+import time
 import types
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from typing import (
 )
 
 from agentnodes.foundation.errors import StrategyResearchError
+from agentnodes.foundation.observability import otel as _otel
 
 # 超时能力词汇与隔离准入 policy 已抽到 isolation_admission（L3 深模块，
 # 第二轮复审候选 1+2）；此处 re-export 保持 loop 等消费者的 import 面稳定。
@@ -183,6 +185,19 @@ class ToolError(StrategyResearchError):
 
     def to_json(self) -> str:
         return json.dumps(self.to_payload(), ensure_ascii=False, default=str)
+
+
+def _span_ok(result: Any) -> bool:
+    """工具结果是否「正常」——只给 span 属性用，**不解析整段 JSON**。
+
+    三个错误信封的生产者（``tool_errors`` / ``invoke`` 的兜底 /
+    ``ToolError.to_json``）都以 ``{"status": "error"`` 起头（``json.dumps``
+    的默认分隔符是 ``, `` 与 ``: ``），所以看前 64 字符足够；工具结果可达
+    30 KB，为一个观测属性做全量解析不值得。非字符串（legacy dict 直通）
+    一律按成功算——那条路径本来就不产生错误信封。
+    """
+    text = result if isinstance(result, str) else ""
+    return not text[:64].startswith('{"status": "error"')
 
 
 def _truncate_payload(value: Any, max_len: int = 200) -> Any:
@@ -617,30 +632,47 @@ class BaseTool(ABC):
         - 其他意外异常 → 结构化 err JSON (带 tool 名, 消灭无结构输出)
         - ``ToolResult`` → A3 wire envelope (data + views)
         """
-        before_execute = getattr(kwargs.get("ctx"), "before_execute", None)
-        if before_execute is not None:
-            before_execute()
-        try:
-            cleaned = self._coerce_params(kwargs)
-            raw = self._dispatch(cleaned)
-        except ToolError as exc:
-            return exc.to_json()
-        except TRANSIENT_TOOL_ERRORS:
-            raise
-        except Exception as exc:                    # noqa: BLE001
-            logger.exception("tool %s raised", self.name)
-            return json.dumps({
-                "status": "error",
-                "error": f"{type(exc).__name__}: {exc}",
-                "tool": self.name,
-            }, ensure_ascii=False)
+        # 阶段 6 批③（G10）：工具 span。属性只有 tool / ok / duration_ms——
+        # 参数与返回值（可能装正文或密钥）一律不进。`ainvoke` 最终也走
+        # 这里，所以一次工具调用只有一个 span（不在 ainvoke 再包一层计时）。
+        started = time.perf_counter()
+        with _otel.span("agent.tool_call", tool=self.name) as _span:
+            ok = True
+            try:
+                before_execute = getattr(kwargs.get("ctx"), "before_execute", None)
+                if before_execute is not None:
+                    before_execute()
+                try:
+                    cleaned = self._coerce_params(kwargs)
+                    raw = self._dispatch(cleaned)
+                except ToolError as exc:
+                    ok = False
+                    return exc.to_json()
+                except TRANSIENT_TOOL_ERRORS:
+                    ok = False
+                    raise
+                except Exception as exc:                    # noqa: BLE001
+                    ok = False
+                    logger.exception("tool %s raised", self.name)
+                    return json.dumps({
+                        "status": "error",
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "tool": self.name,
+                    }, ensure_ascii=False)
 
-        # A3: structured ToolResult → wire envelope; legacy str/dict pass through.
-        from agentnodes.kernel.agent.tools.result import ToolResult, to_json
+                # A3: structured ToolResult → wire envelope; legacy str/dict pass through.
+                from agentnodes.kernel.agent.tools.result import ToolResult, to_json
 
-        if isinstance(raw, ToolResult):
-            return to_json(raw)
-        return raw
+                out = to_json(raw) if isinstance(raw, ToolResult) else raw
+                # tool_errors 会把 ToolError / 意外异常吞成错误信封（上面两个
+                # except 因此不是唯一失败路径）⇒ ok 还要看结果本身。
+                ok = _span_ok(out)
+                return out
+            finally:
+                _span.set_attribute("ok", ok)
+                _span.set_attribute(
+                    "duration_ms", round((time.perf_counter() - started) * 1000, 2)
+                )
 
     def _dispatch(self, cleaned: Dict[str, Any]) -> str:
         """Call ``execute`` with the right signature. v2 tools take

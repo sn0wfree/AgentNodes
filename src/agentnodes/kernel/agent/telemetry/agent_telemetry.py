@@ -27,6 +27,7 @@ import json
 import logging
 from typing import Any
 
+from agentnodes.foundation.observability import otel as _otel
 from agentnodes.foundation.utils.token_utils import estimate_tokens
 from agentnodes.kernel.agent.runtime.sync_bridge import _get_hook_loop
 
@@ -321,50 +322,67 @@ def trace_llm_request(
             "estimated_tokens": estimate_tokens(messages),
         }
 
-        # R-014 H1：7 段上下文构成估算（供前端圆环 + hover 明细）。
-        # context items 由 session_controller 在注入时挂到 loop._context_source。
-        # 注意：**必须在 llm_request emit 之前**——多个现有测试用
-        # `loop._emit.call_args`（最后一次调用）取 llm_request entry，
-        # 若 breakdown 后发会破坏该契约（wire 零变化）。
-        try:
-            from agentnodes.kernel.context.breakdown import estimate_context_breakdown
-
-            source = getattr(loop, "_context_source", None)
-            items = getattr(source, "_last_context_items", None) if source is not None else None
-            breakdown = estimate_context_breakdown(messages, tools or [], items)
-            _emit(loop, "context.breakdown", {
-                "session_id": entry["session_id"],
-                "iteration": iteration,
-                "segments": breakdown,
-                "total": sum(breakdown.values()),
-            })
-        except Exception:  # noqa: BLE001 — 拆解失败不阻断 LLM 调用
-            logger.debug("context.breakdown emit failed", exc_info=True)
-
-        # Sink 1: event_log via the on_event forwarder. Best-effort.
-        try:
-            _emit(loop, "llm_request", dict(entry))
-        except Exception:  # noqa: BLE001
-            logger.debug("llm_request emit failed", exc_info=True)
-
-        # Sink 2: trace.jsonl (optional, backward-compat).
-        writer = getattr(loop, "_trace_writer", None)
-        if writer is not None:
+        # 阶段 6 批③（G10）：LLM 请求 span。属性只放 hash / 计数 / id——
+        # system_prompt / tools_schema 正文绝不进（otel._sanitize_attrs 还会
+        # 再拦一层）。时长 = 请求信封构造（哈希 + 序列化 + token 估算），
+        # **不是** provider 往返：往返的测量点在 loop/core.py，那是批④ 的
+        # 文件面（设计 §5.8「相邻但不重叠」），本批不改它。
+        with _otel.span(
+            "agent.llm_call",
+            iteration=iteration,
+            session_id=entry["session_id"],
+            history_count=entry["history_count"],
+            tools_count=entry["tools_count"],
+            system_prompt_hash=system_prompt_hash,
+            tools_hash=tools_hash,
+            history_hash=history_hash,
+            ctx_hash_id=ctx_hash_id,
+            estimated_tokens=entry["estimated_tokens"],
+        ):
+            # R-014 H1：7 段上下文构成估算（供前端圆环 + hover 明细）。
+            # context items 由 session_controller 在注入时挂到 loop._context_source。
+            # 注意：**必须在 llm_request emit 之前**——多个现有测试用
+            # `loop._emit.call_args`（最后一次调用）取 llm_request entry，
+            # 若 breakdown 后发会破坏该契约（wire 零变化）。
             try:
-                writer.write_text_entry(
-                    dict(entry),
-                    field="system_prompt",
-                    value=system_prompt,
-                    offload_kind=f"llm-request-system-{iteration}",
-                )
-                writer.write_text_entry(
-                    dict(entry),
-                    field="tools_schema",
-                    value=tools_json,
-                    offload_kind=f"llm-request-tools-{iteration}",
-                    threshold=10_000,  # tools schema usually fits inline
-                )
+                from agentnodes.kernel.context.breakdown import estimate_context_breakdown
+
+                source = getattr(loop, "_context_source", None)
+                items = getattr(source, "_last_context_items", None) if source is not None else None
+                breakdown = estimate_context_breakdown(messages, tools or [], items)
+                _emit(loop, "context.breakdown", {
+                    "session_id": entry["session_id"],
+                    "iteration": iteration,
+                    "segments": breakdown,
+                    "total": sum(breakdown.values()),
+                })
+            except Exception:  # noqa: BLE001 — 拆解失败不阻断 LLM 调用
+                logger.debug("context.breakdown emit failed", exc_info=True)
+
+            # Sink 1: event_log via the on_event forwarder. Best-effort.
+            try:
+                _emit(loop, "llm_request", dict(entry))
             except Exception:  # noqa: BLE001
-                pass  # trace failures should never break the loop
+                logger.debug("llm_request emit failed", exc_info=True)
+
+            # Sink 2: trace.jsonl (optional, backward-compat).
+            writer = getattr(loop, "_trace_writer", None)
+            if writer is not None:
+                try:
+                    writer.write_text_entry(
+                        dict(entry),
+                        field="system_prompt",
+                        value=system_prompt,
+                        offload_kind=f"llm-request-system-{iteration}",
+                    )
+                    writer.write_text_entry(
+                        dict(entry),
+                        field="tools_schema",
+                        value=tools_json,
+                        offload_kind=f"llm-request-tools-{iteration}",
+                        threshold=10_000,  # tools schema usually fits inline
+                    )
+                except Exception:  # noqa: BLE001
+                    pass  # trace failures should never break the loop
     except Exception:  # noqa: BLE001
         pass  # trace failures should never break the loop

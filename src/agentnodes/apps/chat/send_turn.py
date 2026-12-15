@@ -39,6 +39,8 @@ from agentnodes.apps.chat.events import ChatEvent, translate_engine_event
 from agentnodes.apps.chat.messages import record_user_message
 from agentnodes.foundation.compact_config import CompactConfig
 from agentnodes.foundation.errors import StrategyResearchError
+from agentnodes.foundation.observability import get_trace_context
+from agentnodes.foundation.observability import otel as _otel
 from agentnodes.kernel.gateway import api_chat_request
 from agentnodes.kernel.orchestration import WorkKind
 from agentnodes.kernel.orchestration.contracts import QueueMode, RejectReason
@@ -660,8 +662,8 @@ def _finalize_turn(inp: SendTurnInput, deps: SendTurnDeps, outcome: dict[str, An
     )
 
 
-async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
-    """执行一次 chat send（receipt 或 completed）。
+async def _send_turn_body(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
+    """send_turn 的编排本体（阶段 6 批③ 只为它套了一层 span 壳）。
 
     决策 5：历史预检在 Attempt 创建之前——半提交路径从结构上消失。
     本函数不 import interfaces / FastAPI，错误以应用异常表达。
@@ -782,3 +784,26 @@ async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
         _unsub()
 
     return _finalize_turn(inp, deps, outcome, user_mid)
+
+
+async def send_turn(inp: SendTurnInput, deps: SendTurnDeps) -> SendTurnResult:
+    """执行一次 chat send（receipt 或 completed）。
+
+    决策 5：历史预检在 Attempt 创建之前——半提交路径从结构上消失。
+    本函数不 import interfaces / FastAPI，错误以应用异常表达。
+
+    阶段 6 批③（G10）：这里加一层 ``agent.turn`` span（默认关；关时
+    ``otel.span`` 直接 yield 空壳，零成本、零 import）。属性只有
+    session_id / mode / trace_id / receipt_only——trace_id 来自 loop 侧
+    已经绑定的 ContextVar，可能是 None（那就不带这条属性）。
+    **本批不在这里 bind_trace**：往 ContextVar 里塞 id 会让事件载荷多出
+    trace_id 字段，那是「改事件行为」，与批③ 的「不动既有语义」冲突。
+    """
+    with _otel.span(
+        "agent.turn",
+        session_id=inp.session_id,
+        mode=inp.mode or "build",
+        trace_id=get_trace_context().get("trace_id"),
+        receipt_only=bool(inp.receipt_only),
+    ):
+        return await _send_turn_body(inp, deps)

@@ -327,6 +327,16 @@ _DECLARED: tuple[Setting, ...] = (
     # ── 日志与可观测（domain: log）─────────────────────────────
     Setting.of_str("AGENTNODES_LOG_LEVEL", "log", "INFO", "日志级别"),
     Setting.of_str("AGENTNODES_LOG_JSON", "log", "", "日志 JSON 格式（1/true 开启）"),
+    # 阶段 6 批③（G10）：OTel 导出（可选 extra [otel]）。默认关——关闭时
+    # foundation/observability/otel.py **不 import opentelemetry**；启用但
+    # 未装 SDK 时一条 warning + 降级 no-op。三条都在 otel.py 里按字面名读
+    # （tests/test_settings.py::test_no_phantom_declarations 要求有真消费者）。
+    Setting.of_bool("AGENTNODES_OTEL_ENABLED", "log", False,
+       "OTel span 导出开关（默认关；启用需安装 [otel] extra）"),
+    Setting.of_str("AGENTNODES_OTEL_SERVICE_NAME", "log", "agentnodes",
+       "OTel resource service.name"),
+    Setting.of_str("AGENTNODES_OTEL_ENDPOINT", "log", "",
+       "OTLP HTTP endpoint（空 = console 导出器）"),
     Setting.of_int("AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD", "log", 4096,
        "llm_request 大字段外置阈值（字符）"),
     Setting.of_str("AGENTNODES_EVENT_LOG_READ", "log", "1",
