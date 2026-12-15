@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import Iterator
 
-from agentnodes.kernel.skills.loader import parse_skill_file
+from agentnodes.kernel.skills.loader import PACKAGE_FILENAME, parse_skill_file
 from agentnodes.kernel.skills.models import Skill
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,25 @@ def default_skills_dirs(workspace: Path | None = None) -> list[Path]:
     return dirs
 
 
+def _iter_skill_files(path: Path) -> Iterator[Path]:
+    """扫描口径：<dir>/SKILL.md 包 + 目录**顶层**扁平 *.md。
+
+    旧实现是 path.rglob("*.md")，会把 references/*.md / README.md 一并当技能
+    吞进 registry（设计 G14 §2.1 E4）。标准里 references/ 是给 agent 按需读的
+    资料，不是技能；子目录里的非 SKILL.md 也不再算技能（设计 §3.3）。
+
+    顶部 SKILL.md（.skills 根下）不是技能包——包的父目录名才是 name，根目录
+    名对不上任何技能名，故跳过。
+    """
+    for md_file in sorted(path.glob("*.md")):
+        if md_file.name != PACKAGE_FILENAME:
+            yield md_file
+    for md_file in sorted(path.rglob(PACKAGE_FILENAME)):
+        if md_file.parent == path:
+            continue
+        yield md_file
+
+
 class SkillRegistry:
     """Registry of loaded skills, indexed by name and category.
 
@@ -48,7 +67,7 @@ class SkillRegistry:
         self._by_category: dict[str, list[Skill]] = {}
 
     def load_directory(self, path: Path) -> int:
-        """Load all .md files from a directory recursively.
+        """Load skill packages (<name>/SKILL.md) and legacy flat *.md files.
 
         Returns the number of skills successfully loaded.
         """
@@ -57,7 +76,7 @@ class SkillRegistry:
             logger.warning("Skill directory does not exist: %s", path)
             return 0
 
-        for md_file in sorted(path.rglob("*.md")):
+        for md_file in _iter_skill_files(path):
             skill = parse_skill_file(md_file)
             if skill is not None:
                 self._register(skill)

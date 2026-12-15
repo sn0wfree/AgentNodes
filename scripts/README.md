@@ -33,6 +33,7 @@
 | `layer_matrix.py` | 层归属表 + 判定原语（**唯一事实源**） | `test_layer_matrix` 与 `--layers` 共用，防止两份表漂移 |
 | `sync_architecture_diagram.py` | 架构图数字与 AST 实测是否一致 | 图上的层体量/边数是实测来的；**曾出现图写 46 违规、实际 0 且过时 6 版** |
 | `score_layer_attribution.py` | **评分器**：可疑归层模块排序（恒退出 0） | 领域标识符须用 AST 提取——词频会把 `strategy`（loop 策略 vs 量化策略）混为一谈，v1 误报率过半 |
+| `check_skills_format.py` | 内置技能包是否符合 skills 开放标准（`<name>/SKILL.md`、name==目录名、description 必填、可选字段类型） | 规则与 `kernel/skills/loader.py::check_skill_package` **同源**——检查器不重写一份，避免两处漂移。暂不接 `batch_gate`（等价拦截在 `tests/test_skills_format.py`） |
 
 ### 悬空导入门禁的两种 import 形态（2026-11-05 补）
 
@@ -69,6 +70,8 @@ python scripts/arch/check_dangling_imports.py --layers   # 附层方向矩阵
 python scripts/arch/check_path_literals.py
 python scripts/arch/sync_architecture_diagram.py         # 架构图是否过时
 python scripts/arch/sync_architecture_diagram.py --write # 把实测数字回写进图
+python scripts/arch/check_skills_format.py          # 内置技能包是否符合 skills 开放标准
+python scripts/arch/check_skills_format.py --selftest  # 校验器自检
 python scripts/arch/check_cluster_counts.py         # 架构图簇内计数是否漂移（L3 条带 / L4 六桶）
 python scripts/arch/check_cluster_counts.py --write # 把实测簇内计数回写进图
 python scripts/arch/score_layer_attribution.py           # 可疑归层模块排序（评分器，非门禁）
