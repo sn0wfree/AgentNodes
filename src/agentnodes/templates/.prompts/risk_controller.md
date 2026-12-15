@@ -7,7 +7,7 @@
 
 ## 参考文档
 
-- `.skills/risk-analysis.md` — VaR/CVaR、Monte Carlo、压力测试
+- `.skills/risk-analysis/SKILL.md` — VaR/CVaR、Monte Carlo、压力测试
 
 ## 风控阈值
 

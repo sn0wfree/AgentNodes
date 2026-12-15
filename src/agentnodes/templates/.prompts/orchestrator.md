@@ -8,8 +8,8 @@
 
 ## 参考文档
 
-- `.skills/data-routing.md` — 数据源路由
-- `.skills/factor-research.md` — 因子研究方法
+- `.skills/data-routing/SKILL.md` — 数据源路由
+- `.skills/factor-research/SKILL.md` — 因子研究方法
 
 ## 职责
 

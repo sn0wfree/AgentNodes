@@ -46,7 +46,7 @@ read_file(workspace=workspace, path="strategies")  # 报错 "not a regular file"
 
 ```python
 # ✅ 正确：先 read_file 读文档
-read_file(workspace=workspace, path="templates/.skills/factor-research.md")
+read_file(workspace=workspace, path="templates/.skills/factor-research/SKILL.md")
 # 然后才用算子
 factor_code = "ts_return(close, 20)"  # 从文档确认支持
 

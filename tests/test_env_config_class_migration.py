@@ -130,7 +130,8 @@ class TestClassOwnership:
         # 71 个既有 + 变更集 TTL = 72；阶段 5 批① 加 2 条 worktree 配置 = 74；
         # 批③ 加 AGENTNODES_WORKTREE_REVIEW（归并审阅开关）= 75；
         # 阶段 6 批① 加 AGENTNODES_SKILLS_STRICT_FORMAT = 76
-        assert len(EnvConfig.ENV_TABLE) == 76
+        # 阶段 6 批② 加 AGENTNODES_GOVERNANCE_LAYERS_ENABLED / MAX_DEPTH = 78
+        assert len(EnvConfig.ENV_TABLE) == 78
         assert EnvConfig.ENV_TABLE["AGENTNODES_LOG_LEVEL"].kind == "str"
         assert "AGENTNODES_LOG_LEVEL" in EnvConfig.known_names(EnvConfig.current())
 

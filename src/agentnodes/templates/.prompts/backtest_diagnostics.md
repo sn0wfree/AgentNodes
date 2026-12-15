@@ -8,7 +8,7 @@
 
 ## 参考文档
 
-- `.skills/backtest-diagnose.md` — 回测诊断修复
+- `.skills/backtest-diagnose/SKILL.md` — 回测诊断修复
 
 ## 错误分类
 
