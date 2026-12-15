@@ -199,7 +199,7 @@ def resolve(
     raw_tools = tier1.get("tool_set")
     tool_set = _normalise_tool_set(raw_tools)
 
-    # skill 组件：Tier 1 提案可以指定一组方法论技能包（.skills/*.md 的名字）。
+    # skill 组件：Tier 1 提案可以指定一组方法论技能包（.skills/<name>/SKILL.md 的技能名）。
     # 与 tool_set 同构——None = 不限制，列表 = 只注入这几个。
     raw_skills = tier1.get("skill")
     skill_set = _normalise_tool_set(raw_skills)

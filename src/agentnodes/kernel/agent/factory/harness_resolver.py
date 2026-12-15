@@ -167,7 +167,7 @@ def apply_skill_set(
 ) -> str | None:
     """把生效的 skill 文档附加到 system prompt 末尾（装配期，只加不改）。
 
-    **为什么 skill 要进 prompt**：``templates/.skills/*.md`` 是方法论
+    **为什么 skill 要进 prompt**：``templates/.skills/<name>/SKILL.md`` 是方法论
     知识（IC/IR 阈值、六维评分、因子衰减等），agent 只有在 prompt 里
     看到它们才会按那套标准做事。此前这些文件**没有任何装配期消费通道**
     ——``skill`` 作为 Tier 1 组件存在于提案白名单里，但提案改了它之后
