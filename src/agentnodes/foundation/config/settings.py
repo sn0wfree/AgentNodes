@@ -262,6 +262,12 @@ _DECLARED: tuple[Setting, ...] = (
     # kernel/skills/loader.py::strict_format_enabled。
     Setting.of_bool("AGENTNODES_SKILLS_STRICT_FORMAT", "engine", False,
        "技能 frontmatter 严格校验（默认关；开=不合规技能不进 registry）"),
+    # ── 上下文预算可见化（阶段 6 批④ · G8）──────────────────────
+    # 消费者：kernel/agent/context/budget_notice.py（请求末尾瞬态预算提示）。
+    Setting.of_bool("AGENTNODES_CONTEXT_BUDGET_NOTICE", "engine", False,
+       "每次 LLM 请求副本末尾注入瞬态上下文预算提示（默认关）"),
+    Setting.of_float("AGENTNODES_CONTEXT_BUDGET_WARN_RATIO", "engine", 0.85,
+       "已用占自动压缩阈值达到该比例时预算提示首行加 WARNING"),
 
     # ── 缓存（domain: cache）───────────────────────────────────
     Setting.of_str("AGENTNODES_CACHE_WRITE_POLICY", "cache", "write_through",

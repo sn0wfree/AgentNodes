@@ -1,6 +1,6 @@
 """G3 patch 编辑端到端（edit 工具 + 变更集 + 版本链）单元测试。
 
-覆盖：工具表不变（21 个、无新工具、TOOLSETS 不动）、``patch`` 参数形态、
+覆盖：工具表口径（22 个；阶段 6 批④ G8 破例新增只读 ``budget``）、``patch`` 参数形态、
 三分节落盘、冲突零落盘、逐文件权限过滤（被拒文件不写、其余原子写）、
 写失败整体回滚到零落盘、AST 守卫，以及既有片段替换路径行为不变。
 """
@@ -64,13 +64,15 @@ def _write(env, name: str, text: str) -> Path:
     return target
 
 
-#: 内置工具表口径（21 个，逐字）：业务工具（``apps/goal_tools`` 的 5 个）经
+#: 内置工具表口径（22 个，逐字；阶段 6 批④ G8 破例新增第 22 个只读 ``budget``）：
+#: 业务工具（``apps/goal_tools`` 的 5 个）经
 #: CapabilityRegistry 注入，随「谁先 import 了能力」浮动，不属于内置工具表。
 BUILTIN_TOOLS = [
     "read", "list", "write", "edit", "grep", "restore_file", "git_diff",
     "list_history", "list_skills", "skill", "options_pricing",
     "websearch", "webfetch", "read_document", "show_chart", "show_report",
     "shell", "run_bg_command", "tool_help", "task", "todowrite",
+    "budget",
 ]
 
 #: 业务工具 / 外部 MCP 工具都**不在**这个前缀下 —— 用它切出「内置工具表」。
@@ -91,13 +93,14 @@ class TestToolSurface:
     def test_tool_table_unchanged_and_no_new_tool(self):
         registry = build_default_registry()
         names = [tool.name for tool in registry.all_tools()]
-        # 内置工具面固定 21 个、名单逐字相同（业务工具走 apps/，不在此列）
+        # 内置工具面固定 22 个、名单逐字相同（业务工具走 apps/，不在此列；
+        # 阶段 6 批④ G8 破例新增第 22 个只读工具 budget）
         builtin = [
             tool.name
             for tool in registry.all_tools()
             if tool.__class__.__module__.startswith(BUILTIN_MODULE_PREFIX)
         ]
-        assert len(builtin) == 21
+        assert len(builtin) == 22
         assert builtin == BUILTIN_TOOLS
         assert "edit" in names
         assert "patch" not in names

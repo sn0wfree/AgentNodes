@@ -32,6 +32,7 @@ TOOLSETS: dict[str, list[str]] = {
         "read",
         "list",
         "tool_help",
+        "budget",
     ],
     # Generic chat assistant: read, write, browse, run commands.
     "chat": [
@@ -43,6 +44,7 @@ TOOLSETS: dict[str, list[str]] = {
         "shell",
         "run_bg_command",
         "tool_help",
+        "budget",
     ],
     # Read-only exploration (code/data archaeology).
     "explorer": [
@@ -53,6 +55,7 @@ TOOLSETS: dict[str, list[str]] = {
         "websearch",
         "webfetch",
         "tool_help",
+        "budget",
     ],
     # Code editing / implementation work.
     "coder": [
@@ -71,6 +74,7 @@ TOOLSETS: dict[str, list[str]] = {
         "run_bg_command",
         "todowrite",
         "tool_help",
+        "budget",
     ],
     # Planning: think about what to do next, no side effects.
     "planner": [
@@ -79,6 +83,7 @@ TOOLSETS: dict[str, list[str]] = {
         "list_history",
         "todowrite",
         "tool_help",
+        "budget",
     ],
     # Reviewing someone else's work.
     "critic": [
@@ -87,6 +92,7 @@ TOOLSETS: dict[str, list[str]] = {
         "list_history",
         "git_diff",
         "tool_help",
+        "budget",
     ],
     # Delegating to sub-agents.
     "orchestrator": [
@@ -97,6 +103,7 @@ TOOLSETS: dict[str, list[str]] = {
         "skill",
         "list_skills",
         "tool_help",
+        "budget",
     ],
     # Default full-capability agent (everything the registry offers).
     "general": [
@@ -120,6 +127,7 @@ TOOLSETS: dict[str, list[str]] = {
         "show_report",
         "read_document",
         "tool_help",
+        "budget",
     ],
 }
 

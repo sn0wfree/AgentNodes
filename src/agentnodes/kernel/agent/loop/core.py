@@ -45,6 +45,7 @@ from agentnodes.foundation.utils.git import git_commit
 from agentnodes.foundation.utils.ids import SessionId
 from agentnodes.kernel.agent._core_types import StepResult, maybe_await
 from agentnodes.kernel.agent.compact.core import CompactConfig
+from agentnodes.kernel.agent.context import budget_notice as _budget_notice
 from agentnodes.kernel.agent.context.core import ContextBuilder, estimate_tokens
 from agentnodes.kernel.agent.guards.circuit_breaker import RetryPolicy, ToolLoopCircuitBreaker
 from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
@@ -1074,6 +1075,9 @@ class AgentLoop(
         self._budget_prompt_tokens = 0
         self._budget_completion_tokens = 0
         self._budget_cost_usd = 0.0
+        # G8：本回合最近一次真实请求的 prompt_tokens（首迭代 used==0 ⇒ 不渲染）
+        self._last_prompt_tokens = 0
+        _budget_notice.clear_budget_snapshot(self.session_id)
         self._trace_and_emit("loop_start", {
             "task": task,
             "max_iterations": self.max_iterations,
@@ -1105,6 +1109,50 @@ class AgentLoop(
         if price_out:
             cost += (completion / 1_000_000.0) * float(price_out)
         self._budget_cost_usd = cost
+
+    def _context_budget_values(self) -> tuple[int | None, int]:
+        """(window, threshold)——threshold 复用压缩器同源函数，不复制公式。"""
+        cfg = getattr(self, "config", None)
+        window = getattr(cfg, "model_context_tokens", None)
+        max_output = getattr(cfg, "model_max_output_tokens", None)
+        threshold = _budget_notice.resolve_threshold_tokens(
+            getattr(self, "cc", None),
+            window,
+            max_output,
+            threshold_tokens=getattr(self, "threshold_tokens", None),
+        )
+        return window, threshold
+
+    def _messages_for_llm(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """每次 LLM 请求的消息副本（瞬态预算提示）；关/无用量时原样返回同一列表。"""
+        if not _budget_notice.is_budget_notice_enabled():
+            return messages
+        used = int(getattr(self, "_last_prompt_tokens", 0) or 0)
+        if used <= 0:
+            return messages
+        window, threshold = self._context_budget_values()
+        return _budget_notice.with_budget_notice(
+            messages, used=used, window=window, threshold=threshold, enabled=True,
+        )
+
+    def _note_llm_response(self, response: Any) -> None:
+        """记下最近一次真实请求的 prompt_tokens，并刷新 budget 工具可见快照。"""
+        usage = getattr(response, "usage", None)
+        prompt = 0
+        if isinstance(usage, dict):
+            try:
+                prompt = int(usage.get("prompt_tokens") or 0)
+            except (TypeError, ValueError):
+                prompt = 0
+        if prompt > 0:
+            self._last_prompt_tokens = prompt
+        window, threshold = self._context_budget_values()
+        _budget_notice.record_budget_snapshot(
+            getattr(self, "session_id", None),
+            window=window,
+            used=getattr(self, "_last_prompt_tokens", 0) or 0,
+            threshold=threshold,
+        )
 
     def _check_budget(self, t0: float) -> tuple[bool, str | None]:
         """Return (exceeded, reason) against LoopConfig budget limits (A5)."""
@@ -1653,6 +1701,9 @@ class AgentLoop(
             self._handle_llm_error(exc, iteration, result)
             await self._afire_hooks("on_error", hook_ctx, exc)
             return None
+        # G8：每次请求的消息副本（末尾瞬态预算提示）——消息本体与落库不受污染。
+        # 关 / 无用量时 call_messages is messages（零拷贝）。
+        call_messages = self._messages_for_llm(messages)
         try:
             if self._stream_mode:
                 # §9 复核修复：此前硬编码 tools=None → 流式路径的
@@ -1663,22 +1714,30 @@ class AgentLoop(
                 # Trace LLM request envelope before streaming
                 self._trace_llm_request(messages, iteration, tools=tools)
                 if async_mode:
-                    return await self._with_iteration_timeout(
+                    resp = await self._with_iteration_timeout(
                         self._astream_chat(messages, iteration), iteration, result,
                     )
-                return self._with_iteration_timeout_sync(
+                    self._note_llm_response(resp)
+                    return resp
+                resp = self._with_iteration_timeout_sync(
                     lambda: self._stream_chat(messages, iteration), iteration, result,
                 )
+                self._note_llm_response(resp)
+                return resp
             tools = self._effective_tools(iteration)
             # Trace LLM request envelope before non-streaming call
             self._trace_llm_request(messages, iteration, tools=tools)
             if async_mode:
-                return await self._with_iteration_timeout(
-                    self.client.achat(messages, tools=tools), iteration, result,
+                resp = await self._with_iteration_timeout(
+                    self.client.achat(call_messages, tools=tools), iteration, result,
                 )
-            return self._with_iteration_timeout_sync(
-                lambda: self.client.chat(messages, tools=tools), iteration, result,
+                self._note_llm_response(resp)
+                return resp
+            resp = self._with_iteration_timeout_sync(
+                lambda: self.client.chat(call_messages, tools=tools), iteration, result,
             )
+            self._note_llm_response(resp)
+            return resp
         except LLMError as exc:
             if not (self._stream_mode and not self._is_stream_required_error(exc)):
                 raise
@@ -1690,12 +1749,16 @@ class AgentLoop(
                 # Trace fallback LLM request
                 self._trace_llm_request(messages, iteration, tools=tools)
                 if async_mode:
-                    return await self._with_iteration_timeout(
-                        self.client.achat(messages, tools=tools), iteration, result,
+                    resp = await self._with_iteration_timeout(
+                        self.client.achat(call_messages, tools=tools), iteration, result,
                     )
-                return self._with_iteration_timeout_sync(
-                    lambda: self.client.chat(messages, tools=tools), iteration, result,
+                    self._note_llm_response(resp)
+                    return resp
+                resp = self._with_iteration_timeout_sync(
+                    lambda: self.client.chat(call_messages, tools=tools), iteration, result,
                 )
+                self._note_llm_response(resp)
+                return resp
             except LLMError as exc2:
                 self._handle_llm_error(exc2, iteration, result)
                 await self._afire_hooks("on_error", hook_ctx, exc2)

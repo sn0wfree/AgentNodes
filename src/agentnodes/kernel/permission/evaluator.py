@@ -114,6 +114,7 @@ def _is_auto_allowed(tool_name: str) -> bool:
         Permission.LIST_FILES.value,
         Permission.LIST_HISTORY.value,
         "grep",
+        "budget",  # G8（阶段6批④）：纯只读上下文预算自查，不弹审批
     }
 
 
