@@ -205,6 +205,9 @@ def build_default_registry(
     # Todo / task tracking
     from agentnodes.kernel.agent.builtin_tools.todo_tools import TodoWriteTool
     r.register(TodoWriteTool())
+    # 上下文预算自查（阶段 6 批④ · G8 破例新增第 22 个工具，只读）
+    from agentnodes.kernel.agent.builtin_tools.context_tools import BudgetTool
+    r.register(BudgetTool())
 
     # Paradigm v2 分层注册: 组合库加载器 (workspace tools/combo/*.yml)
     if workspace is not None:

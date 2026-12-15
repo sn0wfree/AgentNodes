@@ -129,7 +129,8 @@ class TestClassOwnership:
         """声明表归位到类（唯一对外入口）。"""
         # 71 个既有 + 变更集 TTL = 72；阶段 5 批① 加 2 条 worktree 配置 = 74；
         # 批③ 加 AGENTNODES_WORKTREE_REVIEW（归并审阅开关）= 75
-        assert len(EnvConfig.ENV_TABLE) == 75
+        # 阶段 6 批④ 加 2 条上下文预算配置（NOTICE / WARN_RATIO）= 77
+        assert len(EnvConfig.ENV_TABLE) == 77
         assert EnvConfig.ENV_TABLE["AGENTNODES_LOG_LEVEL"].kind == "str"
         assert "AGENTNODES_LOG_LEVEL" in EnvConfig.known_names(EnvConfig.current())
 

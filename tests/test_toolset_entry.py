@@ -56,7 +56,7 @@ _ALL = [
     "read", "list", "grep", "edit", "write", "git_diff", "list_history",
     "websearch", "webfetch", "shell", "run_bg_command", "task", "skill",
     "list_skills", "todowrite", "show_chart", "show_report", "read_document",
-    "tool_help",
+    "tool_help", "budget",
 ]
 
 
