@@ -128,8 +128,9 @@ class TestClassOwnership:
     def test_declaration_table_is_a_class_attribute(self):
         """声明表归位到类（唯一对外入口）。"""
         # 71 个既有 + 变更集 TTL = 72；阶段 5 批① 加 2 条 worktree 配置 = 74；
-        # 批③ 加 AGENTNODES_WORKTREE_REVIEW（归并审阅开关）= 75
-        assert len(EnvConfig.ENV_TABLE) == 75
+        # 批③ 加 AGENTNODES_WORKTREE_REVIEW（归并审阅开关）= 75；
+        # 阶段 6 批⑤ 加 AGENTNODES_PLAN_APPROVAL_TIMEOUT（plan 审批超时）= 76
+        assert len(EnvConfig.ENV_TABLE) == 76
         assert EnvConfig.ENV_TABLE["AGENTNODES_LOG_LEVEL"].kind == "str"
         assert "AGENTNODES_LOG_LEVEL" in EnvConfig.known_names(EnvConfig.current())
 

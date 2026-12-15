@@ -45,6 +45,8 @@ class ChatEvent:
     ATTEMPT_STARTED: Final[str] = EventType.ATTEMPT_STARTED
     ATTEMPT_COMPLETED: Final[str] = EventType.ATTEMPT_COMPLETED
     ATTEMPT_FAILED: Final[str] = EventType.ATTEMPT_FAILED
+    # G13 plan 闭环：计划已产出（待审）事件直通前端
+    PLAN_DRAFTED: Final[str] = EventType.PLAN_DRAFTED
 
 
 # 引擎事件名 → 产品事件名（bridge 现网 mapping；名字相同 = 直通）。
@@ -69,6 +71,8 @@ STREAM_PASSTHROUGH_KINDS: frozenset[str] = frozenset({
     # G7（2026-12-14）：变更集事件直通前端（审阅卡片）。经桥的 dispatch →
     # publish 送到 SSE；不进 attempt 生命周期（body 只认 run.* / work.summarized）。
     "change_set", "change_set_decided",
+    # G13（2026-12-15）：plan 产出计划事件直通前端（审批对话框复用现有通道）
+    "plan.drafted",
 })
 
 

@@ -45,6 +45,8 @@ class TestChatEventVocabulary:
             # G7（2026-12-14）：变更集事件直通前端审阅卡片（新增 2 项是
             # **有意的 wire 扩展**，不是漂移；旧前端忽略未知类型即可）
             "change_set", "change_set_decided",
+            # G13（2026-12-15）：plan 计划产出事件直通前端
+            "plan.drafted",
         })
         for kind in STREAM_PASSTHROUGH_KINDS:
             assert translate_engine_event(kind) == kind
