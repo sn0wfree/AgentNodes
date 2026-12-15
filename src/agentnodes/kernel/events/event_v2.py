@@ -116,6 +116,9 @@ class EventType:
     # POST /api/chat/permission/respond which calls gateway.respond().
     PERMISSION_REQUEST = "permission_request"
     PERMISSION_RESULT = "permission_result"
+    # G13 plan 闭环：plan 模式产出计划时 emit（只扩字段：
+    # plan_id / session_id / message_id / summary / state）。
+    PLAN_DRAFTED = "plan.drafted"
     # M2-A / A3-G8：工具被拒绝的专用可观测事件（2026-11-30）。
     # 此前 DENY 只返回 JSON error envelope，SSE 侧无法区分「拒绝」与其他错误。
     # 纯观测事件——投影不挂 handler，不影响消息状态。

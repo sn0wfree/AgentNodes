@@ -395,6 +395,9 @@ _DECLARED: tuple[Setting, ...] = (
     # ── 编排与 goal（domain: orch）────────────────────────────
     Setting.of_str("AGENTNODES_ORCH_MAX_CONTINUES", "orch", "",
        "编排器最大连续推进次数"),
+    # G13 plan 闭环：plan 审批超时（秒；消费者 kernel/session/plan.py）
+    Setting.of_float("AGENTNODES_PLAN_APPROVAL_TIMEOUT", "orch", 1800.0,
+       "plan 审批超时（秒）"),
     Setting.of_str("AGENTNODES_TEST_CHAT", "orch", None,
        "=1 时走测试 chat 路径"),
 

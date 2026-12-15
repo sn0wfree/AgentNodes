@@ -4309,7 +4309,11 @@
           "mode": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "plan",
+                  "build"
+                ]
               },
               {
                 "type": "null"
