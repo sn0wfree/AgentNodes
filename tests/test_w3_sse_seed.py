@@ -134,10 +134,12 @@ def test_bridge_installed_before_submit():
 
     3a.3b：编排下沉到 apps/chat.send_turn，断言移到新模块源码
     （_event_bridge 调用先于 gw.entry.submit）；语义不变。
+    阶段 6 批③（G10）：公开入口 send_turn 拆出一层 span 壳，编排本体改名
+    ``_send_turn_body``——断言跟着本体走（检查对象没变，只是函数名变了）。
     """
     from agentnodes.apps.chat import send_turn as usecase
 
-    src = inspect.getsource(usecase.send_turn)
+    src = inspect.getsource(usecase._send_turn_body)
     install_at = src.find("_event_bridge(")
     submit_at = src.find("gw.entry.submit(")
     assert install_at != -1 and submit_at != -1
