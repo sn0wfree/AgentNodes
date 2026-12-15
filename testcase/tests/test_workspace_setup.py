@@ -5,7 +5,7 @@ Covers:
 - Idempotent: user customizations preserved on re-run
 - Partial workspace → only missing files copied
 - .prompts/ excluded (agent role prompts not workspace content)
-- Recursive walk into .skills/ (27 files scaffolded)
+- Recursive walk into .skills/ (26 SKILL.md files scaffolded)
 - Graceful failure on missing package dir
 - Future-proof: nested subdirs handled
 """
@@ -28,9 +28,9 @@ _EXPECTED_TOP_LEVEL_FILES = {
 
 
 def _actual_skills_count() -> int:
-    """Derive the .skills/*.md count from the package (grows over time)."""
+    """Derive the .skills/<name>/SKILL.md count from the package (grows over time)."""
     skills_dir = _TEMPLATES_DIR / ".skills"
-    return len(list(skills_dir.glob("*.md"))) if skills_dir.is_dir() else 0
+    return len(list(skills_dir.glob("*/SKILL.md"))) if skills_dir.is_dir() else 0
 
 
 def _expected_total() -> int:
@@ -61,7 +61,7 @@ class TestSmartScaffoldBasic:
             assert (tmp_path / "templates" / f).exists()
 
     def test_empty_workspace_copies_all_skills(self, tmp_path: Path):
-        """All 27 .skills files are copied."""
+        """All 26 .skills/<name>/SKILL.md files are copied."""
         report = smart_init_workspace_templates(tmp_path)
         skills_copied = [p for p in report["copied"] if p.startswith(".skills/")]
         assert len(skills_copied) == _actual_skills_count()
@@ -123,12 +123,12 @@ class TestSmartScaffoldExclusions:
 
 class TestSmartScaffoldRecursive:
     def test_recursive_into_skills(self, tmp_path: Path):
-        """Walk goes into .skills/ (which has 27 files)."""
+        """Walk goes into .skills/ (26 <name>/SKILL.md files)."""
         report = smart_init_workspace_templates(tmp_path)
-        # All .skills files are real .md files in package
+        # All .skills files are <name>/SKILL.md packages in package
         for p in report["copied"]:
             if p.startswith(".skills/"):
-                assert p.endswith(".md"), f"unexpected non-md: {p}"
+                assert p.endswith("/SKILL.md"), f"unexpected non-SKILL.md: {p}"
 
     def test_recursive_into_subdirs(self, tmp_path: Path, monkeypatch):
         """Future-proof: nested subdirs are scaffolded."""
