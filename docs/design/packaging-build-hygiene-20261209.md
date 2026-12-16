@@ -79,6 +79,11 @@
   这两行本就是 no-op，加了是越界（且无作用），**已撤回**。
 - `.github/workflows/python-publish.yml`：构建**之后**跑一次检测，检出幽灵条目就
   **不发布**（而不是带着幽灵产物发布）。
+- **CI 侧续作（2026-12-16）**：本批把「清陈旧产物 / 从 sdist 构建 / 复核产物」
+  装进了**构建入口** `scripts/dev/build_package.py`，但 **CI 当时并没有走那个入口**
+  （仍是 `python -m build`，而它**不清输出目录** ⇒ 陈旧产物会被
+  `twine upload dist/*` 一并发出去）。⇒ 发布路径已改走仓库构建入口，
+  详见 [`publish-path-artifact-hygiene-20261216.md`](publish-path-artifact-hygiene-20261216.md)。
 
 ### 5.7 未改 `src/` 下任何 `.py` ⇒ 体量数字不变，无需刷新架构图。
 

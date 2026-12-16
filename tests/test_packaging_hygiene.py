@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,8 +24,10 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+PUBLISH_WORKFLOW = ROOT / ".github" / "workflows" / "python-publish.yml"
 
 #: 已从源码删除、但会残留在 build/lib 里的模块（历史真实路径）。
 GHOST_MODULES = (
@@ -286,4 +289,130 @@ def test_build_entry_builds_wheel_from_sdist(builder_mod, tmp_path):
     # 免疫前提：解包目录里没有 build/lib
     assert not (wheel_cwd / "build" / "lib").exists(), (
         f"解包目录里出现了 build/lib——免疫前提不成立（cwd={wheel_cwd}）"
+    )
+
+
+# ══════════════════════════════════════════════════════════════════
+# 发布路径（CI）：构建必须走仓库自己的入口
+# ══════════════════════════════════════════════════════════════════
+
+
+def _workflow_run_commands(text: str) -> list[str]:
+    """workflow 里每个 step 的 `run:` 命令行（逐行，剥掉注释行）。"""
+    data = yaml.safe_load(text) or {}
+    commands: list[str] = []
+    for job in (data.get("jobs") or {}).values():
+        for step in job.get("steps") or []:
+            run = str(step.get("run") or "")
+            for line in run.splitlines():
+                cmd = line.strip()
+                if cmd and not cmd.startswith("#"):
+                    commands.append(cmd)
+    return commands
+
+
+def _publish_workflow_violations(text: str) -> list[str]:
+    """发布 workflow 的违规项（空列表 = 合规）。
+
+    **为什么不能只做字符串包含**：workflow 的注释里会提到 `python -m build`
+    （说明为什么不用它）⇒ 字符串包含会把自己写的说明当成违规。
+    ⇒ 解析 YAML，只看 step 真正要执行的 `run:` 命令。
+    """
+    pattern = re.compile(r"\bpython(?:3(?:\.\d+)?)?\s+-m\s+build\b")
+    return [cmd for cmd in _workflow_run_commands(text) if pattern.search(cmd)]
+
+
+def test_publish_workflow_builds_via_repo_entry():
+    """**发布路径断言**：CI 必须走仓库自己的构建入口。
+
+    `python -m build` **不清理输出目录** ⇒ `dist/` 里的陈旧产物会被
+    `twine upload dist/*` 一并发到 PyPI（实测见设计文档 §1.1）。
+    构建入口会清陈旧产物 + 从 sdist 构建 + 复核产物 ⇒ 发布路径与本地路径同源。
+    """
+    text = PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+    violations = _publish_workflow_violations(text)
+    assert not violations, f"发布 workflow 又用上了 python -m build：{violations}"
+    commands = _workflow_run_commands(text)
+    assert any("scripts/dev/build_package.py" in cmd for cmd in commands), (
+        f"发布 workflow 没有调用仓库构建入口，实际命令：{commands}"
+    )
+
+
+def test_publish_workflow_check_detects_reintroduced_python_m_build():
+    """**注入法（R-019）**：把构建步骤改回 `python -m build` ⇒ 检查必须报出来。
+
+    没有这条，上面的断言可能因检查器失效而恒真（R-009：禁止空集合通过）。
+    """
+    text = PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+    mutated = text.replace(
+        "run: python scripts/dev/build_package.py",
+        "run: python -m build",
+    )
+    assert mutated != text, "注入失败：workflow 里没找到构建入口那行"
+    violations = _publish_workflow_violations(mutated)
+    assert violations, "注入的 python -m build 没被检出——检查器失效"
+
+
+def test_build_entry_rejects_extra_distribution_files(builder_mod, tmp_path):
+    """**注入法**：构建后输出目录里多出**本次构建之外**的可分发文件 ⇒ 必须失败。
+
+    这就是「陈旧 dist/ 产物会被 `twine upload dist/*` 一并上传」的最后一道闸。
+    注入方式：假 builder 在**构建过程中**往输出目录写一个额外的 wheel——
+    对应真实时序「清理发生在构建前，之后又有东西落进 dist/」。
+
+    没有这条，主断言可能因检测器失效而恒真（R-009：禁止空集合通过）。
+    """
+    out_dir = tmp_path / "dist"
+
+    class LeakyBuilder:
+        """构建过程中往输出目录落进一个陈旧 wheel。"""
+
+        def build_sdist(self, out_dir_arg: str) -> str:
+            name = "agentnodes-0.7.0.tar.gz"
+            src_tree = tmp_path / "sdist_src" / "agentnodes"
+            src_tree.mkdir(parents=True, exist_ok=True)
+            (src_tree / "__init__.py").write_text("# real\n", encoding="utf-8")
+            with tarfile.open(Path(out_dir_arg) / name, "w:gz") as tf:
+                tf.add(str(tmp_path / "sdist_src"), arcname="agentnodes-0.7.0")
+            # 注入：构建期间落进输出目录的陈旧产物
+            (Path(out_dir_arg) / "agentnodes-0.6.0-py3-none-any.whl").write_bytes(b"old")
+            return name
+
+        def build_wheel(self, out_dir_arg: str) -> str:
+            name = "agentnodes-0.7.0-py3-none-any.whl"
+            with zipfile.ZipFile(Path(out_dir_arg) / name, "w") as zf:
+                zf.writestr("agentnodes/__init__.py", "# real\n")
+            return name
+
+    rc = builder_mod.build(out_dir, builder=LeakyBuilder())
+    assert rc != 0, "输出目录里多出陈旧产物时，构建入口竟然成功了"
+
+
+def test_build_entry_output_dir_holds_only_current_artifacts(builder_mod, tmp_path):
+    """**正向前提**：正常构建后，输出目录里**恰好**只有本次的 sdist + wheel。
+
+    反过来也说明「多一个就失败」不是恒红：干净情况下必须放行。
+    """
+    out_dir = tmp_path / "dist"
+
+    class CleanBuilder:
+        def build_sdist(self, out_dir_arg: str) -> str:
+            name = "agentnodes-0.7.0.tar.gz"
+            src_tree = tmp_path / "sdist_src" / "agentnodes"
+            src_tree.mkdir(parents=True, exist_ok=True)
+            (src_tree / "__init__.py").write_text("# real\n", encoding="utf-8")
+            with tarfile.open(Path(out_dir_arg) / name, "w:gz") as tf:
+                tf.add(str(tmp_path / "sdist_src"), arcname="agentnodes-0.7.0")
+            return name
+
+        def build_wheel(self, out_dir_arg: str) -> str:
+            name = "agentnodes-0.7.0-py3-none-any.whl"
+            with zipfile.ZipFile(Path(out_dir_arg) / name, "w") as zf:
+                zf.writestr("agentnodes/__init__.py", "# real\n")
+            return name
+
+    assert builder_mod.build(out_dir, builder=CleanBuilder()) == 0
+    files = sorted(p.name for p in out_dir.iterdir() if p.is_file())
+    assert files == ["agentnodes-0.7.0-py3-none-any.whl", "agentnodes-0.7.0.tar.gz"], (
+        f"输出目录内容不符合预期：{files}"
     )

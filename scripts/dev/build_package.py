@@ -57,6 +57,14 @@ from check_packaging_hygiene import (  # noqa: E402
 _ARTIFACT_SUFFIXES = (".whl", ".tar.gz", ".zip")
 
 
+def _is_distribution_file(path: Path) -> bool:
+    """像**分发包**的文件——`twine upload dist/*` 会把它当成分发包上传。
+
+    `.tar.gz` 的 `suffix` 是 `.gz` ⇒ 用 `endswith` 判定而不是 `suffix`。
+    """
+    return path.is_file() and path.name.endswith(_ARTIFACT_SUFFIXES)
+
+
 def ghost_entries_in_wheel(wheel: Path, src: Path = SRC) -> list[str]:
     """wheel 内存在、但源码里已不存在的**包内文件**（产物已脏）。
 
@@ -97,7 +105,7 @@ def build(out_dir: Path, builder: Any = None) -> int:
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print("[0/4] 清理输出目录里的陈旧产物")
+    print("[0/5] 清理输出目录里的陈旧产物")
     # dist/ 里的旧 wheel（上一版本/上一次构建）会被 `twine upload dist/*` 一并扫走
     # ⇒ 发布出去的是陈旧产物。构建前只保留本次要发的两个文件。
     # **只删本项目的产物**（agentnodes-*.whl / *.tar.gz）：--out-dir 指错时
@@ -109,7 +117,7 @@ def build(out_dir: Path, builder: Any = None) -> int:
     if not stale_artifacts:
         print("  无陈旧产物")
 
-    print("[1/4] 清理 build/lib 残留")
+    print("[1/5] 清理 build/lib 残留")
     stale = find_stale_build_residue()
     if stale:
         print(f"  发现 {len(stale)} 个源码中已不存在的残留：")
@@ -121,12 +129,12 @@ def build(out_dir: Path, builder: Any = None) -> int:
     else:
         print("  无残留")
 
-    print("[2/4] 构建 sdist")
+    print("[2/5] 构建 sdist")
     sdist_name = builder.build_sdist(str(out_dir))
     sdist_path = out_dir / sdist_name
     print(f"  {sdist_path.name}")
 
-    print("[3/4] 从 sdist 构建 wheel（结构性免疫陈旧残留）")
+    print("[3/5] 从 sdist 构建 wheel（结构性免疫陈旧残留）")
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(sdist_path) as tf:
             tf.extractall(tmp)
@@ -140,7 +148,7 @@ def build(out_dir: Path, builder: Any = None) -> int:
     wheel_path = out_dir / wheel_name
     print(f"  {wheel_path.name}")
 
-    print("[4/4] 复核产物无幽灵条目")
+    print("[4/5] 复核产物无幽灵条目")
     ghosts = ghost_entries_in_wheel(wheel_path)
     if ghosts:
         print(f"  [X] wheel 内有 {len(ghosts)} 个源码中已不存在的模块：")
@@ -148,6 +156,21 @@ def build(out_dir: Path, builder: Any = None) -> int:
             print(f"      {name}")
         return 1
     print("  [OK] 无幽灵条目")
+
+    print("[5/5] 复核输出目录：除本次产物外不得再有可分发文件")
+    expected = {sdist_path.name, wheel_path.name}
+    extra = sorted(
+        p.name
+        for p in out_dir.iterdir()
+        if p.is_file() and p.name not in expected and _is_distribution_file(p)
+    )
+    if extra:
+        print(f"  [X] 输出目录里还有 {len(extra)} 个本次构建之外的可分发文件：")
+        for name in extra:
+            print(f"      {name}")
+        print("  ⇒ `twine upload dist/*` 会把它们一起发出去 ⇒ 请清掉后重建。")
+        return 1
+    print("  [OK] 输出目录里只有本次构建的产物")
     return 0
 
 

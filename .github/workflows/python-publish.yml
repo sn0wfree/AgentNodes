@@ -23,10 +23,18 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install build twine
+          # 发布走仓库自己的构建入口（scripts/dev/build_package.py）：
+          # 它直接调用 setuptools 的 build_meta ⇒ 需要 setuptools；
+          # bdist_wheel 在旧版 setuptools 下还需要 wheel 包。
+          # （原先的 `build` 包是给 `python -m build` 用的，随之退出使用。）
+          pip install setuptools wheel twine
 
       - name: Build package
-        run: python -m build
+        # 不用 `python -m build`：它**不清输出目录** ⇒ dist/ 里的陈旧产物
+        # （上一版本的 wheel）会被下面的 `twine upload dist/*` 一并发到 PyPI。
+        # 构建入口会先清掉本项目的陈旧产物，再从 sdist 构建 wheel，最后复核
+        # 输出目录里只剩本次产物——多一个可分发文件就退出码非 0，停在发布之前。
+        run: python scripts/dev/build_package.py
 
       - name: Check packaging hygiene
         # **构建之后**才拦得住：build/lib 可能残留着源码已删除的模块

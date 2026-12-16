@@ -53,16 +53,18 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（243 份，2026-12-13 合流后实测）
+## 2. design/ — 仍生效的设计与契约（247 份，2026-12-16 实测）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-13 合流后实测）**：本节 **243 份** = `design/` 顶层 md **240** + `adr/` md **3**；
+> **份数口径（2026-12-16 实测）**：本节 **247 份** = `design/` 顶层 md **244** + `adr/` md **3**；
 > 2026-12-10 新增 5 份：[`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md) · [`design-pattern-reuse-survey-20261210.md`](design/design-pattern-reuse-survey-20261210.md) · [`python-idiom-survey-20261210.md`](design/python-idiom-survey-20261210.md) · [`broad-except-contract-plan-20261210.md`](design/broad-except-contract-plan-20261210.md) · [`broad-except-classification-20261210.md`](design/broad-except-classification-20261210.md)；
 > 2026-12-13 新增 4 份（Tier 0 真闸 + 审批不阻塞 + 代码逻辑架构审查这批）：[`tier0-vs-30-loci-gap-20261210.md`](design/tier0-vs-30-loci-gap-20261210.md) · [`tier0-locus-gate-20261213.md`](design/tier0-locus-gate-20261213.md) · [`loop-approval-nonblocking-20261213.md`](design/loop-approval-nonblocking-20261213.md) · [`code-logic-architecture-review-20261213.md`](design/code-logic-architecture-review-20261213.md)；
+> 2026-12-16 新增 1 份（发布路径产物卫生这批）：[`publish-path-artifact-hygiene-20261216.md`](design/publish-path-artifact-hygiene-20261216.md)；
 > **份数漂移说明**：本索引 12-10 刷新时写 235 份，实际当时已 237 份（此前漏计 2 份）；
 > 12-13 按实测重算为 239 份（含 Tier 0 真闸这批 2 份）；四分支合流并入主分支 tip 后为 242 份；
-> 再合入 `code-logic-architecture-review-20261213.md` 后按合并后树实测为 **243 份**。
+> 再合入 `code-logic-architecture-review-20261213.md` 后按合并后树实测为 **243 份**；
+> 12-16 按实测重算为 **247 份**（此前写 243 份，实际当时已 **246 份**——顶层 md 少计 3 份；本批再新增 1 份）。
 > `design/release-notes-20261213-four-branch-integration.md` 为本次合流的发布说明草稿，同样计入该数字。
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
@@ -265,6 +267,7 @@
 | [`package-data-runtime-assets-20261208.md`](design/package-data-runtime-assets-20261208.md) | **随包运行期数据补齐**：swarm preset / held-in 评测集 / 模型目录的打包声明（修「装包后三类能力失效」）+ 声明覆盖回归钉 + held-out 隔离闸 |
 | [`tui-stylesheet-packaging-20261209.md`](design/tui-stylesheet-packaging-20261209.md) | **TUI 样式表随包分发**：修「装包后 Textual 启动即崩（StylesheetError）」+ 打包声明通用断言（新增数据文件忘声明即红） |
 | [`packaging-build-hygiene-20261209.md`](design/packaging-build-hygiene-20261209.md) | **构建产物卫生**：修「本地 wheel 混入已删除模块（幽灵条目）」+ 从 sdist 构建的构建入口 + 残留/幽灵检测 |
+| [`publish-path-artifact-hygiene-20261216.md`](design/publish-path-artifact-hygiene-20261216.md) | **发布路径的产物卫生**：修「CI 发布仍走 `python -m build` ⇒ `dist/` 陈旧产物被 `twine upload dist/*` 一并发到 PyPI」⇒ CI 改走仓库构建入口 + 输出目录只含本次产物的复核 |
 | [`gene-instruments-design-20261206.md`](design/gene-instruments-design-20261206.md) | **基因系统三件仪表设计**：locus 坐标系 / `rule_check` 观测绑定 / 归因 join 的契约与实测纠偏（trace 无 `tool_call`、迭代键为 `iteration`、真实工具名 `shell`/`edit`） |
 | [`goal-coverage-unification-r014-20261120.md`](archive/2026-11/r014/goal-coverage-unification-r014-20261120.md) | 覆盖判定单源（all_criteria_covered/rows_for） |
 | [`goal-completion-deep-operation-r014-20261120.md`](archive/2026-11/r014/goal-completion-deep-operation-r014-20261120.md) | 完成编排归一（CompletionContext 单参 + complete_goal） |
