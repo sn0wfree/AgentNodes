@@ -554,3 +554,242 @@ cov_gate 退回只认 Windows 路径 → 红；`.coveragerc` 退回旧包名 →
   与 `check_complexity_baseline.py`（他人产出，归属待维护者裁决）。
 - 验证：`pytest tests/test_guardrail_anchors.py`（10 passed）+ 全量 pytest +
   `scripts\\batch_gate.cmd` ALL GREEN + `ruff check src`（0 C901）。
+
+---
+
+## 11. 第五轮（2026-12-16）：全项目梳理——旧计划对照、缺口与下一轮顺序
+
+> **性质**：**梳理 + 规划**（只规划，不施工）。诉求原文：「再次梳理一下」。立意沿用 §1–§7（2026-12-04 轮）：
+> 对照旧计划、找还差什么、排优化 / 复用 / 删除。
+> **基线**：commit `ba18235c` 的干净树。梳理期间并行会话又提交了 1 个发布路径修复（只动 `.github` /
+> docs / scripts / tests，`src/` 零变化；该提交在梳理期间被反复 amend，哈希未定），故本节数字仍有效。
+> 环境：Windows / Python 3.13 / 12 逻辑核。
+> **取证方式**：§11.1 的全部数字与 §11.4 两条 P0 的复现是本轮一手实测；逐条状态由五路只读核验
+> （读完整调用链 + git 历史）完成，其中 16 项经独立抽检（15 项吻合，1 项偏差已改用一手实测值，见 §11.9）。
+> 本轮**未修改任何 `src/` 与 `tests/` 文件**。
+
+### 11.1 现状快照（门禁口径）
+
+| 项 | 12-04（§1.1） | 现在（`ba18235c`） | 取数 |
+|---|---|---|---|
+| 体量 | 471 文件 / 101,391 行 | **520 文件 / 120,442 行**（+49 文件 / +19,051 行，+18.8%） | `scripts/dev/codebase_stats.py` |
+| 层分布 | L1 121/22,906 · L2 51/11,860 · L3 233/54,270 · L4 66/12,355 | L1 124/24,514 · L2 51/12,089 · L3 255/66,019 · L4 90/17,820 | 同上 |
+| 测试 | 600 文件 / 9,185 用例 | live 710 文件 / 166,268 行；收集 **11,066** | `codebase_stats` + `batch_gate` 第 1 步 |
+| 全量 pytest | 9,185（8,995 passed） | **10868 passed / 185 skipped / 13 xfailed / 0 failed**，194s（`-n 8 --dist loadgroup`） | 本轮实测 |
+| `batch_gate` | — | 20 个编号步骤全 OK；附加 `[cov]` 判定 **FAIL**（§11.4） | 本轮实测（两次） |
+| 覆盖率（分支口径） | 89.1% | **89.7%**（45,077 语句）：A 92.6↓ · B 91.6＝ · C 91.7↓ · H 87.2↑ | 全量 `--cov=agentnodes` 实测 |
+| 工具面 | 21 个 / 2,449 tokens | **22 个 / 2,621 tokens**（新增 budget 工具） | `scripts/dev/tool_surface_budget.py` |
+| C901 复杂度债 | 0（§8.9 清零） | 0 | `ruff check --select C901 src` |
+| ≥10 参数的函数 | 12（截断清单，§8.1 订正为 24） | **22**（`src/`，含 kw-only，不含 self / cls） | AST 探针 |
+| 提交 | — | 自 12-04 起 **345**（含 32 个 merge）；自 12-13 起 103（非 merge 74） | `git rev-list --count` |
+| CI | — | GitHub Actions 运行记录 **0 条**；4 个 workflow 全是 ubuntu / Python 3.10–3.12，无覆盖率判定步 | `gh api` 查 actions/runs + 读 `.github/workflows` |
+| 版本 | — | `pyproject` 0.7.0 · `CHANGELOG` `[0.8.0]` · 最后 tag `v0.5.0`，三处不一致 | `git tag` + 读文件 |
+
+### 11.2 一句话结论
+
+**「做的」跑得很快，「证明做对了的」没跟上。** 三本账在往回走：
+
+1. **安全**：[12-13 的代码逻辑与架构审查](./code-logic-architecture-review-20261213.md)列出 40 条编号问题
+   （P0×2 + P1×23 + P2×15）。HEAD 上已修 4 条、部分修 2 条、未修 34 条；已修的 4 条全部来自审查入库**之前**
+   的并行工作——**审查入库之后，清单内零修复**，两条 P0 仍开着（§11.4）。
+2. **覆盖率**：12-12 → 现在，新增 4,558 条语句、新增未覆盖 553 条，**增量覆盖率约 87.9%**，低于项目自定的
+   90% 线；A、C 两档跌破方向性锚。门禁此前显示 ALL GREEN，只因它读的是 12-12 的旧日志（§11.4）。
+3. **账目**：驱动阶段 0–6 施工的主计划与 G / D / R 编号清单**不在仓库里**；阶段 4–6 的 10 项落地内容没有
+   CHANGELOG 条目，设计文档与用户文档基本缺失（§11.3 末段）。
+
+### 11.3 旧计划 × 现状 对照表
+
+| # | 计划族 | 代表文档 | 状态 | 证据 | 还差什么 |
+|---|---|---|---|---|---|
+| 1 | 六阶段路线图 | [agent-spine-roadmap-20261202.md](./agent-spine-roadmap-20261202.md) | 阶段 1、2 收官 · 3 / 4 / 6 部分 · 5 未开始 | 阶段 3 批 1′ `6e8f622d`；阶段 4 批 B `cb9ef295`；批 C 7 条 strict xfail 在岗（`tests/test_memory_recall_filter_chain.py`） | 阶段 3：批 2′ 生产接线（`interfaces` / `apps` 零 `toolset` 赋值）与批 3′ 工具卡 + 检索（`src/` 无 `tool_search`）未做，「成功率不下降」无实测；阶段 4：召回过滤链未落地、上下文每段的「用途」字段缺；阶段 5 Harness 账本零进展 |
+| 2 | 架构审查修复计划 | [code-logic-architecture-review-20261213.md](./code-logic-architecture-review-20261213.md) §8 | 40 条：修 4 · 部分修 2 · 未修 34 | §11.4 | 阶段 0 的钉子未写；两条 P0 未动；保障体系五项无一完整落地；D1–D7 无裁决记录 |
+| 3 | 三层参数体系 | [foundation-param-remaining-work-plan-20261210.md](./foundation-param-remaining-work-plan-20261210.md) | S0–S6 全部落地 | 该文档头部回填表 + `6b384931` / `fb0c9ebd` / `62df940f` / `e6221f5d` / `b5ac3a6c` / `5fa00c9f` | 文档头部 S5 / S6 仍写「未并入主分支、未推送」，需回填 |
+| 4 | 代码复用与 class 化 | [code-reuse-and-class-refactoring-survey-20261209.md](./code-reuse-and-class-refactoring-survey-20261209.md) §8 | 6 个顺位完成 3 个 | 该文档 §3.1 / §4.1 / §4.3 的落地标注 | 顺位 3：读 llm.json 的函数仍有 3 份；顺位 5：SQLite store 生命周期基类未做；顺位 6：未评估；R-01 的兼容门面未删 |
+| 5 | 参数对象迁移 | §8.6 第 4 项 | 未开始 | `kernel/agent/loop/core.py:429` 仍是 45 参数；`spec=` 入口在 146 个构造点里只用了 2 个 | 参数共现分析 → 分批迁移 |
+| 6 | 测试侧梳理 | [global-review-20261205.md](./global-review-20261205.md) §10–§11 | B 档达标 | `tests/baselines/coverage_baseline.json`（12-12） | H 档是唯一未达标档；交互层补测未开始 |
+| 7 | 能力清单 A0–A11 | [agent-capability-gap-closure-plan-20261129.md](./agent-capability-gap-closure-plan-20261129.md) | A0 / A5 / A6 / A7 / A9 完成；A1 / A3 大部分；A2 / A4 / A8 / A11 部分；A10 未启动 | 12-13 起各批提交 | 同集评测基线未重建；系统级验收未宣称 |
+| 8 | 减法路线图 v2 | [subtraction-roadmap-v2-20261105.md](./subtraction-roadmap-v2-20261105.md) | 批次 1–9 结构完成 | 根目录模板已在 `9140f6c3` 清空，`bd3f6009` 回滚了批次 7 的过度归档 | §0 基线又过时（L2 现为 12,089 行 / 51 文件）；「apps/ 只保留 evolution 与 capabilities」的终态与现实不符（§11.5 的 D-b） |
+| 9 | 阶段 0–6 新计划（12-13 起） | **无在库文档** | 已落地 D-04~D-09、阶段 3（四分支合流）、阶段 4（3 批）、阶段 5（3 批）、阶段 6（5 批） | 各批提交信息 | 计划本体不在库；G1 / G2 / G4 / G5 / G6 / G11 / G12 无提交证据、内容未知；阶段 2 无任何提交提及 |
+
+**阶段 4–6 的落地内容在文档层面未闭环**（逐项静态核验，HEAD 口径）：
+
+- **CHANGELOG** 停在「2026-12-14 · 阶段 4 批次③」。R-01、G3、阶段 5 三批、阶段 6 五批共 10 项没有条目；
+  其中 5 处属行为变更、按项目惯例应单列警示：子 agent 工具面改为「父集减 task」、归并一律过审阅闸、
+  技能包改为 `<name>/SKILL.md` 目录布局、内置工具表 21→22（budget 工具进全部 8 个 toolset）、plan 批准后自动转 build。
+- **设计文档**：只有 G14、G15 两份单批文档在库
+  （[skills-standard-conformance-20261214.md](./skills-standard-conformance-20261214.md)、
+  [llm-fallback-chain-20261213.md](./llm-fallback-chain-20261213.md)），且均未进 `docs/INDEX.md`；其余批次没有设计文档
+  （提交信息引用的「设计 §x」在仓内不存在）。R-012（先文档后代码）在这一段没有被满足。
+- **用户文档**：「代码里有、文档里没有」——14 个环境变量（`AGENTNODES_WORKTREE_*` ×3、`AGENTNODES_SKILLS_STRICT_FORMAT`、
+  `AGENTNODES_GOVERNANCE_*` ×4、`AGENTNODES_OTEL_*` ×3、`AGENTNODES_CONTEXT_BUDGET_*` ×2、`AGENTNODES_CHANGESET_TTL_DAYS`）、
+  `edit` 的 `patch` 参数、`task` 的 `isolation` / `label` 参数、`/api/chat/changeset` 四条路由、CLI `agentnodes mcp servers`。
+
+### 11.4 安全与保障体系：两条 P0 已在 HEAD 上复核
+
+**P0-2 · grep 能读凭据文件（端到端复现）**。复现步骤（仓库外的临时工作区，假密钥）：
+
+1. 生产 evaluator（`build_default_permission_evaluator()`）判定：`read {"path": ".env"}` → deny · hard（对照，机器在岗）；
+   `grep {"pattern": "KEY", "glob": ".env"}` → **allow**；`list {"path": "C:/Windows/System32"}` → **allow**。
+2. 同一输入下直接执行工具：`GrepTool().execute(ctx, pattern="API_KEY", glob=".env")` →
+   `{"status": "ok", …, "text": "API_KEY=FAKE-SECRET-FOR-PROBE"}`。
+
+根因两处：`kernel/permission/evaluator.py:107-118` 把 grep 放进「纯读自动放行」集合（目标提取不认识 grep，
+路径类 hard_deny 因此看不到它的目标）；`kernel/agent/builtin_tools/grep_tools.py:82` 直接按 workspace 拼接解析根目录
+（绝对路径可越出工作区），`kernel/agent/builtin_tools/grep_tools.py:123-134` 的扫描循环不排除凭据文件名。
+这等于 2026-11-11 修掉的「read .env」换了同义工具即可绕回。
+
+**P0-1 · 子 agent 完全绕过权限判定（读码确认）**。`kernel/agent/plugins/executor.py:439-449` 构造子 loop 时只透传
+`kernel/agent/plugins/executor.py:30-36` 列出的键（不含任何权限对象）；`kernel/agent/loop/core.py:817-819` 默认取 None；
+`kernel/agent/loop/core.py:802-816` 的注释自述「evaluator 是 None ⇒ 工具裸执行」。阶段 5 批②（`4e277945`）把子 agent
+的工具面修通之后，这个缺口从「没有工具可用」变成「能走通」。
+
+**同根未修**：`read .ENV`（大小写）与 `read ".env "`（尾空格）在 HEAD 上均为 allow（P1-04 部分修复：`.env.` 已能拦）。
+
+**审查清单的修复进度**（HEAD 口径）：已修 4 条——P1-02、P1-14、P2-05、P2-11；部分修 2 条——P1-04、P1-22；未修 34 条。
+已修的 4 条全部来自审查入库之前的并行工作（核验归因：P1-14 = `89f16b04`、P2-11 = `97bffa48`，均为 12-12 的缺陷修复批；
+P1-02 与 P2-05 的归因提交 `d569b7ff`、`73df5f91` 更早，归因待复核）。**审查入库之后，清单内零修复**；D1–D7 七项裁决在
+`docs/`、`.rules/` 与 12-13 之后的提交信息里均无记录。除两条 P0 外，仍开着的条目里风险最高的是 P1-10
+（三处把「提前停止 / 失败」落成终态 completed，直接产生错误结果）。
+
+**保障体系：门禁绿 ≠ 真的绿**（本轮实测到的现行实例）：
+
+| 现象 | 实测 |
+|---|---|
+| 覆盖率日志陈旧不拦 | `scripts/cov_gate.py:202` 固定读 `tmp/coverage_run.log`，只查存在性。刷新前 `batch_gate` 报 ALL GREEN（读 12-12 日志）；刷新后同一棵树的 `[cov]` 判定为 FAIL |
+| 覆盖率回归 | A 92.6% < 锚 93.2%；C 91.7% < 锚 92.7%。回到锚约需 A +48 行、C +134 行。缺口集中的新模块：`foundation/mcp/transport.py` 67%、`foundation/observability/otel.py` 70%、`kernel/agent/changeset/gate.py` 74%、`kernel/agent/changeset/revert.py` 76%、`kernel/agent/tools/mcp_bridge.py` 77%、`kernel/agent/worktree/coordinator.py` 83%、`kernel/agent/prompt/governance.py` 85% |
+| collect 锚失真 | `tests/baselines/collect_anchor.json` 的 `min_collected` 为 9,469（12-05 设），实际收集 11,066——静默删 1,597 条用例不会报警（§10.1 修过一次的同类漂移） |
+| 脚本缺失即跳过 | `scripts/batch_gate.cmd:259-491` 一段里，第 4–14 步仍是「脚本不存在即 [SKIP]」；负退出码逃逸（全部 `if errorlevel 1`） |
+| Stop hook | `scripts/zcode_batch_gate_hook.py` 自 12-04 未变：锁不查进程存活、非原子建锁、git 失败放行、触发面只认 `src` 与 `tests`（审查 P2-06） |
+| 层级门禁 | `scripts/arch/layer_matrix.py` 对未登记文件静默跳过（审查 3-3 未做） |
+| CI 从未运行 | 4 个 workflow 全是 ubuntu / Python 3.10–3.12；本机口径是 Windows / 3.13。两边互不验证 |
+| 并行会话共用工作树 | 本轮梳理期间同一提交被 amend 两次；多份设计文档记录过「体量数字被并行会话覆盖」 |
+
+### 11.5 需进一步分析清单（缺的是「证据」还是「决定」）
+
+**缺证据（要量）**
+
+| # | 项 | 现状 | 要做的分析 |
+|---|---|---|---|
+| E1 | 阶段 3 判据 2「成功率不下降」 | 同集基线停在 `ea0a41c7`，未重建 | 需 provider 凭据；重建后与 toolset 接线前对照 |
+| E2 | 「写了没接线」的真实规模 | 人工介入挂起 `signals/pause.py` 194 行（装配与引擎已通，生产 decider 零调用）；TUI 事件路由 `cli/ui/rail.py` + `cli/ui/transcript.py` 共 373 行零调用；前端调用已删端点约 5,700 行 / 30 文件 | 逐项给出「接线 or 删除」的结论；「56 个零引用顶层函数」的原清单在 gitignore 的 `tmp/` 里，口径不可复现，需按更严口径重取 |
+| E3 | 减法批次 4 / 5 / 6 的提交级证据 | 仍未定位；§4.1 的 D3「仓根 templates 37 文件」与本分支历史矛盾（根目录在 `9140f6c3` 已清空，`bd3f6009` 回滚了过度归档） | 按文件路径反查 `git log --diff-filter=D`，并订正 §4.1 的 D3 与 §2 第 4 行 |
+| E4 | 跨平台可运行性 | CI 运行记录 0 条；本机只有 Windows / 3.13 | 至少手动触发一次 CI，拿到 Linux / Python 3.10–3.12 的结果 |
+| E5 | 覆盖率回归的归因 | 缺口集中在 §11.4 表列出的新模块 | 逐模块补测，A +48 行、C +134 行回到锚 |
+
+**缺决定（要拍板）**
+
+| # | 事项 | 为什么卡住 |
+|---|---|---|
+| D-a | 审查的 D1–D7（部署定位、AgentLoop 默认是否 fail-closed、R-005 口径、子 agent 权限模型、网络边界、两套判定系统合并、前端孤儿面） | 无裁决记录；审查 §8 的 1-5、3-3、4-1、4-3、5-1 均标注取决于裁决 |
+| D-b | **定位边界：通用 agent 框架 vs 量化业务残留** | 仓库自述已剥离为 agent 框架（`CHANGELOG.md` 的「项目重定位」段），但包内仍有：26 个内置技能（几乎全是量化研究域）、37 个量化 swarm preset（部分引用已不存在的 `run_backtest`）、kernel 里的期权定价工具 `kernel/agent/builtin_tools/options_tools.py:56`（每次请求 160 tokens，工具面第二贵）、`apps/goal` 6,267 行。12-15 还为这 26 个技能做了目录布局迁移与三轮文档订正 |
+| D-c | **发版与主干口径** | 版本三处不一致；11-19 的弃用公告以「至少一个完整正式版本周期」为期限，`apps/goal/workflow.py:275-292` 的三个参数写着「v0.6.0 删除」。不发版，这些删除永远到期不了。主干口径同样失配：`.rules/rules.md` R-013 写 `platform-kernel` / `main`，实际主干是 `refactor/session-lifecycle-kernel`，`main` 停在 11-16（领先 784 / 落后 0） |
+| D-d | shell 执行面沙箱（命令白名单 / 进程沙箱 / 拒绝解释器 `-c` 载荷，三选一） | §8.2 已判「黑名单不可施工」；2 条 strict xfail 在岗 |
+| D-e | `complexity_anchor.json`（锚 14）已入库但未接线 | §10.5 的红线是「不得接线」；要么删除、要么明确永久闲置 |
+
+### 11.6 三线工作清单（优化 / 复用 / 删除）
+
+删除一律是**末位工序**（R-020）；本节只列候选与证据，**不含任何已执行的删除**。
+
+**优化线**
+
+| # | 候选 | 证据 | 状态 / 阻塞 |
+|---|---|---|---|
+| O1 | C901 复杂度债 | 仍为 0 | ✅ 保持 |
+| O2 | 三大单体继续膨胀 | `kernel/session/service.py` 1,977 → 2,049；`kernel/agent/loop/core.py` 1,793 → 1,929；`interfaces/api/routers/chat.py` 918 → 1,040（D1 删掉的 301 行回涨 122）；12-04 后新增 ≥500 行的文件有 `kernel/agent/worktree/merge.py` 819、`kernel/agent/prompt/governance.py` 566 | ⏸ 审查 §10 的顺序约束仍在：P0 / P1 修复之前不拆 |
+| O3 | 覆盖率回到锚 | A 92.6 < 93.2、C 91.7 < 92.7；需 A +48 行、C +134 行 | 待做（§11.7 第 3 步） |
+| O4 | 覆盖率门禁自身 | `REGRESSION_TOLERANCE` 仍为 0.3（`scripts/cov_gate.py:53`，§10.3 的三步触发未走完）；日志无新鲜度判定 | 待做（§11.7 第 1 步） |
+| O5 | 并行会话共用工作树 | 本轮梳理期间同一提交被 amend 两次；既有文档多处记录「体量数字被并行会话覆盖」 | 建议并行会话一律用 worktree（纪律项，非代码） |
+
+**复用线**
+
+| # | 候选 | 证据 | 风险 / 前提 |
+|---|---|---|---|
+| R1 | 读 llm.json 的函数三份合一份 | `foundation/llm/config_audit.py:98`、`interfaces/cli/llm_config_check.py:80`、`interfaces/cli/onboard.py:257` | 低；`2b4ffbee` 的口径是「各留一份」，与本项冲突，需先确认 |
+| R2 | SQLite store 生命周期基类 | `SqliteStoreBase` 全仓零命中；`scheduled_research` 的 `close()` 仍无幂等标记；`hanging_events.py` 的注释仍称 `_get_conn` 会重开而类内无该方法 | 先定这两条语义（复用勘察 §3.2） |
+| R3 | 时间戳 helper | A 类已唯一；B 类（事件 schema 约束）由 4 处增至 5 处 | 暂不动，登记 |
+| R4 | `engine_adapters` 的 7 份同形构造函数 | 数量未变 | 未评估（复用勘察 §4.2） |
+| R5 | 参数对象迁移 | `kernel/agent/loop/core.py:429` 仍是 45 参数；`spec=` 入口在 146 个构造点里只用了 2 个 | 前置是参数共现分析；必须分批（R-011） |
+| R6 | 重复度线索 | `scripts/dev/reuse_probe.py`：exact 59 / skeleton 77 / class 化候选 1,060（12-09 为 61 / 76 / 934） | ⛔ 只是线索，不是指标（复用勘察 §6 的反证仍成立） |
+
+**删除线（只报告）**
+
+| # | 候选 | 规模与证据 | 状态 / 阻塞 |
+|---|---|---|---|
+| X1 | `edit_backups` 的兼容门面 | 9 个一行委托门面；`src` 里仍有 10 处调用、测试里 107 处引用 | ⏸ 删除前提未满足（R-015）；先迁调用点 |
+| X2 | 逾期弃用 | `apps/goal/workflow.py:275-292` 三个参数（写明 v0.6.0 删除）；`interfaces/api/routers/chat.py:610` 的 wrapper；旧聊天队列 API 的 9 个出口（11-19 公告，需单独审批）；DEPRECATED 标记约 57 处 / 17 文件 | ⏸ 取决于发版裁决（D-c） |
+| X3 | 量化业务残留 | 期权定价工具、37 个 swarm preset、26 个内置技能、`PENDING_TOOLS` 清单 18 项（实现已不在树内） | ⏸ 取决于定位裁决（D-b） |
+| X4 | 前端孤儿面 | 约 5,700 行 / 30 文件；`webui/frontend/src/App.tsx` 仍挂 `/study`、`/run`、`/strategies`、`/monitor`，后端路由已移除（`interfaces/api/app.py:340-341`） | ⏸ 裁决 D7 |
+| X5 | 零调用的已写机制 | 人工介入挂起 194 行、TUI 事件路由 373 行、零入边模块线索 5 个（`interfaces/api/session/` 下 4 个 re-export 垫片共 106 行 + `evals/adapters/swebench_to_golden.py` 73 行） | ⏸ 接线或删除二选一（裁决 D6） |
+| X6 | 重复的零消费常量 | `kernel/agent/loop/core.py:83-84` 两个重试常量（审查 P2-13） | 低风险，随 P2 批次处理 |
+| X7 | 测试与脚本存量 | `tests/attic` 29 文件 / 10,685 行（不收集、无退役日期）；`scripts/` 下被跟踪脚本 119 个，其中一次性探针嫌疑 `*probe*` 21 个、`triage_*` 6 个、`fix_*` 5 个 | ⏸ 需逐个确认归属 |
+| X8 | 分支与目录残留 | 已合并的本地分支 5 个（`integration/20261213-four-branch-merge`、`main`、`platform-kernel`、`refactor/v6-gateway`、`ui-workbench`）；未注册为 worktree 的 `.worktrees/zz-baseline-defect-tail` 目录；未跟踪的 `_tmp_msgs.txt` | ⏸ 不动，待维护者裁决 |
+| X9 | 过时文档 | `docs/guides/xfail-tests.md` 整篇（讲的 alpha_zoo 已无 xfail）；`docs/guides/agent-tools-reference.md` 写「32 个内置工具」并引用已删路径；`README.md` 写「8,100+ tests」；`docs/INDEX.md` 漏收 3 份设计文档；本文 §1–§10 的若干陈述（见下） | 可提前做（审查 5-5） |
+
+**本文 §1–§10 里已过时、应订正的陈述**（只登记，本轮不改——历史快照保留原貌）：
+
+1. §2 第 4 行与 §4.1 的 D3「仓根 templates 37 文件、批次 7 未做」→ 根目录已清空，批次 7 于 11-05 执行且部分回滚。
+2. §10.5 称 `complexity_anchor.json`「未跟踪」→ 现已入库（`tests/baselines/`），锚值仍 14，仍未接线。
+3. §3.2「12 个」与 §8.1「24 个」≥10 参数函数 → 现 22 个。
+4. §8.6「LoopSpec 136 调用点」→ 现 146 个构造点，`spec=` 仍只有 2 个。
+5. [global-review-20261205.md](./global-review-20261205.md) §11 的 H 档 86.9% → 现 87.2%（仍未达标）。
+
+### 11.7 建议的执行顺序（下一轮）
+
+```
+第 0 步  裁决（不改代码）：D-a … D-e + 阶段 0–6 主计划入库
+第 1 步  护栏复位（只动 scripts 与 CI）
+第 2 步  安全：先写钉子，再修 P0-1、P0-2、P1-04、P1-03      ← 可与第 3、4 步并行
+第 3 步  覆盖率回补到锚并重算锚
+第 4 步  补账：CHANGELOG、用户文档、INDEX、设计文档回填
+第 5 步  直接产生错误结果的 P1：失败记成功（P1-10）、长会话取最旧历史（P1-01）
+第 6 步  其余 P1 / P2 按审查 §8 的批次推进
+第 7 步  复用收敛 → 参数对象迁移 → 大文件拆解
+第 8 步  删除（末位、单独提交）
+```
+
+第 1 步排在最前，是因为在它完成之前，后面每一批的「门禁绿」都不能当作验证通过。
+第 2 步排在拆解之前，是审查 §10 的既定约束：不在 P0 与 P1 修复之前启动三大单体的拆解。
+
+#### 第 0 步 · 裁决（无代码改动）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 不改代码。产出两件东西：① D-a … D-e 的书面裁决（回填审查 §9 与本节）；② 12-13 起驱动施工的阶段 0–6 主计划（含 G / D / R 编号清单）入库为 `docs/design/` 文档 |
+| 什么算做完 | 每项裁决有明确选项与理由；每个 G 编号都能在库内查到定义与状态 |
+| 提交边界 | 纯文档，1 个 commit |
+
+#### 第 1 步 · 护栏复位（对应审查 3-1 / 3-2 / 3-3 与 §10.3 遗留）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | ① 覆盖率日志加新鲜度判定（陈旧即红，而不是读旧日志放行）；② `REGRESSION_TOLERANCE` 0.3 → 0（前提是锚已在干净树上重算）；③ collect 锚抬到实测；④ `batch_gate` 缺失脚本改失败、负退出码判失败；⑤ hook 加 pid 存活检查、原子建锁、git 失败 fail-closed；⑥ 层级门禁对未登记文件报错 |
+| 跑什么 | 每项按 R-019 注入违规：删一个门禁脚本、把日志 mtime 改旧、把锚调高、加一个未登记文件 → 各自必须红；恢复后绿 |
+| 什么算做完 | 6 项注入全部会红；`batch_gate` 20 步 + `[cov]` 在干净树上全绿（覆盖率回补之后） |
+| 提交边界 | 纯 scripts / CI，1–2 个 commit；不动 `src/` |
+
+#### 第 2 步 · 安全（对应审查阶段 0 + 阶段 1 的 P0 部分）
+
+| 项 | 内容 |
+|---|---|
+| 改什么 | 先写钉子：P0-1、P0-2、P1-04、P1-03 各一条 strict xfail（`raises=AssertionError`），用**真实调用形态**（registry 里的工具名、裸相对路径、大小写与尾空格变体——R-018）；再改实现：子 agent 继承父 loop 的 evaluator 与 gateway、工厂层缺 evaluator 时报错；读类工具统一走路径作用域校验并拒绝凭据文件名；hard_deny 匹配做大小写与首尾空白归一 |
+| 跑什么 | 定向跑权限类测试 → 全量 → `batch_gate` |
+| 什么算做完 | 钉子先红后绿；修完 XPASS 即摘标；§11.4 的两条复现步骤在 HEAD 上不再成立 |
+| 提交边界 | 2 个 commit：① 只加测试（strict xfail，套件保持绿）② 实现 + 摘标记。顺序不可颠倒 |
+
+### 11.8 回滚方式
+
+- 本节为纯文档：单 commit，回滚 = `git revert` 该提交（不改历史、不 force push）。
+- 本轮零 `src/` 与 `tests/` 改动，无数据迁移、无行为变化。
+
+### 11.9 诚实边界
+
+- **一手实测**：§11.1 全部数字、§11.4 的两条 P0 复现与门禁现象、版本 / 标签 / CI 运行记录。
+- **核验取数**：审查条目的逐条状态、三线清单里的规模数字，由五路只读核验给出。其中 16 项经独立抽检，15 项吻合；
+  1 项偏差（≥10 参数函数，两路核验值 22 与 26 不一致）已改用一手实测值 22。审查清单的 40 条**没有逐条亲自复核**，
+  P1 / P2 的「未修复」结论以核验为准。
+- 覆盖率「增量约 87.9%」是总量差推算（新增语句 4,558、新增未覆盖 553），假定了 12-12 之前的代码覆盖率未变。
+- 阶段 0–6 的 G1 / G2 / G4 / G5 / G6 / G11 / G12 内容无从得知（仓内无定义、无提交证据）；阶段 2 无任何提交提及。
+- **本轮的一个副作用**：为取实测数刷新了 `tmp/coverage_run.log`（gitignore 的本地文件，`batch_gate` 的 `[cov]` 段读它）。
+  旧日志（12-12）已被覆盖；此后本机 `batch_gate` 会显示 FAIL，原因是 A、C 两档回归——这是真实状态，不是本轮引入的回归。
+- 梳理期间并行会话提交了 1 个发布路径修复，且该提交被反复 amend（哈希两次变化，故正文不引其哈希）；`src/` 零变化。
+- 上一轮梳理的会话上下文已清空，本轮按 §1–§7 的先例立意；若诉求另有所指，以维护者口径为准。
