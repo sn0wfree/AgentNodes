@@ -469,7 +469,7 @@ class ValidationGate:
         baseline_raw = self.baseline_metric()
         try:
             candidate_raw = self.replay(proposal, holdout)
-        except Exception as exc:  # noqa: BLE001 —— 回放崩溃算验证失败
+        except Exception as exc:  # noqa: BLE001 —— 回放崩溃按验证失败处理：SlotUnavailable 升级为 escalated，其它崩溃判 ok=False
             # slot 拿不到属于"无法验证"，必须 escalate 而不是静默算作
             # 普通失败：普通失败会累积到回滚计数，那会让资源不足误触发
             # 回滚（把系统状态与基础设施状态混为一谈）。
@@ -758,7 +758,7 @@ class ValidationGate:
         """成本闸事件。发不出去不得影响判定（与 skip monitor 同原则）。"""
         try:
             self.emit("genome.cost_gate", data)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  genome.cost_gate 事件发射失败只 warning：成本闸结论已算出，事件是旁路
             logger.warning("cost gate emit failed", exc_info=True)
 
     # ── held-out 门（C9）───────────────────────────────────────────
@@ -849,7 +849,7 @@ class ValidationGate:
             return self._heldout_unavailable(
                 str(exc), policy=self.heldout_missing_policy, kind="missing",
             )
-        except Exception as exc:  # noqa: BLE001 —— 基础设施故障 ≠ 变差
+        except Exception as exc:  # noqa: BLE001 —— heldout 回放失败判 unavailable 并发事件：基础设施故障不等于候选变差
             self._emit_heldout_gate({
                 "verdict": "unavailable",
                 "kind": "error",
@@ -1013,7 +1013,7 @@ class ValidationGate:
                 except TypeError:
                     self.trip_halt(reason_text)
                 halted = True
-            except Exception as exc:  # noqa: BLE001 —— 停不下来也不能吞分歧
+            except Exception as exc:  # noqa: BLE001 —— halt 调用失败也记录分歧并返回：停不下来也不能把分歧吞掉
                 halt_error = f"{type(exc).__name__}: {exc}"
                 logger.warning("trip_halt failed: %s", exc, exc_info=True)
 
@@ -1051,7 +1051,7 @@ class ValidationGate:
         """held-out 门事件。发不出去不得影响判定。"""
         try:
             self.emit("genome.heldout_gate", data)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  genome.heldout_gate 事件发射失败只 warning：判定已出，事件是旁路
             logger.warning("held-out gate emit failed", exc_info=True)
 
     def _emit_divergence(self, data: dict[str, Any]) -> None:
@@ -1059,7 +1059,7 @@ class ValidationGate:
         监控按这个 kind 直接告警；门事件是常规审计流水。"""
         try:
             self.emit("genome.heldout_divergence", data)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  heldout_divergence 事件发射失败只 warning：分歧已记录，事件是旁路
             logger.warning("held-out divergence emit failed", exc_info=True)
 
     # ── 状态推进 ────────────────────────────────────────────────────

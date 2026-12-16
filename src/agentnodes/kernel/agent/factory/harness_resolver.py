@@ -69,7 +69,7 @@ def resolve_harness(
         from agentnodes.kernel.evolution.skill_memory import resolve
 
         return resolve(task_signature, workspace=workspace)
-    except Exception as exc:  # noqa: BLE001 —— 降级而非崩溃
+    except Exception as exc:  # noqa: BLE001 —— harness 解析失败记 debug 返回空：装配期降级为默认 harness，不因 RSI 缺失崩溃
         logger.debug("harness resolve skipped for %r: %s", task_signature, exc)
         return _EMPTY
 
@@ -310,7 +310,7 @@ def assemble(
         return AssembledHarness(
             task_signature, prompt_override, tool_set, compact, skill_set, version_id,
         )
-    except Exception as exc:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+    except Exception as exc:  # noqa: BLE001 —— harness 装配失败记 warning 并用空配置继续：装配期不得因 RSI 崩溃
         logger.warning("harness assemble failed for %r: %s", task_signature, exc)
         return AssembledHarness(task_signature, {}, None, base, None, "")
 

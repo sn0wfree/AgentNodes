@@ -246,7 +246,7 @@ def cmd_config(args: argparse.Namespace) -> int:
                 src=args.src,
                 dst=args.dst,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  配置迁移失败打印原因并返回退出码 2：CLI 运维命令不抛栈，失败状态用退出码表达
             print(f"迁移失败：{exc}", file=sys.stderr)
             return 2
 

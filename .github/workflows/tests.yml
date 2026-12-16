@@ -197,3 +197,6 @@ jobs:
 
       - name: Test collect anchor
         run: python scripts/arch/check_collect_anchor.py
+
+      - name: Broad except reasons (noqa must explain itself)
+        run: python scripts/arch/check_broad_except.py

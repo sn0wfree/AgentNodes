@@ -212,3 +212,94 @@ ruff 不报「捕获后立即重抛」的写法。⇒ **132 与 176 是两个口
 - §3 的三层门禁**未接线**：baseline 锚值与 ruff `select` 状态的冲突需先拍板（§3 红线）。
 - `broad-except-classification-20261210.md` 的 176 行是基线快照，其中 86 行已被标注覆盖；按该文档自身约定（§2.1「不回改基线快照」）未回改。
 - 目标二全部改动**未提交**，提交与否由维护者决定。
+
+---
+
+## 9. 二次评估（2026-12-13）
+
+### 9.1 完整性
+
+| 指标 | 实测 | 口径 |
+|---|---:|---|
+| 宽 `except Exception` 处理器 | **562** | AST；比基线 558 多 4 处，来自后续并行提交（同样带 `noqa`） |
+| 带 `noqa` | **562** | 行内或下一行 |
+| 未标注 | **0** | |
+
+⇒ 「未标注清零」成立。但 **「有 noqa」≠「有理由」**：按理由长度分档实测
+**空（裸 `# noqa: BLE001`）213 处** / <14 字 106 处 / 14–39 字 160 处 / ≥40 字 83 处。
+「每处能回答三件事」只在被批次 1–4 覆盖的 176 处成立，存量约 319 处仍是裸标或极短标注。
+
+### 9.2 本批质量问题（已修，未提交）
+
+- **26 处「同上 / 同 goal_start」不自洽** —— 单看一行读不出契约。已全部改写为独立句子（16 文件 27 行，`git diff --numstat` 全部等量替换）。
+- **1 处断言错误**：`memory_manager.py` 的 `list_recent_sessions` 原写「调用方是展示入口」，但其 docstring 明写「生产零调用（C5 退役候选）」⇒ 已改为「生产零调用，失败无副作用」。
+- 另核对成立、保留：`tui/app.py` 的「调用方没有兜底路径」（`session.py::_write_transcript` 确实无 try）、`workflow.py` 的「调用方拿 goal_id」（`return self._goal_id`）、`get_stale` 的「调用方容忍无数据」（docstring「永不抛错」）。
+- 审计脚本自动标记 117 条，其中多数是启发式误报（如「log 后 return」被判成「不返回却说返回」）—— 评估结论以人工核对为准。
+
+### 9.3 修复后验证
+
+`ruff check src/agentnodes` All checks passed；未标注 0；「同上」残留 0；
+全量 pytest **10295 passed / 185 skipped / 13 xfailed / 0 failed**（用例数较批次 4 时的 10103 增长，来自并行合流提交；本批只改注释，`numstat` 等量替换）。
+
+### 9.4 这笔投入的边界
+
+- **买到**：176 处宽 catch 有了可读契约；顺带发现并修掉 2 个真缺陷（`chat_events` 内层异常被丢弃、`list_recent_sessions` 的错误断言）。
+- **没买到强制性**：`pyproject.toml` 的 `select` 仍不含 `BLE`，新写的 `except Exception` 不会红 ⇒ 注释会随时间漂移。
+- **仍开着的口子**：分类表判「可收窄」的 26 处未动；213 处裸 `noqa` 无理由；RUF100 口径下本批 27 处 `noqa` 属「未使用」（仓库存量同类 142 条）。
+
+### 9.5 下一步的三个选项（需拍板，互斥）
+
+| 选项 | 动作 | 代价 |
+|---|---|---|
+| A | 打开 ruff `BLE`（存量已全带 noqa，不会一次爆红）+ 分批给 213 处裸标补理由 | 量大，但从此有强制力 |
+| B | 先做 26 处收窄 | 行为变更，需逐处评估 + 回归网 |
+| C | 先接线 baseline 门禁（只减不增） | 锁住回潮，但不补理由 |
+
+---
+
+## 10. 决策与执行：选 A，BLE 已启用（2026-12-13）
+
+- `pyproject.toml`：`select = ["F", "E", "W", "I", "C90", "BLE"]`（新增 `BLE`）。
+- 首次按门禁同口径 `ruff check src scripts/arch` 跑：**只红 1 处** —— `scripts/arch/check_tool_refs.py:171`
+  （`env_gated_tools()` 探测 `check_available()` 时捕获任意异常）。已补 `noqa: BLE001` + 理由，复跑 `All checks passed!`。
+- `kernel/agent/runtime/sync_bridge.py:61` 的 `except BaseException` 原本就带 `noqa: BLE001 — re-raised below`，不在红里，未动。
+- `scripts/arch/check_complexity_baseline.py` 显式 `--select C901`，不受新增 BLE 影响（实跑 `[OK] C901: 0 (baseline 14)`）。
+- 口径提醒：ruff 的门禁范围是 `src` + `scripts/arch`，`tests/` 不在内 ⇒ BLE 只约束生产代码。
+
+### 10.1 BLE 打开后仍看不见的量：裸 `noqa` 无理由
+
+ruff 只报「没有 `noqa`」的宽捕获；**裸 `# noqa: BLE001`（一点理由都没有）在 BLE 下是静默通过的**。
+实测 213 处裸标、102 处极短理由（<14 字），按二级目录：
+
+| 目录 | 裸 noqa |
+|---|---:|
+| kernel/agent | 57 |
+| interfaces/cli | 49 |
+| interfaces（顶层） | 22 |
+| kernel 其余（workflow 7 / evolution 5 / gateway 5 / permission 5 / swarm 4 / session 3 / runtimes 2 / memory 1 / skills 1） | 33 |
+| apps（evolution 8 / goal 7 / chat 6 / scheduled_research 4 / 顶层 2） | 27 |
+| foundation（storage 6 / llm 4 / utils 3 / web 2） | 15 |
+| interfaces 其余（api 5 / mcp 2） | 7 |
+| evals | 3 |
+| **合计** | **213** |
+
+另有 **102 处极短理由（<14 字）**，大头在 kernel/agent 27、kernel/gateway 11、kernel/evolution 9、interfaces 顶层 9、interfaces/api 8；建议随同文件批次顺带扩写，不单开一批。
+
+### 10.2 建议批次（每批约 30–55 处，待拍板）
+
+| 批 | 范围 | 裸 noqa |
+|---|---|---:|
+| 1 | `kernel/agent/**` | 57 |
+| 2 | `kernel/` 其余（workflow / evolution / gateway / permission / swarm / session / runtimes / memory / skills） | 33 |
+| 3 | `interfaces/cli/**` | 49 |
+| 4 | `interfaces/` 其余（api / mcp / 顶层 wiring） | 29 |
+| 5 | `apps/**` + `foundation/**` + `evals/**` | 45 |
+
+极短理由的 102 处建议随同文件批次顺带扩写，不单开一批。
+
+### 10.3 还缺的一半：理由门禁
+
+BLE 只保证「必须有 `noqa`」；「`noqa` 必须带理由」没有机器约束 —— 新写一个裸 `# noqa: BLE001` 不会红。
+建议加 `scripts/arch/check_broad_except.py`（AST：`noqa: BLE001` 同行理由长度 ≥ 阈值，baseline 只减不增，锚取当前 213），
+与 BLE 配对使用。红线测试 `test_no_looser_complexity_anchor_is_wired_into_gates` 要求锚不得比现状更宽松 ——
+「213 只减不增」比「零约束」严格，故不触红线；接线前仍需确认它不与 ruff 的 `select` 状态冲突（BLE 已开，两者互补）。

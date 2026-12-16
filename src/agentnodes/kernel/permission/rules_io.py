@@ -103,7 +103,7 @@ def load_rules(path: Path = DEFAULT_RULES_PATH) -> list[PermissionRule]:
     for entry in raw:
         try:
             out.append(_coerce_rule(entry))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  单条规则非法只 warning 并跳过：一条坏规则不废整份规则文件
             logger.warning("skipping invalid permission rule %r: %s", entry, exc)
     return out
 

@@ -109,7 +109,7 @@ class EntryPoint:
         ):
             try:
                 self._on_interrupt(physical)
-            except Exception:  # noqa: BLE001 —— 取消失败不阻断入队
+            except Exception:  # noqa: BLE001 —— 中断回调失败静默：取消失败不阻断入队
                 pass
         receipt = mailbox.submit(
             request,

@@ -72,7 +72,7 @@ def load_preset(path: Path) -> SwarmPreset | None:
     try:
         text = path.read_text(encoding="utf-8")
         data = yaml.safe_load(text)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  读或解析 preset 失败记 warning 返回 None：坏 preset 不抛断调用方
         logger.warning("Failed to load preset %s: %s", path, exc)
         return None
 

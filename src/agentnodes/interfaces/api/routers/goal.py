@@ -125,7 +125,7 @@ async def goal_status(session_id: str, request: Request):
         }
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001  同 goal_start：边界转 500，HTTPException 由前置分支放行
+    except Exception as e:  # noqa: BLE001  goal_status 边界：任意领域异常转 HTTP 500（已 from e）；HTTPException 由前置分支原样放行
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -205,7 +205,7 @@ async def goal_evidence(req: GoalEvidenceRequest, request: Request):
         }
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001  同 goal_start：边界转 500，HTTPException 由前置分支放行
+    except Exception as e:  # noqa: BLE001  goal_evidence 边界：任意领域异常转 HTTP 500（已 from e）；HTTPException 由前置分支原样放行
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -251,7 +251,7 @@ async def goal_complete(req: GoalCompleteRequest, request: Request):
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:  # noqa: BLE001  同 goal_start：边界转 500，HTTPException 由前置分支放行
+    except Exception as e:  # noqa: BLE001  goal_complete 边界：任意领域异常转 HTTP 500（已 from e）；HTTPException 由前置分支原样放行
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 

@@ -128,7 +128,7 @@ class WorkflowWorker:
             self._state = WorkflowWorkerState.CANCELLED
             self._notify("Workflow cancelled", severity="warning")
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  工作流失败置 FAILED 状态并通知后原样重抛：错误要进 worker 结果，不吞
             self._state = WorkflowWorkerState.FAILED
             self._error = exc
             self._notify(
@@ -169,7 +169,7 @@ class WorkflowWorker:
             )
             mode = "cancelled" if immediate else "paused"
             self._notify(f"Workflow {mode}", severity="warning")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  worker.cancel 调 pause 失败只 warning：取消动作交给后续状态兜底
             logger.warning("Worker.cancel() pause failed: %s", exc)
 
     def resume(self) -> None:
@@ -180,7 +180,7 @@ class WorkflowWorker:
             self._runner.resume()
             self._state = WorkflowWorkerState.RUNNING
             self._notify("Workflow resumed", severity="information")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  worker.resume 失败只 warning：恢复失败不抛进 TUI 事件线程
             logger.warning("Worker.resume() failed: %s", exc)
 
     # ── Internals ──────────────────────────────────────────────
@@ -197,7 +197,7 @@ class WorkflowWorker:
         self._observer = GoalPanelObserver(panel)
         try:
             self._runner.event_bus.subscribe(self._observer)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  订阅 GoalPanelObserver 失败只 warning：面板观察是增强，不阻断工作流
             logger.warning("Failed to subscribe GoalPanelObserver: %s", exc)
 
     def _unsubscribe_panel_observer(self) -> None:
@@ -205,7 +205,7 @@ class WorkflowWorker:
             return
         try:
             self._runner.event_bus.unsubscribe(self._observer)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  退订 GoalPanelObserver 失败只 warning：清理失败不影响工作流结果
             logger.warning("Failed to unsubscribe GoalPanelObserver: %s", exc)
         self._observer = None
 
@@ -215,13 +215,13 @@ class WorkflowWorker:
             notify = getattr(self._app, "notify", None)
             if notify is not None:
                 notify(message, severity=severity)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  app.notify 失败只 debug：通知是旁路，不影响 worker 状态
             logger.debug("app.notify failed for: %s", message)
 
     def _safe_progress(self) -> dict[str, Any]:
         try:
             return self._runner.get_progress() or {}
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  取工作流进度失败返回空映射：进度是展示，按无进度处理
             return {}
 
 

@@ -111,7 +111,7 @@ def _peek_path() -> Path:
             EnvConfig.current().get_str("AGENTNODES_DATA_DIR").strip() or str(DEFAULT_DATA_DIR)
         )
         return Path(base).expanduser() / _HALT_FILENAME
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  取 halt 文件默认目录失败退回 ~/.agentnodes：路径解析失败不阻断读取
         return Path.home() / ".agentnodes" / _HALT_FILENAME
 
 
@@ -134,7 +134,7 @@ def _read_state() -> dict | None:
             return None
         raw = json.loads(path.read_text(encoding="utf-8"))
         return raw if isinstance(raw, dict) else None
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  halt 状态读取失败只 warning 返回 None：状态缺失按未停机处理
         logger.warning("halt state unreadable (%s): %s", path, exc)
         return None
 
@@ -158,7 +158,7 @@ def _write_state() -> None:
             encoding="utf-8",
         )
         os.replace(tmp, path)
-    except Exception as exc:  # noqa: BLE001 —— 落盘失败不阻断内存护栏
+    except Exception as exc:  # noqa: BLE001 —— halt 状态落盘失败只 warning：内存护栏已生效，落盘失败不阻断停机判定
         logger.warning("halt state persist failed (%s): %s", path, exc)
 
 
@@ -167,7 +167,7 @@ def _remove_state() -> None:
     path = halt_path()
     try:
         path.unlink(missing_ok=True)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  halt 状态文件删除失败只 warning：删除是清理，失败不影响停机判定
         logger.warning("halt state removal failed (%s): %s", path, exc)
 
 

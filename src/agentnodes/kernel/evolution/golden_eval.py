@@ -218,14 +218,14 @@ def _collect_samples(
                     out.bare_tokens.append(used)
             if score.duration_ms > 0:
                 out.durations.append(score.duration_ms)
-        except Exception as exc:  # noqa: BLE001 —— 单任务失败不废整轮
+        except Exception as exc:  # noqa: BLE001 —— 单个 golden 任务执行或打分失败只 warning 并从样本剔除：单任务失败不废整轮
             logger.warning("golden task %s failed (excluded): %s", tid, exc)
             out.errors.append(f"{tid}: {type(exc).__name__}: {exc}")
         finally:
             if tmp_ctx is not None:
                 try:
                     tmp_ctx.cleanup()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001  临时上下文清理失败静默：清理是收尾动作，失败不影响已采集样本
                     pass
     return out
 
@@ -299,7 +299,7 @@ def run_golden_eval(
                     max_iterations=max_iter,
                     harness_workspace=harness_workspace,
                 )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  golden runner 导入失败记 warning 并返回不可用结果：缺 evals 依赖不抛断调用方
             logger.warning("golden eval runner unavailable: %s", exc)
             return GoldenEvalResult(
                 metric=0.0, tasks_run=0, skipped=True,

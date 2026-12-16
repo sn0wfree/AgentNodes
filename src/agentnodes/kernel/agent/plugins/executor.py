@@ -174,7 +174,7 @@ class AgentExecutor:
                 on_event=on_event,
                 t0=t0,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  插件执行任意失败转 AgentExecutionResult(ERROR)：错误作为值，不连坐其它插件
             return AgentExecutionResult(
                 agent_id=plugin.id,
                 status="error",

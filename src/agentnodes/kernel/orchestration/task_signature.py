@@ -88,7 +88,7 @@ def _registry_kinds(registry: Any) -> list[str]:
             names = [str(v) for v in (value or ())]
             if names:
                 return names
-        except Exception:  # noqa: BLE001 —— 换下一个候选
+        except Exception:  # noqa: BLE001 —— 单个候选源取值失败 continue：换下一个候选，签名仍可算出
             continue
     return []
 

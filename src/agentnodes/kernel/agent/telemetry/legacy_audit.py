@@ -586,7 +586,7 @@ def audit_legacy_engine(root: Path | None = None) -> LegacyAuditResult:
             return result
         for path in _iter_source_files(base):
             _scan_file(path, base, result)
-    except Exception as exc:  # noqa: BLE001 —— 审计失败要能被 CI 看见
+    except Exception as exc:  # noqa: BLE001 —— 审计任意失败落成 result.error 供 CI 看见：不抛栈，但结论必须可见
         result.error = str(exc)
     return result
 

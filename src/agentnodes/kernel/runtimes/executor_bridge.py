@@ -158,7 +158,7 @@ class ExecutorBridge:
         for _ in self._workers:
             try:
                 self._dispatch_q.put(None)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  投递关闭哨兵失败静默：队列已关闭时无需再投，进程照常退出
                 pass
         for p in self._workers:
             p.join(timeout=2.0)
@@ -185,7 +185,7 @@ class ExecutorBridge:
         # 提前失败并给出可操作信息，而不是让 mp.Queue 抛裸 AttributeError。
         try:
             pickle.dumps(spec)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  pickle 失败转 TypeError 并给出修法：不可序列化的 JobSpec 必须显式报错
             raise TypeError(
                 f"JobSpec {spec.job_id} 不可 pickle（fn 必须是模块级可导入函数，"
                 f"不得为 lambda/闭包/绑定句柄）：{exc}"

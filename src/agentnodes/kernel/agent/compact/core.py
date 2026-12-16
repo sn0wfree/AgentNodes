@@ -375,7 +375,7 @@ def _score_turn(turn: list[dict[str, Any]], turn_index: int, total_turns: int) -
                     parsed = json.loads(content[:2000])
                     if isinstance(parsed, dict) and parsed.get("status") == "error":
                         content_weight = max(content_weight, 1.5)
-                except Exception:  # noqa: BLE001  同上（打分路径）：非 JSON 内容不加权，按原文本计分
+                except Exception:  # noqa: BLE001  打分路径：非 JSON 内容不加权，按原文本计分（解析失败不影响继续打分）
                     pass
             else:
                 content_weight = max(content_weight, 1.2)
@@ -591,7 +591,7 @@ def _llm_summarize_v2(
         summary_text = summary_response.content or ""
         if not summary_text.strip():
             return None
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  LLM 摘要调用失败记 debug 返回 None：调用方按无摘要降级，不中断压缩
         logger.debug("LLM summarize failed: %s", exc)
         return None
 

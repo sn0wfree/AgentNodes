@@ -109,7 +109,7 @@ def _emit_file_edit(
         payload["truncated"] = True
     try:
         emit("file_edit", payload)
-    except Exception:  # noqa: BLE001 — 事件失败不影响工具成功
+    except Exception:  # noqa: BLE001 — file_edit 事件发射失败只 warning：文件已改好，事件是旁路观测，不影响工具成功
         logger.warning("file_edit emit failed for %s", file_path, exc_info=True)
 
 

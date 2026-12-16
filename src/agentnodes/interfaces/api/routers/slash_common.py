@@ -161,7 +161,7 @@ async def _handle_clear_command(
     try:
         await memory_manager.clear(body.session_id)
         response_text = "✅ 已清空当前会话的上下文。历史消息保留可见。"
-    except Exception as exc:  # noqa: BLE001  同上（clear 命令）：失败转成回复文本，不抛 500
+    except Exception as exc:  # noqa: BLE001  clear 命令失败转成回复文本返回前端（清空失败提示），不抛 500
         logger.exception("clear failed")
         response_text = f"❌ 清空失败: {exc}"
 

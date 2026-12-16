@@ -110,7 +110,7 @@ def from_any(value: Any) -> ToolResult:
         if s.startswith("{") or s.startswith("["):
             try:
                 parsed = json.loads(s)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  输出不是 JSON 时按纯文本封装返回：解析失败不丢内容
                 return ok(data=value, text=value)
             return from_any(parsed)
         return ok(data=value, text=value)
@@ -175,7 +175,7 @@ def _body(r: ToolResult) -> str:
 def _json_preview(data: Any, max_chars: int = 4000) -> str:
     try:
         s = json.dumps(data, ensure_ascii=False, default=str, indent=2)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  预览序列化失败退回 str(data)：预览尽力而为，不上抛
         s = str(data)
     if len(s) <= max_chars:
         return s

@@ -153,7 +153,7 @@ async def _run_tool_attempts(
                     await asyncio.sleep(_TOOL_RETRY_DELAY)
                 else:
                     time.sleep(_TOOL_RETRY_DELAY)
-        except Exception as exc:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001  单个工具执行抛异常记 exception 并转成 JSON 错误输出：错误作为值给 LLM，不中断本轮
             logger.exception("tool %s raised", tc.name)
             output = json.dumps(
                 {"status": "error", "error": f"{type(exc).__name__}: {exc}"},
@@ -476,7 +476,7 @@ class LoopToolsMixin:
                     idx = futures[future]
                     try:
                         results[idx] = future.result()
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:  # noqa: BLE001  并行工具单批失败记 exception 并写入该槽位错误结果：其它工具结果不受影响
                         logger.exception("parallel tool %s failed", tool_calls[idx].name)
                         results[idx] = {
                             "role": "tool",

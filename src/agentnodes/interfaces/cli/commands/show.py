@@ -108,7 +108,7 @@ def cmd_skill(*, console: Any = None) -> int:
         registry = SkillRegistry()
         registry.load_default(_resolve_workspace())
         skills = registry.list_all()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /skill 任意失败打印错误并返回 1：CLI 命令不抛栈
         console.print(f"[red]/skill failed:[/red] {exc}")
         return 1
 

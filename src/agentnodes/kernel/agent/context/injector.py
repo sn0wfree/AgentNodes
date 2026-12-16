@@ -121,7 +121,7 @@ class GoalContextInjector:
             ctx, _ = get_current_goal_context(loop.session_id)
             if ctx:
                 return ctx + "\n\n" + task
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  解析 goal.context 能力失败只 debug：目标上下文注入是可选增强，缺失时跳过
             logger.debug("GoalContextInjector failed: %s", exc)
         return task
 
@@ -155,7 +155,7 @@ class TodosInjector:
         try:
             from agentnodes.kernel.agent.builtin_tools.todo_tools import TodoStore, _format_todos_snapshot
             todos = TodoStore.get(loop.session_id)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  读待办快照失败直接 return：本轮不注入待办，不中断迭代
             return
         if not todos:
             return
@@ -244,7 +244,7 @@ class GoalContinuationInjector:
                 "goal_id": goal_snapshot.get("goal", {}).get("goal_id", ""),
             })
             return True
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  目标延续注入失败记 debug 返回 False：视为本轮不延续，不阻断响应收尾
             logger.debug("GoalContinuationInjector failed: %s", exc)
             return False
 
@@ -260,7 +260,7 @@ def _get_goal_snapshot(loop: AgentLoop) -> dict[str, Any] | None:
         if get_goal_store is None:
             return None
         return get_goal_store().get_current_snapshot(loop.session_id)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  取 goal store 失败返回 None：目标快照缺失按无目标处理
         return None
 
 
@@ -307,7 +307,7 @@ class MemoryRetrieverInjector:
             return task
         try:
             block = self._build_block(loop, task)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  记忆检索块构建失败记 debug 并原样返回 task：注入是增强，失败不改写任务
             logger.debug("MemoryRetrieverInjector failed: %s", exc)
             return task
         if not block:
@@ -345,7 +345,7 @@ class MemoryRetrieverInjector:
             from agentnodes.kernel.memory.persistent import PersistentMemory
 
             return PersistentMemory()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  构造 PersistentMemory 失败返回 None：记忆后端不可用时跳过检索
             return None
 
     def _retrieve_hypotheses(self, loop: AgentLoop, task: str) -> list[Any]:
@@ -369,7 +369,7 @@ class MemoryRetrieverInjector:
                     scored.append((score, row))
             scored.sort(key=lambda x: -x[0])
             return [r for _, r in scored]
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  解析假设注册表失败返回空列表：本轮不注入假设，不影响主流程
             return []
 
     def _format_entry(self, entry: Any) -> str:

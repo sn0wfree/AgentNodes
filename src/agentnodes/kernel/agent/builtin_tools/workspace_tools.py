@@ -325,7 +325,7 @@ class ListSkillsTool(BaseTool):
                 "categories": registry.categories(),
                 "skills": skill_list,
             })
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  list_skills 任意失败（技能包缺失或加载出错）作为 err_actionable 值返回给 LLM，不抛
             return err_actionable(f"list_skills failed: {exc}", tool="list_skills")
 
 
@@ -403,5 +403,5 @@ class LoadSkillTool(BaseTool):
                 "tags": skill.tags,
                 "content": skill.content,
             })
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  load_skill 任意失败（技能名非法或文件损坏）作为 err_actionable 值返回给 LLM，不抛
             return err_actionable(f"load_skill failed: {exc}", tool="skill")

@@ -58,7 +58,7 @@ def cmd_clear(ctx: Any = None, *args: str) -> int:
     console = _resolve_console(None)
     try:
         console.clear()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  清屏控制序列失败静默：终端不支持清屏不应报错
         pass
     if ctx is not None and hasattr(ctx, "history"):
         ctx.history = []

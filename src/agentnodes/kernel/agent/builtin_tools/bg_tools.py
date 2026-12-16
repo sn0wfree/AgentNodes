@@ -202,7 +202,7 @@ class RunBgCommandTool(BaseTool):
             return json.dumps({
                 "status": "ok", "task_id": task_id, "killed": True,
             }, ensure_ascii=False)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  后台命令执行失败记 exception 并作为 JSON 值返回给 LLM，不抛断工具调用
             logger.exception("run_bg_command %s failed", action)
             return json.dumps({
                 "status": "error", "error": f"{exc}",

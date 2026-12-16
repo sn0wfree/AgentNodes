@@ -116,7 +116,7 @@ async def stream_chat_to_tui(
         _stop_thinking(app)
         write(f"[red]LLM error after {elapsed:.1f}s:[/red] {exc}")
         return 1
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  流式调用意外失败停指示器、写红字并返回 1：CLI 不抛栈，失败用退出码表达
         elapsed = time.perf_counter() - start
         _stop_thinking(app)
         write(f"[red]unexpected error after {elapsed:.1f}s:[/red] {exc}")
@@ -185,28 +185,28 @@ def _start_thinking(app: Any) -> None:
 def _stop_thinking(app: Any) -> None:
     try:
         app.stop_thinking()
-    except Exception:  # noqa: BLE001  同上（停止 thinking 指示器）
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 stop_thinking 回调：回调失败不得中断流式主流程（组件可能未挂载）
         pass
 
 
 def _start_streaming(app: Any) -> None:
     try:
         app.start_streaming()
-    except Exception:  # noqa: BLE001  同上（开始流式指示）
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 start_streaming 回调：回调失败不得中断流式主流程（组件可能未挂载）
         pass
 
 
 def _update_streaming(app: Any, full_text: str) -> None:
     try:
         app.update_streaming(full_text)
-    except Exception:  # noqa: BLE001  同上（更新流式文本）
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 update_streaming 回调：单次刷新失败不得中断流式主流程
         pass
 
 
 def _end_streaming(app: Any, suffix: str = "") -> None:
     try:
         app.end_streaming(suffix=suffix)
-    except Exception:  # noqa: BLE001  同上（结束流式）
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 end_streaming 回调：收尾失败不得中断流式主流程
         pass
 
 
@@ -225,7 +225,7 @@ def _make_writer(app: Any):
             return
         try:
             tv.post_message(WriteTranscript(content=content))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  WriteTranscript 投递失败只 warning：渲染失败不影响流式文本已收到
             logger.warning("WriteTranscript post failed: %s", exc)
 
     return _write

@@ -673,7 +673,7 @@ class AgentLoop(
                 workspace=workspace,
             )
             return assembled.compact_config
-        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+        except Exception:  # noqa: BLE001 —— harness 压缩覆盖装配失败只 debug：沿用默认压缩配置，装配期不得因 RSI 崩溃
             logger.debug("harness compaction override skipped", exc_info=True)
             return base
 
@@ -1799,7 +1799,7 @@ class AgentLoop(
                     "hypothesis_id": hyp.hypothesis_id,
                     "title": hyp.title,
                 })
-        except Exception as exc:                     # noqa: BLE001
+        except Exception as exc:                     # noqa: BLE001  假设自动创建机制失败只 debug：假设机制绝不打断 agent 主循环
             # Never let hypothesis machinery break the agent loop
             self._trace({
                 "type": "hypothesis_auto_create_failed",
@@ -1817,7 +1817,7 @@ class AgentLoop(
             return None
         try:
             return _get_goal_store().get_current_snapshot(self.session_id)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  目标快照读取失败返回 None：按无目标处理，不抛进循环
             return None
 
     # ── Git commit after run ──────────────────────
@@ -1831,7 +1831,7 @@ class AgentLoop(
             ok = git_commit(self.workspace, msg)
             if ok:
                 self._trace({"type": "git_commit", "message": msg})
-        except Exception as exc:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001  自动 git commit 失败只 warning 并记 trace：提交是收尾增强，失败不改变本轮结果
             logger.warning("git commit failed: %s", exc)
             self._trace({"type": "git_commit_error", "error": str(exc)})
 

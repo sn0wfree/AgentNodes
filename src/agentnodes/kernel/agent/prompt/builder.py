@@ -486,7 +486,7 @@ class PromptBuilderFactory:
             return assemble(
                 role=role, task_signature=task_signature, workspace=workspace,
             )
-        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+        except Exception:  # noqa: BLE001 —— harness 装配失败返回 None：装配期不得因 RSI 崩溃，提示词退回默认
             return None
 
     @staticmethod
@@ -511,7 +511,7 @@ class PromptBuilderFactory:
             from agentnodes.kernel.agent.factory.harness_resolver import _load_skills
 
             contents = _load_skills(sorted(names))
-        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+        except Exception:  # noqa: BLE001 —— 技能内容加载失败返回 None：装配期不因 RSI 崩溃，该段技能块省略
             return None
         if not contents:
             return None

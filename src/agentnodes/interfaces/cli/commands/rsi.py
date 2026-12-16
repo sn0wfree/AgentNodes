@@ -121,7 +121,7 @@ def _cmd_approve(args: argparse.Namespace) -> int:
             pid, reviewed_by=reviewer,
             evidence=list(getattr(args, "evidence", None) or []),
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  rsi approve 任意失败打印原因并返回 1：运维命令不抛栈
         print(f"rsi approve failed: {exc}")
         return 1
     print(json.dumps(_proposal_dict(proposal),
@@ -136,7 +136,7 @@ def _cmd_activate(args: argparse.Namespace) -> int:
         return 2
     try:
         version = _proposal_service(args).activate_by_id(pid)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  rsi activate 任意失败打印原因并返回 1：运维命令不抛栈
         print(f"rsi activate failed: {exc}")
         return 1
     print(json.dumps({"proposal_id": pid, "version_id": version},
@@ -155,7 +155,7 @@ def _cmd_reject(args: argparse.Namespace) -> int:
             pid, reason=reason,
             reviewed_by=(getattr(args, "reviewer", None) or None),
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  rsi reject 任意失败打印原因并返回 1：运维命令不抛栈
         print(f"rsi reject failed: {exc}")
         return 1
     print(json.dumps(_proposal_dict(proposal),
@@ -206,7 +206,7 @@ def _cmd_rollback_approve(args: argparse.Namespace) -> int:
             rollback_id, reviewed_by=reviewer,
             evidence=list(getattr(args, "evidence", None) or []),
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  rsi rollback-approve 任意失败打印原因并返回 1：运维命令不抛栈
         print(f"rsi rollback-approve failed: {exc}")
         return 1
     print(json.dumps({"rollback_id": rollback_id, "version_id": current},

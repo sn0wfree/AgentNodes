@@ -204,14 +204,14 @@ class PermissionGateway:
                     "pattern": decision.pattern,
                     "args": _safe_args(args),
                 })
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  审批持久化 on_created 失败只 warning：请求已建立，持久化是旁路
                 logger.warning("permission persister on_created failed: %s", exc)
 
         # Fire the SSE / UI hook so the user knows there's a prompt.
         if self._on_request is not None:
             try:
                 self._on_request(tool_call_id, decision, args)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  on_request 钩子失败只 warning：钩子是通知，不影响审批请求生成
                 logger.warning("permission on_request hook failed: %s", exc)
 
         started = time.monotonic()
@@ -264,7 +264,7 @@ class PermissionGateway:
                     permanent=response.permanent,
                     source=source,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  on_resolved 持久化失败只 warning：审批结果已定，持久化是旁路
                 logger.warning("permission persister on_resolved failed: %s", exc)
 
         # M2-B：审批终态通知（PERMISSION_RESULT 事件此前零 emit）。
@@ -284,7 +284,7 @@ class PermissionGateway:
             return
         try:
             self._on_result(tool_call_id, action, reason or "", session_id or "")
-        except Exception as exc:  # noqa: BLE001 — 钩子失败不影响判定
+        except Exception as exc:  # noqa: BLE001 — on_result 钩子失败只 warning：钩子失败不影响审批判定
             logger.warning("permission on_result hook failed: %s", exc)
 
     def cancel_pending(self, session_id: str, reason: str = "cancelled") -> int:
@@ -409,7 +409,7 @@ class PermissionGateway:
                 "permission: persisted permanent %s for %s pattern=%s",
                 response.action.value, tool_name, decision.pattern,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  永久规则持久化失败只 warning：本次规则未落地，不因存储故障打断审批
             logger.warning("permission rule persist failed: %s", exc)
 
 

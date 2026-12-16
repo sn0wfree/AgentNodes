@@ -263,7 +263,7 @@ def list_goal_workflows() -> list[dict[str, str]]:
                     "description": data.get("description", ""),
                     "path": str(yaml_file),
                 })
-            except Exception as exc:  # noqa: BLE001  同上（用户工作流目录）：单个坏 YAML 只 warning，其余照常列出
+            except Exception as exc:  # noqa: BLE001  遍历用户工作流目录时单个 YAML 解析失败只 warning，不中断列举，其余预设照常返回
                 logger.warning("Failed to load %s: %s", yaml_file, exc)
 
     return results

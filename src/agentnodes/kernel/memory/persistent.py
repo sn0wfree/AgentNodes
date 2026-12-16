@@ -521,7 +521,7 @@ class PersistentMemory:
             scored.sort(key=lambda x: -x[0])
             return [entry for _, entry in scored[:max_results]]
 
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  语义检索失败记 debug 回退关键词检索：向量后端不可用不阻断检索
             logger.debug("semantic search failed, falling back to keyword: %s", exc)
             return []
 

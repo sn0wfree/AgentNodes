@@ -84,7 +84,7 @@ def _append_audit(root: Path, record: dict[str, Any]) -> None:
         root.mkdir(parents=True, exist_ok=True)
         with (root / AUDIT_FILE).open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  迁移审计追加写入失败只 warning：审计是旁路记录，不阻断迁移命令
         logger.warning("compaction migration audit write failed: %s", exc)
 
 
@@ -127,7 +127,7 @@ def cmd_gene_migrate_compaction(args: Any = None) -> int:
 
     try:
         store = build_genome_store(str(workspace))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  建立基因组版本链失败打印原因并返回 1：CLI 命令不抛栈，失败用退出码表达
         print("[X] 无法建立基因组版本链：" + str(exc))
         return 1
     if store is None:

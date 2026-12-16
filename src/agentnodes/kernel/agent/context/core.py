@@ -223,7 +223,7 @@ class ContextBuilder:
                 entries = self.memory.find_relevant(task)[:max_entries]
                 for e in entries:
                     lines.append(f"- {e.title}: {e.description or '(no desc)'}")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  记忆检索失败只 warning：本轮无回忆内容，不阻断上下文组装
                 logger.warning("memory find_relevant failed: %s", exc)
 
         return "\n".join(lines[:max_entries])

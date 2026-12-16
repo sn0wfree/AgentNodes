@@ -250,7 +250,7 @@ class CapabilityRegistry:
         for fn in tuple(_skip_sinks):
             try:
                 fn(event, dict(payload))
-            except Exception:  # noqa: BLE001 —— 通知失败不得影响注册
+            except Exception:  # noqa: BLE001 —— 能力事件 sink 通知失败只 debug：通知是旁路，不得影响能力注册本身
                 logger.debug("capability sink failed", exc_info=True)
 
     # ── 解析 ────────────────────────────────────────────────────────
@@ -347,7 +347,7 @@ def _run_populators(registry: CapabilityRegistry) -> None:
     for fn in tuple(_populators):
         try:
             fn(registry)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  单个 populator 填充失败只 debug：一个来源坏掉不影响其余能力登记
             import logging
 
             logging.getLogger(__name__).debug(

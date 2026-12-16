@@ -522,7 +522,7 @@ def tool_errors(func: Callable) -> Callable:
             return exc.to_json()
         except TRANSIENT_TOOL_ERRORS:
             raise
-        except Exception as exc:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001  工具 execute 包装层异常记 exception 并转结构化错误：错误作为值给 LLM
             logger.exception("tool %s execute raised", getattr(self, "name", "?"))
             return json.dumps({
                 "status": "error",
@@ -623,7 +623,7 @@ class BaseTool(ABC):
             return exc.to_json()
         except TRANSIENT_TOOL_ERRORS:
             raise
-        except Exception as exc:                    # noqa: BLE001
+        except Exception as exc:                    # noqa: BLE001  工具 invoke 任意失败记 exception 并作为 JSON 值返回：不让异常穿透 agent loop
             logger.exception("tool %s raised", self.name)
             return json.dumps({
                 "status": "error",
@@ -716,7 +716,7 @@ class BaseTool(ABC):
                         "session_id": getattr(ctx, "session_id", "") or "",
                         "message_id": getattr(ctx, "message_id", "") or "",
                     })
-                except Exception:  # noqa: BLE001 — 事件失败不影响拒绝判定
+                except Exception:  # noqa: BLE001 — tool.denied 事件发射失败静默：事件失败不影响拒绝判定
                     pass
             err = PermissionDeniedError(
                 f"Permission denied: {self.name} pattern={decision.pattern}",
@@ -810,7 +810,7 @@ class BaseTool(ABC):
                         "session_id": getattr(ctx, "session_id", "") or "",
                         "message_id": getattr(ctx, "message_id", "") or "",
                     })
-                except Exception:  # noqa: BLE001 — 事件失败不影响拒绝判定
+                except Exception:  # noqa: BLE001 — 同步路径 tool.denied 事件失败静默：不影响拒绝判定
                     pass
             raise PermissionDeniedError(
                 f"Permission denied: {self.name} pattern={decision.pattern}",
@@ -941,7 +941,7 @@ class ToolRegistry:
                 return names
             allowed = set(assembled.tool_set)
             return [n for n in names if n in allowed]
-        except Exception:  # noqa: BLE001 —— 装配期不得因 RSI 崩溃
+        except Exception:  # noqa: BLE001 —— harness 装配失败返回已解析 names：装配期不得因 RSI 崩溃
             return names
 
     def get_definitions(self) -> List[Dict[str, Any]]:
@@ -1074,7 +1074,7 @@ class ToolRegistry:
                 reason = g.check(name, params)
                 if reason:
                     return reason
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  单个 guard 抛异常只 debug 并跳过：坏护栏不阻断工具调用
                 logger.debug("Guard %s raised, skipping", type(g).__name__)
         return None
 

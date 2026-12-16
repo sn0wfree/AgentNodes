@@ -81,7 +81,7 @@ class DefaultLLMCallStep(StepHandler):
             if ctx.result is not None:
                 try:
                     ctx.result.ctx_hash_id = _ctx_hash_id
-                except Exception:  # noqa: BLE001 — 冻结 result 不阻断
+                except Exception:  # noqa: BLE001 — 写 ctx_hash_id 到冻结的 result 失败静默：冻结对象只影响追踪，不阻断调用
                     pass
         # Mirror _append_assistant_msg so messages carry the response.
         #
@@ -99,7 +99,7 @@ class DefaultLLMCallStep(StepHandler):
             loop._append_assistant_msg(
                 response, ctx.messages, ctx.result, ctx.iteration,
             )
-        except Exception as exc:  # noqa: BLE001 — 记录失败但保住产物
+        except Exception as exc:  # noqa: BLE001 — 写回 assistant 消息失败只 warning：LLM 产物已拿到，记录失败不得丢产物
             logger.warning("llm_call: append assistant message failed: %s", exc)
             return StepResult(
                 output=response, success=False,

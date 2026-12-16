@@ -205,7 +205,7 @@ class TodoWriteTool(BaseTool):
         if emit_event is not None:
             try:
                 emit_event("todo_updated", {"todos": todos})
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  todo_updated 事件发射失败只 debug：待办已落库，事件只是 UI 通知
                 logger.debug("emit_event failed for todo_updated", exc_info=True)
 
         return json.dumps(

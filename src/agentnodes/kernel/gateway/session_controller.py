@@ -321,7 +321,7 @@ class SessionController:
             return
         try:
             gate.release(token)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  释放容量失败只 debug：容量是针对本次 turn 的记账，失败不阻断收尾
             logger.debug("capacity release failed", exc_info=True)
 
 
@@ -731,7 +731,7 @@ class SessionController:
             self._ticket_sink.settle(
                 assignment=assignment, status=status, reason=reason,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  ticket_sink.settle 失败只 warning：结算失败不改变本次 turn 的结果
             logger.warning("ticket_sink.settle failed for %s: %s", run_id, exc)
 
     def _resolve_attempt_timeout_s(self) -> float | None:

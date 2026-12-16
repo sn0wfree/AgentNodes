@@ -74,7 +74,7 @@ def _version_id_of(source: Tier1Source) -> str:
         return ""
     try:
         return str(getter() or "")
-    except Exception:  # noqa: BLE001 —— 观测失败不影响装配
+    except Exception:  # noqa: BLE001 —— 读 version_id 失败记 debug 返回空串：观测字段缺失不影响装配
         logger.debug("version_id unavailable", exc_info=True)
         return ""
 
@@ -151,7 +151,7 @@ def _default_source(
         )
 
         return get_active_genome(workspace)
-    except Exception:  # noqa: BLE001 —— 拿不到源就退回空配置
+    except Exception:  # noqa: BLE001 —— 取活动 genome 失败记 debug 返回 None：拿不到源就退回空配置
         logger.debug("no active genome runtime", exc_info=True)
         return None
 

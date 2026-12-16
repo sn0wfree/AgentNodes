@@ -85,7 +85,7 @@ def _register_business_tools(registry: ToolRegistry) -> None:
         except CapabilityNotFound:
             logger.debug("business tool kind not registered: %s", kind)
             continue
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  按 kind 解析业务工具集失败只 debug 并 continue：单个 kind 未注册不阻断其余 kind 注册
             logger.debug("business tool kind resolve failed: %s (%s)", kind, exc)
             continue
         # ``resolve()`` 已执行 factory，返回值就是工厂产物（这里是 list[BaseTool]）。
@@ -97,7 +97,7 @@ def _register_business_tools(registry: ToolRegistry) -> None:
         for tool in tools:
             try:
                 registry.register(tool)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  单个业务工具注册失败只 warning：一个坏工具不能中断整批默认工具注册
                 logger.warning("register business tool failed (%s): %s", kind, exc)
 
 
@@ -142,19 +142,19 @@ def build_default_registry(workspace: Path | None = None) -> ToolRegistry:
     try:
         from agentnodes.kernel.agent.builtin_tools.display_tools import register_display_tools
         register_display_tools(r)
-    except Exception:  # noqa: BLE001  同上（display 工具包）
+    except Exception:  # noqa: BLE001  可选 display 工具包注册失败不阻断默认注册表构建；try 覆盖 import 与 register 两步，异常集合不可枚举，故不收窄
         pass
     # Shell tools (opt-in, gated by allow_shell_tools)
     try:
         from agentnodes.kernel.agent.builtin_tools.shell_tools import register_shell_tools
         register_shell_tools(r)
-    except Exception:  # noqa: BLE001  同上（shell 工具包，opt-in 门控）
+    except Exception:  # noqa: BLE001  可选 shell 工具包（opt-in 门控）注册失败不阻断默认注册表构建；try 覆盖 import 与 register 两步，异常集合不可枚举，故不收窄
         pass
     # Background-command tools (opt-in, same gate; long-task nohup mode)
     try:
         from agentnodes.kernel.agent.builtin_tools.bg_tools import register_bg_tools
         register_bg_tools(r)
-    except Exception:  # noqa: BLE001  同上（bg 工具包，opt-in 门控）
+    except Exception:  # noqa: BLE001  可选 bg 工具包（opt-in 门控）注册失败不阻断默认注册表构建；try 覆盖 import 与 register 两步，异常集合不可枚举，故不收窄
         pass
     # Tool documentation (self-referential; registered last)
     r.register(ToolHelpTool(r))
@@ -206,7 +206,7 @@ def _discover_tool_plugins(registry: ToolRegistry) -> None:
         try:
             register_fn = ep.load()
             register_fn(registry)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  工具插件 load 或 register 失败只 warning：坏插件不阻断默认注册表构建
             logger.warning("Failed to load tool plugin '%s': %s", ep.name, exc)
 
 

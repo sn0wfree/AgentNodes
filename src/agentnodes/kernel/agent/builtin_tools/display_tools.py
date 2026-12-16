@@ -207,7 +207,7 @@ class ShowChartTool(BaseTool):
             rows = _load_series(path)
         except ToolError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  读取图表数据文件失败作为 err_actionable 值返回给 LLM（含 received 与 fix），不抛
             return err_actionable(
                 f"failed to read file: {exc}",
                 received=str(path),

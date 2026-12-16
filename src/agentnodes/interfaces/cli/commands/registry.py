@@ -141,7 +141,7 @@ def wire_commands(
     for reg in extra_registrars or []:
         try:
             reg(subparsers)
-        except Exception:  # noqa: BLE001  同上（legacy 命令注册）：失败只记 exception，其余照常挂载
+        except Exception:  # noqa: BLE001  legacy 命令注册失败只记 exception，其余命令照常挂载（单个坏命令不能让 CLI 起不来）
             logger.exception("Failed to register legacy command")
 
 
@@ -214,7 +214,7 @@ def ensure_builtin_commands() -> None:
             mod = importlib.import_module(mod_name)
             importlib.reload(mod)
             _BUILTIN_LOADED.add(mod_name)
-        except Exception:  # noqa: BLE001 —— 单个模块失败不阻断其余
+        except Exception:  # noqa: BLE001 —— 内置命令模块导入或 reload 失败只记 exception 并继续：单个模块失败不阻断其余命令注册
             logger.exception("Failed to (re)load builtin commands: %s", mod_name)
 
 

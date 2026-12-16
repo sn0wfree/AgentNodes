@@ -151,7 +151,7 @@ line-length = 120
 extend-exclude = ["testcase", "tests/attic"]
 
 [tool.ruff.lint]
-select = ["F", "E", "W", "I", "C90"]
+select = ["F", "E", "W", "I", "C90", "BLE"]
 ignore = ["E501", "E741", "E402"]
 
 [tool.ruff.lint.mccabe]

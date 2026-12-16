@@ -421,7 +421,7 @@ class SwarmRuntime:
                 method = getattr(hook, method_name, None)
                 if method is not None:
                     method(*args)
-            except Exception as exc:                    # noqa: BLE001
+            except Exception as exc:                    # noqa: BLE001  单个 hook 方法失败只 warning：不连坐其它 hook 与主流程
                 logger.warning(
                     "Hook %s.%s failed: %s",
                     getattr(hook, "name", type(hook).__name__),
@@ -434,7 +434,7 @@ class SwarmRuntime:
             try:
                 if hook.should_stop():
                     return True
-            except Exception as exc:                    # noqa: BLE001
+            except Exception as exc:                    # noqa: BLE001  should_stop 钩子失败只 warning 并视为不停止：坏钩子不能停掉 swarm
                 logger.warning("Hook %s.should_stop failed: %s", hook.name, exc)
         return False
 
@@ -676,7 +676,7 @@ class SwarmRuntime:
                 output=output,
                 elapsed_s=round(time.perf_counter() - t0, 2),
             )
-        except Exception as exc:  # noqa: BLE001  同上（evaluator 分支）：失败转 AgentResult(ERROR)，不连坐其它分支
+        except Exception as exc:  # noqa: BLE001  evaluator 分支失败转 AgentResult(ERROR)：错误作为值，不连坐其它分支
             return AgentResult(
                 agent_id=agent_call.agent_name,
                 status=AgentStatus.ERROR,
@@ -810,7 +810,7 @@ class SwarmRuntime:
                 continue
             try:
                 hit = evaluate_condition(condition, layer_results)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  分支条件求值失败只 warning 并 continue：单个条件坏掉不阻断其余分支
                 logger.warning("Branch condition %r failed: %s", condition, exc)
                 continue
             if not hit:

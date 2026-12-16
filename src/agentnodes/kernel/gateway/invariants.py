@@ -182,7 +182,7 @@ def verify_all(*, raise_on_violation: bool = True) -> tuple[bool, list[str]]:
     for inv in _REGISTRY:
         try:
             ok = inv.verify()
-        except Exception as exc:  # noqa: BLE001 —— 检查器自身异常也算违反
+        except Exception as exc:  # noqa: BLE001 —— 检查器自身抛异常记为违反并写明原因：不能把检查器坏掉当通过
             ok = False
             violations.append(f"{inv.id}: 检查器异常 {exc!r}")
             continue

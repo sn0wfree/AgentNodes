@@ -281,7 +281,7 @@ class AddEvidenceTool(BaseTool):
                 "auto_attached_to": auto_attached_to or None,
                 "progress_percent": updated.progress_percent if updated else 0,
             })
-        except Exception as exc:  # noqa: BLE001  add_evidence：同上
+        except Exception as exc:  # noqa: BLE001  add_evidence：工具错误作为值返回给 LLM（err_actionable 契约），已 logger.exception 留痕
             logger.exception("add_evidence failed")
             return err_actionable(
                 f"add_evidence failed: {exc}",
@@ -363,7 +363,7 @@ class CompleteGoalTool(BaseTool):
                 "goal_status": updated.status.value,
                 "recap": updated.recap,
             })
-        except Exception as exc:  # noqa: BLE001  complete_goal：同上（且用 exc 文本分支判断缺证据）
+        except Exception as exc:  # noqa: BLE001  complete_goal：工具错误作为值返回给 LLM（err_actionable 契约）；本处还用 exc 文本判断缺证据分支
             logger.exception("complete_goal failed")
             msg = str(exc)
             if "lacks evidence" in msg and store is not None and current is not None:
@@ -460,7 +460,7 @@ class GetGoalStatusTool(BaseTool):
                     for c in criteria
                 ],
             })
-        except Exception as exc:  # noqa: BLE001  get_goal_status：同上
+        except Exception as exc:  # noqa: BLE001  get_goal_status：工具错误作为值返回给 LLM（err_actionable 契约），已 logger.exception 留痕
             logger.exception("get_goal_status failed")
             return err_actionable(
                 f"get_goal_status failed: {exc}",
@@ -551,7 +551,7 @@ class ListGoalsTool(BaseTool):
                 fix="either omit `status` to list all, or pass a valid status like 'active'",
                 tool="list_goals",
             )
-        except Exception as exc:  # noqa: BLE001  list_goals：同上
+        except Exception as exc:  # noqa: BLE001  list_goals：工具错误作为值返回给 LLM（err_actionable 契约），已 logger.exception 留痕
             logger.exception("list_goals failed")
             return err_actionable(
                 f"list_goals failed: {exc}",

@@ -156,7 +156,7 @@ class ChatSession:
                 # P5-1c ④：唯一入口 = Gateway（WorkRequest → mailbox →
                 # 准入 → 引擎 → 事件流）。旧的直连 AgentLoop 分支已删除。
                 await self._run_via_gateway(text.strip())
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  回合执行失败写入红色错误行后继续：TUI 不允许一次失败终止会话循环
                 self._write_transcript(f"[red]Agent error:[/red] {exc}")
             # Refresh header stats now that the assistant message has
             # been appended to ctx.history (Stage D fix: previously the
@@ -264,7 +264,7 @@ class ChatSession:
             try:
                 await mm.append(session_id, "user", task)
                 await mm.append(session_id, "assistant", run.answer)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  记忆写入失败退回 ctx.history 内存追加：本轮消息仍要可见
                 self.ctx.history.append({"role": "assistant", "content": run.answer})
         else:
             self.ctx.history.append({"role": "assistant", "content": run.answer})
@@ -326,7 +326,7 @@ class ChatSession:
                 from agentnodes.foundation.llm.config import LLMConfig
                 cfg = LLMConfig.load()
                 model = cfg.model
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  读 LLMConfig 失败只 debug：头部显示退回默认模型名
                 _log.debug("LLMConfig.load failed: %s", exc)
             self.app.update_header(
                 connection_status="live",
@@ -337,7 +337,7 @@ class ChatSession:
                 token_used=token_used,
                 session_id=getattr(self.ctx, "session_id", "cli"),
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  头部统计刷新失败只 warning：统计是展示，不影响回合结果
             _log.warning("_update_header_stats failed: %s", exc, exc_info=True)
 
     # ------------------------------------------------------------------ halt API
@@ -379,7 +379,7 @@ class ChatSession:
         if self.app is not None:
             try:
                 self.app.update_goal_panel()
-            except Exception:  # noqa: BLE001  同上（toggle 后刷新面板）：面板刷新失败不得打断切换动作
+            except Exception:  # noqa: BLE001  toggle_goal_continuation 后刷新面板失败不打断切换动作（面板是可选视图）
                 pass
 
     # ------------------------------------------------------------------ evidence detection

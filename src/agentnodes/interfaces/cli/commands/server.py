@@ -38,7 +38,7 @@ def _start_gateway_consumer() -> Any | None:
                 f"{stats.get('turns', 0)} 个 turn 计数、"
                 f"{stats.get('interrupted', 0)} 个中断 run 已标记"
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  事件流恢复失败打印警告并继续启动：恢复是启动增强，不阻断网关
             print(f"⚠ 事件流恢复失败（继续启动）: {exc}")
         # E2：配置指纹进事件流（audit 对账；失败只降级）
         fp = gw.emit_config_fingerprint()
@@ -47,7 +47,7 @@ def _start_gateway_consumer() -> Any | None:
         gw.start_consumer(kinds={WorkKind.CHAT})
         print("✓ Gateway 常驻消费者已启动（/chat/send 走 receipt 契约）")
         return gw
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  Gateway 消费者未启动时打印警告并返回 None：/chat/send 回落同步语义
         print(f"⚠ Gateway 消费者未启动（/chat/send 回落同步语义）: {exc}")
         return None
 
@@ -96,7 +96,7 @@ def cmd_webui_serve(args) -> int:
             )
             print("   - 运行：agentnodes init")
             print("   - 或设置：export OPENAI_API_KEY='sk-...'")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  LLM 配置检测失败只打印警告：检测是提示，不阻断 webui 启动
         print(f"⚠ LLM 配置检测失败: {exc}")
 
     # ── Server start ──────────────────────────────────────────────

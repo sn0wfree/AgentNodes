@@ -277,7 +277,7 @@ async def user_data(user_id: str, admin: str = Depends(require_admin)):
                 ).fetchone()[0]
             finally:
                 conn.close()
-        except Exception:  # noqa: BLE001  同上（tickets 与 assignments 计数）：查询失败置 None，不阻断页面返回
+        except Exception:  # noqa: BLE001  tickets 与 assignments 计数是可选统计：查询失败置 None，不阻断管理页返回
             data["tickets"] = None
             data["assignments"] = None
         return data

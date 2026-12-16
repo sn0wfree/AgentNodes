@@ -177,7 +177,7 @@ def reload_user_dotenv() -> None:
         # 走 PathsConfig.current().dotenv_path() 会让那批测试失去锚点。
         from agentnodes.interfaces.cli.onboard import _QUANTNODES_DOTENV_PATH
         load_dotenv(_QUANTNODES_DOTENV_PATH, override=True)
-    except Exception:                          # noqa: BLE001
+    except Exception:                          # noqa: BLE001  重载 dotenv 失败静默：环境变量可用即可继续，不让向导流程报错
         pass
 
 

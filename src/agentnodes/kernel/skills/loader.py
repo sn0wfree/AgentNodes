@@ -23,7 +23,7 @@ def parse_skill_file(path: Path) -> Skill | None:
     """
     try:
         text = path.read_text(encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  读技能文件失败记 warning 返回 None：单个技能文件坏掉不影响其余加载
         logger.warning("Failed to read %s: %s", path, exc)
         return None
 

@@ -43,7 +43,7 @@ def cmd_list(*, console: Any = None, limit: int = 50) -> int:
     try:
         store = _store()
         entries = store.list_entries()[:limit]
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /memory list 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/memory list failed:[/red] {exc}")
         return 1
 
@@ -80,7 +80,7 @@ def cmd_show(name: str, *, console: Any = None) -> int:
     try:
         store = _store()
         entry = store.find(name)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /memory show 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/memory show failed:[/red] {exc}")
         return 1
 
@@ -103,7 +103,7 @@ def cmd_search(query: str, *, console: Any = None) -> int:
     try:
         store = _store()
         results = store.find_relevant(query)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /memory search 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/memory search failed:[/red] {exc}")
         return 1
 
@@ -130,7 +130,7 @@ def cmd_forget(name: str, *, console: Any = None, yes: bool = False) -> int:
     try:
         store = _store()
         ok = store.remove(name)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /memory forget 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/memory forget failed:[/red] {exc}")
         return 1
 

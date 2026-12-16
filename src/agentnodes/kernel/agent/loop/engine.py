@@ -162,7 +162,7 @@ def _record_hashes_to_deciders(
         for h in tool_hashes:
             try:
                 record_fn(state, h)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  decider 记录 hash 失败只 warning：记录是旁路，不影响本轮决策结果
                 logger.warning(
                     "decider %s record failed: %s",
                     getattr(decider, "name", type(decider).__name__),
@@ -287,7 +287,7 @@ class LoopEngine:
             pending, detach = loop._make_event_bridge()
             state._event_pending = pending
             state._event_detach = detach
-        except Exception:  # noqa: BLE001 — 转发是增强，失败不阻断循环
+        except Exception:  # noqa: BLE001 — 事件桥 attach 失败只 debug：事件转发是增强，失败不阻断主循环
             logger.debug("event_source attach failed", exc_info=True)
 
     def _detach_event_source(self, state: Any) -> None:
@@ -295,7 +295,7 @@ class LoopEngine:
         if detach is not None:
             try:
                 detach()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  事件桥 detach 失败只 debug：清理失败不影响已完成的运行结果
                 logger.debug("event_source detach failed", exc_info=True)
             state._event_detach = None
 
@@ -337,7 +337,7 @@ class LoopEngine:
         # 1. 消费挂起点（单次挂起：重跑时工厂会因 resume_value 非空而返回 None）
         try:
             state._pause_handle = None
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  清空 pause handle 失败静默：暂停状态复位失败不应让闸位抛错
             pass
 
         # 2. 通知外部（事件总线 + run_stream 事件）
@@ -351,18 +351,18 @@ class LoopEngine:
         # 与 ``_pause_handle``（一次性消费）区分。
         try:
             state._pause_active = handle
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  置 pause handle 失败静默：暂停上下文是可选状态，失败不阻断闸位
             pass
 
         # 3. await 恢复（async 等待，不阻塞事件循环）
         value = await self._await_resume(handle)
         try:
             state._pause_active = None
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  清 pause 激活标记失败静默：状态复位失败不影响闸位判定
             pass
         try:
             state.resume_value = value
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  写 resume_value 失败静默：恢复值是旁路载荷，缺失时按默认恢复
             pass
 
         # 4. 重跑该闸位——decider 读到 ctx.resume_value 决定后续
@@ -387,7 +387,7 @@ class LoopEngine:
                 r = decider.handle(payload, state)
                 if not isinstance(r, StepResult):
                     r = await r
-            except Exception as exc:  # noqa: BLE001 — 逐 decider 隔离
+            except Exception as exc:  # noqa: BLE001 — 单个 decider 抛异常只 warning 并继续下一个：逐 decider 隔离，坏决策器不能停掉闸位
                 dname = getattr(decider, "name", type(decider).__name__)
                 logger.warning("decider %s crashed at gate %s: %s", dname, gate, exc)
                 self._emit_decider_error(gate, decider, exc)
@@ -405,7 +405,7 @@ class LoopEngine:
         if self._event_source is not None:
             try:
                 loop = self._event_source()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  取事件源失败则 loop=None：本轮不发 decider 错误事件，不向上抛
                 loop = None
         if loop is None:
             return
@@ -415,7 +415,7 @@ class LoopEngine:
                 "gate": gate,
                 "error": str(exc),
             })
-        except Exception:  # noqa: BLE001 — 可观测失败不阻断闸位
+        except Exception:  # noqa: BLE001 — decider_error 事件发射失败只 debug：可观测性失败不阻断闸位
             logger.debug("decider_error emit failed", exc_info=True)
 
     async def _await_resume(self, handle: Any) -> Any:
@@ -430,7 +430,7 @@ class LoopEngine:
         timeout = getattr(handle, "timeout_s", None)
         try:
             return await _aio.to_thread(handle.wait, timeout)
-        except Exception:  # noqa: BLE001 — 等待失败按取消处理
+        except Exception:  # noqa: BLE001 — 暂停恢复等待失败记 debug 返回 None：等待失败按取消处理，不抛进引擎
             logger.debug("pause resume failed", exc_info=True)
             return None
 
@@ -444,12 +444,12 @@ class LoopEngine:
         if self._event_source is not None:
             try:
                 loop = self._event_source()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  取事件源失败则 loop=None：暂停事件不强发，闸位继续
                 loop = None
         if loop is not None:
             try:
                 loop._emit("agent_paused", dict(ev))
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  agent_paused 事件发射失败只 debug：暂停已生效，事件是旁路通知
                 logger.debug("pause event emit failed", exc_info=True)
         # 引擎侧 pending（由 _drain_pending 消费 → run_stream yield）
         pending = getattr(self, "_pause_events", None)
@@ -666,7 +666,7 @@ class LoopEngine:
             # ``_classify_attempt_timeout``（C901：保持 run_stream 薄）。
             _classify_attempt_timeout(state, result, exc)
 
-        except Exception as exc:  # noqa: BLE001 — 引擎级兜底
+        except Exception as exc:  # noqa: BLE001 — 引擎级兜底：任意异常落成 result.error 与 stop_reason=error 并发 error 事件，不向调用方抛
             result.error = str(exc)
             state.stop_reason = "error"
             logger.exception("skeleton run failed")

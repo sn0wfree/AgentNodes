@@ -98,7 +98,7 @@ def _decode_ctx(ctx: dict) -> tuple[Any | None, str]:
         return from_wire(ctx), ""
     except IsolationContextError as exc:
         return None, f"ctx schema reject: {exc}"
-    except Exception as exc:  # noqa: BLE001 —— 兜底也走结构化错误行
+    except Exception as exc:  # noqa: BLE001 —— ctx 解码兜底失败返回结构化错误行：worker 不抛，父进程按错误处理
         return None, f"ctx decode failed: {type(exc).__name__}: {exc}"
 
 

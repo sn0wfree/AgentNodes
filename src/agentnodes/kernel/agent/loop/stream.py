@@ -89,7 +89,7 @@ class LoopStreamMixin:
 
                 if chunk.finish_reason:
                     break
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  流式出错先补发 thinking_end 与 text.ended 再原样重抛：前端不能停在未闭合的流式状态
             self._emit("thinking_end", {"think_id": think_id})
             self._emit("text.ended", {"text_id": text_id, "text": full_content})
             raise
@@ -216,7 +216,7 @@ class LoopStreamMixin:
 
                 if chunk.finish_reason:
                     break
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  异步流式出错先补发 thinking_end 与 text.ended 再原样重抛：前端不能停在未闭合的流式状态
             self._emit("thinking_end", {"think_id": think_id})
             self._emit("text.ended", {"text_id": text_id, "text": full_content})
             raise

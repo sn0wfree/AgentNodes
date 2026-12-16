@@ -1123,7 +1123,7 @@ class SessionService:
                             session_id=session_id,
                             detail=f"attempt={attempt.attempt_id} timeout={_CHAT_ATTEMPT_TIMEOUT}s",
                         )
-                    except Exception:  # noqa: BLE001 — best-effort
+                    except Exception:  # noqa: BLE001 — 挂起事件上报失败静默：观测是 best-effort，不阻断 attempt
                         pass
                     self._signal_attempt_done(attempt.attempt_id, {
                         "status": "error", "summary": "",

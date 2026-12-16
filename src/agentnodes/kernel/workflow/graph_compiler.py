@@ -293,7 +293,7 @@ class WorkflowGraphCompiler:
                 # run-level failure. Mirror that.
                 raise GraphInterrupt("node_dispatch_error", {"node": node.id,
                                                               "error": str(exc)}) from exc
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  节点执行失败转 AgentResult(ERROR)：错误作为值，不连坐其它节点
                 result = AgentResult(agent_id=node.id, status=AgentStatus.ERROR,
                                      error=str(exc))
             run.results[node.id] = result
@@ -537,7 +537,7 @@ class WorkflowGraphCompiler:
                     result = self._dispatch_with_retry(node, ctx)
                 except NodeDispatchError:
                     raise
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001  计划步骤执行失败转 AgentResult(ERROR)：错误作为值，其余步骤继续
                     result = AgentResult(agent_id=node_id, status=AgentStatus.ERROR,
                                          error=str(exc))
                 run.results[node_id] = result

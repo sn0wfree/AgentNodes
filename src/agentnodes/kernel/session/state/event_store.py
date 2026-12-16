@@ -235,7 +235,7 @@ class EventStore:
                 rn = _round_num.get()
                 if rn is not None:
                     merged["round_num"] = rn
-        except Exception:  # noqa: BLE001 — best-effort
+        except Exception:  # noqa: BLE001 — trace 上下文注入失败静默：注入是观测增强，不影响事件写入
             pass
         return merged
 
@@ -286,7 +286,7 @@ class EventStore:
             return
         try:
             sink.apply_projection(session_id)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  投影刷新失败累加失败计数并 warning：投影是派生视图，失败不回滚事件
             self._projection_failures += 1
             logger.warning(
                 "Projection flush failed for session %s (failures=%d): %s",
@@ -431,7 +431,7 @@ class EventStore:
                 rn = _round_num.get()
                 if rn is not None:
                     event.data["round_num"] = rn
-        except Exception:  # noqa: BLE001 — best-effort
+        except Exception:  # noqa: BLE001 — publish 路径 trace 注入失败静默：观测是 best-effort，不影响事件发布
             pass
         with self._backend._lock if hasattr(self._backend, "_lock") else _noop_cm():  # type: ignore[attr-defined]
             try:
@@ -836,7 +836,7 @@ class EventStore:
         if self._sse_pusher is not None:
             try:
                 self._sse_pusher(parent, event)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  父事件 SSE 推送失败只 warning：事件已落库，投递失败不影响事实
                 logger.warning("SSE parent fan-out failed (%s): %s", parent, exc)
         self._broadcast_live(parent, event)
 
@@ -858,7 +858,7 @@ class EventStore:
         if callable(close):
             try:
                 close()
-            except Exception as exc:  # noqa: BLE001 — 释放尽力而为
+            except Exception as exc:  # noqa: BLE001 — 关闭 platform_store 失败只 debug：释放尽力而为，进程退出时无补救
                 logger.debug("EventStore.close (platform_store) failed: %s", exc)
 
         backend = getattr(self, "_backend", None)
@@ -866,13 +866,13 @@ class EventStore:
         if close is not None:
             try:
                 close()
-            except Exception as exc:  # noqa: BLE001 — 释放尽力而为
+            except Exception as exc:  # noqa: BLE001 — 关闭事件后端失败只 debug：释放尽力而为，不影响已写入数据
                 logger.debug("EventStore.close failed: %s", exc)
         sqlite_store = getattr(self, "_sqlite_store", None)
         if sqlite_store is not None and sqlite_store is not backend:
             try:
                 sqlite_store.close()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  关闭 sqlite_store 失败只 debug：连接释放尽力而为，进程退出时无补救
                 logger.debug("EventStore.close (sqlite_store) failed: %s", exc)
 
     def health_report(self) -> dict[str, Any]:

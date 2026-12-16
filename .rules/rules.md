@@ -198,7 +198,7 @@ C:\Users\1\AppData\Local\Programs\Python\Python313\python.exe -m pytest tests\te
 scripts\batch_gate.cmd
 ```
 
-19 个编号步骤（全部必跑）+ 2 个附加判定（graphify 可选 / coverage 锚点）：
+20 个编号步骤（全部必跑）+ 2 个附加判定（graphify 可选 / coverage 锚点）：
 
 | 步 | 检查 | 失败含义 |
 |---|---|---|
@@ -221,8 +221,9 @@ scripts\batch_gate.cmd
 | 17 | `check_doc_code_refs.py` | `docs/` 里**新增**的 `file:line` 引用漂移（文件不存在 / 行号越界 / 符号漂移）；既存漂移记在 `tests/baselines/doc_code_refs.json`，只拦新增 |
 | 18 | `scripts/export_openapi.py --check` | 提交的 `webui/frontend/openapi.json` 与实时路由漂移（契约不同步）；CI 的 `architecture-gates` 同口径 |
 | 19 | `ruff check src scripts/arch` | `src/` 或 `scripts/arch/` 有 lint 违规（未用 import / import 顺序 / 复杂度超限等）；范围与 CI 的 lint job 一致，本地是快速反馈、CI 为准 |
+| 20 | `check_broad_except.py` | `noqa: BLE001` 没有理由、或理由短于 12 字符的宽捕获，总数超过 `tests/baselines/broad_except_anchor.json` 的 `max_violations`（方向性：只减不增，补完一批手工下调）|
 
-表里的步号按 `scripts/batch_gate.cmd` 的实际执行顺序；`.cmd` 里 19 个编号步骤的 echo 分母统一为 `/19`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
+表里的步号按 `scripts/batch_gate.cmd` 的实际执行顺序；`.cmd` 里 20 个编号步骤的 echo 分母统一为 `/20`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
 
 **可选步（`--graph`）**：`graph_layer_audit.py` —— 符号级层级泄漏；不带 `--graph` 时该步 SKIP。
 

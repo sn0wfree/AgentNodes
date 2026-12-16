@@ -174,7 +174,7 @@ def main(
         from agentnodes.foundation.storage import register_default_data_store
 
         register_default_data_store(get_store())
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  数据存储初始化探测失败静默：存储后端状态不同只影响显示，不阻断 CLI 启动
         pass
 
     # First-launch onboarding (v0.5.0). Mirrors vibe-trading's
@@ -203,7 +203,7 @@ def main(
             return app.run() or 0
         except SystemExit as exc:
             return int(exc.code or 0)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  启动 TUI 失败打印原因并回落 legacy REPL：TUI 起不来不能阻断 CLI 使用
             print(f"TUI failed: {exc}\nFalling back to legacy REPL.")
             return _interactive_main(raw_argv)
 

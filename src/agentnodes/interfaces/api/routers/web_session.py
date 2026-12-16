@@ -347,7 +347,7 @@ def delete_messages(session_id: str, message_ids: list[str]) -> None:
             (deleted, time.time(), session_id),
         )
         conn.commit()
-    except Exception as exc:  # noqa: BLE001  同上（批量删除）：失败记 error 但不阻断响应
+    except Exception as exc:  # noqa: BLE001  批量删除消息：失败记 error 但不阻断响应（删除是尽力而为）
         logger.error("delete_messages failed for session %s: %s", session_id, exc)
 
 

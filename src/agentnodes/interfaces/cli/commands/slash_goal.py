@@ -83,7 +83,7 @@ def cmd_status(*, console: Any = None, session_id: str = "cli") -> int:
     try:
         store = _store()
         snapshot = store.get_current_snapshot(session_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal status 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal status failed:[/red] {exc}")
         return 1
 
@@ -181,7 +181,7 @@ def cmd_start(objective: str, *, console: Any = None,
             protocol="thesis_review",
             risk_tier=risk_tier,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal start 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal start failed:[/red] {exc}")
         return 1
     console.print(f"[green]Started goal:[/green] {goal.goal_id}")
@@ -211,7 +211,7 @@ def _start_workflow(
         console.print(f"[red]Workflow not found:[/red] {workflow_name}")
         console.print(f"[dim]{exc}[/dim]")
         return 1
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  工作流配置装载失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Failed to load workflow:[/red] {exc}")
         return 1
 
@@ -232,7 +232,7 @@ def _start_workflow(
     )
     try:
         goal_id = asyncio.run(runner.start(objective))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  工作流执行失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Workflow execution failed:[/red] {exc}")
         return 1
 
@@ -284,7 +284,7 @@ def cmd_evidence(criterion_ref: str, note: str, *,
                 source_type="manual_note",
             ),
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal evidence 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal evidence failed:[/red] {exc}")
         return 1
     console.print("[green]Evidence recorded.[/green]")
@@ -338,7 +338,7 @@ def cmd_complete(recap: str = "", *, console: Any = None,
                 audit_rows=build_completion_audit_rows(snapshot, recap),
             )
         complete_goal(context)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal complete 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal complete failed:[/red] {exc}")
         return 1
     mode = " (lite)" if lite else ""
@@ -366,7 +366,7 @@ def cmd_cancel(recap: str = "", *, console: Any = None,
             status=GoalStatus.CANCELLED,
             recap=recap,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal cancel 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal cancel failed:[/red] {exc}")
         return 1
     console.print("[yellow]Goal cancelled.[/yellow]")
@@ -432,7 +432,7 @@ def _list_workflows_for_display() -> list[dict[str, str]]:
     try:
         from agentnodes.apps.goal.workflow_config import list_goal_workflows
         return list_goal_workflows()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  工作流列表读取失败返回空列表：展示层无可用预设，不阻断 slash 处理
         return []
 
 
@@ -610,7 +610,7 @@ def _cmd_checkpoint_save(console: Console) -> int:
     try:
         store = _store()
         snapshot = store.get_current_snapshot("cli")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  checkpoint save 访问 store 失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Failed to access store:[/red] {exc}")
         return 1
 
@@ -755,7 +755,7 @@ def _cmd_checkpoint_resume(console: Console, session_id: str,
 
     try:
         config = load_goal_workflow(workflow_name)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  resume 时工作流装载失败展示提示并返回：保留检视模式，不抛栈
         return _show(
             f"workflow '{workflow_name}' 装载失败（{exc}）；已保留检视模式。",
             is_error=True,
@@ -780,7 +780,7 @@ def _cmd_checkpoint_resume(console: Console, session_id: str,
     )
     try:
         resumed_goal = asyncio.run(runner.resume_and_continue())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  resume 执行失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Resume failed:[/red] {exc}")
         return 1
 

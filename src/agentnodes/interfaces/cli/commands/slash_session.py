@@ -37,7 +37,7 @@ def cmd_history(*, console: Any = None, limit: int = 10) -> int:
     try:
         from agentnodes.apps.chat.session_views import list_recent_sessions
         sessions = list_recent_sessions(limit=limit)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /history 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/history failed:[/red] {exc}")
         return 1
 
@@ -68,7 +68,7 @@ def cmd_search(query: str, *, console: Any = None, limit: int = 10) -> int:
     try:
         from agentnodes.apps.chat.session_views import search_session_messages
         matches = search_session_messages(query, limit=limit)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /search 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/search failed:[/red] {exc}")
         return 1
 

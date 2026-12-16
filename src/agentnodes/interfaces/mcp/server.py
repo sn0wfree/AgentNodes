@@ -327,7 +327,7 @@ class MCPServer:
                     "path": str(path),
                     "memory_type": memory_type,
                 }, ensure_ascii=False)
-            except Exception as exc:  # noqa: BLE001  同上（add_memory）：失败作为 JSON 值返回
+            except Exception as exc:  # noqa: BLE001  add_memory 失败作为 JSON 值返回（status=error），不抛断 MCP 会话
                 return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
 
         self.register(MCPTool(
@@ -477,7 +477,7 @@ class MCPServer:
                     **result_dict,
                 }, ensure_ascii=False, default=str)
 
-            except Exception as exc:  # noqa: BLE001  同上（run_swarm）：失败作为 JSON 值返回
+            except Exception as exc:  # noqa: BLE001  run_swarm 失败作为 JSON 值返回（status=error），不抛断 MCP 会话
                 return json.dumps({
                     "status": "error",
                     "error": f"swarm execution failed: {exc}",

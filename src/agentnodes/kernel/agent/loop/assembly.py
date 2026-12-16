@@ -54,7 +54,7 @@ def assemble_loop_parts(
     if registry is None:
         try:
             registry = build_default_registry()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  默认注册表构建失败则 registry=None：按无工具装配，不让 agent 构造整体失败
             registry = None
 
     if system_prompt_override is not None:
@@ -69,7 +69,7 @@ def assemble_loop_parts(
             try:
                 tool_names = sorted(registry._tools.keys())
                 ctx["tool_list"] = "\n".join(f"- {n}" for n in tool_names)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  工具名清单生成失败则置空 tool_list：系统提示少一段工具说明，不影响装配
                 ctx["tool_list"] = ""
         # 空 signature 时 get_for_signature 与 get 完全等价（见其文档）。
         system_prompt = PromptBuilderFactory.get_for_signature(

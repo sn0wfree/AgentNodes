@@ -531,7 +531,7 @@ class TicketStore:
                     AssignmentStatus.BLOCKED,
                     payload={"reason": reason, "current_step": "restart"},
                 )
-            except Exception:  # noqa: BLE001 —— 转移不合法就跳过该条
+            except Exception:  # noqa: BLE001 —— 状态转移不合法只 debug 跳过该条：恢复流程不因单条状态错整体失败
                 logger.debug("cannot mark %s as blocked", a.assignment_id, exc_info=True)
                 continue
             self.update_assignment(moved)

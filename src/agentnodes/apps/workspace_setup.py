@@ -159,7 +159,7 @@ def _scaffold_entry(
         if verbose:
             logger.info("scaffolded: %s", rel_key)
         return rel_key, None, None
-    except Exception as exc:  # noqa: BLE001  同上（copy2 拷贝单条模板失败）：记 msg 返回，其余条目继续
+    except Exception as exc:  # noqa: BLE001  逐条脚手架：copy2 拷贝单条模板失败记 msg 返回，其余条目继续
         msg = f"copy {rel_key}: {exc}"
         logger.warning("failed to copy %s: %s", rel_key, exc)
         return None, None, msg

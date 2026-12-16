@@ -156,7 +156,7 @@ def emit(loop: Any, event_type: str, data: dict | None = None) -> None:
             payload = {**payload, "ctx_hash_id": _cid}
     try:
         on_event(event_type, payload)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  on_event 回调失败只 warning：外部订阅者异常不得影响事件发射
         logger.warning("on_event callback failed for %s", event_type, exc_info=True)
 
 
@@ -167,7 +167,7 @@ def trace(loop: Any, entry: dict[str, Any]) -> None:
         return
     try:
         writer.write(entry)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  trace 写入失败静默：轨迹失败绝不打断循环
         pass  # trace failures should never break the loop
 
 
@@ -221,7 +221,7 @@ def fire_hooks(loop: Any, method_name: str, *args: Any, **kwargs: Any) -> None:
         if asyncio.iscoroutine(coro):
             fut = asyncio.run_coroutine_threadsafe(coro, _get_hook_loop())
             fut.result()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  同步 hook 抛异常只 warning：单个 hook 失败不影响其它 hook 与本轮
         logger.warning("Hook %s failed", method_name, exc_info=True)
 
 
@@ -236,7 +236,7 @@ async def afire_hooks(
         result = getattr(hooks, method_name)(*args, **kwargs)
         if asyncio.iscoroutine(result):
             await result
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  异步 hook 抛异常只 warning：单个 hook 失败不影响其它 hook 与本轮
         logger.warning("Hook %s failed", method_name, exc_info=True)
 
 
@@ -301,7 +301,7 @@ def trace_llm_request(
         )
         try:
             loop._current_ctx_hash_id = ctx_hash_id
-        except Exception:  # noqa: BLE001 — 不可写的 loop 不阻断
+        except Exception:  # noqa: BLE001 — 写 loop._current_ctx_hash_id 失败静默：不可写的 loop 只影响追踪，不阻断请求
             pass
 
         entry: dict[str, Any] = {
@@ -344,7 +344,7 @@ def trace_llm_request(
         # Sink 1: event_log via the on_event forwarder. Best-effort.
         try:
             _emit(loop, "llm_request", dict(entry))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  llm_request 事件发射失败只 debug：观测失败不阻断请求
             logger.debug("llm_request emit failed", exc_info=True)
 
         # Sink 2: trace.jsonl (optional, backward-compat).
@@ -364,7 +364,7 @@ def trace_llm_request(
                     offload_kind=f"llm-request-tools-{iteration}",
                     threshold=10_000,  # tools schema usually fits inline
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  文本 trace 写入失败静默：轨迹失败不打断循环
                 pass  # trace failures should never break the loop
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  trace 序列化失败静默：轨迹细节缺失不影响请求
         pass  # trace failures should never break the loop

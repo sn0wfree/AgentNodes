@@ -168,7 +168,7 @@ def env_gated_tools() -> set[str]:
                 continue
             try:
                 ok = bool(check())
-            except Exception:
+            except Exception:  # noqa: BLE001  探测工具可用性时任意异常一律视为不可用（ok=False）：本函数只枚举「类存在但当前探测环境不可用」的工具，单个工具探测失败不应中断整轮枚举
                 ok = False
             if not ok:
                 gated.add(name)

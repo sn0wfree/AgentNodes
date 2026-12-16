@@ -400,7 +400,7 @@ class GraphEngine:
                 entry["error"] = gi.reason
                 entry["seconds"] = round(time.perf_counter() - branch_started, 4)
                 return entry
-            except Exception as exc:  # noqa: BLE001 —— 业务失败不连坐
+            except Exception as exc:  # noqa: BLE001 —— 单个 worker 失败写进该分支 entry 的 error：业务失败不连坐其它分支
                 entry["status"] = "error"
                 entry["error"] = str(exc)
                 entry["seconds"] = round(time.perf_counter() - branch_started, 4)

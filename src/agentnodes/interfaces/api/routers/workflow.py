@@ -463,7 +463,7 @@ async def orchestrate_session(body: OrchestrateSessionRequest, request: Request)
     from agentnodes.interfaces.api.routers.web_session import WebSessionCreate, create_session
     try:
         session = await create_session(WebSessionCreate(title=f"DAG 编排 · {dag_id}", id=session_id), request)
-    except Exception as exc:  # noqa: BLE001  同上（session 创建与编排失败转 500，已有 from）
+    except Exception as exc:  # noqa: BLE001  session 创建与编排失败转 HTTP 500（已有 from，异常链完整）
         raise HTTPException(status_code=500, detail=f"session error: {exc}") from exc
     return {"status": "ok", "session_id": session["id"]}
 

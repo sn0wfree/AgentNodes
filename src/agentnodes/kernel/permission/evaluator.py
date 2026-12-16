@@ -731,7 +731,7 @@ class PermissionEvaluator:
                 "hard": bool(getattr(decision, "hard", False)),
                 "reason": getattr(decision, "reason", "") or "",
             })
-        except Exception:  # noqa: BLE001 —— 审计失败不影响判定
+        except Exception:  # noqa: BLE001 —— 决策审计回调失败只 warning：审计失败不影响判定结果
             logger.warning("permission audit callback failed", exc_info=True)
 
     # ── Helpers ────────────────────────────────────────────────

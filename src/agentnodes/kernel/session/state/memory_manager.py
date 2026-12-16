@@ -561,7 +561,7 @@ class UnifiedMemoryManager:
         """生产零调用（C5 退役候选）。"""
         try:
             return self._backend.list_recent_sessions(limit)
-        except Exception:  # noqa: BLE001  列会话失败返回空列表：调用方是展示入口，不能因列举失败而抛
+        except Exception:  # noqa: BLE001  list_recent_sessions 失败返回空列表：该接口生产零调用（C5 退役候选），失败无副作用
             return []
 
     def health_report(self) -> HealthReport:

@@ -37,7 +37,7 @@ def _run_wiring_hooks(gw: Any) -> None:
     for hook in tuple(_hooks):
         try:
             hook(gw)
-        except Exception:  # noqa: BLE001 —— 接线失败不得拒启
+        except Exception:  # noqa: BLE001 —— 单条接线 hook 失败只记日志并继续：接线失败不得拒绝网关启动
             import logging
 
             logging.getLogger(__name__).warning(
@@ -81,7 +81,7 @@ def get_gateway(
 
             try:
                 client = get_client()
-            except Exception as exc:  # noqa: BLE001 —— 解析失败给出可操作错误
+            except Exception as exc:  # noqa: BLE001 —— 渠道解析失败转 RuntimeError 并附已注册 provider 清单：失败要可操作，不静默降级
                 from agentnodes.foundation.llm.provider import _REGISTRY  # noqa: PLC2701
 
                 raise RuntimeError(
@@ -294,7 +294,7 @@ def _build_context_policy() -> Any | None:
         from agentnodes.kernel.context.policy import ContextPolicy
 
         return ContextPolicy()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  构造 ContextPolicy 失败返回 None：按无上下文策略运行，不阻断网关
         return None
 
 

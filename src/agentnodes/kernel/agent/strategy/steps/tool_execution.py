@@ -83,7 +83,7 @@ class DefaultToolExecutionStep(StepHandler):
             loop._append_tool_results(
                 tool_calls, tool_result_msgs, ctx.messages, ctx.result,
             )
-        except Exception as exc:  # noqa: BLE001 — 工具已执行，产物必须保留
+        except Exception as exc:  # noqa: BLE001 — 写回工具结果失败只 warning：工具已执行，产物必须保留
             logger.warning("tool_execution: append tool results failed: %s", exc)
             return StepResult(
                 output=output, success=False,

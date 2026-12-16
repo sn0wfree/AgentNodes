@@ -71,7 +71,7 @@ class LoopReasoner(StepHandler):
             if getattr(injector, "order", 0) == 0:
                 try:
                     injector.inject_per_iteration(loop, ctx.messages)
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001  per-iteration 注入器失败静默：注入器不得打断循环（源码注释已声明契约）
                     pass  # injectors must not break the loop
 
         # LLM call step（内部发 before_iteration / on_error）
@@ -130,7 +130,7 @@ class LoopReasoner(StepHandler):
                         ):
                             ctx.metadata["injector_continued"] = True
                             break
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001  post-response 注入器失败静默：注入器不得打断循环
                         pass  # injectors must not break the loop
 
         return StepResult.ok(llm_ctx.response)
@@ -214,7 +214,7 @@ class LoopPrepare:
         # 漏了会让 subagent 的 per-turn 上限跨调用累积）
         try:
             loop._subagent_count[0] = 0
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  重置子 agent 计数失败静默：计数是观测，不影响本轮收尾
             pass
         hook_ctx = loop._build_hook_context(0, ctx.messages)
         ctx.hook_ctx = hook_ctx
@@ -334,7 +334,7 @@ class LoopHooks:
             return
         try:
             ctx._after_run_fired = True
-        except Exception:  # noqa: BLE001 — 冻结对象则退回不去重
+        except Exception:  # noqa: BLE001 — 标记 after_run 已触发失败静默：冻结的 ctx 只影响去重，不影响收尾
             pass
         hook_ctx = getattr(ctx, "hook_ctx", None)
         if hook_ctx is None:
@@ -420,7 +420,7 @@ class LoopFinalize:
                     "finish_reason": finish,
                     "tool_calls_made": getattr(result, "tool_calls_made", 0),
                 })
-            except Exception:  # noqa: BLE001 — 事件发射不阻断收尾
+            except Exception:  # noqa: BLE001 — loop_end 事件发射失败只 debug：事件发射不阻断收尾
                 logger.debug("skeleton finalize events failed", exc_info=True)
 
         fin_ctx = _make_strategy_ctx(loop,
@@ -437,7 +437,7 @@ class LoopFinalize:
         # step，标记未置位，末尾那次正常发（所以两处都不能删）。
         try:
             ctx._after_run_fired = True
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  标记 after_run 已触发失败静默：冻结 ctx 只影响去重，不影响收尾
             pass
         # git commit + trace close（阶段 2 后半收编为 hook）
         import asyncio as _aio

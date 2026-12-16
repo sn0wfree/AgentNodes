@@ -59,7 +59,7 @@ class PreRunContextProvider:
         for injector in self._injectors:
             try:
                 new_task = injector.inject_pre_run(self._loop, current, [])
-            except Exception as exc:  # noqa: BLE001 — 注入失败不阻断
+            except Exception as exc:  # noqa: BLE001 — 单个 prerun 注入器失败只 debug：注入是上下文增强，失败不得阻断本轮回合
                 logger.debug("prerun injector %s failed: %s",
                              getattr(injector, "name", "?"), exc)
                 continue

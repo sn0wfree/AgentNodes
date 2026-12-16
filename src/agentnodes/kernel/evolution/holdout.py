@@ -309,7 +309,7 @@ class EventStoreReportSource:
             if callable(iter_ids):
                 try:
                     ids = [sid for sid in iter_ids() if sid]
-                except Exception:  # noqa: BLE001 —— 枚举失败退化为空
+                except Exception:  # noqa: BLE001 —— holdout id 枚举失败退化为空列表：无 holdout 按未配置处理，不阻断构造
                     ids = []
         self._sessions = ids
 

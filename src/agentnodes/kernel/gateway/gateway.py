@@ -622,7 +622,7 @@ class Gateway:
                 pending = list(self._ticket_sink.recover_and_mark(reason="restart"))
             else:
                 pending = list(self._ticket_sink.recover())
-        except Exception as exc:  # noqa: BLE001 —— 恢复失败不阻断启动
+        except Exception as exc:  # noqa: BLE001 —— 未完成 assignment 恢复失败只 warning：恢复是启动增强，失败不阻断网关启动
             logger.warning("pending assignment recovery failed: %s", exc)
             return 0
 
@@ -633,7 +633,7 @@ class Gateway:
                     run_id=getattr(item, "run_id", ""),
                     ticket_id=getattr(item, "ticket_id", ""),
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  slot 记账失败只 debug：记账是观测，不影响 assignment 恢复
                 logger.debug("slot bookkeeping failed for %r", item, exc_info=True)
         return len(pending)
 
@@ -644,7 +644,7 @@ class Gateway:
             session_id = data.get("session_id", "default")
             try:
                 self._store.emit(session_id, kind, data)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  默认 sink 的事件落库失败只 debug：事件已进内存队列，落库失败不回抛给生产者
                 logger.debug("event persistence failed: %s", kind, exc_info=True)
         logger.debug("event %s %s", kind, data)
 
@@ -677,7 +677,7 @@ class Gateway:
             while not self._consumer_stop.is_set():
                 try:
                     self._consume_once(kinds)
-                except Exception:  # noqa: BLE001 —— 单轮失败不杀消费者
+                except Exception:  # noqa: BLE001 —— 消费循环单轮失败记 exception 后继续：单轮失败不杀消费者
                     logger.exception("gateway consumer iteration failed")
                 self._consumer_wake.wait(poll_interval)
                 self._consumer_wake.clear()

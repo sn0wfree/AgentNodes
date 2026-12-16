@@ -245,7 +245,7 @@ class IsolationChannel:
             return ""
         try:
             return err.read1(limit) if hasattr(err, "read1") else ""
-        except Exception:  # noqa: BLE001 —— 诊断信息尽力而为
+        except Exception:  # noqa: BLE001 —— 读 stderr 尾巴失败返回空串：诊断信息尽力而为，不影响错误判定
             return ""
 
     def drain_until(

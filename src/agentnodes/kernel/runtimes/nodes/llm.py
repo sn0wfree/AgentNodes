@@ -102,7 +102,7 @@ def _consume_stream(
             chunk_usage = getattr(chunk, "usage", None)
             if isinstance(chunk_usage, dict) and chunk_usage:
                 usage = chunk_usage
-    except Exception as exc:  # noqa: BLE001 —— 流中断保留已收内容
+    except Exception as exc:  # noqa: BLE001 —— 流中断发 stream.failed 并保留已收 token，不重抛：不丢已产出内容
         emit("stream.failed", {"run_id": run_id, "error": str(exc)})
 
     answer = "".join(parts)

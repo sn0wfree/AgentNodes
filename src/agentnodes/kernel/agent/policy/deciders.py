@@ -167,7 +167,7 @@ class ExternalTerminationDecider(Decider):
             return Decision.PROCEED, None
         try:
             halted = bool(self._halt_check())
-        except Exception:  # noqa: BLE001 — 外部信号故障不阻断循环
+        except Exception:  # noqa: BLE001 — 外部 halt 信号读取失败则按 PROCEED 继续：信号故障不阻断循环
             return Decision.PROCEED, None
         if halted:
             return Decision.EXIT, "halt"

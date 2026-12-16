@@ -286,7 +286,7 @@ def _dispatch_llm_agent(node: Any, ctx: NodeContext, t0: float) -> AgentResult:
         answer = factory(task=task, context=_upstream_summary(ctx), **{
             k: v for k, v in _loop_kwargs(node, ctx).items() if k != "role"
         } | {"role": (node.config or {}).get("role", "researcher")})
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  llm_agent 节点失败记 warning 并返回错误信封：错误作为值，不抛断工作流
         logger.warning("llm_agent node %s failed: %s", node.id, exc)
         return _envelope(node.id, AgentStatus.ERROR, error=str(exc), elapsed_s=time.perf_counter() - t0)
     summary = _summary_truncate(answer, ctx)
@@ -333,7 +333,7 @@ def _dispatch_planner(node: Any, ctx: NodeContext, t0: float) -> AgentResult:
             llm_config=ctx.llm_config,
             max_iterations=(node.config or {}).get("max_iterations") or 6,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  planner 节点失败返回 ERROR 信封：错误作为值，不抛断工作流
         return _envelope(node.id, AgentStatus.ERROR, error=f"planner loop failed: {exc}",
                          elapsed_s=time.perf_counter() - t0)
     plan = _parse_plan(answer)
@@ -445,7 +445,7 @@ def _dispatch_evaluator(node: Any, ctx: NodeContext, t0: float) -> AgentResult:
             llm_config=ctx.llm_config,
             max_iterations=(node.config or {}).get("max_iterations") or 6,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  评估器调用失败返回 SUCCESS 信封并由规则层兜底：评测失败不判节点失败
         return _envelope(node.id, AgentStatus.SUCCESS,
                          summary="评估器调用失败，规则层兜底：continue",
                          artifacts={"decision": {"verdict": "continue", "reason": str(exc)}},
@@ -489,7 +489,7 @@ def _dispatch_python(node: Any, ctx: NodeContext, t0: float) -> AgentResult:
             session_id=ctx.session_id,
             emit_event=ctx.emit_event,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  python 节点执行失败返回 ERROR 信封：错误作为值，不抛断工作流
         return _envelope(node.id, AgentStatus.ERROR, error=str(exc),
                          elapsed_s=time.perf_counter() - t0)
     if isinstance(result, dict):
@@ -514,7 +514,7 @@ def _dispatch_tool(node: Any, ctx: NodeContext, t0: float) -> AgentResult:
             session_id=ctx.session_id,
             emit_event=ctx.emit_event,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  tool 节点执行失败返回 ERROR 信封：错误作为值，不抛断工作流
         return _envelope(node.id, AgentStatus.ERROR, error=str(exc),
                          elapsed_s=time.perf_counter() - t0)
     if isinstance(result, dict):
