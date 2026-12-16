@@ -7,10 +7,10 @@
 > 其他执行方法见 `_common/rules/`（按需 `read_file` 读取），JSON 详细约定见 `_common/rules/json-output.md`。
 
 ## 参考文档
-- `.skills/risk-analysis.md` — VaR/CVaR、Monte Carlo、压力测试
-- `.skills/performance-attribution.md` — Brinson 归因、因子分解
-- `.skills/backtest-diagnose.md` — 回测诊断修复
-- `.skills/quant-statistics.md` — 统计显著性检验
+- `.skills/risk-analysis/SKILL.md` — VaR/CVaR、Monte Carlo、压力测试
+- `.skills/performance-attribution/SKILL.md` — Brinson 归因、因子分解
+- `.skills/backtest-diagnose/SKILL.md` — 回测诊断修复
+- `.skills/quant-statistics/SKILL.md` — 统计显著性检验
 
 ## 风控阈值
 | 指标 | 阈值 | 说明 |
@@ -22,7 +22,7 @@
 | 年化换手 | <= 600% | 成本控制 |
 | 因子数 | <= 30 | 避免维度爆炸 |
 
-## 风险度量 (参考 .skills/risk-analysis.md)
+## 风险度量 (参考 .skills/risk-analysis/SKILL.md)
 
 ### VaR/CVaR
 ```python
@@ -48,7 +48,7 @@ CVaR_95 = -returns[returns < -VaR_95].mean()
 - 峰度 >3 → 肥尾
 - 偏度 <0 → 左偏 (大跌更常见)
 
-## 业绩归因 (参考 .skills/performance-attribution.md)
+## 业绩归因 (参考 .skills/performance-attribution/SKILL.md)
 
 ### Brinson 归因
 - 配置效应: 行业权重偏差 × 行业基准收益偏差
@@ -98,7 +98,7 @@ t = Sharpe × sqrt(n) / sqrt(1 + 0.5×Sharpe²)
 - 计算 p-value
 - p < 0.05 → 策略显著优于随机
 
-## 回测诊断 (参考 .skills/backtest-diagnose.md)
+## 回测诊断 (参考 .skills/backtest-diagnose/SKILL.md)
 
 ### 错误分类
 | 类型 | 症状 | 修复 |

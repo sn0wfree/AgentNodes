@@ -29,7 +29,7 @@
 
 ---
 
-## 1. guides/ — 现行操作手册（14 份）
+## 1. guides/ — 现行操作手册（15 份）
 
 **判据**：现在照着做就是对的。内容与代码同步维护。
 
@@ -37,6 +37,7 @@
 |---|---|
 | [`code-map.md`](guides/code-map.md) | 代码地图：哪个目录放什么 |
 | [`agent-tools-reference.md`](guides/agent-tools-reference.md) | Agent 工具手册 |
+| [`mcp-client.md`](guides/mcp-client.md) | 外部 MCP server 接入（client 侧）：配置 schema、命名空间与权限、信任边界 |
 | [`extension-points.md`](guides/extension-points.md) | 扩展点放哪（7 机制分工 + 决策树） |
 | [`toolset-convention.md`](guides/toolset-convention.md) | 工具集命名与组织约定 |
 | [`llm-provider-setup.md`](guides/llm-provider-setup.md) | LLM 供应商配置 |

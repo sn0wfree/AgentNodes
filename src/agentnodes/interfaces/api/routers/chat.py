@@ -44,6 +44,10 @@ from agentnodes.kernel.session.models import (
     MessageId,
     SessionId,
 )
+from agentnodes.kernel.session.plan import (
+    apply_approved_plan,
+    consume_approved_plan,
+)
 from agentnodes.kernel.session.service import SessionService
 
 logger = logging.getLogger(__name__)
@@ -99,6 +103,69 @@ def _gateway_chat_options(body: ChatMessage) -> dict[str, Any]:
         "thinking": thinking,
         "model": body.model,
     }
+
+
+def _install_plan_observer(gateway: Any, service: Any, request: Any) -> None:
+    """G13：在 Gateway 的 run.answer 事件上挂 plan 观察器（生产 web 路径）。
+
+    SessionService.send_message 是 legacy 路径；生产 web 的答案由 Gateway
+    消费者线程产出（不经过 SessionService 执行链），所以这里用 gateway sink
+    补上同一状态机入口：plan 模式的计划回答 → observe_plan_answer（登记
+    pending_review + 复用 PermissionGateway 发 plan:<id> 审批）。
+    幂等键由 gateway.ensure_sink 保证；无 ensure_sink 的假网关（单测）直接跳过。
+    """
+    ensure = getattr(gateway, "ensure_sink", None)
+    if not callable(ensure):
+        return
+    try:
+        from agentnodes.interfaces.api.composition import get_permission_gateway
+
+        permission_gateway = get_permission_gateway(request)
+    except Exception:  # noqa: BLE001 — 通道获取失败按无通道（fail-closed）
+        permission_gateway = getattr(service, "permission_gateway", None)
+
+    from agentnodes.kernel.session import plan as plan_mod
+
+    def _on_engine_event(kind: str, data: dict) -> None:
+        if kind != "run.answer":
+            return
+        try:
+            session_id = str(data.get("business_session_id") or "")
+            attempt_id = str(data.get("attempt_id") or "")
+            answer = str(data.get("content") or "")
+            if not session_id or not answer:
+                return
+            store = getattr(service, "store", None)
+            get_attempt = getattr(store, "get_attempt", None)
+            attempt = None
+            if callable(get_attempt) and attempt_id:
+                try:
+                    attempt = get_attempt(session_id, attempt_id)
+                except Exception:  # noqa: BLE001 — 查不到 attempt 当作非 plan
+                    attempt = None
+            mode = str(getattr(attempt, "mode", "build") or "build").strip().lower()
+            if mode != "plan":
+                return
+            message_id = str(
+                data.get("assistant_message_id") or data.get("run_id") or ""
+            )
+            bus = getattr(service, "event_bus", None)
+            emit = getattr(bus, "emit", None)
+            plan_mod.observe_plan_answer(
+                session_id=session_id,
+                message_id=message_id,
+                answer=answer,
+                gateway=permission_gateway,
+                emit=(lambda sid, kind_, payload: emit(sid, kind_, payload))
+                if callable(emit) else None,
+            )
+        except Exception:  # noqa: BLE001 — plan 观察器失败只 warning：观测失败不阻断事件流
+            logger.warning("plan observer failed", exc_info=True)
+
+    try:
+        ensure("plan_observer", lambda: _on_engine_event)
+    except Exception:  # noqa: BLE001 — sink 安装失败按无观察器处理
+        logger.debug("plan observer install failed", exc_info=True)
 
 
 # ── Shared EventStore + SessionService (singleton) ──────────────────────────
@@ -221,6 +288,7 @@ async def send_async(body: ChatMessage, request: Request):
         return await _handle_help_command(body)
 
     service = _get_session_service()
+    _install_plan_observer(_get_gateway(), service, request)
 
     # 首次发送自动命名：复用 SessionService 单点（legacy send_message 同款），
     # emit session_meta_updated → 前端 metaHandlers patch 标题（tab/侧栏同步）。
@@ -253,10 +321,18 @@ async def send_async(body: ChatMessage, request: Request):
     assistant_message_id = str(uuid.uuid4())
     attempt_id = uuid.uuid4().hex[:12]
     options = _gateway_chat_options(body)
+    # G13 plan 闭环：已批准计划 → 下一轮转 build，计划正文进 user 前缀。
+    approved_plan = consume_approved_plan(body.session_id)
+    if approved_plan is not None:
+        body_content = apply_approved_plan(approved_plan.plan_text, body.content)
+        options["mode"] = "build"
+        options["allowed_tools"] = None
+    else:
+        body_content = body.content
     attempt = Attempt(
         attempt_id=AttemptId(attempt_id),
         session_id=SessionId(body.session_id),
-        prompt=body.content,
+        prompt=body_content,
         message_id=MessageId(assistant_message_id),
         status=AttemptStatus.PENDING,
         persona=body.agent_id,
@@ -278,7 +354,7 @@ async def send_async(body: ChatMessage, request: Request):
     try:
         await _send_via_gateway(
             body.session_id,
-            body.content,
+            body_content,
             queue_mode=QueueMode.FOLLOWUP,
             max_pending=10,
             user_message_id=user_message_id,
@@ -310,7 +386,7 @@ async def send_async(body: ChatMessage, request: Request):
             "user_message_id": user_message_id,
             "assistant_message_id": assistant_message_id,
             "role": "user",
-            "content": body.content,
+            "content": body_content,
             "attempt_id": attempt_id,
             "status": status,
             "queue_position": queue_length if status == "queued" else 1,
@@ -632,9 +708,18 @@ async def send_sync(body: ChatMessage, request: Request):
     wait = (request.query_params.get("wait") or "").strip().lower() in (
         "1", "true", "yes",
     )
+    service = _get_session_service()
+    _install_plan_observer(_get_gateway(), service, request)
     gateway_options = _gateway_chat_options(body)
+    approved_plan = consume_approved_plan(body.session_id)
+    if approved_plan is not None:
+        body_content = apply_approved_plan(approved_plan.plan_text, body.content)
+        gateway_options["mode"] = "build"
+        gateway_options["allowed_tools"] = None
+    else:
+        body_content = body.content
     return await _send_via_gateway(
-        body.session_id, body.content, wait=wait, **gateway_options,
+        body.session_id, body_content, wait=wait, **gateway_options,
     )
 
 

@@ -88,6 +88,20 @@ def _shutdown_gateway_consumer() -> None:
         logger.warning("[SHUTDOWN] gateway consumer stop failed: %s", exc)
 
 
+def _close_schedule_store(store: object) -> None:
+    """关闭调度 store 的 SQLite 连接（best-effort）。
+
+    lifespan 收尾专用：连接不显式关闭就只能等 GC 回收——进程退出时
+    未刷盘的数据留在 WAL 里，Windows 上还会留下 -wal/-shm 残留文件。
+
+    关闭失败只告警，不阻断后续资源释放（close_resources）。
+    """
+    try:
+        store.close()
+    except Exception as exc:  # noqa: BLE001 关闭失败不阻断后续资源释放
+        logger.warning("[SHUTDOWN] schedule store close failed: %s", exc)
+
+
 def create_app(
     workspace_path: Optional[Path] = None,
     goal_db_path: Optional[str] = None,
@@ -218,9 +232,20 @@ def create_app(
                 except (asyncio.CancelledError, Exception):  # noqa: BLE001  lifespan 收尾：cancel 后 await task 抛什么都吞掉，取消或失败都不该让关闭流程炸
                     pass
             finally:
+                # 调度 store 自带一条 SQLite 连接——不显式 close 就只能等
+                # GC 回收：进程退出时未刷盘的数据留在 WAL 里，Windows 上还
+                # 会留下 -wal/-shm 残留文件。close 必须在 executor.stop()
+                # 之后（tick 可能正在读 store）。
+                _close_schedule_store(schedule_store)
                 from agentnodes.interfaces.api.composition import close_resources
 
                 close_resources(container)
+                # 阶段 6 批③（G10）：OTel 导出器收尾 flush。未启用 / 未装 /
+                # 从未产生 span 时 otel.shutdown() 是纯 no-op（provider 为
+                # None 直接返回），所以测试里 create_app 的收尾不受影响。
+                from agentnodes.foundation.observability import otel as _otel
+
+                _otel.shutdown()
 
     app = FastAPI(
         title="Strategy Research API",
@@ -324,6 +349,13 @@ def create_app(
     # events. Mounted under /api/chat so the frontend can use the
     # same base path as the rest of the chat surface.
     app.include_router(permission.router, prefix="/api/chat/permission", tags=["permission"])
+
+    # 变更集审阅与回退（G7）：逐文件批准/拒绝 + 按版本链回退。
+    # 与 permission 同挂 /api/chat 下，前端审阅卡片直接 POST 回同一基路径。
+    from agentnodes.interfaces.api.routers import changeset
+    app.include_router(
+        changeset.router, prefix="/api/chat/changeset", tags=["changeset"],
+    )
 
     # System info (settings modal)
     from agentnodes.interfaces.api.routers import system

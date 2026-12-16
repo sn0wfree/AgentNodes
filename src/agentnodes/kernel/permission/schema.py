@@ -232,6 +232,9 @@ class PermissionDecision:
     action: PermissionAction
     rule: Optional[PermissionRule] = None
     target: str = ""
+    #: 多文件 patch 的逐文件裁决（Q2：``edit`` 带 ``patch`` 时由 evaluator 填充）。
+    #: ``None`` = 单 target 判定（既有语义不变）。
+    per_file: Optional[dict[str, "PermissionDecision"]] = None
 
     @property
     def pattern(self) -> str:

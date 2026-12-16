@@ -260,7 +260,7 @@ P5 的「单一中枢」应落成**逻辑中枢**：
 | AGENTS.md 10 原则 | 仓根 / 外部 gist | 治理定义源 | `stable` | 维护者显式编辑；RSI 可提案但不自动生效（待裁决） |
 | rules.md 20 R-规则 | `.rules/rules.md` | 治理定义源 | `stable` | 同上 |
 | role prompt | `templates/.prompts/*.md` | L2 carrier | `tendency` | Tier 1 提案 → gate → 评审 → activate |
-| skill | `templates/.skills/*` | L2 carrier | `tendency` | 同上 |
+| skill | `templates/.skills/<name>/SKILL.md` | L2 carrier | `tendency` | 同上 |
 | tool_set | `ToolRegistry` + policy | L3 机制 | `tendency` | 只做减法；提案 → gate |
 | graph_shape | `apps/swarm_presets` / workflow | L2 carrier | `tendency` | 提案 → gate |
 | compaction | `CompactConfig` | L3/L2 配置 | `tendency` | 提案 → gate |

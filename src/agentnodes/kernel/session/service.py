@@ -54,6 +54,16 @@ from agentnodes.kernel.session.loop_events import (  # noqa: E402,F401
     _resolve_loop_prompt,
     _thinking_instructions,
 )
+from agentnodes.kernel.session.plan import (  # noqa: E402
+    NO_CHANNEL_NOTE,
+    PlanState,
+    apply_approved_plan,
+    begin_plan_turn,
+    consume_approved_plan,
+    emit_plan_drafted,
+    record_plan_outcome,
+    request_plan_approval,
+)
 
 
 def available_actions(
@@ -603,14 +613,22 @@ class SessionService:
             }
 
         # ── 4. Create Attempt ─────────────────────────────────────────
+        # G13 plan 闭环：若该会话存在已批准计划，本轮自动转 build，并把
+        # 计划正文作为 user 前缀带进本轮（一次性消费，迁移到 executing）。
+        effective_mode = mode or "build"
+        effective_content = content
+        approved_plan = consume_approved_plan(session_id)
+        if approved_plan is not None:
+            effective_content = apply_approved_plan(approved_plan.plan_text, content)
+            effective_mode = "build"
         attempt = Attempt(
             session_id=SessionId(session_id),
-            prompt=content,
+            prompt=effective_content,
             message_id=MessageId(str(uuid.uuid4())),
             status=AttemptStatus.PENDING,
             created_at=_utc_now_iso(),
             persona=persona,
-            mode=mode or "build",
+            mode=effective_mode,
             model_override=model,
             thinking=thinking or "auto",
         )
@@ -618,7 +636,7 @@ class SessionService:
         self.event_bus.emit(
             session_id,
             "attempt.created",
-            {"attempt_id": attempt.attempt_id, "prompt": content},
+            {"attempt_id": attempt.attempt_id, "prompt": effective_content},
         )
 
         # ── 5. Compute queue position + status ────────────────────────
@@ -638,7 +656,7 @@ class SessionService:
                 "user_message_id": user_msg_id,
                 "assistant_message_id": attempt.message_id,
                 "role": "user",
-                "content": content,
+                "content": effective_content,
                 "attempt_id": attempt.attempt_id,
                 "status": status,
                 "queue_position": queue_position,
@@ -658,7 +676,7 @@ class SessionService:
                 "max_iterations": max_iterations,
                 "system_prompt": system_prompt,
                 "allow_shell_tools": allow_shell_tools,
-                "mode": mode or "build",
+                "mode": effective_mode,
                 "thinking": thinking or "auto",
             }
         )
@@ -1172,6 +1190,25 @@ class SessionService:
                 p.get("text", "") for p in accumulated_parts if p.get("type") == "text"
             )
 
+            # G13 plan 闭环：plan 回合产出计划 → 登记 pending_review；
+            # 无审批通道立刻 fail-closed（no_channel），说明附在计划消息末尾。
+            plan_record = None
+            if not is_error and mode == "plan" and assistant_content:
+                plan_record = begin_plan_turn(
+                    session_id, attempt.message_id, assistant_content
+                )
+                if (
+                    plan_record is not None
+                    and plan_record.state is PlanState.PENDING_REVIEW
+                    and self._plan_gateway() is None
+                ):
+                    record_plan_outcome(
+                        plan_record.plan_id,
+                        "no_channel",
+                        reason="no approval gateway",
+                    )
+                    assistant_content = assistant_content + NO_CHANNEL_NOTE
+
             if is_error:
                 # Error message: friendly text + detail in metadata
                 friendly = _friendly_error_text(agent_error or result_dict.get("reason", ""))
@@ -1214,6 +1251,13 @@ class SessionService:
                     },
                 )
 
+            # G13：计划已产出 → emit plan.drafted（普通回答 closed 不发）
+            if plan_record is not None and plan_record.state is not PlanState.CLOSED:
+                emit_plan_drafted(
+                    lambda sid, kind, payload: self.event_bus.emit(sid, kind, payload),
+                    plan_record,
+                )
+
             # 4. Emit attempt.completed / attempt.failed
             self.event_bus.emit(
                 session_id,
@@ -1245,6 +1289,14 @@ class SessionService:
                 "summary": attempt.summary or "",
                 "error": attempt.error or "",
             })
+
+            # G13：计划待审 → 等审批（在 agent_done 之后，不阻塞前端收尾）。
+            # 拒绝/超时/无通道都不产生 approved 记录 ⇒ 下一轮不会转 build 执行。
+            if (
+                plan_record is not None
+                and plan_record.state is PlanState.PENDING_REVIEW
+            ):
+                await self._resolve_plan_review(plan_record)
         except asyncio.CancelledError:
             attempt.mark_failed(error="cancelled")
             self.store.update_attempt(attempt)
@@ -1286,6 +1338,24 @@ class SessionService:
         event = self._attempt_events.get(attempt_id)
         if event is not None:
             event.set()
+
+    def _plan_gateway(self) -> Any | None:
+        """plan 审批通道（与工具 ASK 共用同一 PermissionGateway；None=fail-closed）。"""
+        gateway = getattr(self, "permission_gateway", None)
+        if gateway is None or not callable(getattr(gateway, "request", None)):
+            return None
+        return gateway
+
+    async def _resolve_plan_review(self, plan_record: Any) -> Any:
+        """等 plan 审批并把结果写回状态机（不改 attempt 终态）。"""
+        gateway = self._plan_gateway()
+        if gateway is None:
+            if plan_record.state is PlanState.PENDING_REVIEW:
+                return record_plan_outcome(
+                    plan_record.plan_id, "no_channel", reason="no approval gateway"
+                )
+            return plan_record
+        return await request_plan_approval(gateway, plan_record)
 
     async def _run_with_agent(
         self,

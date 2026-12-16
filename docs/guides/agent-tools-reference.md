@@ -478,7 +478,7 @@ BaseTool 类属性，沿 `effects` 声明惯例。**四级是机制属性，非�
   IC 均值/标准差/IR/IC>0 比例, 并附前 5 个样本日期。验证因子在
   横截面上是否有区分度。单资产验证用 factor_analysis。
 - **参数**：
-  - factor_code: 因子表达式 (必填, 语法见 .skills/factor-research.md)
+  - factor_code: 因子表达式 (必填, 语法见 templates/.skills/factor-research/SKILL.md)
   - universe: 逗号分隔代码或 all (默认 all)
   - start_date/end_date: 数据时间窗 (可选, ISO 日期)
   - forward_days: 前向收益窗口天数 (默认 5)

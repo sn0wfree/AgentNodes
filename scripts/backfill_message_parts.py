@@ -46,11 +46,19 @@ import sys
 import uuid
 from pathlib import Path
 
+# 复用生产端的用户库路径规则（同一份解析 = 不会各读各的库）。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from agentnodes.foundation.storage.user_db_paths import (  # noqa: E402
+    resolve_user_db_path,
+)
+
 logger = logging.getLogger(__name__)
 
-#: user DB 文件名（与 ``interfaces/api/user_db.get_user_db`` 一致）。
-#: 注意：user DB ≠ session DB，别混淆。
-USER_DB_FILENAME = "quantnodes_agentnodes_user.db"
+#: user DB 所在目录（与 ``interfaces/api/user_db.get_user_db`` 一致）。
+#: 注意：user DB ≠ session DB，别混淆。文件名由 resolve_user_db_path 决定
+#: （历史文件优先：既有部署的数据不丢）。
+USER_DB_DIR = Path.home() / ".agentnodes"
 
 
 def _get_default_db_path() -> Path:
@@ -65,7 +73,7 @@ def _get_default_db_path() -> Path:
     ``Path.home()/".agentnodes"``（硬编码，不随 profile/data_dir 变），
     所以这里也照抄同一行——**不改进**、不改语义。
     """
-    return Path.home() / ".agentnodes" / USER_DB_FILENAME
+    return resolve_user_db_path(USER_DB_DIR)
 
 
 def _ensure_message_parts_table(conn: sqlite3.Connection) -> None:

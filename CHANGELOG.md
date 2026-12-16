@@ -5,6 +5,122 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Added（2026-12-14 · 阶段 4 批次③：G7 变更集审阅与回退 · R-04 事件桥方法化）
+
+分支 `feat/stage4-changeset-review`（隔离工作树 `.worktrees/stage4-r03`，从批次② tip
+`3b397c0b` 切出）。**未推送、未并入主分支、未与另两条批次分支合并**。
+
+- **逐文件审阅闸**：多文件 patch（≥2 文件且有审批网关）落盘前先等逐文件裁决；
+  闸门接在 `BaseTool.apre_execute`（异步前钩子，只在 `ainvoke` 路径），复用
+  `PermissionGateway` 的 future + SSE，网关键 `changeset:<set_id>`，超时即拒绝。
+- **逐文件裁决**：`POST /api/chat/changeset/{set_id}/respond`，载荷
+  `decisions: [{path, action}]`；被拒文件不落盘，其余作为一组原子落盘，任一写失败
+  整体回滚到零落盘。
+- **变更集回退**：`POST /api/chat/changeset/{set_id}/revert` 按 `backup_version_id`
+  对齐版本链回退、`after_hash` 判冲突（除非 `force`）；逐文件独立；回退本身再登记
+  一个 `source=restore` 的变更集。
+- **事件与投影**：`change_set`（落盘前）/ `change_set_decided`（终态）投影成
+  `message_part`，part id 即 `set_id`，就地更新 ⇒ 重放幂等。
+- **前端**：`ChangeSetBlock`（待审阅时逐文件批准/拒绝 + 一次提交；终态只读 + 回退
+  入口），接在 `AssistantMessage` 的 part 渲染链上。
+
+### ⚠ 行为变更 1 · `restore_file` 进入 `coder` / `general` 两个 toolset
+
+该工具早已注册却不在任何 toolset，角色化 agent 事实上不可达。加入后角色化 agent
+的工具面变化（内置工具表仍是 21 个，不新增工具）。
+
+### ⚠ 行为变更 2 · 多文件 patch 必须先过逐文件审阅
+
+≥2 文件且存在审批网关时，patch 落盘前阻塞等待逐文件裁决；没有审阅通道的同步调用
+（`execute` 直调）一律 fail-closed 报错，不再静默全量落盘。
+
+### R-04 · 事件桥方法化
+
+`apps/chat/send_turn.py` 的 10 个 `_bridge_*` 模块级函数收进 `_BridgeCtx` 实例方法；
+`_event_bridge` 仍是模块级装配函数，签名不变。
+
+## Fixed（2026-12-14 · 阶段 4 批次③ 复核返工）
+
+复核方在 Python 3.13 口径下复跑不绿、且指出三处缺陷。逐项修法与取舍：
+
+- **全量 pytest 不绿的根因在测试侧**：`tests/test_changeset_api.py` 的每个用例都
+  `POST /api/chat/session`，而 conftest 的 session 级 autouse 把所有 `create_app()`
+  指向同一个共享会话库 ⇒ 库里堆出十几条会话，同批其它用例（CLI TUI 探针）读到
+  「有历史会话」就 push `ResumeOrNewModal` 并撞上其 Textual 8 导入缺陷。修法是给
+  该模块的 fixture 钉 `AGENTNODES_SESSION_DB`（解析序优先于 workspace），把会话库
+  隔离进 tmp —— 回归由本批新测试造数据引入，隔离是根因修复且零产品行为变更。
+- **通用权限模态可绕过逐文件审阅**（安全）：`gate.approved_paths` 原把「无逐文件
+  裁决 + ALLOW」折算成全批准，而任何 `permission_request` 都会弹通用对话框、它的
+  「允许一次」不带逐文件裁决 ⇒ 点一下就批准整批。现改为无裁决即空集（fail-closed）
+  零落盘，并让前端忽略 `changeset:` 前缀的审批事件（逐文件裁决只走 `ChangeSetBlock`）。
+- **删除型变更集回退不了**：`revert` 对「文件缺失」一律判 `file_missing` 冲突，而
+  `op="delete"` 落盘后文件本就该消失 ⇒ 非 `force` 回退恒被拒。现按操作语义区分：
+  `delete` 型的缺失是期望态（回退 = 写回内容），`update` 型的缺失仍需 `force`；
+  写回记录按「文件原不存在」记 `op="add"`（UI 不再把新建显示成 update）。
+- 另外把 `tests/test_edit_patch_tool.py` 的 toolset 反向断言补上 `orchestrator`
+  （此前 6 个非目标 toolset 只断言了 5 个）。
+
+### ⚠ 行为变更 3 · 逐文件审阅只能从变更集 UI 作出
+
+通用 `PermissionRequestDialog` 对 `changeset:` 键不再弹窗，其 ALLOW 也不再被折算成
+逐文件批准——要批准必须走变更集 UI（`POST /api/chat/changeset/{id}/respond`）送逐文件
+裁决。单文件 patch 仍只走既有权限闸，行为不变。
+
+## Added（2026-12-13 · 阶段 3 四分支合流：MCP client · LLM 回退链 · ConfigHub facade · 缺陷收尾批）
+
+本批把 4 条从 `e5154089` 切出的分支合到集成分支 `integration/20261213-stage3-merge`
+（隔离工作树 `.worktrees/m3`）。**未推送、未并入主分支**——主分支仍停在 `e5154089`。
+这条分支将成为后续工作树的基线，因此合流后行为同时满足四条分支各自的测试。
+
+| 分支 | 提交数 | 带来了什么 |
+|---|---:|---|
+| `feat/auto-20261213-mcp-client` | 3 | 外部 MCP server 接入（client 侧）——见下方「外部 MCP server 接入」条目 |
+| `feat/auto-20261213-fallback-chain` | 4 | LLM provider 失败回退链：`fallback_chain` 解析（上限 3）、失败自动换下一家、可观测 |
+| `feat/auto-20261213-s6-config-hub` | 3 | 组合式 `ConfigHub` facade（三层配置体系 S6）：五域组合，llm / compact **不缓存** |
+| `feat/auto-20261213-defect-tail` | 5 | 缺陷收尾批 4 项：调度 store 退出时显式关闭、isolation worker 非法 JSON 不退出、用户库规范名、llm timeout 小数不再截断 |
+
+### ⚠ 行为变更 1 · llm.json 的 `timeout` 不再被截断为整数
+
+桥接层原先用 `coerce_int` 读 `timeout`，`timeout: 0.5` 会被写成 `timeout_s = 0`（0 秒超时 = 立刻超时）。
+现改走 `coerce_float`：**小数按原值保留**；非法 / 边界值（非数字、bool、≤0、NaN/inf）记 warning 后
+**保留默认值**，不再静默截断。`max_retries` / `max_tokens` 等真整数字段仍走 `coerce_int`，语义不变。
+
+### ⚠ 行为变更 2 · 回退链是**新能力**，默认路径逐字不变
+
+`fallback_chain` 为空元组时，客户端走改造前的原路径，行为逐字不变；只有显式配置回退链才启用换家。
+
+### 合流冲突与三处行为交汇
+
+11 处内容冲突 + 4 处自动合并需核对，逐处清单（文件 / 两侧意图 / 合并取舍）见
+[docs/design/release-notes-20261213-stage3-integration.md](docs/design/release-notes-20261213-stage3-integration.md)。
+三处行为交汇——回退链解析 × timeout 小数保留、非法 JSON 不退出 × `include_mcp=False`、
+MCP 配置域 × ConfigHub facade 并存且**两侧都不 re-export**——均有测试佐证。
+
+## Added（2026-12-13 · 外部 MCP server 接入 —— AgentNodes 作为 MCP **client**）
+
+AgentNodes 此前只能**被** MCP 调用（`agentnodes mcp serve`，server 侧）；任何外部能力
+都得改写成内置工具或插件、每次都要动内核。现在 AgentNodes 也能作为 **MCP client**
+连接外部 MCP server，把它们的工具在**运行期**接进 agent 的可用工具表。
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| MCP 协议与传输（client 侧） | `foundation/mcp/{protocol,transport,client}.py` | stdio（子进程管道，换行分隔 JSON-RPC）+ streamable HTTP（JSON 与 SSE 两种响应形态）；**零第三方依赖** |
+| 外部 server 配置域 | `foundation/config/mcp.py` | `MCPConfig`：`~/.agentnodes/mcp.yaml`（用户级，默认生效）+ `<workspace>/.agentnodes/mcp.yaml`（工作区级，**默认不生效**——仓库不能替你启动进程） |
+| 运行期动态注册桥 | `kernel/agent/tools/mcp_bridge.py` | 把远端工具包成 `BaseTool` 并注册进 `ToolRegistry`；同一 server 声明按指纹**进程级复用连接** |
+| 自检命令 | `agentnodes mcp servers` | 列出已配置的外部 server 及其工具（输出名即注册名） |
+
+外部工具的注册名是 **`<server>_<tool>`**，**直接进入既有权限层**（未新增权限机制）：
+新接入的外部工具**默认需审批**（ASK）；用户可在 `~/.agentnodes/permissions.yaml` 里按
+`demo_echo`（单工具）或 `demo_*`（整 server）放行 / 拒绝；**deny 命中时调用被拒，
+且根本不会打到远端**。内置工具表与内置工具数量**不变**（内置工具是刻意收敛的），
+外部工具是运行期动态追加。
+
+⚠ **信任边界**：外部 MCP server 是**用户自己引入的可执行程序或远程服务**——框架**不做**
+沙箱隔离、代码审计、来源判断，也不限制 server 内部行为；框架唯一提供的是「能不能调这个
+工具」这一层判定。**安全责任在用户侧**。配置示例与完整说明见
+[docs/guides/mcp-client.md](docs/guides/mcp-client.md) 与
+[examples/mcp_servers.example.yaml](examples/mcp_servers.example.yaml)。
+
 ## Added（2026-12-13 · 四分支合流：缺陷修复 · 模型接入补齐 · Tier 0 真闸 · 审批不阻塞）
 
 本批把 4 条已完成分支经集成分支 `integration/20261213-four-branch-merge` 快进并入主分支

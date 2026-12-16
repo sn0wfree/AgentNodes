@@ -23,9 +23,10 @@ import fnmatch
 import logging
 import os
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from agentnodes.foundation.errors import StrategyResearchError
+from agentnodes.foundation.patch.grammar import iter_patch_paths
 from agentnodes.kernel.permission.schema import (
     DEFAULT_HARD_DENY,
     MODE_PRESETS,
@@ -113,6 +114,7 @@ def _is_auto_allowed(tool_name: str) -> bool:
         Permission.LIST_FILES.value,
         Permission.LIST_HISTORY.value,
         "grep",
+        "budget",  # G8（阶段6批④）：纯只读上下文预算自查，不弹审批
     }
 
 
@@ -617,6 +619,11 @@ class PermissionEvaluator:
 
         ``args`` may be empty when the caller only knows the tool
         name (e.g. UI preflight before a user submits).
+
+        **多文件 patch（G3 / Q2 拍板）**：``edit`` 带 ``patch`` 时按**逐文件**判定，
+        调用级闸门取聚合结论——hard deny 或全部 deny → DENY；部分 deny 或任何
+        ask → ASK（一次审批请求带全部文件）；全部 allow → ALLOW。逐文件裁决放
+        在 ``decision.per_file``（审阅闸与工具落盘过滤都用它）。
         """
         # registry 真实工具名 -> 枚举规范名（2026-11-11，缺陷 2）：
         # Permission.WEB_FETCH.value 是 "web_fetch"，registry 里的真实名字
@@ -624,7 +631,86 @@ class PermissionEvaluator:
         # 枚举里只有这一个拼法分歧（WEB_SEARCH = "websearch" 恰好一致）。
         tool_name = _TOOL_ALIASES.get(tool_name, tool_name)
         args = args or {}
-        target = self._extract_target(tool_name, args)
+        paths = self._extract_patch_paths(tool_name, args)
+        if paths:
+            decision = self._evaluate_many(tool_name, paths)
+        else:
+            decision = self._decide(
+                tool_name, self._extract_target(tool_name, args)
+            )
+        self._audit(decision, tool_name, decision.target)
+        return decision
+
+    def evaluate_paths(
+        self,
+        tool_name: str,
+        paths: Iterable[str],
+        *,
+        audit: bool = True,
+    ) -> dict[str, PermissionDecision]:
+        """**逐文件**权限判定入口（Q2 拍板：不能只给一个多路径 target）。
+
+        同一工具名 + 单文件 target，各自走完整流水线；返回 ``{path: decision}``
+        （保持入参顺序）。审阅闸用它生成「一次请求带全部文件、逐文件批准/
+        拒绝」的裁决面；``edit`` 工具用它把规则 deny 的文件挡在落盘集之外。
+        """
+        name = _TOOL_ALIASES.get(tool_name, tool_name)
+        out: dict[str, PermissionDecision] = {}
+        for path in paths:
+            decision = self._decide(name, path)
+            if audit:
+                self._audit(decision, name, path)
+            out[path] = decision
+        return out
+
+    def _evaluate_many(
+        self, tool_name: str, paths: list[str]
+    ) -> PermissionDecision:
+        """多文件聚合：hard deny / 全 deny → DENY；部分 deny 或 ask → ASK。
+
+        hard deny 是**不可覆盖**层（凭据、自我授权）⇒ 整批拒绝、不弹审批；
+        规则 deny 允许「该文件不落盘、其余照做」（工具按 ``per_file`` 过滤）。
+        """
+        per_file = {path: self._decide(tool_name, path) for path in paths}
+        hard = next(
+            (
+                d
+                for d in per_file.values()
+                if d.action == PermissionAction.DENY
+                and bool(getattr(d, "hard", False))
+            ),
+            None,
+        )
+        if hard is not None:
+            decision = PermissionDecision(
+                action=PermissionAction.DENY, rule=hard.rule, target=hard.target
+            )
+            decision.hard = True  # type: ignore[attr-defined]
+            decision.reason = getattr(hard, "reason", "")  # type: ignore[attr-defined]
+            decision.per_file = per_file
+            return decision
+        actions = {decision.action for decision in per_file.values()}
+        if actions == {PermissionAction.DENY}:
+            first = next(iter(per_file.values()))
+            decision = PermissionDecision(
+                action=PermissionAction.DENY, rule=first.rule, target=first.target
+            )
+            decision.per_file = per_file
+            return decision
+        if PermissionAction.DENY in actions or PermissionAction.ASK in actions:
+            decision = PermissionDecision(
+                action=PermissionAction.ASK, rule=None, target=", ".join(paths)
+            )
+            decision.per_file = per_file
+            return decision
+        decision = PermissionDecision(
+            action=PermissionAction.ALLOW, rule=None, target=", ".join(paths)
+        )
+        decision.per_file = per_file
+        return decision
+
+    def _decide(self, tool_name: str, target: str) -> PermissionDecision:
+        """单 target 的完整流水线（第 1'–5 步；**不含审计**）。"""
 
         # 1'. 提权词位扫描（阶段二加严，plan §8.4）：**在 hard_deny 之前**。
         #      hard_deny 的提权规则是首词前缀式 ⇒ 提权词不在首词位 /
@@ -640,7 +726,6 @@ class PermissionEvaluator:
                 )
                 decision.hard = True  # type: ignore[attr-defined]
                 decision.reason = PRIVILEGE_ESCALATION_REASON  # type: ignore[attr-defined]
-                self._audit(decision, tool_name, target)
                 return decision
 
         # 1. hard_deny（P1 修复）：独立层，先于一切规则，不可覆盖。
@@ -654,7 +739,6 @@ class PermissionEvaluator:
             )
             decision.hard = True          # type: ignore[attr-defined]
             decision.reason = hit.reason  # type: ignore[attr-defined]
-            self._audit(decision, tool_name, target)
             return decision
 
         # 2. 规则匹配（last-match-wins，用户规则 / 模式预设）。
@@ -693,7 +777,6 @@ class PermissionEvaluator:
                 target=target,
             )
 
-        self._audit(decision, tool_name, target)
         return decision
 
     # ── hard deny / 审计 ───────────────────────────────────────
@@ -760,6 +843,26 @@ class PermissionEvaluator:
             if raw_hit and _glob_match(rule.pattern, norm_cand):
                 out.append(rule)
         return out
+
+    @staticmethod
+    def _extract_patch_paths(tool_name: str, args: dict[str, Any]) -> list[str]:
+        """``edit`` 带 ``patch`` 时抽出**全部**目标路径（Q2：逐文件判定）。
+
+        patch 是 freeform 文本，单个 ``args["path"]`` 取不到多文件；不抽出来
+        就等于「按路径的 deny / hard_deny 规则对 patch 整片失效」（R2 / R-018）。
+        用宽松扫描（不校验语法）：语法错的 patch 也先按它声明的路径判权限，
+        真正落盘前工具会再报语法错（零写入）。
+        """
+        if tool_name != Permission.EDIT.value:
+            return []
+        patch = args.get("patch")
+        if not isinstance(patch, str) or not patch.strip():
+            return []
+        paths: list[str] = []
+        for _kind, path in iter_patch_paths(patch):
+            if path and path not in paths:
+                paths.append(path)
+        return paths
 
     @staticmethod
     def _extract_target(tool_name: str, args: dict[str, Any]) -> str:

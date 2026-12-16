@@ -5,6 +5,11 @@ Usage:
     db = get_user_db("/path/to/workspace")
     db.create_user("admin", "Admin", hash_password("admin"))
     user = db.get_user_by_username("admin")
+
+**库文件名**：规范名是 agentnodes_user.db（旧品牌前缀 quantnodes_ 与
+项目名不符）。历史文件 quantnodes_agentnodes_user.db **仍然被兼容打开**
+——既有部署的数据不能因为改名而丢；路径解析见 resolve_user_db_path
+（唯一事实源），一次性重命名见 migrate_legacy_user_db。
 """
 
 from __future__ import annotations
@@ -18,8 +23,25 @@ from pathlib import Path
 from typing import Optional
 
 from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.foundation.storage.user_db_paths import (
+    LEGACY_USER_DB_FILENAME,
+    USER_DB_FILENAME,
+    migrate_legacy_user_db,
+    resolve_user_db_path,
+)
 
 logger = logging.getLogger(__name__)
+
+__all__ = [
+    "UserDB",
+    "get_user_db",
+    "hash_password",
+    "seed_admin_if_empty",
+    "USER_DB_FILENAME",
+    "LEGACY_USER_DB_FILENAME",
+    "resolve_user_db_path",
+    "migrate_legacy_user_db",
+]
 
 
 class UserDB:
@@ -238,6 +260,9 @@ def get_user_db(workspace_path: Optional[Path] = None) -> UserDB:
     """Get or create a UserDB for the given workspace.
 
     If workspace_path is None, uses a default location under ~/.agentnodes/.
+
+    库文件名由 resolve_user_db_path 决定：目录里有历史文件就用历史文件
+    （既有部署的数据不丢），否则用规范名 agentnodes_user.db。
     """
     if workspace_path is None:
         workspace_path = Path.home() / ".agentnodes"
@@ -247,7 +272,7 @@ def get_user_db(workspace_path: Optional[Path] = None) -> UserDB:
     if key not in _dbs:
         db_dir = workspace_path
         db_dir.mkdir(parents=True, exist_ok=True)
-        _dbs[key] = UserDB(db_dir / "quantnodes_agentnodes_user.db")
+        _dbs[key] = UserDB(resolve_user_db_path(db_dir))
 
     return _dbs[key]
 

@@ -11,6 +11,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+def _messages_for_stream(host: Any, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """G8：流式请求的消息副本（预算提示）；最小宿主无该方法时原样返回。"""
+    fn = getattr(host, "_messages_for_llm", None)
+    if fn is None:
+        return messages
+    return fn(messages)
+
+
 class LoopStreamMixin:
 # ── Host surface (provided by AgentLoop / AutoresearchRunner) ──
     _effective_tools: Any
@@ -54,7 +63,7 @@ class LoopStreamMixin:
 
         tools = self._effective_tools(iteration)
         try:
-            for chunk in self.client.stream(messages, tools=tools):
+            for chunk in self.client.stream(_messages_for_stream(self, messages), tools=tools):
                 # Thinking tokens (extracted by provider adapter). The raw
                 # pre-cleanup text travels alongside so event_log keeps the
                 # model's original output (raw) while consumers read the
@@ -171,7 +180,7 @@ class LoopStreamMixin:
         tools = self._effective_tools(iteration)
         try:
             chunk_count = 0
-            async for chunk in self.client.astream(messages, tools=tools):
+            async for chunk in self.client.astream(_messages_for_stream(self, messages), tools=tools):
                 chunk_count += 1
                 if chunk_count <= 3:
                     logger.debug(

@@ -10,11 +10,25 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
+from agentnodes.foundation.patch import unified_diff
 from agentnodes.kernel.agent.builtin_tools import edit_backups
-from agentnodes.kernel.agent.builtin_tools.file_tools import _emit_file_edit
+from agentnodes.kernel.agent.builtin_tools.file_tools import (
+    _emit_file_edit,
+    _record_patch_change_set,
+    emit_change_set,
+)
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
+from agentnodes.kernel.agent.changeset.model import (
+    FILE_APPLIED,
+    SET_APPLIED,
+    ChangeSet,
+    FileChange,
+    new_set_id,
+    workspace_fingerprint,
+)
 from agentnodes.kernel.agent.sandbox import (
     PathValidationError,
     PathWhitelist,
@@ -72,6 +86,43 @@ def _discard_staged(workspace: Path, rel: str, staged: str | None) -> None:
     """回退写失败时丢弃 staged（目标未变）。"""
     if staged is not None:
         edit_backups.discard_staged(workspace, rel, staged)
+
+
+def _record_restore_change_set(
+    ctx, workspace: Path, rel: str, current: str, restored: str,
+    version_id: str | None,
+) -> str:
+    """把**回退动作本身**登记成变更集（G7 验收口径：回退可审阅）。
+
+    ``backup_version_id`` 指向回退前那份快照（内容 == 回退前状态）⇒ 变更集
+    与版本链双向可查；簿记失败只 warning，不影响已生效的回退。
+    """
+    change = FileChange(
+        path=rel,
+        op="update",
+        before_hash=edit_backups.sha1_text(current),
+        after_hash=edit_backups.sha1_text(restored),
+        before_content=current,
+        after_content=restored,
+        diff_text=unified_diff(current, restored, path=rel),
+        backup_version_id=version_id,
+        status=FILE_APPLIED,
+    )
+    change_set = ChangeSet(
+        set_id=new_set_id(),
+        workspace_id=workspace_fingerprint(workspace),
+        source="restore",
+        status=SET_APPLIED,
+        created_at=time.time(),
+        changes=(change,),
+        session_id=getattr(ctx, "session_id", None),
+        tool_call_id=getattr(ctx, "tool_call_id", None),
+    )
+    _record_patch_change_set(workspace, change_set)
+    emit_change_set(
+        ctx, change_set, "change_set_decided", status=SET_APPLIED
+    )
+    return change_set.set_id
 
 
 class RestoreFileTool(BaseTool):
@@ -252,9 +303,14 @@ class RestoreFileTool(BaseTool):
 
         # 审阅可见：复用 M3-B 的 file_edit 通道
         _emit_file_edit(ctx, str(resolved), current, old_content)
+        # G7：回退动作本身进变更集（可审阅 / 可再回退）
+        change_set_id = _record_restore_change_set(
+            ctx, workspace, rel, current, old_content, staged
+        )
 
         return tool_ok({
             "path": str(resolved),
+            "change_set_id": change_set_id,
             "restored_from": target.get("version_id"),
             "version_index": idx,
             "forced": bool(conflicted and force),

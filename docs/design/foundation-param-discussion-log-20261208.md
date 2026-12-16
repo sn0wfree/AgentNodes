@@ -1,7 +1,7 @@
 ---
 title: foundation 参数三层体系 · 讨论纪要与裁决台账（2026-12-08）
 type: 讨论纪要 / 决策台账
-status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；**class 化批次 3、M1、M2 已施工（2026-12-09）**；**M3 已施工（2026-12-10，提交 `6b384931`）**；**class 化批次 5 已施工（提交 `e6221f5d`）、批次 4 已施工（2026-12-11，分支 `feature/s4-paths-config`）**；`ConfigHub` facade 待施工
+status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁决 15；**class 化批次 3、M1、M2 已施工（2026-12-09）**；**M3 已施工（2026-12-10，提交 `6b384931`）**；**class 化批次 5 已施工（提交 `e6221f5d`）、批次 4 已施工（2026-12-11，分支 `feature/s4-paths-config`）**；`ConfigHub` facade 已施工（2026-12-13 · S6）
 ---
 
 # foundation 参数三层体系 · 讨论纪要与裁决台账
@@ -129,15 +129,27 @@ M3 的一次性可见变化（llm.json 里的旧值被忽略并告警）。迁�
 
 末尾加**组合式 `ConfigHub`** 作为唯一入口（进程级单例）：
 
-```python
-from agentnodes.foundation.config import ConfigHub
+`````````python
+from agentnodes.foundation.config.hub import ConfigHub
 
 hub = ConfigHub.current()
 hub.env.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
 hub.paths.data_dir()
 hub.llm.provider
-hub.compact.tail_turns
-```
+hub.compact.summary_output_tokens
+`````````
+
+**import 路径订正（2026-12-13 · S6 施工）**：初稿写的是
+`from agentnodes.foundation.config import ConfigHub`，**违反本仓既有规则**——
+`foundation/config/__init__.py` 明写「本包不做 re-export」（R-014 的教训：
+re-export 会让 monkeypatch 静默失效）。**落地路径是
+`agentnodes.foundation.config.hub`**（新模块 `foundation/config/hub.py`）。
+
+**取值语义**：`hub.llm` / `hub.compact` / `hub.platform` 每次取用都
+**重新装载**（不缓存）——admin 端 `PUT /system/llm` 写完 llm.json 后必须
+立即生效；只有 `hub.env` / `hub.paths` 走进程级共享实例
+（`EnvConfig` 的告警去重集是进程级状态）。`hub.compact` 是**基线**不是
+生效值（行为轴 4 项的真值源在基因域版本链）。
 
 ### 6.2 facade 为什么用组合而不是直接继承（实测否决）
 

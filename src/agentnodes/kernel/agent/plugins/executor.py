@@ -357,25 +357,41 @@ class AgentExecutor:
         from agentnodes.kernel.agent.loop.core import AgentLoop
         from agentnodes.kernel.agent.prompt.builder import PromptBuilderFactory
 
-        if not plugin.prompt_file:
-            return AgentExecutionResult(
-                agent_id=plugin.id, status="error",
-                error=f"llm plugin {plugin.id!r} has no prompt_file",
-                elapsed_s=round(time.perf_counter() - t0, 2),
-            )
+        # 系统提示词的两条来源（阶段 5 批②）：内联 system_prompt 优先 ——
+        # 派发面（SubAgentTool）用随机 id 建 plugin，PromptBuilderFactory 查不到
+        # 同名模板，只能靠内联。没有内联时行为与改动前逐字一致（prompt_file
+        # 存在性检查 → 角色模板 → 空模板报错）。
+        inline_prompt = (getattr(plugin, "system_prompt", "") or "").strip()
+        if inline_prompt:
+            system_prompt = inline_prompt
+        else:
+            if not plugin.prompt_file:
+                return AgentExecutionResult(
+                    agent_id=plugin.id, status="error",
+                    error=f"llm plugin {plugin.id!r} has no prompt_file",
+                    elapsed_s=round(time.perf_counter() - t0, 2),
+                )
 
-        system_prompt = PromptBuilderFactory.get(plugin.id).build_system_prompt(
-            plugin.id, {},
-        )
-        if not system_prompt:
-            return AgentExecutionResult(
-                agent_id=plugin.id, status="error",
-                error=f"empty system prompt for {plugin.id!r}",
-                elapsed_s=round(time.perf_counter() - t0, 2),
+            system_prompt = PromptBuilderFactory.get(plugin.id).build_system_prompt(
+                plugin.id, {},
             )
+            if not system_prompt:
+                return AgentExecutionResult(
+                    agent_id=plugin.id, status="error",
+                    error=f"empty system prompt for {plugin.id!r}",
+                    elapsed_s=round(time.perf_counter() - t0, 2),
+                )
 
         ctx = context or {}
         cfg = self._llm_config or LLMConfig.load()
+
+        from agentnodes.kernel.agent.tools.core import ToolRegistry
+
+        tool_registry = (
+            self._registry
+            if isinstance(self._registry, ToolRegistry)
+            else build_default_registry()
+        )
 
         loop_kwargs: dict[str, Any] = {
             k: ctx[k] for k in _AGENT_LOOP_KWARGS if k in ctx
@@ -410,9 +426,19 @@ class AgentExecutor:
             per_iter = max(120.0, min(600.0, float(total_budget) / max(1, max_iterations)))
             loop_kwargs["iteration_timeout_s"] = per_iter
 
+        # 阶段 5 批②（D-a）：用**注入**的工具 registry，而不是每次重建默认集。
+        #
+        # 改动前这里是 build_default_registry()，构造参数 registry 只被
+        # 拿去填 self._registry 然后没人读 —— 后果是白名单成了唯一有效
+        # 收窄手段，派发面传进来的「父集减 task」被静默丢弃（嵌套委派
+        # 的禁止也因此实际不生效）。
+        #
+        # 只认 ToolRegistry：AgentExecutor 的历史构造参数还可以是**插件**
+        # registry（swarm runtime 就是这么传的），那种情况按旧行为回落，
+        # 不能把插件表当工具表用。
         loop = AgentLoop(
             config=cfg,
-            registry=build_default_registry(),
+            registry=tool_registry,
             workspace=workspace,
             system_prompt=system_prompt,
             allowed_tools=tools,

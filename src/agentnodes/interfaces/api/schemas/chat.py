@@ -6,9 +6,20 @@ from ``/openapi.json`` via openapi-typescript.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator
+
+
+def _normalize_chat_mode(value: Any) -> Any:
+    """保留既有 strip/lower 归一（" PLAN " → "plan"），其余交给 Literal 校验。"""
+    if isinstance(value, str):
+        return value.strip().lower()
+    return value
+
+
+#: G13：mode 收紧为 Literal["plan", "build"]（非法值如 "planX" → 422）。
+ChatMode = Annotated[Literal["plan", "build"], BeforeValidator(_normalize_chat_mode)]
 
 # ── request models ───────────────────────────────────────────────────
 
@@ -18,7 +29,7 @@ class ChatMessageRequest(BaseModel):
     content: str
     images: Optional[list[str]] = None
     agent_id: Optional[str] = None
-    mode: Optional[str] = None
+    mode: Optional[ChatMode] = None
     model: Optional[str] = None
     thinking: Optional[str] = None
 

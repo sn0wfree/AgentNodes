@@ -239,13 +239,24 @@ _PLAN_READONLY_TOOLS = frozenset({
     "websearch", "webfetch", "read_document",
     "list_history", "git_diff", "list_skills", "skill",
     "tool_help",
+    # 阶段 6 批④ 新增只读预算自查工具；本批基线（756fb351）尚无该工具，
+    # 白名单与注册表求交，未注册时天然无效（容忍不存在）。
+    "budget",
 })
 
-
 def _plan_mode_allowed_tools(mode: str) -> Optional[list[str]]:
-    """Restrict to read-only tools in plan mode; otherwise no restriction."""
-    if mode == "plan":
+    """Restrict to read-only tools in plan mode; otherwise no restriction.
+
+    未知 mode（如 "planX"）不再静默当 build：记 warning 并按 build 处理
+    （schema 层 Literal 已拦 422，这里是绕过 schema 的调用方的第二道告警）。
+    """
+    normalized = (mode or "").strip().lower()
+    if normalized == "plan":
         return list(_PLAN_READONLY_TOOLS)
+    if normalized and normalized not in ("plan", "build"):
+        logger.warning(
+            "unknown chat mode %r; treating as build (unrestricted tools)", mode
+        )
     return None
 
 

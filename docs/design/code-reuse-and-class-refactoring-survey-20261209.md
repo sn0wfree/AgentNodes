@@ -158,11 +158,13 @@ def bind_agent_loop(self, agent_loop: Any) -> None:
 
 ### 4.2 ⚠️ 形态待议：`engine_adapters.py` 的 7 个 `__init__(self, loop)`
 
-`kernel/agent/loop/engine_adapters.py` 里 `LoopReasoner` / `LoopActor` / `LoopPrepare` / `LoopIterationStart` / `LoopHooks` / `LoopFinalize`（+ `kernel/agent/loop/tools.py:32` 的 `_ExecHost`，其 `__init__` 在 41 行）**各自**写 `def __init__(self, loop): self._loop = loop`。
+`kernel/agent/loop/engine_adapters.py` 里 `LoopReasoner` / `LoopActor` / `LoopPrepare` / `LoopIterationStart` / `LoopHooks` / `LoopFinalize`（+ `kernel/agent/loop/tools.py:45` 的 `_ExecHost`，其 `__init__` 在 54 行）**各自**写 `def __init__(self, loop): self._loop = loop`。
 
 **但这与 §4.1 不同**：这 7 个类是**并列的适配器**，不是同一族协议的子类。抽基类要判断它们是否真的共享行为 —— 若只共享 `self._loop = loop` 这一行，收益小于 §4.1。**本次不下结论，标为待评估**。
 
 ### 4.3 ✅ 值得：`edit_backups.py` —— 0 个类，20 个函数共享 `workspace` 首参
+
+> **2026-12-14 已落地（R-01）**：本节的 `EditBackupStore` 已在阶段 4 批①实现，模块级函数保留为一行委托的兼容门面（R-015：删除排在最后）。下文行号与「442 行 / 25 个模块级函数 / 0 个类」是 2026-12-09 基线取证，保留作历史；锁归属按本节建议取「随装饰器保留」，类内方法不加锁。
 
 **实测**：`kernel/agent/builtin_tools/edit_backups.py` —— **442 行、25 个模块级函数、0 个类**，且其中 **20 个函数的第一个参数都是 `workspace`**：
 
@@ -173,7 +175,7 @@ def bind_agent_loop(self, agent_loop: Any) -> None:
 - 每个函数都在算**同一组派生路径**（`backup_root` → `_files_dir` / `_index_path` / `_meta_path` / `_content_path`），而这些路径**只依赖 `workspace`**；
 - 有一份**共享的可变状态**（index：`relpath → [version_id, ...]`）需要 `read-modify-write`（`_read_index:97` / `_write_index:115`）。
 
-**并发控制已经存在，但位置要说清**：`kernel/agent/builtin_tools/edit_backups.py:67` 的 `workspace_locked` 装饰器用 SQLite `BEGIN IMMEDIATE` 做 **workspace 级串行**，但它挂在**工具调用边界**上（`kernel/agent/builtin_tools/file_tools.py:460`、`file_tools.py:598`、`restore_tools.py:116`），**不在模块函数内部**。class 化时要把这层归属讲清（锁随装饰器保留，还是收进类），**不要重复加一把锁**。
+**并发控制已经存在，但位置要说清**：`kernel/agent/builtin_tools/edit_backups.py:72` 的 `workspace_locked` 装饰器用 SQLite `BEGIN IMMEDIATE` 做 **workspace 级串行**，但它挂在**工具调用边界**上（`kernel/agent/builtin_tools/file_tools.py:460`、`file_tools.py:598`、`restore_tools.py:116`），**不在模块函数内部**。class 化时要把这层归属讲清（锁随装饰器保留，还是收进类），**不要重复加一把锁**。
 
 **建议形态**：`class EditBackupStore` 持有 `workspace`，派生路径成为**属性/方法**而非每次重算，`read-modify-write` 收进一个方法。
 
