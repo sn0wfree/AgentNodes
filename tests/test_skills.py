@@ -193,15 +193,31 @@ class TestSkillRegistry:
         results = registry.search("nonexistent")
         assert len(results) == 0
 
-    def test_load_subdirectories(self, tmp_path):
-        sub = tmp_path / "sub"
-        sub.mkdir()
-        (sub / "s.md").write_text("---\nname: nested\n---\nBody")
+    def test_load_nested_package_not_bare_md(self, tmp_path):
+        """子目录里的 SKILL.md 是技能包；子目录里的裸 .md / references 不是。
+
+        阶段 6 批①（G14）改了扫描口径：旧实现 rglob("*.md") 会把
+        references/*.md、README.md 当技能吞进 registry（设计 §2.1 E4）。
+        """
+        pkg = tmp_path / "nested-pkg"
+        pkg.mkdir()
+        (pkg / "SKILL.md").write_text(
+            "---\nname: nested-pkg\ndescription: nested package skill\n---\nBody",
+            encoding="utf-8",
+        )
+        refs = pkg / "references"
+        refs.mkdir()
+        (refs / "notes.md").write_text("# notes\n", encoding="utf-8")
+        (pkg / "README.md").write_text("# readme\n", encoding="utf-8")
         (tmp_path / "root.md").write_text("---\nname: root\n---\nBody")
 
         registry = SkillRegistry()
         count = registry.load_directory(tmp_path)
         assert count == 2
+        assert registry.get("nested-pkg") is not None
+        assert registry.get("root") is not None
+        assert registry.get("notes") is None
+        assert registry.get("README") is None
 
 
 # ── M8 统一装载入口（批 3c）────────────────────────────────────────

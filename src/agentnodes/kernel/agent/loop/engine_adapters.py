@@ -21,6 +21,54 @@ from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 logger = logging.getLogger(__name__)
 
+
+def _sweep_worktrees(loop: Any) -> None:
+    """阶段 5 批②：每轮**开工前**做一次 lease 惰性清扫 + 孤儿对账。
+
+    挂在这里（``LoopPrepare``，即每轮 run 的准备段，与委派计数复位同处）而不是
+    会话层的 ``finish_turn``，理由：
+
+    1. **作用面在「下一轮能不能建出新 lease」**：清扫的消费者是 acquire 的容量
+       判定，开工前跑严格早于本轮任何 acquire —— 上一轮异常残留的 lease 会被
+       先收掉，不会占着 ``AGENTNODES_WORKTREE_MAX_PARALLEL`` 把本轮委派挡在
+       外面。
+    2. **这里是「每轮一次」的现成钩子**：委派计数复位就在同一段，lease 生命周期
+       与「一轮」的边界因此只有一个来源。
+    3. **收尾钩子代价更大**：``finish_turn`` 在会话层，既不知道工作区也不知道
+       worktree 配置，为一个纯清理动作要新造一条跨层依赖；而且它的耗时落在用户
+       等待答案的那一段，开工前则落在模型思考的那一段（本就以秒计）。
+
+    幂等：没有 ``<ws>/.agentnodes/worktrees`` 直接返回 —— 没用过隔离的工作区
+    零成本、零 git 调用。任何异常只记日志：清扫失败不能拖垮本轮。
+    """
+    workspace = getattr(loop, "workspace", None)
+    if workspace is None:
+        return
+    try:
+        from agentnodes.kernel.agent.worktree import (
+            WorktreeCoordinator,
+            worktree_root,
+        )
+
+        if not worktree_root(workspace).exists():
+            return
+        report = WorktreeCoordinator(workspace).sweep()
+        if (
+            report.removed
+            or report.errors
+            or report.reconcile.orphaned
+            or report.reconcile.missing
+        ):
+            logger.info(
+                "worktree sweep: removed=%s kept=%s orphaned=%s missing=%s "
+                "pruned=%s errors=%s",
+                list(report.removed), list(report.kept),
+                list(report.reconcile.orphaned), list(report.reconcile.missing),
+                report.reconcile.pruned, list(report.errors),
+            )
+    except Exception:  # noqa: BLE001  清扫是运维动作：失败只记录，不影响本轮委派
+        logger.warning("worktree sweep failed", exc_info=True)
+
 __all__ = [
     "LoopActor",
     "LoopFinalize",
@@ -216,6 +264,9 @@ class LoopPrepare:
             loop._subagent_count[0] = 0
         except Exception:  # noqa: BLE001  重置子 agent 计数失败静默：计数是观测，不影响本轮收尾
             pass
+        # 阶段 5 批②：保险②（TTL 惰性清扫）+ 保险③（孤儿对账）。
+        # 详见 _sweep_worktrees 的挂点理由；从不抛，最坏情况是「这轮没清」。
+        _sweep_worktrees(loop)
         hook_ctx = loop._build_hook_context(0, ctx.messages)
         ctx.hook_ctx = hook_ctx
         # 统一引擎 H1：装上挂起/恢复原语的工厂（循环级 HITL）。

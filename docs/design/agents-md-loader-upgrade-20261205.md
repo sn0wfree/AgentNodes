@@ -229,3 +229,31 @@
 - 绕过路径实测：`session/service.py:1355-1369`、`api/routers/chat.py:89-96`、`apps/chat/send_turn.py:687`、`plugins/executor.py:367-375`、`loop_events.py:266-282`
 - ZCode 配置实测：`.zcode/config.json:1-21`
 - 业界依据：`docs/agents-md-loading-industry-research-20261205.md`
+
+---
+
+## 11. 阶段 2 已落地（G9 治理分层，2026-12-15）
+
+> 批②（`feat/stage6-governance-layers`）按阶段 6 设计方案 §5.3 落地；§2.2 的「目录树自动发现、嵌套合并、就近覆盖」非目标至此解除（冲突语义取「顺序拼接 + 一行 precedence 指令」，不做正文合并）。
+
+### 11.1 新增配置（`settings.py`，paths 域）
+
+| 键 | 类型 / 默认 | 语义 |
+|---|---|---|
+| `AGENTNODES_GOVERNANCE_LAYERS_ENABLED` | bool / `false` | 分层发现开关。**默认 false** ⇒ 走阶段 1 单文件分支，输出逐字节不变（无 `layer:` / `precedence:` 行） |
+| `AGENTNODES_GOVERNANCE_MAX_DEPTH` | int / `3` | workspace 子目录发现深度上限（workspace 根为 0 层；隐藏目录与 node_modules/venv 跳过） |
+
+根仍是 `AGENTNODES_GOVERNANCE_AGENTS_PATH`（空 = 关闭不变）；总字节上限复用 `AGENTNODES_GOVERNANCE_MAX_BYTES`。
+
+### 11.2 分层与预算
+
+- 开关开：`discover_layers` 先读根（含 `paths:` frontmatter 时归 scoped），再从 workspace 向下找同名 `AGENTS.md`，按「根 → 深度升序 → 路径」排序；同一文件按 realpath 只渲染一次。
+- 块头在阶段 1 四行基础上加 `layer: root|nested|scoped`，根块另有一行 `precedence: 嵌套规则与上层冲突时，以更靠近该文件的层为准`；各块独立 `source` / `sha256`（哈希始终按原始文件字节）。
+- 预算：所有进 system prompt 的块正文总字节不超过 `MAX_BYTES`；超限从最深层开始丢，被丢的块保留头并写 `status: DROPPED (budget)`；只剩首块仍超限时沿用阶段 1 截断口径（标 `TRUNCATED`）。
+
+### 11.3 `paths:` 按文件范围加载（阶段 6 Q2 口径）
+
+- 治理文件以 YAML frontmatter 声明 `paths: [glob, ...]`（支持行内列表与 `- item` 块列表）时判为 `layer: scoped`，**不进 system prompt**。
+- 工具调用期（`loop/tools.py` 组装 tool message 时）对工具参数的 `path` / `file_path` / `target` 归一为 workspace 相对路径，按 glob（`**` / `*` / `?`）命中后把 scoped 块附到该次 `tool_result` 前缀；只改模型可见消息内容，不改工具原始 `output` / `tool_result` 事件体。开关关时不生效。
+- 该注入会改变命中时的 tool 消息字节（设计 §3.4 已登记的代价），属开关开才有的行为。
+

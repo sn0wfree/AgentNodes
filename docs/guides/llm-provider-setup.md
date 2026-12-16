@@ -137,6 +137,50 @@ agentnodes llm --use lmstudio
 > 是 `/api/chat`，与本框架走的 OpenAI 兼容路径不是一回事）。
 > 端点可以改：`llm.json` 里写 `base_url` 即可（框架不擅自改写用户端点）。
 
+### 4.3 回退链（主 provider 挂掉时换一家）
+
+`llm.json` 的 `llm` 段（或任一 `profiles.<name>`）可以配 `fallback_chain`：
+主 provider 调用失败、且失败属于「可回退」类时，自动退到链上下一个 provider。
+
+```json
+{
+  "llm": {
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "api_key": "env:OPENAI_API_KEY",
+    "fallback_chain": [
+      "ollama",
+      {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-6",
+        "api_key": "env:ANTHROPIC_API_KEY"
+      }
+    ]
+  }
+}
+```
+
+| 写法 | 含义 |
+|---|---|
+| `"ollama"` | 只给 provider 名：端点 / 模型取 registry 默认值，密钥继承主配置 |
+| `{"provider": …, "model": …, "base_url": …, "api_key": …}` | 逐项覆盖；`api_key` 支持 `env:VAR` 引用 |
+
+规则（口径全文见 `docs/design/llm-fallback-chain-20261213.md`）：
+
+- **链长上限 3**（备选数量，主 provider 不计入）——超出部分被截断并**告警**，不静默丢弃。
+- **可回退**：网络错误、超时、5xx、429 限流、配额耗尽。
+- **不可回退**（直接报错、**不**退回）：401/403 鉴权失败、配置错误、响应解析失败
+  ——这类退到下一家通常也是失败，只会把真实错误掩盖。
+- **跨协议允许**：OpenAI 兼容 → Anthropic 原生 Messages API → 本地免 key 端点都行
+  （每个备选带自己的 adapter，请求体/响应体按该 provider 的协议翻译）。
+- 回退发生在**单 provider 内部重试耗尽之后**；流式调用只在**首个 chunk 产出之前**回退
+  （已经吐过内容再重放会让调用方收到重复内容）。
+- **不配 `fallback_chain` = 行为与从前完全一致**（默认路径不受本能力影响）。
+
+排障：每次回退会留一条 WARNING 日志（谁失败 / 原始原因 / 退到谁 / 第几次）；
+链上全部失败时抛 `LLMFallbackExhaustedError`，其 `attempts` 里是每次尝试的
+provider / 端点 / 错误类型。
+
 ## 供应商接入参数
 
 ### 国内直连（无需代理）

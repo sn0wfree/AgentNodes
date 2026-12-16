@@ -22,7 +22,7 @@
 - `webui/frontend/src/components/chat/ToolCallBlock.tsx:61` — `options_pricing: Calculator` 图标映射（前端可见）
 - 测试：`test_builtin_tools_comprehensive.py:20-28,194`、`test_strict_schema.py:173-176`
 
-**产品承诺**：`docs/guides/agent-tools-reference.md:690-714` 独立条目；`templates/.skills/options-payoff.md` 配套 skill。
+**产品承诺**：`docs/guides/agent-tools-reference.md:690-714` 独立条目；`templates/.skills/options-payoff/SKILL.md` 配套 skill。
 
 **判定依据**：这是架构文档 A6 / 批次 E 的「落位问题」（kernel→apps capability 注入），不是删除问题。`project-architecture-review...:125-129` 明确「根据真实产品承诺决定，而不是只按目录命名判断」。
 

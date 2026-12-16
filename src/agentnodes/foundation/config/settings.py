@@ -169,7 +169,7 @@ class Setting:
 LegacyRisk = str
 
 
-# ── 声明表（71 个读取点的归纳，与现状逐条对齐）──────────────────────
+# ── 声明表（71 个既有读取点的归纳 + 变更集 TTL，共 72 条）───────────────
 #
 # **顺序即文档**：按 domain 分组，每组的 doc 说明这一组管什么。
 # 每条的 default 必须与既有代码的 `os.environ.get(NAME, DEFAULT)` 逐字一致，
@@ -196,6 +196,11 @@ _DECLARED: tuple[Setting, ...] = (
        "AGENTS.md 路径覆盖（空=关闭；相对路径按 workspace 解析）"),
     Setting.of_int("AGENTNODES_GOVERNANCE_MAX_BYTES", "paths", 32768,
        "AGENTS.md 单次注入字节上限（超限显式 TRUNCATED 标记）"),
+    # 阶段 6 批②（G9）：治理分层发现开关与子目录深度上限。
+    Setting.of_bool("AGENTNODES_GOVERNANCE_LAYERS_ENABLED", "paths", False,
+       "治理分层发现开关（false=只读根单文件；true=根+子目录 AGENTS.md）"),
+    Setting.of_int("AGENTNODES_GOVERNANCE_MAX_DEPTH", "paths", 3,
+       "治理子目录发现深度上限（workspace 根为 0 层）"),
     Setting.of_str("AGENTNODES_MODEL_CATALOG_DIR", "paths", "",
        "model catalog 缓存目录覆盖"),
     Setting.of_str("AGENTNODES_CHECKPOINTS_DIR", "paths", "",
@@ -225,6 +230,18 @@ _DECLARED: tuple[Setting, ...] = (
        "blob 清理 TTL（天，财务合规保留期）；消费者 scripts/cleanup_blobs.py"),
     Setting.of_int("AGENTNODES_EDIT_BACKUP_TTL_DAYS", "storage", 30,
        "编辑备份保留天数，0 表示不按时间清理"),
+    Setting.of_int("AGENTNODES_CHANGESET_TTL_DAYS", "storage", 30,
+       "变更集保留天数，0 表示不按时间清理"),
+
+    # ── worktree 隔离（domain: worktree，阶段 5 批①/批③）──────────
+    # 消费者：kernel/agent/worktree/coordinator.py（lease 的并行上限与 TTL）、
+    # kernel/agent/worktree/merge.py（归并是否走审阅闸）。
+    Setting.of_int("AGENTNODES_WORKTREE_MAX_PARALLEL", "worktree", 4,
+       "并行委派上限（与只读并行 max_workers<=4 对齐；acquire 侧兜底）"),
+    Setting.of_int("AGENTNODES_WORKTREE_TTL_HOURS", "worktree", 24,
+       "失败/冲突 lease 的保留小时数（0 = 立刻回收）"),
+    Setting.of_int("AGENTNODES_WORKTREE_REVIEW", "worktree", 1,
+       "归并是否走变更集审阅闸（1 = 一律审阅；0 只给测试，不作生产开关）"),
 
     # ── 引擎与 agent（domain: engine）──────────────────────────
     Setting.of_str("AGENTNODES_ENGINE", "engine", "",
@@ -240,6 +257,17 @@ _DECLARED: tuple[Setting, ...] = (
     # 注意：源码是 float(...)，允许小数（如 0.5 秒）；声明必须是 float。
     Setting.of_float("AGENTNODES_BACKTEST_STALL_TIMEOUT", "engine", 300.0,
        "后台进程停滞判定秒数（源码 float，允许小数）"),
+    # 阶段 6 批①（G14）：技能 frontmatter 校验严格模式。默认关=兼容优先
+    # （不合规只告警并放行）；开=不合规技能不进 registry。消费者：
+    # kernel/skills/loader.py::strict_format_enabled。
+    Setting.of_bool("AGENTNODES_SKILLS_STRICT_FORMAT", "engine", False,
+       "技能 frontmatter 严格校验（默认关；开=不合规技能不进 registry）"),
+    # ── 上下文预算可见化（阶段 6 批④ · G8）──────────────────────
+    # 消费者：kernel/agent/context/budget_notice.py（请求末尾瞬态预算提示）。
+    Setting.of_bool("AGENTNODES_CONTEXT_BUDGET_NOTICE", "engine", False,
+       "每次 LLM 请求副本末尾注入瞬态上下文预算提示（默认关）"),
+    Setting.of_float("AGENTNODES_CONTEXT_BUDGET_WARN_RATIO", "engine", 0.85,
+       "已用占自动压缩阈值达到该比例时预算提示首行加 WARNING"),
 
     # ── 缓存（domain: cache）───────────────────────────────────
     Setting.of_str("AGENTNODES_CACHE_WRITE_POLICY", "cache", "write_through",
@@ -315,6 +343,16 @@ _DECLARED: tuple[Setting, ...] = (
     # ── 日志与可观测（domain: log）─────────────────────────────
     Setting.of_str("AGENTNODES_LOG_LEVEL", "log", "INFO", "日志级别"),
     Setting.of_str("AGENTNODES_LOG_JSON", "log", "", "日志 JSON 格式（1/true 开启）"),
+    # 阶段 6 批③（G10）：OTel 导出（可选 extra [otel]）。默认关——关闭时
+    # foundation/observability/otel.py **不 import opentelemetry**；启用但
+    # 未装 SDK 时一条 warning + 降级 no-op。三条都在 otel.py 里按字面名读
+    # （tests/test_settings.py::test_no_phantom_declarations 要求有真消费者）。
+    Setting.of_bool("AGENTNODES_OTEL_ENABLED", "log", False,
+       "OTel span 导出开关（默认关；启用需安装 [otel] extra）"),
+    Setting.of_str("AGENTNODES_OTEL_SERVICE_NAME", "log", "agentnodes",
+       "OTel resource service.name"),
+    Setting.of_str("AGENTNODES_OTEL_ENDPOINT", "log", "",
+       "OTLP HTTP endpoint（空 = console 导出器）"),
     Setting.of_int("AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD", "log", 4096,
        "llm_request 大字段外置阈值（字符）"),
     Setting.of_str("AGENTNODES_EVENT_LOG_READ", "log", "1",
@@ -357,6 +395,9 @@ _DECLARED: tuple[Setting, ...] = (
     # ── 编排与 goal（domain: orch）────────────────────────────
     Setting.of_str("AGENTNODES_ORCH_MAX_CONTINUES", "orch", "",
        "编排器最大连续推进次数"),
+    # G13 plan 闭环：plan 审批超时（秒；消费者 kernel/session/plan.py）
+    Setting.of_float("AGENTNODES_PLAN_APPROVAL_TIMEOUT", "orch", 1800.0,
+       "plan 审批超时（秒）"),
     Setting.of_str("AGENTNODES_TEST_CHAT", "orch", None,
        "=1 时走测试 chat 路径"),
 

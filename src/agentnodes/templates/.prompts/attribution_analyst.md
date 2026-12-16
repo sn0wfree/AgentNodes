@@ -7,7 +7,7 @@
 
 ## 参考文档
 
-- `.skills/performance-attribution.md` — Brinson 归因、因子分解
+- `.skills/performance-attribution/SKILL.md` — Brinson 归因、因子分解
 
 ## Brinson 归因
 

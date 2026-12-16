@@ -16,6 +16,7 @@ import { ToolCallGroup } from './ToolCallGroup'
 import { ThinkingBlock } from './ThinkingBlock'
 import { JsonActionCard, parseStructuredContent } from './JsonActionCard'
 import { FileEditBlock } from './FileEditBlock'
+import { ChangeSetBlock } from './ChangeSetBlock'
 import { TableBlock } from './TableBlock'
 import { ChartBlock } from './ChartBlock'
 import { ImageBlock } from './ImageBlock'
@@ -298,6 +299,8 @@ function PartRenderer({
     }
     case 'file_edit':
       return <FileEditBlock fileEdit={part} />
+    case 'change_set':
+      return <ChangeSetBlock changeSet={part} />
     case 'table':
       return <TableBlock table={part} />
     case 'chart':
@@ -545,6 +548,8 @@ function partKeyFor(part: MessagePart, idx: number): string {
   if (part.type === 'text') return `text-${part.id}`
   if (part.type === 'tool_call') return `tc-${part.id}`
   if (part.type === 'agent') return `agent-${part.id}`
+  // 变更集 part 以 set_id 为身份（落盘前后同一个 part 就地更新）
+  if (part.type === 'change_set') return `cs-${part.set_id}`
   if (part.type === 'thinking') {
     // thinking parts share the same conceptual id across renders
     // (built from messageId + index in the textHandlers hooks), so

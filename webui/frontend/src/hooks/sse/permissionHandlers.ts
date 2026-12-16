@@ -35,9 +35,24 @@ export interface PermissionResult {
   reason?: string
 }
 
+/**
+ * G7 change-set review requests reuse the permission gateway under the key
+ * `changeset:<set_id>` (see `kernel/agent/changeset/gate.py`), but they are
+ * per-file reviews rendered by `ChangeSetBlock` — not tool-call permissions.
+ * The generic dialog must not pick them up: its single "allow once" carries no
+ * per-file decisions, and the backend treats that as "nothing approved"
+ * (fail-closed), so opening it would only offer a button that rejects the batch.
+ */
+export const CHANGESET_REVIEW_PREFIX = 'changeset:'
+
+function isChangeSetReview(toolCallId: string): boolean {
+  return toolCallId.startsWith(CHANGESET_REVIEW_PREFIX)
+}
+
 export const permissionRequest: SSEHandler = (data, ctx) => {
   const payload = data as unknown as Partial<PermissionRequest>
   if (!payload || !payload.tool_call_id || !payload.tool_name) return
+  if (isChangeSetReview(payload.tool_call_id)) return
   ctx.setPendingPermission({
     tool_call_id: payload.tool_call_id,
     tool_name: payload.tool_name,
@@ -50,5 +65,6 @@ export const permissionRequest: SSEHandler = (data, ctx) => {
 export const permissionResult: SSEHandler = (data, ctx) => {
   const payload = data as unknown as Partial<PermissionResult>
   if (!payload || !payload.tool_call_id) return
+  if (isChangeSetReview(payload.tool_call_id)) return
   ctx.clearPendingPermission(payload.tool_call_id)
 }

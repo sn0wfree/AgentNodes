@@ -8,7 +8,7 @@ import {
   thinkingDone,
   thinkingEnd,
 } from './textHandlers'
-import { toolCall, toolResult, toolProgress, assistantMessage, fileEdit, table, chart, image, html } from './messageHandlers'
+import { toolCall, toolResult, toolProgress, assistantMessage, fileEdit, table, chart, image, html, changeSet } from './messageHandlers'
 import { messageReceived, attemptStarted, queuePaused, queueState } from './queueHandlers'
 import {
   sessionTotalTokens,
@@ -106,6 +106,11 @@ export const HANDLERS: Partial<Record<SSEEventType, SSEHandler>> = {
   // when emission lands, the assistant message will pick up the
   // part automatically.
   file_edit: fileEdit,
+  // G7: 变更集审阅。change_set 是落盘前的 pending 快照，
+  // change_set_decided 是终态——两者同一个 handler（part 键 = set_id，
+  // 就地更新），与后端投影共用一条更新路径。
+  change_set: changeSet,
+  change_set_decided: changeSet,
   table,
   chart,
   image,

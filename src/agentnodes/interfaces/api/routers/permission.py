@@ -91,9 +91,14 @@ async def respond_permission(
         logger.warning("permission respond: invalid action=%s", body.action)
         return {"status": "invalid_action"}
 
+    # G13：plan:<id> 键复用本端点。permanent 对 plan 无意义——必须显式短路，
+    # 否则 gateway 会 save_rule 把 plan 写进权限规则集。强制 permanent=False。
+    from agentnodes.kernel.session.plan import is_plan_request_id
+
+    permanent = False if is_plan_request_id(body.tool_call_id) else body.permanent
     response = PermissionResponse(
         action=action_enum,
-        permanent=body.permanent,
+        permanent=permanent,
         reason=body.reason,
     )
     resolved = gateway.respond(body.tool_call_id, response)

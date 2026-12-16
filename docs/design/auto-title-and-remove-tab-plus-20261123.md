@@ -8,7 +8,7 @@
 ## 1. 核心发现（agent 实测）
 
 **仓库已有完整可用的自动标题实现，但生产 Web 发送链路没接**：
-- `kernel/session/service.py:1913-1950` `auto_title_session(session_id, content)`：纯文本截断（30 字 + `…`），空内容跳过，哨兵 `if row["title"] != "新会话": return None`
+- `kernel/session/service.py:1985-2022` `auto_title_session(session_id, content)`：纯文本截断（30 字 + `…`），空内容跳过，哨兵 `if row["title"] != "新会话": return None`
 - `kernel/session/service.py:158-190` `SessionService.auto_title_and_emit`（legacy/TUI 与生产 Web 共用的单点）在首条消息调用 `auto_title_session`、回读完整 meta，并 emit `session_meta_updated` SSE（`send_message` 于 `kernel/session/service.py:590` 调它）
 - 前端 `hooks/sse/metaHandlers.ts:62-79` 已消费该事件，patch `sessions[].title`（`useSSE.ts:126-131`）
 - 生产链路 `POST /api/chat/send_async`（`chat.py:165-316`）**绕开了这一切**——所以三个 tab 都叫「新会话」

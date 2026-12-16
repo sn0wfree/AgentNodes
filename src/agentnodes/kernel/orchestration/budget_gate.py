@@ -9,8 +9,12 @@
 - BudgetGate 是纯函数式组件（evaluate 无副作用），接线方决定超限动作。
 - **字段级合并**：WorkRequest.budget 声明的字段覆盖会话缺省，
   未声明（None）的字段取缺省——即 None=「未声明」，不存在「显式不限」
-  （要不限就把缺省阈值调高，ConfigHub 管缺省）。
-- 默认预算 DEFAULT_SESSION_BUDGET 可被 ConfigHub 覆盖（接线 A1/E2）。
+  （要不限就把缺省阈值调高）。
+- 默认预算由本模块的 DEFAULT_SESSION_BUDGET 常量给出。
+  **订正（2026-12-13）**：原文写的「可被 ConfigHub 覆盖」是早期设计残留——
+  仓内**没有**任何「缺省预算提供方」实现；组合式 facade
+  （``agentnodes.foundation.config.hub.ConfigHub``）也**不接管**预算域
+  （预算不在三层参数 129 项里，见 remaining-work-plan §6 Q5）。
 """
 from __future__ import annotations
 

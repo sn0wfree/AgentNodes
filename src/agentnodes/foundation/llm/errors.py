@@ -8,6 +8,8 @@ settings, etc.) so ``ConfigError`` is the natural parent.
 
 from __future__ import annotations
 
+from typing import Any
+
 from agentnodes.foundation.errors import ConfigError
 
 
@@ -48,6 +50,25 @@ class LLMConfigError(LLMError):
     """Configuration invalid (e.g., missing api_key at call time)."""
 
 
+class LLMFallbackExhaustedError(LLMError):
+    """回退链上的 provider 全部失败（**只在配置了回退链时**可能抛出）。
+
+    口径：
+
+    - 未配置回退链时**不会**出现这个异常——原异常原样抛出，类型与消息不变。
+    - 只有「可回退」类失败才会一路退到底；不可回退类失败（鉴权 / 配置 /
+      响应解析）**原样抛出**，不会被包成这个异常——避免掩盖真实错误。
+    - ``attempts`` 保留每一次失败的 provider / 模型 / 错误类型 / 错误消息；
+      ``__cause__` 指向最后一次原始异常。
+
+    口径全文见 ``docs/design/llm-fallback-chain-20261213.md``。
+    """
+
+    def __init__(self, message: str, *, attempts: tuple[Any, ...] = ()) -> None:
+        super().__init__(message)
+        self.attempts = attempts
+
+
 __all__ = [
     "LLMError",
     "LLMAuthError",
@@ -57,4 +78,5 @@ __all__ = [
     "LLMServerError",
     "LLMMalformedResponseError",
     "LLMConfigError",
+    "LLMFallbackExhaustedError",
 ]

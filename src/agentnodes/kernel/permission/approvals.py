@@ -171,13 +171,16 @@ class PermissionGateway:
         tool_name: str,
         args: dict[str, Any],
         decision: PermissionDecision,
+        timeout: float | None = None,
     ) -> PermissionResponse:
         """Block until the user responds. Returns the response.
 
-        On timeout, returns ``DENY`` with ``permanent=False`` — the
-        agent loop surfaces this as a tool error and the user can
-        retry manually.
+        On timeout, returns DENY with permanent=False — the agent loop
+        surfaces this as a tool error and the user can retry manually.
+        timeout: per-request override (None = gateway default); G13 plan uses
+        AGENTNODES_PLAN_APPROVAL_TIMEOUT through this parameter.
         """
+        effective_timeout = self._timeout_s if timeout is None else float(timeout)
         if tool_call_id in self._pending:
             # Programmer error — the same tool_call_id should never
             # produce two pending requests.
@@ -218,14 +221,14 @@ class PermissionGateway:
         source = "user"
         try:
             response = await asyncio.wait_for(
-                future, timeout=self._timeout_s,
+                future, timeout=effective_timeout,
             )
         except asyncio.TimeoutError:
             source = "timeout"
             response = PermissionResponse(
                 action=PermissionAction.DENY,
                 permanent=False,
-                reason=f"timeout after {self._timeout_s:.0f}s",
+                reason=f"timeout after {effective_timeout:.0f}s",
             )
         finally:
             self._pending.pop(tool_call_id, None)

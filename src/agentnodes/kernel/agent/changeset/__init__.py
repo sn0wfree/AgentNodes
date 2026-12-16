@@ -1,0 +1,68 @@
+"""变更集（L3）：统一变更集模型 + 每工作区存储。
+
+G3（patch 编辑）在 ``edit` 工具里建变更集并登记逐文件结论；审阅闸 / 审阅 API /
+回退（批次 ③）在它之上叠用户裁决与回退动作。**本包不依赖 L1/L2。**
+"""
+from agentnodes.kernel.agent.changeset.model import (
+    FILE_APPLIED,
+    FILE_APPROVED,
+    FILE_FAILED,
+    FILE_PENDING,
+    FILE_REJECTED,
+    FILE_STATUSES,
+    SET_APPLIED,
+    SET_DRAFT,
+    SET_FAILED,
+    SET_PARTIAL,
+    SET_PENDING_REVIEW,
+    SET_REJECTED,
+    SET_STATUSES,
+    SOURCES,
+    ChangeSet,
+    FileChange,
+    new_set_id,
+    workspace_fingerprint,
+)
+from agentnodes.kernel.agent.changeset.store import (
+    CHANGESET_DB,
+    CHANGESET_DIR,
+    DEFAULT_TTL_DAYS,
+    MAX_CHANGE_SETS_PER_WORKSPACE,
+    MAX_TOTAL_BYTES,
+    SCHEMA_VERSION,
+    ChangeSetStore,
+    changeset_db_path,
+    changeset_root,
+    read_change_set,
+)
+
+__all__ = [
+    "CHANGESET_DB",
+    "CHANGESET_DIR",
+    "DEFAULT_TTL_DAYS",
+    "FILE_APPLIED",
+    "FILE_APPROVED",
+    "FILE_FAILED",
+    "FILE_PENDING",
+    "FILE_REJECTED",
+    "FILE_STATUSES",
+    "MAX_CHANGE_SETS_PER_WORKSPACE",
+    "MAX_TOTAL_BYTES",
+    "SCHEMA_VERSION",
+    "SET_APPLIED",
+    "SET_DRAFT",
+    "SET_FAILED",
+    "SET_PARTIAL",
+    "SET_PENDING_REVIEW",
+    "SET_REJECTED",
+    "SET_STATUSES",
+    "SOURCES",
+    "ChangeSet",
+    "ChangeSetStore",
+    "FileChange",
+    "changeset_db_path",
+    "changeset_root",
+    "new_set_id",
+    "read_change_set",
+    "workspace_fingerprint",
+]

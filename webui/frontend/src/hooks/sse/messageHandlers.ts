@@ -1,4 +1,9 @@
-import type { TextPart, ToolCallPart } from '../../stores/chat'
+import type {
+  ChangeSetFileEntry,
+  ChangeSetPart,
+  TextPart,
+  ToolCallPart,
+} from '../../stores/chat'
 import type { SSEHandler } from './types'
 
 /**
@@ -243,6 +248,38 @@ export const image: SSEHandler = (data, ctx) => {
       alt: (data as BlockPartEvent).alt,
     }),
   )
+}
+
+/**
+ * change_set / change_set_decided（G7）：变更集 part 挂在当条 assistant 消息上，
+ * part 键是 set_id —— 两个事件打同一个 part，终态就地更新（与后端投影
+ * _on_change_set 同语义，重放幂等）。
+ *
+ * 载荷来自后端 change_set_event_payload：文件行含 path / op / status /
+ * diff_text（已按 8k 截断）/ 哈希 / 版本锚点 / error。缺 message_id 或
+ * set_id 的载荷没有 UI 归宿，直接忽略。
+ */
+export const changeSet: SSEHandler = (data, ctx) => {
+  const mid = data.message_id as string | undefined
+  const setId = data.set_id as string | undefined
+  if (!mid || !setId) return
+  const rawFiles = Array.isArray(data.files)
+    ? (data.files as ChangeSetFileEntry[])
+    : []
+  const part: ChangeSetPart = {
+    type: 'change_set',
+    set_id: setId,
+    source: (data.source as string) || '',
+    status: (data.status as string) || '',
+    files: rawFiles.filter((f) => !!f && typeof f.path === 'string'),
+  }
+  ctx.updateMessage(mid, (msg) => {
+    const idx = msg.parts.findIndex(
+      (p) => p.type === 'change_set' && p.set_id === setId,
+    )
+    if (idx >= 0) msg.parts[idx] = part
+    else msg.parts.push(part)
+  })
 }
 
 export const html: SSEHandler = (data, ctx) => {

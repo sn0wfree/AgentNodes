@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -173,7 +174,13 @@ class TestNoStaleImports:
         assert not stale, "仍在 import 旧入口:\n" + "\n".join(stale)
 
     def test_no_source_calls_the_old_module_level_functions(self):
-        """全仓不再出现「模块名 + 旧函数名」这种模块属性调用。"""
+        """全仓不再出现「模块名 + 旧函数名」这种模块属性调用。
+
+        **只判裸名调用**（`paths.data_dir(...)` —— `paths` 是模块对象）。
+        **属性链不算**：`hub.paths.data_dir(...)` 里 `paths` 是 **facade 的
+        属性**（`ConfigHub.paths` → `PathsConfig`），不是模块——2026-12-13
+        S6 facade 落地后这是合法入口，被子串匹配误伤属假红。
+        """
         hits: list[str] = []
         self_path = Path(__file__).resolve()
         for base in ("src", "tests"):
@@ -186,7 +193,10 @@ class TestNoStaleImports:
                 for fname in MIGRATED:
                     for prefix in ("paths.", "P.", "paths_mod."):
                         needle = f"{prefix}{fname}("
-                        if needle in text:
+                        for m in re.finditer(re.escape(needle), text):
+                            prev = text[m.start() - 1] if m.start() > 0 else ""
+                            if prev and (prev.isalnum() or prev in "._"):
+                                continue  # 属性链（hub.paths.data_dir(）或标识符的一部分
                             hits.append(f"{path.relative_to(REPO_ROOT)}: {needle}")
         assert not hits, "仍有模块属性调用:\n" + "\n".join(hits)
 

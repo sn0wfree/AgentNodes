@@ -532,6 +532,57 @@ def _on_file_edit(
         time_created=event.time_created,
     )
 
+def _change_set_part_data(data: dict[str, Any]) -> dict[str, Any]:
+    """变更集事件 → part 数据（投影与前端同形，逐文件含 diff/状态）。
+
+    ``change_set`` 与 ``change_set_decided`` 共用本形状：后者只把 status 与
+    逐文件 status 换成终态，因此两个 handler 走同一条更新路径（重放幂等）。
+    """
+    files = data.get("files") or []
+    return {
+        "type": "change_set",
+        "set_id": data.get("set_id", ""),
+        "source": data.get("source", ""),
+        "status": data.get("status", ""),
+        "files": [
+            dict(item) for item in files if isinstance(item, dict)
+        ],
+    }
+
+
+def _on_change_set(
+ event: EventV2, state: ProjectedSession,
+    ) -> None:
+    """变更集事件 → ``change_set`` part（G7：审阅 UI 的数据源）。
+
+    part id 恒为 ``set_id``：``change_set``（落盘前）与
+    ``change_set_decided``（终态）打同一个 part，重复到达就地更新而不是
+    追加——这是重放幂等的实现点（与 goal 消息的 id 派生同一思路）。
+    """
+    msg = _ensure_assistant_message(event, state)
+    if msg is None:
+        return
+    data = _change_set_part_data(event.data)
+    part_id = data["set_id"] or f"change_set_{event.seq}"
+    existing = msg.parts.get(part_id)
+    if existing is not None:
+        existing.data = data
+        return
+    msg.parts[part_id] = ProjectedPart(
+        id=part_id,
+        type="change_set",
+        data=data,
+        seq=len(msg.parts),
+        time_created=event.time_created,
+    )
+
+
+def _on_change_set_decided(
+ event: EventV2, state: ProjectedSession,
+    ) -> None:
+    """变更集终态事件 → 就地更新同一个 part（无新 part）。"""
+    _on_change_set(event, state)
+
 def _on_table(
  event: EventV2, state: ProjectedSession,
     ) -> None:
@@ -792,6 +843,9 @@ HANDLERS: Dict[str, Callable[[EventV2, ProjectedSession], None]] = {
             # persist the part — no silent B1-style ``lambda: None``
             # bug.
             EventType.FILE_EDIT: _on_file_edit,
+            # 变更集（G7）：落盘前一个 part、终态就地更新同一个 part
+            EventType.CHANGE_SET: _on_change_set,
+            EventType.CHANGE_SET_DECIDED: _on_change_set_decided,
             EventType.TABLE: _on_table,
             EventType.CHART: _on_chart,
             EventType.IMAGE: _on_image,

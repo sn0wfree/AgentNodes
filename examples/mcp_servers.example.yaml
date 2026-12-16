@@ -1,0 +1,37 @@
+# 外部 MCP server 配置示例（复制到 ~/.agentnodes/mcp.yaml 后按需修改）
+#
+# ── 信任边界（先读这一段）────────────────────────────────────────────
+# 外部 MCP server 是**你自己引入的可执行程序或远程服务**：
+#   · stdio server 以**子进程**方式运行，能读写文件、联网、读凭据——
+#     它的能力边界就是它被授予的操作系统权限，框架**不做沙箱隔离**；
+#   · 框架**不做**代码审计、签名校验、来源判断，也不限制 server 内部行为；
+#   · 框架**唯一**提供的是「能不能调这个工具」这一层判定：外部工具按
+#     <server>_<tool> 命名空间进入既有权限层，默认**每次需审批**（ASK）。
+# ⇒ **安全责任在用户侧**：接哪个 server、它能做什么，取决于你的配置与信任判断。
+#
+# 详细说明见 docs/guides/mcp-client.md。
+
+# 工作区自带的 <workspace>/.agentnodes/mcp.yaml 默认**不生效**——
+# 仓库不能替你启动进程。要放行就在这里写 true（用户显式决定）。
+allow_workspace_servers: false
+
+servers:
+  # ── 本地 stdio server（子进程）────────────────────────────────
+  - name: demo
+    transport: stdio
+    command: python
+    args: ["my_mcp_server.py"]
+    env:
+      DEMO_MODE: "1"
+    cwd: null
+    enabled: true
+    timeout_s: 30
+
+  # ── 远程 streamable HTTP server ──────────────────────────────
+  - name: remote
+    transport: http
+    url: https://example.internal/mcp
+    headers:
+      Authorization: "Bearer YOUR_TOKEN"
+    enabled: true
+    timeout_s: 30

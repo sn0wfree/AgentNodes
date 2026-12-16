@@ -339,7 +339,12 @@ def main() -> None:
         workspace = Path(
             EnvConfig.current().get_str("AGENTNODES_WORKSPACE") or str(Path.home() / ".agentnodes")
         )
-        db_path = workspace / "quantnodes_agentnodes_user.db"
+        # 用户库文件名由 L4 的解析器决定（历史文件优先 → 既有数据不丢）。
+        from agentnodes.foundation.storage.user_db_paths import (
+            resolve_user_db_path,
+        )
+
+        db_path = resolve_user_db_path(workspace)
 
     if not db_path.exists():
         logger.error("DB not found: %s", db_path)

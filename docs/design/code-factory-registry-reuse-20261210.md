@@ -55,7 +55,7 @@
 | 类 | 位置 | 与通用基类的差异（合并会丢什么） |
 |---|---|---|
 | `DataStoreRegistry` | `apps/data_store_registry.py:41` | **进程级实例缓存** `_INSTANCES`（注册时需失效缓存）；"只有一个 provider 时免名取用"的歧义判定 |
-| `SkillRegistry` | `kernel/skills/registry.py:36` | **二级索引** `_by_category` + 目录装载语义（bundled/workspace 覆盖顺序） |
+| `SkillRegistry` | `kernel/skills/registry.py:55` | **二级索引** `_by_category` + 目录装载语义（bundled/workspace 覆盖顺序） |
 | `CapabilityRegistry` | `kernel/agent/capability/registry.py:73` | 4 张表 + **requires 依赖拓扑**与 pending/skipped 状态机 |
 | `AgentPluginRegistry` | `kernel/agent/plugins/registry.py:23` | **依赖闭包** `complete_dependencies`（拓扑序）+ 分类筛选 |
 | `StrategyFactory` | `kernel/agent/strategy/factory.py:45` | 存的是**工厂可调用对象**而非实例 + 免名默认 `"react"` |

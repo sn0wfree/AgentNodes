@@ -106,7 +106,10 @@ def _run_tool(name: str, args: dict, tool_ctx: Any) -> dict:
     """在 worker 内解析工具并执行（注册表按名查找）。"""
     from agentnodes.kernel.agent.builtin_tools import build_default_registry
 
-    registry = build_default_registry()
+    # include_mcp=False：worker 是隔离执行的子进程——外部 MCP server
+    # 只在父进程侧连接（net effects ⇒ 本就不会走隔离路径），worker 里
+    # 再拉起一份只会多出进程与连接。
+    registry = build_default_registry(include_mcp=False)
     tool = registry.get(name)
     if tool is None:
         return {"status": "error", "error": f"unknown tool: {name}"}
@@ -118,6 +121,47 @@ def _run_tool(name: str, args: dict, tool_ctx: Any) -> dict:
     return {"status": "ok", "output": output}
 
 
+def _parse_task_line(line: str) -> tuple[dict | None, str | None]:
+    """解析一行协议 JSON → (task, error)。
+
+    **非法 JSON 不让 worker 崩溃**：父侧读 worker stdout 时对脏行是容忍的
+    （isolation.py 读线程 catch ValueError 后跳过），worker 这侧必须对称
+    ——回一条结构化错误行并继续服务下一条任务，而不是带着异常退出
+    （退出＝毒化整个常驻 worker，后续任务全灭）。
+
+    非对象 JSON（[1,2] / 42）同样拒绝：信封必须是 dict，否则 task.get
+    会抛 AttributeError。
+    """
+    try:
+        task = json.loads(line)
+    except ValueError as exc:
+        return None, f"invalid task JSON: {type(exc).__name__}: {exc}"
+    if not isinstance(task, dict):
+        return None, "task envelope is not a JSON object"
+    return task, None
+
+
+def _handle_permission_probe(args: dict) -> str | None:
+    """处理 probe_permission：发权限请求、等父侧裁决。
+
+    返回 "eof" 表示父进程已关闭 stdin（worker 应当退出）。
+    """
+    _emit({"ev": "permission_request", "id": args.get("id"),
+           "tool": args.get("tool")})
+    resp_line = _read_line()
+    if resp_line is None:
+        return "eof"
+    resp, resp_error = _parse_task_line(resp_line)
+    if resp is None:
+        _emit({"result": {"status": "error", "error": resp_error}})
+        return None
+    if resp.get("action") == "allow":
+        _emit({"result": {"status": "ok", "approved": True}})
+    else:
+        _emit({"result": {"status": "denied", "approved": False}})
+    return None
+
+
 def _worker_loop() -> int:
     _configure_logging()
     _install_stdout_guard()
@@ -127,7 +171,13 @@ def _worker_loop() -> int:
             return 0
         if not line:
             continue
-        task = json.loads(line)
+        task, task_error = _parse_task_line(line)
+        if task is None:
+            # 脏输入不让 worker 退出：回一条结构化错误行，继续服务下一条
+            # 任务（父侧按 call_id 过滤，这行多半会被丢弃——但 worker 活着
+            # 才是关键：崩了就等于毒化整个常驻 worker）。
+            _emit({"result": {"status": "error", "error": task_error}})
+            continue
         op = task.get("op")
         if op == "permission_response":
             # 父进程对审批请求的裁决（worker 内不自行判定）
@@ -173,16 +223,8 @@ def _worker_loop() -> int:
             }})
             continue
         if tool == "probe_permission":
-            _emit({"ev": "permission_request", "id": args.get("id"),
-                   "tool": args.get("tool")})
-            resp_line = _read_line()
-            if resp_line is None:
+            if _handle_permission_probe(args) == "eof":
                 return 0
-            resp = json.loads(resp_line)
-            if resp.get("action") == "allow":
-                _emit({"result": {"status": "ok", "approved": True}})
-            else:
-                _emit({"result": {"status": "denied", "approved": False}})
             continue
         if tool == "probe_sleep":
             # 仅测试用探针（3c 试点 S2/S3/S4）：阻塞 N 秒后回结果——

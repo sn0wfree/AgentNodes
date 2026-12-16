@@ -25,7 +25,7 @@ import json
 import logging
 import random
 import time
-from typing import Any, AsyncIterator, Iterator
+from typing import Any, AsyncIterator, Callable, Iterator
 
 import httpx
 
@@ -34,6 +34,7 @@ from agentnodes.foundation.llm.errors import (
     LLMAuthError,
     LLMConfigError,
     LLMError,
+    LLMFallbackExhaustedError,
     LLMMalformedResponseError,
     LLMRateLimitError,
     LLMServerError,
@@ -41,6 +42,12 @@ from agentnodes.foundation.llm.errors import (
 )
 from agentnodes.foundation.llm.parser import LLMResponse, StreamChunk, parse_chat_response, parse_stream_chunk
 from agentnodes.foundation.llm.provider import get_provider
+from agentnodes.foundation.llm.provider.fallback_chain import (
+    FallbackAttempt,
+    build_attempt,
+    is_fallbackable_error,
+    resolve_fallback_targets,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -352,6 +359,33 @@ class OpenAICompatClient:
         tool_choice: Any = None,
         **overrides: Any,
     ) -> LLMResponse:
+        """Synchronous chat completion with retry (+ optional fallback chain).
+
+        未配置回退链时走 ``_chat_once`` —— 与改造前逐字一致的路径。
+        """
+        chain = self._fallback_chain()
+        if not chain:
+            return self._chat_once(
+                messages, tools=tools, tool_choice=tool_choice, **overrides
+            )
+        return self._with_fallback(
+            chain,
+            lambda client: client._chat_once(
+                messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                **self._overrides_for(client, overrides),
+            ),
+        )
+
+    def _chat_once(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any = None,
+        **overrides: Any,
+    ) -> LLMResponse:
         """Synchronous chat completion with retry."""
         adapter = self._adapter()
         payload = _build_payload(self.config, messages, tools, tool_choice, overrides, adapter)
@@ -378,6 +412,33 @@ class OpenAICompatClient:
         tool_choice: Any = None,
         **overrides: Any,
     ) -> LLMResponse:
+        """Async chat completion with retry (+ optional fallback chain).
+
+        未配置回退链时走 ``_achat_once`` —— 与改造前逐字一致的路径。
+        """
+        chain = self._fallback_chain()
+        if not chain:
+            return await self._achat_once(
+                messages, tools=tools, tool_choice=tool_choice, **overrides
+            )
+        return await self._with_fallback_async(
+            chain,
+            lambda client: client._achat_once(
+                messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                **self._overrides_for(client, overrides),
+            ),
+        )
+
+    async def _achat_once(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any = None,
+        **overrides: Any,
+    ) -> LLMResponse:
         """Async chat completion with retry."""
         adapter = self._adapter()
         payload = _build_payload(self.config, messages, tools, tool_choice, overrides, adapter)
@@ -396,7 +457,31 @@ class OpenAICompatClient:
             raw = normalized
         return parse_chat_response(raw, adapter=adapter)
 
-    def stream(  # noqa: C901
+    def stream(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any = None,
+        **overrides: Any,
+    ) -> Iterator[StreamChunk]:
+        """SSE streaming chat completion (+ optional fallback chain).
+
+        未配置回退链时走 ``_stream_once`` —— 与改造前逐字一致的路径。
+        配置了回退链时：**首个 chunk 产出之前**的失败会退到下一个 provider；
+        已经吐过 chunk 之后的失败原样抛出（内容已经发出去了，不能重放）。
+        """
+        chain = self._fallback_chain()
+        if not chain:
+            yield from self._stream_once(
+                messages, tools=tools, tool_choice=tool_choice, **overrides
+            )
+            return
+        yield from self._stream_with_fallback(
+            chain, messages, tools, tool_choice, overrides
+        )
+
+    def _stream_once(  # noqa: C901
         self,
         messages: list[dict[str, Any]],
         *,
@@ -501,7 +586,32 @@ class OpenAICompatClient:
             _raise_for_status(last_response, adapter)
         raise LLMError("stream max retries exhausted")
 
-    async def astream(  # noqa: C901
+    async def astream(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any = None,
+        **overrides: Any,
+    ) -> AsyncIterator[StreamChunk]:
+        """Async SSE streaming chat completion (+ optional fallback chain).
+
+        与同步 ``stream`` 同口径：未配置回退链时走 ``_astream_once``；
+        配置后仅在**首个 chunk 之前**的失败上回退。
+        """
+        chain = self._fallback_chain()
+        if not chain:
+            async for chunk in self._astream_once(
+                messages, tools=tools, tool_choice=tool_choice, **overrides
+            ):
+                yield chunk
+            return
+        async for chunk in self._astream_with_fallback(
+            chain, messages, tools, tool_choice, overrides
+        ):
+            yield chunk
+
+    async def _astream_once(  # noqa: C901
         self,
         messages: list[dict[str, Any]],
         *,
@@ -613,6 +723,264 @@ class OpenAICompatClient:
         if last_response is not None:
             _raise_for_status(last_response, adapter)
         raise LLMError("stream max retries exhausted")
+
+    # ── Fallback chain（可选能力）────────────────────────────────
+    #
+    # **未配置回退链时下面这些方法一个都不会被调用**——四个公开入口先看
+    # ``_fallback_chain()`：空链直接走原路径，行为与改造前逐字一致。
+    #
+    # 口径全文见 ``docs/design/llm-fallback-chain-20261213.md``。
+
+    def _fallback_chain(self) -> tuple["OpenAICompatClient", ...]:
+        """回退链上的 client 序列（**不含**主 client）。
+
+        空元组 = 没配回退链。链上每个目标是一个换了
+        provider / model / base_url / api_key 的同款 client——协议差异由该
+        provider 的 adapter 承担（所以跨协议回退天然可行）。
+        """
+        targets = resolve_fallback_targets(self.config)
+        return tuple(
+            OpenAICompatClient(target.config, transport=self._transport)
+            for target in targets
+        )
+
+    def _overrides_for(
+        self, client: "OpenAICompatClient", overrides: dict[str, Any]
+    ) -> dict[str, Any]:
+        """回退目标的调用参数。
+
+        主 client 保持原样；回退目标去掉 ``model`` 覆盖——那是**主**
+        provider 的模型，发给另一个 provider 必然 400。
+        """
+        if client is self:
+            return overrides
+        return {k: v for k, v in overrides.items() if k != "model"}
+
+    @staticmethod
+    def _log_fallback_target(
+        attempt: FallbackAttempt,
+        target_provider: str,
+        target_model: str,
+        target_base_url: str,
+        index: int,
+        total: int,
+    ) -> None:
+        """回退可观测性：带端点的一条 WARNING。
+
+        端点必须带上——**端点才是身份**：同一个 provider 名可以配不同端点
+        （OpenRouter / 自建网关），只报 provider 名排障时定位不到哪条线。
+        """
+        logger.warning(
+            "LLM 回退：provider=%s model=%s base_url=%s 调用失败（%s: %s）→ "
+            "退到 provider=%s model=%s base_url=%s（回退 %d/%d）",
+            attempt.provider,
+            attempt.model,
+            attempt.base_url,
+            attempt.error_type,
+            attempt.error_message,
+            target_provider,
+            target_model,
+            target_base_url,
+            index,
+            total,
+        )
+
+    def _with_fallback(
+        self,
+        chain: tuple["OpenAICompatClient", ...],
+        call: Callable[["OpenAICompatClient"], Any],
+    ) -> Any:
+        """同步：按链执行 ``call(client)``，失败且可回退时退到下一个。
+
+        - 不可回退的错误**原样抛出**（类型与消息不变）——鉴权 / 配置类问题
+          退到下一个通常也是失败，只会把真实错误掩盖；
+        - 链耗尽 → ``LLMFallbackExhaustedError``（携带每次尝试的记录）。
+        """
+        clients = (self,) + tuple(chain)
+        attempts: list[FallbackAttempt] = []
+        last_exc: BaseException | None = None
+        for index, client in enumerate(clients):
+            try:
+                return call(client)
+            except Exception as exc:  # noqa: BLE001 - 回退要先接住异常再按白名单分类；不可回退的原样重抛
+                last_exc = exc
+                attempt = build_attempt(
+                    client.config.provider,
+                    client.config.model,
+                    client.config.base_url,
+                    exc,
+                )
+                attempts.append(attempt)
+                if not is_fallbackable_error(exc):
+                    raise
+                if index == len(clients) - 1:
+                    break
+                nxt = clients[index + 1]
+                self._log_fallback_target(
+                    attempt,
+                    nxt.config.provider,
+                    nxt.config.model,
+                    nxt.config.base_url,
+                    index + 1,
+                    len(clients) - 1,
+                )
+        raise LLMFallbackExhaustedError(
+            "回退链上的 {} 个 provider 全部失败：{}".format(
+                len(clients), "; ".join(a.summary() for a in attempts)
+            ),
+            attempts=tuple(a.to_dict() for a in attempts),
+        ) from last_exc
+
+    async def _with_fallback_async(
+        self,
+        chain: tuple["OpenAICompatClient", ...],
+        call: Callable[["OpenAICompatClient"], Any],
+    ) -> Any:
+        """异步版 ``_with_fallback``（口径完全一致）。"""
+        clients = (self,) + tuple(chain)
+        attempts: list[FallbackAttempt] = []
+        last_exc: BaseException | None = None
+        for index, client in enumerate(clients):
+            try:
+                return await call(client)
+            except Exception as exc:  # noqa: BLE001 - 回退要先接住异常再按白名单分类；不可回退的原样重抛
+                last_exc = exc
+                attempt = build_attempt(
+                    client.config.provider,
+                    client.config.model,
+                    client.config.base_url,
+                    exc,
+                )
+                attempts.append(attempt)
+                if not is_fallbackable_error(exc):
+                    raise
+                if index == len(clients) - 1:
+                    break
+                nxt = clients[index + 1]
+                self._log_fallback_target(
+                    attempt,
+                    nxt.config.provider,
+                    nxt.config.model,
+                    nxt.config.base_url,
+                    index + 1,
+                    len(clients) - 1,
+                )
+        raise LLMFallbackExhaustedError(
+            "回退链上的 {} 个 provider 全部失败：{}".format(
+                len(clients), "; ".join(a.summary() for a in attempts)
+            ),
+            attempts=tuple(a.to_dict() for a in attempts),
+        ) from last_exc
+
+    def _stream_with_fallback(
+        self,
+        chain: tuple["OpenAICompatClient", ...],
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        tool_choice: Any,
+        overrides: dict[str, Any],
+    ) -> Iterator[StreamChunk]:
+        """流式回退：只在**首个 chunk 之前**的失败上退。
+
+        已经吐过 chunk 之后的失败原样抛出——内容已经发出去了，重放会
+        让调用方收到重复内容。
+        """
+        clients = (self,) + tuple(chain)
+        attempts: list[FallbackAttempt] = []
+        last_exc: BaseException | None = None
+        for index, client in enumerate(clients):
+            started = False
+            try:
+                for chunk in client._stream_once(
+                    messages,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    **self._overrides_for(client, overrides),
+                ):
+                    started = True
+                    yield chunk
+                return
+            except Exception as exc:  # noqa: BLE001 - 流式回退要先接住异常再按白名单分类；已开始产出则原样重抛
+                last_exc = exc
+                attempt = build_attempt(
+                    client.config.provider,
+                    client.config.model,
+                    client.config.base_url,
+                    exc,
+                )
+                attempts.append(attempt)
+                if started or not is_fallbackable_error(exc):
+                    raise
+                if index == len(clients) - 1:
+                    break
+                nxt = clients[index + 1]
+                self._log_fallback_target(
+                    attempt,
+                    nxt.config.provider,
+                    nxt.config.model,
+                    nxt.config.base_url,
+                    index + 1,
+                    len(clients) - 1,
+                )
+        raise LLMFallbackExhaustedError(
+            "回退链上的 {} 个 provider 全部失败：{}".format(
+                len(clients), "; ".join(a.summary() for a in attempts)
+            ),
+            attempts=tuple(a.to_dict() for a in attempts),
+        ) from last_exc
+
+    async def _astream_with_fallback(
+        self,
+        chain: tuple["OpenAICompatClient", ...],
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        tool_choice: Any,
+        overrides: dict[str, Any],
+    ) -> AsyncIterator[StreamChunk]:
+        """异步流式回退（口径与同步版一致）。"""
+        clients = (self,) + tuple(chain)
+        attempts: list[FallbackAttempt] = []
+        last_exc: BaseException | None = None
+        for index, client in enumerate(clients):
+            started = False
+            try:
+                async for chunk in client._astream_once(
+                    messages,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    **self._overrides_for(client, overrides),
+                ):
+                    started = True
+                    yield chunk
+                return
+            except Exception as exc:  # noqa: BLE001 - 流式回退要先接住异常再按白名单分类；已开始产出则原样重抛
+                last_exc = exc
+                attempt = build_attempt(
+                    client.config.provider,
+                    client.config.model,
+                    client.config.base_url,
+                    exc,
+                )
+                attempts.append(attempt)
+                if started or not is_fallbackable_error(exc):
+                    raise
+                if index == len(clients) - 1:
+                    break
+                nxt = clients[index + 1]
+                self._log_fallback_target(
+                    attempt,
+                    nxt.config.provider,
+                    nxt.config.model,
+                    nxt.config.base_url,
+                    index + 1,
+                    len(clients) - 1,
+                )
+        raise LLMFallbackExhaustedError(
+            "回退链上的 {} 个 provider 全部失败：{}".format(
+                len(clients), "; ".join(a.summary() for a in attempts)
+            ),
+            attempts=tuple(a.to_dict() for a in attempts),
+        ) from last_exc
 
     def with_config(self, **kwargs: Any) -> "OpenAICompatClient":
         """Return a new client with overridden config fields."""

@@ -27,6 +27,7 @@ from agentnodes.interfaces.cli.commands.server import (
     cmd_api_serve,
     cmd_mcp_list_tools,
     cmd_mcp_serve,
+    cmd_mcp_servers,
     cmd_webui_serve,
 )
 from agentnodes.interfaces.cli.commands.session import (
@@ -495,6 +496,13 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
 
     mcp_subparsers.add_parser("list-tools", help="列出所有 MCP 工具")
 
+    # client 侧：列出已配置的外部 MCP server 及其工具
+    mcp_servers_parser = mcp_subparsers.add_parser(
+        "servers", help="列出已配置的外部 MCP server 及其工具（client 侧）"
+    )
+    _platform_arg(mcp_servers_parser, "--an-workspace", "--workspace",
+                  dest="workspace", default=".", help_text="工作区路径")
+
     # export 子命令已随 apps/export 移除（2026-11-04 做减法批次 2）
 
     # schedule (P5)
@@ -773,6 +781,8 @@ def _dispatch_mcp(args, parsers) -> int:
         return cmd_mcp_serve(args)
     elif args.mcp_command == "list-tools":
         return cmd_mcp_list_tools(args)
+    elif args.mcp_command == "servers":
+        return cmd_mcp_servers(args)
     else:
         parsers["mcp"].print_help()
         return 0

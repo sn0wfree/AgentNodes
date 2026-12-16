@@ -65,6 +65,22 @@ describe('permissionRequest handler', () => {
     permissionRequest({} as Record<string, unknown>, ctx as never)
     expect(ctx.setPendingPermission).not.toHaveBeenCalled()
   })
+
+  it('ignores change-set review requests (changeset: key)', () => {
+    // G7：逐文件审阅走 ChangeSetBlock，通用模态的「允许一次」不带逐文件裁决
+    const ctx = makeCtx()
+    permissionRequest(
+      {
+        tool_call_id: 'changeset:abc123',
+        tool_name: 'edit',
+        args: { change_set_id: "abc123", files: [{ path: "a.txt", op: "update" }] },
+        pattern: '',
+        target: 'a.txt',
+      },
+      ctx as never,
+    )
+    expect(ctx.setPendingPermission).not.toHaveBeenCalled()
+  })
 })
 
 describe('permissionResult handler', () => {
@@ -95,6 +111,15 @@ describe('permissionResult handler', () => {
   it('tolerates empty payload object', () => {
     const ctx = makeCtx()
     permissionResult({} as Record<string, unknown>, ctx as never)
+    expect(ctx.clearPendingPermission).not.toHaveBeenCalled()
+  })
+
+  it('ignores change-set review results (changeset: key)', () => {
+    const ctx = makeCtx()
+    permissionResult(
+      { tool_call_id: 'changeset:abc123', action: 'allow', permanent: false },
+      ctx as never,
+    )
     expect(ctx.clearPendingPermission).not.toHaveBeenCalled()
   })
 })

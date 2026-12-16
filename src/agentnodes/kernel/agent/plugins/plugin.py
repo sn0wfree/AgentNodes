@@ -20,6 +20,14 @@ class AgentPlugin:
     category: str            # research | execution | evaluation | tool
     description: str
     prompt_file: str = ""    # e.g. ".prompts/researcher.md"; "" for non-LLM
+    #: 内联系统提示词：非空时**优先于** prompt_file。
+    #:
+    #: 为「没有角色模板、但又不是非 LLM」的调用方准备 —— 唯一消费者是
+    #: SubAgentTool 派出的子 agent：它的 id 是随机 sub-<hex>，
+    #: PromptBuilderFactory 查不到同名模板，它也没有 .prompts/ 下的固定资产
+    #: （阶段 5 批② 实测：不给内联 prompt，真实委派会在 _exec_llm 的 prompt
+    #: 闸上直接失败，一个工具都跑不到）。
+    system_prompt: str = ""
     tools: tuple[str, ...] = ()
     requires: tuple[str, ...] = ()   # hard upstream deps (ids)
     provides: str = ""               # output key, e.g. "researcher_output"
@@ -38,6 +46,7 @@ class AgentPlugin:
             "category": self.category,
             "description": self.description,
             "prompt_file": self.prompt_file,
+            "system_prompt": self.system_prompt,
             "tools": list(self.tools),
             "requires": list(self.requires),
             "provides": self.provides,
@@ -58,6 +67,7 @@ class AgentPlugin:
             category=str(d.get("category", "execution")),
             description=str(d.get("description", "")),
             prompt_file=str(d.get("prompt_file", "")),
+            system_prompt=str(d.get("system_prompt", "")),
             tools=tuple(d.get("tools") or ()),
             requires=tuple(d.get("requires") or ()),
             provides=str(d.get("provides", "")),

@@ -7,8 +7,8 @@
 
 ## 参考文档
 
-- `.skills/quant-statistics.md` — 统计检验方法
-- `.skills/risk-analysis.md` — 风险分析
+- `.skills/quant-statistics/SKILL.md` — 统计检验方法
+- `.skills/risk-analysis/SKILL.md` — 风险分析
 
 ## 工具说明
 

@@ -105,6 +105,9 @@ export type SSEEventType =
   // Tier 1 A1: permission gate handshake
   | 'permission_request'
   | 'permission_result'
+  // G7: 变更集审阅（落盘前 change_set / 终态 change_set_decided）
+  | 'change_set'
+  | 'change_set_decided'
   // Fork / turn navigation（2026-11-28 分叉实施；源会话通知新会话已产生）
   | 'fork.created'
 
@@ -158,6 +161,8 @@ export const EVENT_TYPES: SSEEventType[] = [
   'todo_updated',
   // Tier 1 A1: permission gate (opencode-style)
   'permission_request', 'permission_result',
+  // G7: 变更集审阅（落盘前 + 终态，两事件共用同一个 change_set part）
+  'change_set', 'change_set_decided',
   // Fork / turn navigation（2026-11-28 分叉实施）
   'fork.created',
 ]

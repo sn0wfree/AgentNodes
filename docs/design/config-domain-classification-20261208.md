@@ -1,7 +1,7 @@
 ---
 title: 配置域值对象 class 化（2026-12-08）
 type: 实施设计
-status: 批次 1–5 已完成；`ConfigHub` facade 待施工
+status: 批次 1–5 已完成；`ConfigHub` facade 已施工（2026-12-13 · S6）
 ---
 
 # 配置域值对象 class 化
@@ -120,32 +120,60 @@ PathsConfig.current().data_dir()   # 共享实例：本域暂无实例状态，�
 
 ### 3.2 最终形态：组合式 `ConfigHub`（进程级单例）
 
-```python
-@dataclass(frozen=True)
+> **落地（2026-12-13 · S6）**：本节已施工，落在 `src/agentnodes/foundation/config/hub.py`。
+> **实际形态与初稿不同**：初稿是「frozen dataclass + 五个字段」，落地改成
+> 「**属性 + 每次重新装载**」——dataclass 的字段**就是**缓存，与 §6 Q1
+> 「不缓存 llm/compact」冲突（缓存 ⇒ admin 改完配置不生效，是明确回归）。
+
+`````````python
 class ConfigHub:
-    env: EnvConfig
-    paths: PathsConfig
-    llm: LLMConfig
-    compact: CompactConfig
-    platform: PlatformConfig
+    """五域配置的统一入口（组合式，不是继承式）。"""
 
     @classmethod
     def current(cls) -> "ConfigHub":
         """进程级单例（对齐 ModelCatalog / get_parser() 既有范式）。"""
         ...
-```
+
+    @property
+    def env(self) -> EnvConfig:          # 共享实例（告警去重集是进程级状态）
+        ...
+    @property
+    def paths(self) -> PathsConfig:      # 共享实例（无实例状态）
+        ...
+    @property
+    def llm(self) -> LLMConfig:          # 不缓存：每次重新 LLMConfig.load()
+        ...
+    @property
+    def compact(self) -> CompactConfig:  # 不缓存：随一次新的 llm 装载得出
+        ...
+    @property
+    def platform(self) -> PlatformConfig:  # 不缓存：每次重新 PlatformConfig.load()
+        ...
+`````````
 
 **调用形态**（满足「一次性 import class 来使用」）：
 
-```python
+`````````python
 from agentnodes.foundation.config.hub import ConfigHub
 
 hub = ConfigHub.current()
 hub.env.get_bool("AGENTNODES_COMPACT_KEEP_ALL")
 hub.paths.data_dir()
 hub.llm.provider
-hub.compact.tail_turns
-```
+hub.compact.summary_output_tokens
+`````````
+
+**import 路径**：走完整路径 `agentnodes.foundation.config.hub`，**不在
+`foundation/config/__init__.py` 做 re-export**（R-014 的教训：re-export 会让
+monkeypatch 静默失效；该包 `__init__.py` 明写「本包不做 re-export」）。
+
+**缓存语义（硬约束）**：`hub.llm` / `hub.compact` / `hub.platform`
+**每次取用都重新装载**——admin 端 `PUT /system/llm` 写完 llm.json 后必须
+立即生效。只有 `hub.env` / `hub.paths` 走共享实例。
+
+**`hub.compact` 是基线不是生效值**：行为轴 4 项的真值源在**基因域版本链**，
+生效值由装配点解析（`kernel/agent/loop/core.py::_effective_compact_config`）
+⇒ facade 拿不到，也不假装拿得到。
 
 **为什么是进程级单例**：`EnvConfig` 的告警去重状态（`_warned_legacy` / `_warned_unknown`）在实例内共享，每次 new 会把它重置 ⇒ 同一个旧名会被反复告警。单例与仓内既有范式（`ModelCatalog` / `get_parser()`）一致。
 
