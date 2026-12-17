@@ -304,7 +304,7 @@ class TestMessageBubble:
         actual = _screenshot_page(chat_page, "user_bubble")
         _assert_or_update(actual, "user_bubble", max_diff_ratio=0.01, theme=theme)
 
-    def test_assistant_message_with_markdown(self, chat_page: Page, theme: str):
+    def test_assistant_message_with_markdown(self, chat_page: Page, theme: str, backend_server: dict):
         """助手消息 + Markdown 渲染。
 
         等待条件按**行为**而非过期文案（旧钉 '脚本化回复' 已从源码移除，
@@ -367,6 +367,9 @@ class TestMessageBubble:
                 print(resp)
             except Exception as exc:
                 print("probe failed:", exc)
+            print("=== BACKEND LOG TAIL ===")
+            for _l in (backend_server.get("log") or [])[-60:]:
+                print(_l[:400])
             raise
         chat_page.wait_for_timeout(300)  # 等 Markdown 字体稳定
 

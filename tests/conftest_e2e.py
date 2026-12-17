@@ -162,10 +162,12 @@ def backend_server(built_frontend: Path) -> Iterator[dict]:
     )
     # P0 同款修复（2026-10-31）：PIPE 不排水会在缓冲填满后冻死服务端
     # 事件循环（logging 写 stdout 阻塞）。后台线程持续排水。
+    collected: list[str] = []  # DEBUG ONLY: e2e 诊断——收集后端输出
+
     def _drain() -> None:
         try:
             for _line in proc.stdout:  # type: ignore[union-attr]
-                pass  # 丢弃（诊断时可改为收集）
+                collected.append(str(_line).rstrip())
         except Exception:
             pass
 
@@ -181,6 +183,7 @@ def backend_server(built_frontend: Path) -> Iterator[dict]:
             # 工作区路径：需要「在服务进程之外造数据」的测试（如变更集审阅）
             # 要和后端操作同一个 workspace。
             "workspace": str(ws),
+            "log": collected,  # DEBUG ONLY
         }
     finally:
         print("[conftest] Stopping backend...")
