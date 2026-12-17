@@ -150,7 +150,6 @@ jobs:
     # （实测：Permission to sn0wfree/AgentNodes.git denied to github-actions[bot]）。
     permissions:
       contents: write
-      contents: write
     timeout-minutes: 15
 
     steps:
