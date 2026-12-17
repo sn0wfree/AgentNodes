@@ -81,19 +81,33 @@ class HangingEventsStore:
         self._closed = False
         self._lock = threading.RLock()
         with self._lock:
-            self._conn.executescript(_SCHEMA)
+            self._db.executescript(_SCHEMA)
             self._migrate_columns()
             self._conn.commit()
+
+    @property
+    def _db(self) -> sqlite3.Connection:
+        """已打开的连接——关闭后给出明确错误，而不是在 None 上取属性。
+
+        **为什么**：self._conn 在 close() 后被置 None（让「已关闭」可被调用方
+        观测），其余方法却直接用它 => 静态检查报 OptionalMemberAccess。
+        统一走本访问器：连接存在时行为完全不变；已关闭时抛 RuntimeError
+        （而不是 AttributeError）。
+        """
+        conn = self._conn
+        if conn is None:
+            raise RuntimeError("HangingEventsStore 已关闭")
+        return conn
 
     def _migrate_columns(self) -> None:
         """Idempotent column migration for pre-trace databases."""
         existing = {
             r["name"] for r in
-            self._conn.execute("PRAGMA table_info(hanging_events)").fetchall()
+            self._db.execute("PRAGMA table_info(hanging_events)").fetchall()
         }
         for col, col_type in _MIGRATION_COLUMNS:
             if col not in existing:
-                self._conn.execute(
+                self._db.execute(
                     f"ALTER TABLE hanging_events ADD COLUMN {col} {col_type}"
                 )
 
@@ -101,11 +115,13 @@ class HangingEventsStore:
         with self._lock:
             if not self._closed:
                 try:
-                    self._conn.close()
+                    conn = self._conn
+                    if conn is not None:
+                        conn.close()
                 except sqlite3.Error:
                     pass
                 # 置 None：让「已关闭」可被调用方观测（也防后续误用拿到
-                # 已关闭的连接）。_get_conn 在 _conn 为 None 时会重开。
+                # 已关闭的连接）。其余方法统一走 _db 访问器（见下）。
                 self._conn = None
                 self._closed = True
 
@@ -151,8 +167,8 @@ class HangingEventsStore:
                 round_num = ctx.get("round_num")
         try:
             with self._lock:
-                with self._conn:
-                    self._conn.execute(
+                with self._db:
+                    self._db.execute(
                         "INSERT INTO hanging_events "
                         "(event_type, study_id, session_id, detail, created_at, "
                         "trace_id, round_num) "
@@ -187,7 +203,7 @@ class HangingEventsStore:
         out = {t: 0 for t in _ALL_EVENT_TYPES}
         try:
             with self._lock:
-                rows = self._conn.execute(sql, params).fetchall()
+                rows = self._db.execute(sql, params).fetchall()
         except sqlite3.Error:
             return out
         for r in rows:
@@ -222,22 +238,22 @@ class HangingEventsStore:
         }
         try:
             with self._lock:
-                total = self._conn.execute(
+                total = self._db.execute(
                     "SELECT COUNT(*) AS n FROM hanging_events WHERE created_at >= ?",
                     (since,),
                 ).fetchone()["n"]
-                by_type = self._conn.execute(
+                by_type = self._db.execute(
                     "SELECT event_type, COUNT(*) AS n FROM hanging_events "
                     "WHERE created_at >= ? GROUP BY event_type",
                     (since,),
                 ).fetchall()
-                by_study = self._conn.execute(
+                by_study = self._db.execute(
                     "SELECT COALESCE(study_id, '<none>') AS study_id, "
                     "COUNT(*) AS n FROM hanging_events WHERE created_at >= ? "
                     "GROUP BY study_id ORDER BY n DESC LIMIT ?",
                     (since, limit),
                 ).fetchall()
-                recent = self._conn.execute(
+                recent = self._db.execute(
                     "SELECT event_type, study_id, session_id, detail, created_at, "
                     "trace_id, round_num "
                     "FROM hanging_events WHERE created_at >= ? "
@@ -308,7 +324,7 @@ class HangingEventsStore:
 
         try:
             with self._lock:
-                rows = self._conn.execute(sql, params).fetchall()
+                rows = self._db.execute(sql, params).fetchall()
         except sqlite3.Error:
             return []
         return [
@@ -331,12 +347,12 @@ class HangingEventsStore:
             return 0  # closed — best-effort
         try:
             with self._lock:
-                with self._conn:
+                with self._db:
                     if hours is None:
-                        cur = self._conn.execute("DELETE FROM hanging_events")
+                        cur = self._db.execute("DELETE FROM hanging_events")
                     else:
                         since = time.time() - hours * 3600
-                        cur = self._conn.execute(
+                        cur = self._db.execute(
                             "DELETE FROM hanging_events WHERE created_at < ?",
                             (since,),
                         )

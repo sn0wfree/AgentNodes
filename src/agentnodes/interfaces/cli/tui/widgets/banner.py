@@ -10,7 +10,7 @@ Header (the 8-line gradient logo is too tall for the 1-row header).
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from rich.console import RenderableType
 from textual.widgets import Static
@@ -36,7 +36,7 @@ class Banner(Static):
     }
     """
 
-    def __init__(self, *, model: str = "unknown", version: str = __version__, mode: str = "tui", **kwargs: object) -> None:
+    def __init__(self, *, model: str = "unknown", version: str = __version__, mode: str = "tui", **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._model = model
         self._version = version

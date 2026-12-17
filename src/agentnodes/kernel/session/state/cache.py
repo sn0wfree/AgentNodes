@@ -14,7 +14,7 @@ import statistics
 import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, TypeVar
 
 from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.utils.locks import KeyedLockMap
@@ -99,21 +99,21 @@ class CacheConfig:
                 "AGENTNODES_CACHE_EVICTION",
                 EvictionPolicy.LRU,
             ),
-            min_entries=EnvConfig.current().get_int("AGENTNODES_CACHE_MIN_ENTRIES", 1000),
-            max_entries=EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES", 1000),
-            avg_tokens_per_message=EnvConfig.current().get_int(
+            min_entries=_int_setting("AGENTNODES_CACHE_MIN_ENTRIES", 1000),
+            max_entries=_int_setting("AGENTNODES_CACHE_MAX_ENTRIES", 1000),
+            avg_tokens_per_message=_int_setting(
                 "AGENTNODES_CACHE_AVG_TOKENS_FALLBACK", 200
             ),
-            avg_tokens_estimation_window=EnvConfig.current().get_int(
+            avg_tokens_estimation_window=_int_setting(
                 "AGENTNODES_CACHE_WINDOW", 100
             ),
-            avg_tokens_safety_factor=EnvConfig.current().get_float(
+            avg_tokens_safety_factor=_float_setting(
                 "AGENTNODES_CACHE_SAFETY_FACTOR", 2.0
             ),
-            avg_tokens_min_samples=EnvConfig.current().get_int(
+            avg_tokens_min_samples=_int_setting(
                 "AGENTNODES_CACHE_MIN_SAMPLES", 10
             ),
-            chars_per_token=EnvConfig.current().get_float(
+            chars_per_token=_float_setting(
                 "AGENTNODES_CACHE_CHARS_PER_TOKEN", 3.0
             ),
             # 批次 B：声明 kind=bool/default=True，但**原语义只认字面 "true"**
@@ -124,10 +124,10 @@ class CacheConfig:
                 (EnvConfig.current().get("AGENTNODES_CACHE_COMPACTION_LINKED", "true") or "true").lower()
                 == "true"
             ),
-            re_resolve_interval_seconds=EnvConfig.current().get_float(
+            re_resolve_interval_seconds=_float_setting(
                 "AGENTNODES_CACHE_RE_RESOLVE_SEC", 60.0
             ),
-            ttl_seconds=EnvConfig.current().get_float("AGENTNODES_CACHE_TTL", 60.0),
+            ttl_seconds=_float_setting("AGENTNODES_CACHE_TTL", 60.0),
         )
         return ConfigValidator.validate(config)
 
@@ -174,8 +174,8 @@ class CacheConfig:
 
 
 def _enum_setting(
-    enum_cls: type[Enum], raw: str | None, var: str, default: Enum
-) -> Enum:
+    enum_cls: type[_E], raw: str | None, var: str, default: _E
+) -> _E:
     """把 env 原始值转成枚举；非法值回落声明默认，不让 from_env 崩掉。
 
     2026-12-12（缺陷 C）：``Enum(get_str(...))`` 遇到非法值抛 ValueError ——
@@ -192,6 +192,21 @@ def _enum_setting(
             var, raw, enum_cls.__name__, getattr(default, "value", default),
         )
         return default
+
+
+_E = TypeVar("_E", bound=Enum)
+
+
+def _int_setting(name: str, default: int) -> int:
+    """读 int 型 env 设置——缺失/非法回落 default（不返回 None）。"""
+    value = EnvConfig.current().get_int(name, default)
+    return default if value is None else value
+
+
+def _float_setting(name: str, default: float) -> float:
+    """读 float 型 env 设置——缺失/非法回落 default（不返回 None）。"""
+    value = EnvConfig.current().get_float(name, default)
+    return default if value is None else value
 
 
 # ── ConfigValidator ───────────────────────────────────────────────────

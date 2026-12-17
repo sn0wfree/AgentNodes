@@ -295,8 +295,9 @@ class ChannelAdapter(ProviderAdapter):
         思考模型在正文之前就要烧掉一大块输出预算（推理 token），预算太小
         → 正文为空（MiniMax 的 2013 就是这么来的）。未配置时用基类的 256。
         """
-        if self.spec.min_output_tokens > 0:
-            return self.spec.min_output_tokens
+        spec = self.spec
+        if spec is not None and spec.min_output_tokens > 0:
+            return spec.min_output_tokens
         return super().min_output_tokens
 
     def _model_limit(self, key: str) -> int | None:
@@ -318,7 +319,10 @@ class ChannelAdapter(ProviderAdapter):
         事故正是"只查标签、不查字段"导致的——现在两者都查，且由配置
         声明该模型用哪种。
         """
-        for field_name in self.spec.thinking_fields:
+        spec = self.spec
+        if spec is None:
+            return None
+        for field_name in spec.thinking_fields:
             value = delta.get(field_name)
             if value and isinstance(value, str):
                 # 流式路径保留 chunk 边界空白（BPE 把前导空格编进 token）
@@ -333,7 +337,10 @@ class ChannelAdapter(ProviderAdapter):
         return None
 
     def extract_thinking_from_message(self, message: dict[str, Any]) -> str | None:
-        for field_name in self.spec.thinking_fields:
+        spec = self.spec
+        if spec is None:
+            return None
+        for field_name in spec.thinking_fields:
             value = message.get(field_name)
             if value and isinstance(value, str):
                 return self.normalize_thinking(value)
@@ -378,25 +385,31 @@ class ChannelAdapter(ProviderAdapter):
     # ── HTTP 层（配置驱动）──────────────────────────────────────
 
     def custom_headers(self, config: Any) -> dict[str, str]:
-        return dict(self.spec.headers)
+        spec = self.spec
+        return dict(spec.headers) if spec is not None else {}
 
     def custom_payload(self, payload: dict[str, Any], config: Any) -> dict[str, Any]:
-        if not self.spec.payload:
+        spec = self.spec
+        if spec is None or not spec.payload:
             return payload
-        merged = {**self.spec.payload, **payload}  # 调用方显式值优先
+        merged = {**spec.payload, **payload}  # 调用方显式值优先
         return merged
 
     def custom_stream_options(self) -> dict[str, Any] | None:
-        return dict(self.spec.stream_options) if self.spec.stream_options else None
+        spec = self.spec
+        if spec is None or not spec.stream_options:
+            return None
+        return dict(spec.stream_options)
 
     # ── 错误映射（配置驱动）─────────────────────────────────────
 
     def handle_error(self, status: int, body: Any) -> Exception | None:
         """按 ``[[channel.error_rules]]`` 的声明顺序匹配，首个命中生效。"""
-        if not self.spec.error_rules:
+        spec = self.spec
+        if spec is None or not spec.error_rules:
             return None
         body_text = str(body)
-        for rule in self.spec.error_rules:
+        for rule in spec.error_rules:
             if not rule.matches(status, body_text):
                 continue
             return self._make_error(rule, status, body)
@@ -426,7 +439,10 @@ class ChannelAdapter(ProviderAdapter):
 
     def _tag_pair(self):
         """把 ``thinking_tags`` 编译成 (pattern, open, close)；未配置返回 None。"""
-        tags = self.spec.thinking_tags
+        spec = self.spec
+        if spec is None:
+            return None
+        tags = spec.thinking_tags
         if len(tags) < 2:
             return None
         pair = getattr(self, "_tag_pair_cache", None)
