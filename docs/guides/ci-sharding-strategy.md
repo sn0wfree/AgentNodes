@@ -131,3 +131,48 @@ flaky = pytest.mark.flaky(retries=2, condition=lambda: ...)
 - [ ] night job 加 `pytest --lf` 复跑 lastfailed，作为 flaky 二次确认
 - [ ] 分片数 4→6 评估（等 12K+ 增长再说）
 - [ ] PR 评论自动贴「最慢 5 个 case」与「flaky 列表」
+
+
+
+## 9. 全量测试由 GitHub Actions 接管（2026-12-17）
+
+**本地不再跑全量**：全量（3 版本 × 4 分片 + 门禁车道）交给 CI；本地只跑「受影响范围」。
+
+### 9.1 车道分层
+
+| 事件 | 跑什么 | 墙钟 |
+|---|---|---|
+| PR → main | lint + architecture-gates + eval-sim + unit（**只 3.12**，4 job） | ~5 分钟 |
+| push main | 上面 + unit 的 3.10/3.11 全矩阵 + e2e | ~8-12 分钟 |
+| push 其它分支 | 同 PR 车道（只 3.12） | ~5 分钟 |
+
+被跳过的矩阵组合记为 **skipped** ⇒ 仍满足 main 的 required checks。
+
+### 9.2 本地怎么替代全量
+
+```bash
+# 只跑「这次改动影响到的测试」（src 模块名 ↔ tests/test_<模块名>*.py）
+python scripts/dev/pytest_related.py --base origin/main
+
+# 只想看清单不执行
+python scripts/dev/pytest_related.py --base origin/main --print
+```
+
+实测：改 2 个 src 文件 ⇒ 本地跑 **2** 个测试文件（而不是 691 个）。
+`scripts/run_test_matrix.py`（本地全量矩阵）保留，但**不再是常规路径**。
+
+### 9.3 分片计时由 CI 产出
+
+- 每个 unit job 输出 `--junitxml` ⇒ 解析成本分片的「每文件耗时」⇒ 上传为
+  `shard-timings-py<版本>-s<分片>` artifact；
+- `shard-timings` job（**只在 push main 跑**：PR 车道排除了 llm/e2e/slow 车道，
+  计时不完整，混进来会把那些文件算成「很快」）合并各分片 ⇒ 产出
+  `shard-timings-merged` artifact（**只出 artifact，不自动提交** ⇒ 无提交噪音）；
+- 合并规则：同一文件取各版本里**最慢**的一次（保守估计——LPT 装箱宁可高估，
+  不可低估成墙钟超支）。
+
+### 9.4 失败怎么看
+
+- unit job 的 **job summary** 直接列出失败用例（`scripts/dev/pytest_failure_summary.py`）；
+- 完整报告看该 job 的 `pytest-report-*` artifact。
+

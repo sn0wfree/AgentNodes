@@ -20,6 +20,12 @@
 运行：
     AN_RUN_BROWSER_TESTS=1 pytest tests/test_webui_visual.py -v
     UPDATE_SNAPSHOTS=1 AN_RUN_BROWSER_TESTS=1 pytest tests/test_webui_visual.py -v
+
+**像素比对只在 CI 车道发生**（2026-12-17 定）：本模块默认 skip（浏览器 E2E 是
+opt-in 车道）⇒ 本机不做像素比对、也不要求本机渲染与基线一致。基线由 **CI
+环境**生成（ubuntu + 固定浏览器版本）——重生成方式：手动触发 e2e.yml 并把
+输入 update_baselines 置为 true（该 job 会在 CI 里重录并提交基线）。
+理由：字体/抗锯齿在不同平台渲染不同，跨平台像素基线天然不可移植。
 """
 
 # pytest_plugins 必须顶部
