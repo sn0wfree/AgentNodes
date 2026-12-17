@@ -141,7 +141,11 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,api]"
+          # 与 unit 车道同一组依赖：本 job 的「collect errors 锚点」闸会
+          # 统计**整个** tests/ 的收集错误 ⇒ 缺依赖会被算成 57 个 collect
+          # error（anchor 0）而红。
+          pip install -e ".[dev,api,langgraph]"
+          pip install requests playwright
 
       - name: Layer direction (dangling imports)
         run: python scripts/arch/check_dangling_imports.py --layers
