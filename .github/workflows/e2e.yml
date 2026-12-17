@@ -28,6 +28,11 @@ jobs:
       # 后端脚本化 SSE 模式 — 不需要真实 LLM（service.py:895 读此开关；
       # 旧名 STRATEGY_RESEARCH_TEST_CHAT 全仓零消费者，2026-11-13 修正）
       AGENTNODES_TEST_CHAT: "1"
+      # 浏览器装在**仓库内**的固定目录：测试进程把 HOME 沙箱到
+      # tests/_user_home_sandbox（tests/_home_sandbox.py），playwright 会去
+      # 沙箱 HOME 下找浏览器 ⇒ 装在真实 HOME 就找不到（实测 113 个
+      # "Executable doesn't exist"）。这个变量在**安装与运行**两侧同源。
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
 
     steps:
       - uses: actions/checkout@v4
