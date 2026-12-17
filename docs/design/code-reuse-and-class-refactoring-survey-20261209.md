@@ -91,7 +91,7 @@ AST 骨架哈希跑出的重复组里，**绝大多数是「协议形状相同�
 |---|---|---|---|
 | `apps/goal/store.py:85` `close()` | `RLock` | ✅ 有 `_closed` | 保留 |
 | `kernel/orchestration/ticket_store.py:138` `close()` | `RLock` | ✅ 有 `_closed` | 保留 |
-| `foundation/observability/hanging_events.py:100` `close()` | `RLock` | ✅ 有 `_closed` | **置 `None`，且该类没有 `_get_conn`** —— 见下 |
+| `foundation/observability/hanging_events.py:114` `close()` | `RLock` | ✅ 有 `_closed` | **置 `None`，且该类没有 `_get_conn`** —— 见下 |
 | `apps/scheduled_research/store.py:55` `close()` | `Lock` | ❌ **无幂等标记** | 保留 |
 
 **两处需要先定语义，不能顺手并表**：
