@@ -16,16 +16,16 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from agentnodes.foundation.storage.holdout import (
+    DEFAULT_SUBDIR,
+    HoldoutAlreadyPersisted,
+    HoldoutStore,
+)
 from agentnodes.kernel.evolution import HoldoutSet, Trajectory
 from agentnodes.kernel.evolution.holdout import (
     decode_holdout,
     load_persisted_holdout,
     persist_holdout,
-)
-from agentnodes.foundation.storage.holdout import (
-    DEFAULT_SUBDIR,
-    HoldoutAlreadyPersisted,
-    HoldoutStore,
 )
 
 
@@ -61,7 +61,7 @@ class TestPersistRoundTrip:
 
     def test_round_trip_preserves_content(self, tmp_path):
         original = _set()
-        ptr = persist_holdout(original, tmp_path)
+        persist_holdout(original, tmp_path)
         back = load_persisted_holdout(tmp_path, "sig-A", 42)
         assert len(back) == len(original)
         assert [t.assignment_id for t in back] == [

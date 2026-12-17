@@ -8,7 +8,7 @@ their sidecar blobs, so a separate trace.jsonl is no longer required.
 
 from __future__ import annotations
 
-from agentnodes.kernel.agent.event_store import EventStore
+from agentnodes.kernel.session.state.event_store import EventStore
 
 
 def _big(n: int) -> str:
@@ -29,8 +29,8 @@ def _emit_llm_request(
     iteration: int = 1,
 ) -> None:
     """Emit an llm_request through the real forwarder (so offload applies)."""
-    from agentnodes.interfaces.api.session.service import _LoopEventForwarder
     from agentnodes.foundation.llm import LLMConfig
+    from agentnodes.interfaces.api.session.service import _LoopEventForwarder
 
     fwd = _LoopEventForwarder(
         service=None,
@@ -136,8 +136,8 @@ def test_projection_reconstructs_llm_response_content(tmp_path, monkeypatch) -> 
     monkeypatch.setenv("AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD", "64")
     store = _store(tmp_path)
 
-    from agentnodes.interfaces.api.session.service import _LoopEventForwarder
     from agentnodes.foundation.llm import LLMConfig
+    from agentnodes.interfaces.api.session.service import _LoopEventForwarder
 
     fwd = _LoopEventForwarder(
         service=None, attempt=_Attempt(), accumulated_parts=[],

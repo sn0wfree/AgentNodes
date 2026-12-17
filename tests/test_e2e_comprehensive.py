@@ -13,11 +13,19 @@ Tests the full workflow:
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 
 import pytest
+
 # E2E 是 opt-in 车道：playwright 未安装时整个模块降级为 skip（而非
 # 收集错误——那会让 batch_gate 的 collect 锚点多出 5 个假错误）。
+# E2E 是 opt-in 车道（与 visual/catalog/persist 一致）：默认全量 pytest 里
+# skip，只在 AN_RUN_BROWSER_TESTS=1 时运行，避免真 LLM/浏览器状态污染主门禁。
+pytestmark = pytest.mark.skipif(
+    os.environ.get("AN_RUN_BROWSER_TESTS", "0") != "1",
+    reason="Browser E2E; set AN_RUN_BROWSER_TESTS=1 to run",
+)
 pytest.importorskip("playwright")
 from playwright.async_api import async_playwright
 
@@ -46,7 +54,7 @@ async def _login(page):
     login_btn = page.locator('button:has-text("登录"), button[type="submit"]').first
     await login_btn.click()
 
-    await page.wait_for_url("**/", timeout=10000)
+    await page.wait_for_url("**/chat", timeout=10000)
     await page.wait_for_load_state("networkidle")
     await page.goto(f"{BASE_URL}/chat")
     await page.wait_for_load_state("domcontentloaded")
@@ -116,7 +124,7 @@ async def _wait_for_response(page, timeout_s=60):
     return False
 
 
-async def _wait_for_response_or_fail(page, timeout_s:60, *, what: str = "响应"):
+async def _wait_for_response_or_fail(page, timeout_s: int = 60, *, what: str = "响应"):
     """等待响应；超时**显式失败**（带可诊断信息）。
 
     用于「后续断言依赖这次响应已完成」的场景——超时时继续走会让断言在
@@ -133,7 +141,10 @@ async def _wait_for_response_or_fail(page, timeout_s:60, *, what: str = "响应"
 async def _take_screenshot(page, name):
     """Take a screenshot with timestamp."""
     path = f"/tmp/e2e_{name}_{int(time.time())}.png"
-    await page.screenshot(path=path, full_page=True)
+    # timeout 显式给 60s：full_page 截图在 8 worker 并行下偶发超过 playwright
+    # 默认 30s（曾把 test_goal_system_workflow / test_full_session_history
+    # 整个拖红；单跑 16s 通过）—— 那是资源竞争，不是被测行为失败。
+    await page.screenshot(path=path, full_page=True, timeout=60_000)
     print(f"📸 Screenshot: {path}")
     return path
 

@@ -146,6 +146,38 @@ export interface PageShellConfig {
   }
 }
 
+/** §9 复核批：上下文分段聚合行（后端细拆 → 前端配置聚合）。 */
+export interface ContextUsageGroup {
+  /** 聚合后的展示 key（如 messages / tool_traffic） */
+  key: string
+  label: string
+  colorVar: string
+  /** 聚合哪些后端细粒度段 */
+  source: string[]
+}
+
+export interface ContextUsageConfig {
+  groups: ContextUsageGroup[]
+}
+
+/** 分叉 / 回合导航（2026-11-28 分叉实施 B2）。语义见 GLOSSARY「分叉」。 */
+export interface ForkConfig {
+  labels: {
+    /** 助手消息：复制含本回合的前缀到新会话 */
+    forkFromHere: string
+    /** 助手消息：从本回合用户消息之前分叉并自动重发原内容（仅文本重发） */
+    retryTurn: string
+    /** 用户消息编辑态：从本条之前分叉，草稿预填到新会话 */
+    editAndFork: string
+    forkedToast: string
+    /** 草稿持久化失败时的提示（2026-11-29 裁决：不得静默失败） */
+    draftSaveFailed: string
+  }
+  visibility: {
+    allowFork: boolean
+  }
+}
+
 export interface ChatUiConfig {
   assistant: AssistantConfig
   userBubble: UserBubbleConfig
@@ -153,6 +185,8 @@ export interface ChatUiConfig {
   thinking: ThinkingConfig
   messageList: MessageListConfig
   pageShell: PageShellConfig
+  contextUsage?: ContextUsageConfig
+  fork?: ForkConfig
 }
 
 // ── 导出配置 ───────────────────────────────────────────────────
@@ -175,6 +209,10 @@ export function getAssistantConfig(): AssistantConfig {
   return chatUiConfig.assistant
 }
 
+export function getUserBubbleConfig(): UserBubbleConfig {
+  return chatUiConfig.userBubble
+}
+
 export function getToolCallConfig(): ToolCallConfig {
   return chatUiConfig.toolCall
 }
@@ -190,3 +228,54 @@ export function getMessageListConfig(): MessageListConfig {
 export function getPageShellConfig(): PageShellConfig {
   return chatUiConfig.pageShell
 }
+
+/** 上下文分段聚合配置（后端细拆 11 段 → 前端配置聚合）。
+ *  JSON 缺 contextUsage 段或配置非法时回退代码内默认，保证弹层永远可渲染。 */
+export function getContextUsageConfig(): ContextUsageConfig {
+  const groups = chatUiConfig.contextUsage?.groups
+  if (Array.isArray(groups) && groups.length > 0) return { groups }
+  return { groups: DEFAULT_CONTEXT_USAGE_GROUPS }
+}
+
+/** 代码内兜底（与 chat-ui-config.json 的 fork 段保持一致）。 */
+export const DEFAULT_FORK_CONFIG: ForkConfig = {
+  labels: {
+    forkFromHere: '从此分叉',
+    retryTurn: '重试本回合（仅重发文本）',
+    editAndFork: '编辑并分叉',
+    forkedToast: '已分叉',
+    draftSaveFailed: '已分叉，但草稿保存失败，请在新会话中手动重新输入',
+  },
+  visibility: {
+    allowFork: true,
+  },
+}
+
+/** 分叉配置。JSON 缺 fork 段时回退代码内默认（模式同 contextUsage）。 */
+export function getForkConfig(): ForkConfig {
+  const fork = chatUiConfig.fork
+  if (
+    fork &&
+    fork.labels &&
+    typeof fork.visibility?.allowFork === 'boolean'
+  ) {
+    return fork
+  }
+  return DEFAULT_FORK_CONFIG
+}
+
+/** 代码内兜底分组（与 chat-ui-config.json 的 contextUsage.groups 保持一致）。 */
+export const DEFAULT_CONTEXT_USAGE_GROUPS: ContextUsageGroup[] = [
+  { key: 'messages', label: '历史消息', colorVar: '--viz-1', source: ['user_text', 'assistant_text'] },
+  { key: 'images', label: '图片（估算）', colorVar: '--viz-2', source: ['images'] },
+  { key: 'tool_traffic', label: '工具流量', colorVar: '--viz-8', source: ['tool_calls', 'tool_results'] },
+  { key: 'system_prompt', label: '系统提示', colorVar: '--viz-3', source: ['system_prompt'] },
+  { key: 'meta_user_context', label: '用户上下文', colorVar: '--viz-5', source: ['meta_user_context'] },
+  { key: 'skills', label: '技能', colorVar: '--viz-2', source: ['skills'] },
+  { key: 'tool_prompt', label: '工具说明', colorVar: '--viz-4', source: ['tool_prompt'] },
+  { key: 'system_tool_schemas', label: '工具 Schema', colorVar: '--viz-6', source: ['system_tool_schemas'] },
+  { key: 'mcp_tool_schemas', label: 'MCP Schema', colorVar: '--viz-7', source: ['mcp_tool_schemas'] },
+  // 「其他」兜底行：后端新增细段而前端未配置时，未被引用的段归到这里，
+  // 保证展示合计 == 后端总量（占比不失真）。
+  { key: 'other', label: '其他', colorVar: '--viz-8', source: [] },
+]

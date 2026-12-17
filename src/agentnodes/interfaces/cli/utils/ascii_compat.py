@@ -97,7 +97,7 @@ def is_ascii_mode() -> bool:
 
     try:
         encoding = (sys.stdout.encoding or "").upper()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  stdout 编码探测失败退化为空串：按非 ASCII 处理，不抛异常
         encoding = ""
     if encoding in {"ASCII", "ANSI_X3.4", "ANSI_X3.4-1968", "646"}:
         return True

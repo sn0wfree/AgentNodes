@@ -1,17 +1,33 @@
 # AgentNodes
 
+agentnodes（v0.7.0，Python ≥3.10）是一个可自我进化的 Agent 框架。
+
 **可自我进化的 Agent 框架** — 四层单向依赖 · 依赖方向机器可证 · 能力端口化 · RSI 闭环
 
 > **项目状态：拆分完成（2026-11-05）**
 > 本仓库从 QuantNodes 量化研究项目中剥离出 **agent 框架**部分独立开发，业务侧（回测、因子、行情、
 > 研究流水线）已按 [`docs/design/subtraction-roadmap-v2-20261105.md`](docs/design/subtraction-roadmap-v2-20261105.md)
 > 分批移除并归档到 `testcase/golden/`。
-> **RSI 自我进化已归位内核**（批次 8）：`apps/evolution/` → `kernel/evolution/`，
-> 因为 Tier 0/1/2 划分、±20% 退化阈值、holdout 只读语义都是**内核的策略约束**，
-> 不是业务可选项。当前 `apps/`（L2）只剩业务插件面：
-> `capabilities`（注册门面）、`builtin_tools`（业务工具实现）、两个小件。
+> **RSI 自我进化分层落位**：`kernel/evolution/` 承载内核约束与机制，
+> `apps/evolution/` 承载领域策略与驱动，`interfaces/rsi_wiring.py` 负责装配。
+> 当前 `apps/`（L2）是业务插件面：子包 `goal`（长程任务域）·
+> `chat`（产品策略）· `evolution` · `agent_plugins`（量化插件）· `scheduled_research` ·
+> `swarm_presets` · `algo`，平文件 `capabilities`（注册门面）· `goal_tools`
+> （业务工具工厂）· `data_store_registry` / `workspace_setup`（两个小件）。
 > **包名与环境变量已重命名**：`strategy_research` → `agentnodes`，
 > `SR_*` / `QUANTNODES_*` → `AN_*` / `AGENTNODES_*`（批次 9，不兼容旧配置）。
+> **2026-11-17**：会话域下沉 `kernel/session`（R-014 —— 词汇表 / 存储 / 投影 /
+> 服务 / DB 归 L3，`interfaces/api/session` 退化为 re-export 垫片）；
+> `apps/builtin_tools` 包平铺为 `apps/goal_tools.py`（业务工具唯一幸存模块）；
+> MVP 归层修订：`kernel/session` 绿→红（承载 C8 历史持久化，红层主链路
+> `api→session` 29 次 import）。
+> **2026-11-20 → 11-22 架构收敛四轮复审**：21 个候选全部落地——隔离执行链
+> B2.2-B2.5（IsolatedToolExecutor / ctx codec / 生产接线默认关 / 真实工具试点）、
+> L1 三前端一核心（组合根 / 归属校验 / 删除生命周期单点）、goal 深化（覆盖单源 /
+> 完成编排归一 / hook 公开面）、会话 key 编解码单点（`session_keys`）；
+> 全量 8134 绿，上行违规 0（详见
+> [`docs/design/architecture-refactor-execution-roadmap-20261119.md`](docs/design/architecture-refactor-execution-roadmap-20261119.md)
+> 与 [`docs/INDEX.md`](docs/INDEX.md) §2.9）。
 
 ---
 
@@ -47,7 +63,7 @@
 
 ### 能力供给
 
-- **CapabilityRegistry** — `kind → factory` 的进程级注册表，apps 注册、kernel 解析（当前 22 kind）
+- **CapabilityRegistry** — `kind → factory` 的进程级注册表，apps 注册、kernel 解析（当前 4 kind：`goal.store` / `goal.models` / `goal.context` / `tool.goal`）
 - **ContextHub** — `collect → arbitrate → render`，中枢不 import 生产方
 - **Permission** — ASK 审批闸，可插拔 evaluator
 - **Memory / Hooks / Skills** — 跨会话记忆（SQLite）、只读钩子、技能包加载
@@ -111,13 +127,18 @@ service = resolve("my.service")
 
 ## 架构
 
-完整架构图（含各层体量、跨层边数、违规矩阵）：**[`docs/architecture-diagram.html`](docs/architecture-diagram.html)**
+分层架构主图（各层体量 / 跨层边数 / 违规矩阵 / 能力清单，AST 实测生成）：
+**[`docs/architecture-layered.html`](docs/architecture-layered.html)**；
+功能模块视角：[`docs/architecture-diagram.html`](docs/architecture-diagram.html)；
+L3 四领域聚合视图（草稿）：[`docs/architecture-layered-l3-clusters.html`](docs/architecture-layered-l3-clusters.html)；
+当前目录与调用路径见 [`docs/guides/code-map.md`](docs/guides/code-map.md)。
+当前实测：**466 文件 / 98,428 行**（L1 121 / L2 50 / L3 231 / L4 64），跨层边 447（L1→L2 78 · L1→L3 140 · L1→L4 72 · L2→L3 49 · L2→L4 14 · L3→L4 94），**上行违规 0**（2026-11-28，`sync_architecture_diagram.py` 实测）。
 
 ```
 ┌──────────────────────────────────────────────────────────┐
 │ L1 interfaces   渠道层 — api / cli / mcp + 组装根          │
 ├──────────────────────────────────────────────────────────┤
-│ L2 apps         业务域 — 当前为插件示例（批次 4–6 移除中）  │
+│ L2 apps         业务插件 — goal 域 / 产品策略 / 量化插件   │
 ├──────────────────────────────────────────────────────────┤
 │ L3 kernel       平台机制 — 控制面 / 执行面 / 能力面         │
 ├──────────────────────────────────────────────────────────┤
@@ -149,15 +170,13 @@ kernel 侧所有 `resolve()` 都是**惰性 + try/except**：kind 不存在时�
 
 | 面 | 数量 | 说明 |
 |---|---|---|
-| CLI 顶层命令 | 18 | 见 [`docs/REFERENCE.md`](docs/REFERENCE.md) |
-| MCP 工具 | 17 | stdio + SSE 传输 |
-| Swarm preset | 37 | YAML DAG，编译为图执行 |
-| 能力 kind | 22 | apps 注册，kernel 解析（批次 4 已删 backtest/config 四类） |
-| 测试 | 7,400+ | `pytest tests --collect-only -q` |
+| CLI 顶层命令 | 16 | 见 [`docs/REFERENCE.md`](docs/REFERENCE.md)；业务命令已随批次 4/5 删除（`reproduce` 保留待收尾） |
+| MCP 工具 | 12 | stdio + SSE 传输（2026-11-22 `mcp list-tools` 实测） |
+| Swarm preset | 37 | YAML DAG（`apps/swarm_presets/`），编译为图执行 |
+| 能力 kind | 4 | `goal.store` · `goal.models` · `goal.context` · `tool.goal` —— apps 注册，kernel 解析 |
+| 测试 | 8,100+ | `pytest tests -q`（2026-11-22 实测 8134 passed） |
 
-> ⚠️ **批次 4–6 正在移除业务功能**（回测 / 数据 / 因子相关命令与工具）。
-> 上表是本文写作时的快照；每张表的「移除批次」列见 REFERENCE.md。
-> 框架本体的命令（`llm` / `compact` / `skills` / `swarm` / `mcp` / `serve` / `session`）不受影响。
+> 上表为 2026-11-22 实测快照；逐条明细见 REFERENCE.md。业务裁剪（批次 4–6）已完成。
 
 ---
 
@@ -165,7 +184,8 @@ kernel 侧所有 `resolve()` 都是**惰性 + try/except**：kind 不存在时�
 
 ```bash
 # 架构门禁（改完代码必跑）
-python scripts/arch/check_dangling_imports.py      # 悬空 import
+python scripts/arch/check_dangling_imports.py      # 悬空 import + 层方向
+python scripts/arch/check_capability_requires.py   # 能力 requires 声明双向校验（AST）
 python scripts/arch/check_path_literals.py          # 坏路径拼接
 python scripts/arch/sync_architecture_diagram.py    # 架构图是否过时
 

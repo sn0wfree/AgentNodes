@@ -339,6 +339,56 @@ def _print_summary(
     print(f"  manifest     -> {gs.manifest_path()}")
 
 
+
+def _verify_products(
+    lines: list[str],
+    heldin_lines: list[str],
+    heldout_lines: list[str],
+) -> int:
+    """verify 是对**产物**的断言：不只内存里算对了，落到盘上的也一致。
+
+    返回 0 = 通过，1 = 失败（原因已打印）。
+    """
+    problems: list[str] = []
+    try:
+        disk_in = gs.read_lines(gs.heldin_path())
+        disk_legacy = gs.read_lines(gs.compat_golden_path())
+        disk_out = gs.read_lines(gs.heldout_path())
+    except Exception as exc:  # noqa: BLE001
+        print(f"verify: cannot read products: {exc}", file=sys.stderr)
+        return 1
+    try:
+        check_partition([json.loads(x) for x in lines])  # 源侧断言（幂等）
+        v_in, v_out = check_partition(
+            [json.loads(x) for x in disk_in + disk_out]
+        )
+        check_no_leak(v_out, v_in)
+    except Failure as exc:
+        print(f"verify failed: {exc}", file=sys.stderr)
+        return 1
+    if gs.rows_digest([json.loads(x) for x in disk_in]) != gs.rows_digest(
+        [json.loads(x) for x in heldin_lines]
+    ):
+        problems.append("held-in on disk != source split")
+    if gs.rows_digest([json.loads(x) for x in disk_legacy]) != gs.rows_digest(
+        [json.loads(x) for x in heldin_lines]
+    ):
+        problems.append("legacy golden_tasks.jsonl != held-in set")
+    if gs.rows_digest([json.loads(x) for x in disk_out]) != gs.rows_digest(
+        [json.loads(x) for x in heldout_lines]
+    ):
+        problems.append("held-out on disk != source split")
+    if problems:
+        for p in problems:
+            print(f"verify: {p}", file=sys.stderr)
+        return 1
+    print(
+        "verify: disjoint OK · union == source OK · "
+        f"ratio {len(disk_in)}/{len(disk_out)} OK · "
+        "no held-out plaintext in repo OK"
+    )
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Split golden tasks into held-in / held-out sets",
@@ -411,45 +461,9 @@ def main(argv: list[str] | None = None) -> int:
     _print_summary(heldin_lines, heldout_lines, source)
 
     if args.verify:
-        # verify 是对**产物**的断言：不只内存里算对了，落到盘上的也一致。
-        problems: list[str] = []
-        try:
-            disk_in = gs.read_lines(gs.heldin_path())
-            disk_legacy = gs.read_lines(gs.compat_golden_path())
-            disk_out = gs.read_lines(gs.heldout_path())
-        except Exception as exc:  # noqa: BLE001
-            print(f"verify: cannot read products: {exc}", file=sys.stderr)
-            return 1
-        try:
-            check_partition([json.loads(x) for x in lines])  # 源侧断言（幂等）
-            v_in, v_out = check_partition(
-                [json.loads(x) for x in disk_in + disk_out]
-            )
-            check_no_leak(v_out, v_in)
-        except Failure as exc:
-            print(f"verify failed: {exc}", file=sys.stderr)
-            return 1
-        if gs.rows_digest([json.loads(x) for x in disk_in]) != gs.rows_digest(
-            [json.loads(x) for x in heldin_lines]
-        ):
-            problems.append("held-in on disk != source split")
-        if gs.rows_digest([json.loads(x) for x in disk_legacy]) != gs.rows_digest(
-            [json.loads(x) for x in heldin_lines]
-        ):
-            problems.append("legacy golden_tasks.jsonl != held-in set")
-        if gs.rows_digest([json.loads(x) for x in disk_out]) != gs.rows_digest(
-            [json.loads(x) for x in heldout_lines]
-        ):
-            problems.append("held-out on disk != source split")
-        if problems:
-            for p in problems:
-                print(f"verify: {p}", file=sys.stderr)
-            return 1
-        print(
-            "verify: disjoint OK · union == source OK · "
-            f"ratio {len(disk_in)}/{len(disk_out)} OK · "
-            "no held-out plaintext in repo OK"
-        )
+        rc = _verify_products(lines, heldin_lines, heldout_lines)
+        if rc:
+            return rc
 
     return 0
 

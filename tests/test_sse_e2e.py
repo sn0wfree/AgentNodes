@@ -46,7 +46,7 @@ def _wait_for_http(url: str, timeout: float = 30.0) -> None:
 
 
 @pytest.fixture(scope="session")
-def sse_server():
+def sse_server(isolated_subprocess_env):
     """Start backend with TEST_MODE for SSE tests."""
     port = _find_free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -59,6 +59,15 @@ def sse_server():
         "PYTHONUNBUFFERED": "1",
         "AGENTNODES_WORKSPACE": str(REPO_ROOT),
     })
+    # 子进程必须拿到**确定**的 admin 口令 + **确定**的用户库路径：
+    #   - 播种口令：生产首启播种**随机** admin 口令
+    #     （user_db.seed_admin_if_empty），子进程不显式拿到已知口令 ⇒
+    #     /api/auth/login 稳定 401（2026-12-05 长期红的根因）。
+    #   - 专属 home：用户库默认落 Path.home()/".agentnodes"；沿用测试
+    #     进程的沙箱 home 会与进程内 / 其它 worker 共用同一个 sqlite。
+    # env 其余部分继承父进程（PYTHONPATH 一并继承 ⇒ 子进程与测试进程
+    # 跑的是同一份源码）。
+    env.update(isolated_subprocess_env)
 
     cmd = [
         sys.executable, "-u", "-m", "uvicorn",
@@ -125,10 +134,12 @@ class TestSSEReconnection:
         url = f"{base_url}/api/chat/events?session_id={session_id}&token={token}"
         events_received = []
         connected = threading.Event()
+        queue_received = threading.Event()
 
         def listen():
             with requests.get(url, stream=True, timeout=30) as resp:
                 connected.set()
+                evt_type = ""
                 try:
                     for line in resp.iter_lines(decode_unicode=True):
                         if line and line.startswith("event: "):
@@ -139,6 +150,8 @@ class TestSSEReconnection:
                             except Exception:
                                 data = {}
                             events_received.append({"event": evt_type, "data": data})
+                            if evt_type == "queue_state":
+                                queue_received.set()
                 except requests.exceptions.RequestException:
                     # Server shut down (fixture teardown) — safe to stop.
                     pass
@@ -153,13 +166,15 @@ class TestSSEReconnection:
         })
         assert r.status_code == 200
 
-        # Wait for agent_done
-        time.sleep(3)
+        # send_async is receipt-only; without a Gateway consumer it emits
+        # admission/queue events but does not execute the turn inline.
+        assert queue_received.wait(timeout=5), "queue_state not received"
         initial_count = len(events_received)
         assert initial_count > 0, "Should receive events"
 
-        # Verify connection works
-        assert any(e["event"] == "agent_done" for e in events_received), "agent_done not received"
+        event_types = {event["event"] for event in events_received}
+        assert "message_received" in event_types
+        assert "queue_state" in event_types
 
     def test_sse_last_event_id_replay(self, auth_info):
         """Last-Event-ID → missed events replayed on reconnection."""
@@ -170,25 +185,27 @@ class TestSSEReconnection:
             "session_id": session_id, "content": "replay test"
         })
         assert r.status_code == 200
-        time.sleep(2)
 
-        # Read some events to get their IDs
+        # Read the persisted admission events and stop at queue_state.
         url = f"{base_url}/api/chat/events?session_id={session_id}&token={token}"
         event_ids = []
         with requests.get(url, stream=True, timeout=10) as resp:
+            event_type = ""
             for line in resp.iter_lines(decode_unicode=True):
                 if line and line.startswith("id: "):
                     eid = line[4:].strip()
                     if eid and not eid.startswith("hb_"):
                         event_ids.append(eid)
-                elif line and line.startswith("event: agent_done"):
+                elif line and line.startswith("event: "):
+                    event_type = line[7:].strip()
+                elif line and line.startswith("data: ") and event_type == "queue_state":
                     break
 
         if len(event_ids) < 2:
             pytest.skip("Not enough events to test replay")
 
-        # Reconnect with Last-Event-ID
         last_id = event_ids[-2]  # Second to last
+        expected_replay = event_ids[-1]
         replay_url = f"{url}&Last-Event-ID={last_id}"
         replayed = []
         with requests.get(replay_url, stream=True, timeout=10) as resp:
@@ -197,11 +214,10 @@ class TestSSEReconnection:
                     eid = line[4:].strip()
                     if eid and not eid.startswith("hb_"):
                         replayed.append(eid)
-                elif line and line.startswith("event: agent_done"):
-                    break
+                        if eid == expected_replay:
+                            break
 
-        # Should have replayed the last event (or at least connected)
-        assert len(replayed) >= 0, "Replay connection should work"
+        assert expected_replay in replayed
 
     def test_sse_heartbeat(self, auth_info):
         """No activity for 15s → heartbeat received."""
@@ -215,9 +231,11 @@ class TestSSEReconnection:
             with requests.get(url, stream=True, timeout=25) as resp:
                 connected.set()
                 for line in resp.iter_lines(decode_unicode=True):
-                    # Heartbeat is an SSE comment line (": heartbeat"),
-                    # not a named event — see _heartbeat_sse in chat.py.
-                    if line and line.startswith(": heartbeat"):
+                    # Heartbeat is a NAMED event ("event: heartbeat") so the
+                    # browser dispatches it to JS liveness watcher — see
+                    # _heartbeat_sse in chat.py (P0-5: comment lines were
+                    # invisible to EventSource, leaving no liveness signal).
+                    if line and line.startswith("event: heartbeat"):
                         heartbeats.append(True)
                         return
 

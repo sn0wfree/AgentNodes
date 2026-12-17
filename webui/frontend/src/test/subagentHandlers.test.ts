@@ -28,6 +28,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     },
     addMessage: store.addMessage,
     updateMessage: store.updateMessage,
+    applyTextDelta: store.applyTextDelta,
     setStreamingMessage: () => {},
     setStreamingText: () => {},
     appendStreamingText: () => {},
@@ -45,6 +46,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     setGoal: () => {},
     updateGoal: () => {},
     addToast: () => {},
+    addErrorToastOnce: (_key: string, _msg: string) => true,
     patchSessionMeta: () => {},
     ...overrides,
   } as SSEContext

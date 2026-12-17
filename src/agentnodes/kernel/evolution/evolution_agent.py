@@ -22,8 +22,12 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from .genome_proposals import GenomeProposal, TierViolation
-from .holdout import HoldoutSet, Trajectory, compute_task_signature, sample
+from agentnodes.kernel.evolution.genome_proposals import (
+    TIER1_COMPONENTS,
+    GenomeProposal,
+    TierViolation,
+)
+from agentnodes.kernel.evolution.holdout import HoldoutSet, compute_task_signature
 
 logger = logging.getLogger(__name__)
 
@@ -125,9 +129,7 @@ class EvolutionAgent:
 
         # 最后一道本地校验：policy 若产出 Tier 0 提案，这里就拦住，
         # 不让它进入 validation_gate（那里也会拒，但越早越好）。
-        if proposal.target_component not in {
-            "prompt", "skill", "graph_shape", "tool_set", "compaction",
-        }:
+        if proposal.target_component not in TIER1_COMPONENTS:
             raise TierViolation(
                 f"policy produced out-of-whitelist proposal: "
                 f"{proposal.target_component!r}"
@@ -180,10 +182,6 @@ class EvolutionAgent:
         )
 
         registry = get_default_registry()
-        missing = [
-            k for k in (f"evolution.{n}" for n in sorted(EVOLUTION_TOOLS))
-            if not registry.has(k)
-        ]
 
         def _factory_for(tool_name: str):
             """从本包的 tools 模块取实现（L3 内部依赖，同层合法）。"""

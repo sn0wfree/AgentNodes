@@ -11,7 +11,10 @@ Runs a WorkflowDefinition segment by segment:
      the user responds via approve(); timeout keeps waiting.
 
 Execution is synchronous per segment; the controller stores active
-runs (mirrors _active_runners in api/routers/workflow.py).
+runs keyed by wf_ run_id. Note: the API layer keeps a separate
+process-local handle cache (goal_ ids, owner/TTL metadata) for the
+goal-workflow family—different keys, values and responsibilities;
+see docs/design/m13-workflow-registry-review-20261119.md.
 
 Design: docs/design/workflow-module-design.md
 """
@@ -25,16 +28,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from agentnodes.kernel.swarm.types import AgentResult, AgentStatus
-from .definition import WorkflowDefinition, WorkflowNode, WorkflowSegment
-from .node_types import (
-    NodeContext,
-    NodeDispatchError,
-    _retryable_node_error,
-    dispatch_node,
+from agentnodes.kernel.swarm.types import AgentResult
+from agentnodes.kernel.workflow.definition import WorkflowDefinition, WorkflowNode
+from agentnodes.kernel.workflow.node_types import (
     register_builtin_tool_executors,
 )
-from .store import WorkflowStore, resolve_workflows_db_path
+from agentnodes.kernel.workflow.store import WorkflowStore, resolve_workflows_db_path
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +207,7 @@ class WorkflowRunner:
         is unchanged: the compiler's run state is mirrored back after
         every run.
         """
-        from .graph_compiler import APPROVAL_REASON, WorkflowGraphCompiler
+        from agentnodes.kernel.workflow.graph_compiler import WorkflowGraphCompiler
 
         compiler = WorkflowGraphCompiler(
             self.definition,
@@ -283,7 +282,7 @@ class WorkflowRunner:
 
     def _sync_from_compiler(self, run_state, compiler) -> None:
         """Mirror compiled run state back onto the runner's public fields."""
-        from .graph_compiler import APPROVAL_REASON
+        from agentnodes.kernel.workflow.graph_compiler import APPROVAL_REASON
 
         self.pre_completed = dict(run_state.results)
         self.replan_count = run_state.replan_count
@@ -366,7 +365,8 @@ class WorkflowRunner:
         return merged
 
 
-# ── Active-run registry (mirrors _active_runners in the API) ───
+# ── Active-run registry (wf_ run_id → WorkflowRunner；与 API 层 goal_ handle
+#    cache 键/值/职责不同，见 m13-workflow-registry-review) ───
 
 
 class WorkflowRunRegistry:

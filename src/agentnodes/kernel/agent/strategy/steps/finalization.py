@@ -6,7 +6,7 @@ Actually drives the finalization work + fires ``after_run``:
 - ``_run_claim_validation(result, messages)``
 - ``after_run`` hook (normal-end path)
 
-Note: the no-progress early-return path in ``_run_loop_core`` fires
+Note: the no-progress early-return path in the (now retired) legacy loop fired
 ``after_run`` itself (it returns before reaching FinalizationStep) —
 that call stays in the skeleton so the hook isn't lost.
 
@@ -22,18 +22,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..._core_types import StepHandler, StepResult
-from ..loop_context import LoopContext
+from agentnodes.kernel.agent._core_types import StepHandler, StepResult
+from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 
 class DefaultFinalizationStep(StepHandler):
     """FinalizationStep that runs metrics + claim validation + after_run."""
-
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
 
     @property
     def name(self) -> str:

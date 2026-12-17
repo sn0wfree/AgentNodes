@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useGoalStore } from '../../stores/goal'
 import { useSessionStore } from '../../stores/session'
 import { useChatStore } from '../../stores/chat'
@@ -10,7 +10,6 @@ import {
 import { TokenCard } from '../context/TokenCard'
 import { GoalCard } from '../goal/GoalCard'
 import { PanelRenderCard } from './PanelRenderCard'
-import { TraceViewer } from '../chat/TraceViewer'
 import type { GoalTabGoal } from '../goal/GoalTab'
 
 /**
@@ -28,8 +27,6 @@ export function RightPanel() {
   const currentSessionId = useSessionStore((s) => s.currentSessionId)
   const messages = useChatStore((s) => s.messages)
 
-  // Trace viewer toggle
-  const [showTrace, setShowTrace] = useState(false)
 
   const sessionMessages = useMemo(() => {
     return Array.from(messages.values())
@@ -79,30 +76,15 @@ export function RightPanel() {
   } : null
 
   return (
-    <div className="flex h-full w-full flex-col gap-3 overflow-y-auto bg-slate-900 p-3">
+    <div className="flex h-full w-full flex-col gap-3 overflow-y-auto bg-background p-3">
       <TokenCard />
-      {/* 目标 & 进度 — 被动跟踪本 session goal 执行情况（仅 GoalTab） */}
-      <GoalCard goal={goalTabGoal} />
-      {/* 表现曲线 — 由 chat agent 决定显示什么 (show_chart / show_report) */}
+      {/* 目标 & 进度 — 被动跟踪本 session goal 执行情况（仅 GoalTab）。
+          P6 空态诚实：无活跃 goal 时不渲染卡片（业界调研
+          ux-side-panel-industry-survey-20261123 §3-P5/P6）。 */}
+      {goalTabGoal && <GoalCard goal={goalTabGoal} />}
+      {/* 表现曲线 — 由 chat agent 决定显示什么 (show_chart / show_report)；
+          PanelRenderCard 自身在无数据时返回 null */}
       <PanelRenderCard item={panelItem} metrics={metrics} curve={curve} />
-      {/* Trace Timeline — agent trace events */}
-      {currentSessionId && (
-        <div className="rounded-lg border border-gray-800 bg-slate-950">
-          <button
-            type="button"
-            onClick={() => setShowTrace(!showTrace)}
-            className="flex w-full items-center justify-between px-3 py-2 text-xs text-gray-400 hover:text-gray-200"
-          >
-            <span>Trace Timeline</span>
-            <span className="text-[10px] text-gray-600">{showTrace ? "▾" : "▸"}</span>
-          </button>
-          {showTrace && (
-            <div className="h-80 border-t border-gray-800">
-              <TraceViewer sessionId={currentSessionId} />
-            </div>
-          )}
-        </div>
-      )}
     </div>
   )
 }

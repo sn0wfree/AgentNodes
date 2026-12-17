@@ -1,12 +1,13 @@
 """Tests for Phase 7+8 MemoryManager — SQLite + cache + auto-repair + emergency fallback."""
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
 
-from agentnodes.kernel.agent.cache import CacheConfig
-from agentnodes.kernel.agent.memory_manager import (
+from agentnodes.kernel.session.state.cache import CacheConfig
+from agentnodes.kernel.session.state.memory_manager import (
     InMemoryStore,
     MemoryManagerFactory,
     SQLiteStore,
@@ -14,9 +15,6 @@ from agentnodes.kernel.agent.memory_manager import (
     get_default_memory_manager,
     resolve_db_path,
 )
-
-pytestmark = pytest.mark.asyncio
-
 
 # ── Fixtures ───────────────────────────────────────────────────────
 
@@ -172,39 +170,104 @@ class TestAutoRepair:
             assert isinstance(mgr._backend, InMemoryStore)
 
 
-# ── Emergency buffer ──────────────────────────────────────────────
+# ── History contract（C1/C2/C3，2026-11-18 裁决 2）────────────────
 
 
-class TestEmergencyBuffer:
-    async def test_emergency_buffer_used_when_backend_fails(self, mm):
-        """B4 Step 1: the write path is the event emit, so that is what fails."""
+class _BrokenProjector:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("replay failed")
+
+
+class TestHistoryContract:
+    async def test_append_failure_propagates(self, mm):
+        """C1：事件发射失败必须抛错（emergency buffer 静默兜底已废除）。"""
         def broken_emit(*args, **kwargs):
             raise RuntimeError("simulated DB failure")
 
         original = mm._emit_event
         mm._emit_event = broken_emit
         try:
-            msg_id = await mm.append("s1", "user", "hi")
-            assert msg_id.startswith("emergency_")
-            assert "s1" in mm._emergency_buffer
-            assert len(mm._emergency_buffer["s1"]) == 1
-            assert mm._emergency_buffer["s1"][0]["content"] == "hi"
+            with pytest.raises(RuntimeError, match="simulated DB failure"):
+                await mm.append("s1", "user", "hi")
+            assert getattr(mm, "_emergency_buffer", "removed") == "removed", \
+                "emergency buffer 已按 C1 契约移除"
         finally:
             mm._emit_event = original
 
-    async def test_emergency_buffer_reported_in_health(self, mm):
+    async def test_corrupt_projection_row_is_rebuilt_from_event_log(self, mm):
+        """C2：损坏 messages 投影行 → event_log 重放并自动全量修复投影。"""
+        await mm.append("s1", "user", "canonical text", metadata={"origin": "event"})
+        row = mm._backend.list_messages("s1")[0]
+
+        # Inject row-level corruption that SQL can read but the projection
+        # decoder must reject. The event_log remains intact as source of truth.
+        conn = sqlite3.connect(str(mm._db_path))
+        try:
+            conn.execute(
+                "UPDATE messages SET metadata_json = ? WHERE id = ?",
+                ("{malformed-json", row["id"]),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        msgs = await mm.get("s1", use_cache=False)
+        assert len(msgs) == 1
+        assert msgs[0].content == "canonical text"
+        assert msgs[0].metadata["origin"] == "event"
+
+        # Recovery must repair the materialized view, not just return a
+        # one-off replay result. A subsequent direct projection read succeeds.
+        repaired = mm._backend.list_messages("s1")
+        assert len(repaired) == 1
+        assert repaired[0]["content"] == "canonical text"
+        assert repaired[0]["metadata"] == {"origin": "event"}
+
+    async def test_get_strict_raises_when_replay_also_fails(self, mm, monkeypatch):
+        """C2：投影与重放都失败 → HistoryReadError（不静默回退）。"""
         def broken(*args, **kwargs):
-            raise RuntimeError("test")
+            raise RuntimeError("projection read failed")
+
+        original = mm._backend.list_messages
+        mm._backend.list_messages = broken
+        import agentnodes.kernel.session.projector as proj_mod
+        monkeypatch.setattr(proj_mod, "Projector", _BrokenProjector)
+        from agentnodes.kernel.session.state.memory_manager import HistoryReadError
+
+        try:
+            with pytest.raises(HistoryReadError):
+                await mm.get("s1", use_cache=False)
+        finally:
+            mm._backend.list_messages = original
+
+    async def test_get_stale_never_raises(self, mm, monkeypatch):
+        """C3：宽松读可为空，永不抛错（结果不得进入模型上下文）。"""
+        def broken(*args, **kwargs):
+            raise RuntimeError("everything failed")
+
+        original = mm._backend.list_messages
+        mm._backend.list_messages = broken
+        import agentnodes.kernel.session.projector as proj_mod
+        monkeypatch.setattr(proj_mod, "Projector", _BrokenProjector)
+        try:
+            msgs = await mm.get_stale("s1")
+            assert msgs == []
+        finally:
+            mm._backend.list_messages = original
+
+
+class TestClearFailure:
+    async def test_clear_surfaces_event_persistence_failure(self, mm):
+        def broken_emit(*args, **kwargs):
+            raise RuntimeError("event persistence failed")
 
         original = mm._emit_event
-        mm._emit_event = broken
+        mm._emit_event = broken_emit
         try:
-            await mm.append("s1", "user", "hi")
+            with pytest.raises(RuntimeError, match="event persistence failed"):
+                await mm.clear("s1")
         finally:
             mm._emit_event = original
-        report = mm.health_report()
-        assert report.emergency_buffer_active is True
-        assert report.emergency_buffer_session_count >= 1
 
 
 # ── Compaction (moved out of MemoryManager) ──────────────────────
@@ -258,7 +321,6 @@ class TestHealthReport:
         assert report.mm_degraded is False
         assert report.mm_backend == "SQLiteStore"
         assert report.sqlite_healthy is True
-        assert report.emergency_buffer_active is False
 
     async def test_health_after_writes(self, mm):
         await mm.append("s1", "user", "hi")
@@ -279,6 +341,13 @@ class TestFactory:
         mm2 = MemoryManagerFactory.create(db_path=tmp_db)
         assert mm1 is mm2
 
+    def test_create_injects_projection_sink(self, tmp_db):
+        MemoryManagerFactory.reset()
+        sink = object()
+        mm = MemoryManagerFactory.create(db_path=tmp_db, projection_sink=sink)
+        assert mm._projection_sink is sink
+        MemoryManagerFactory.reset()
+
     def test_get_default_memory_manager(self, tmp_db):
         MemoryManagerFactory.reset()
         MemoryManagerFactory.create(db_path=tmp_db)
@@ -297,7 +366,7 @@ class TestFactory:
 
 class TestResolveDbPath:
     def test_default_creates_parent_dir(self, monkeypatch, tmp_path):
-        from agentnodes.kernel.agent.memory_manager import SESSION_DB_FILENAME
+        from agentnodes.kernel.session.state.memory_manager import SESSION_DB_FILENAME
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.delenv("AGENTNODES_WORKSPACE", raising=False)
         monkeypatch.chdir(tmp_path)
@@ -330,3 +399,28 @@ class TestListRecentSessions:
         await mm.append("s3", "user", "c")
         sessions = mm.list_recent_sessions()
         assert len(sessions) == 3
+
+
+class TestCloseLifecycle:
+    async def test_close_releases_lazy_event_store_connections(
+        self, tmp_db: Path, cache_cfg: CacheConfig,
+    ):
+        sink = _make_projection_sink(tmp_db)
+        manager = UnifiedMemoryManager(
+            db_path=tmp_db,
+            projection_sink=sink,
+            cache_config=cache_cfg,
+        )
+        try:
+            await manager.append("s1", "user", "hello")
+            event_store = manager._event_store
+            platform_store = event_store._ps
+
+            assert platform_store._session_conns
+            manager.close()
+
+            assert platform_store._session_conns == {}
+            assert event_store._backend._conn is None
+        finally:
+            manager.close()
+            sink.close()

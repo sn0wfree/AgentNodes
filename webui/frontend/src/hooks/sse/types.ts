@@ -44,6 +44,7 @@ export type SSEEventType =
   | 'queue_state'
   | 'llm_usage'
   | 'session_total_tokens'
+  | 'context.breakdown' // R-014 H1：7 段上下文构成
   | 'compact'
   | 'compact_count'
   | 'study_queued'
@@ -104,6 +105,11 @@ export type SSEEventType =
   // Tier 1 A1: permission gate handshake
   | 'permission_request'
   | 'permission_result'
+  // G7: 变更集审阅（落盘前 change_set / 终态 change_set_decided）
+  | 'change_set'
+  | 'change_set_decided'
+  // Fork / turn navigation（2026-11-28 分叉实施；源会话通知新会话已产生）
+  | 'fork.created'
 
 export const EVENT_TYPES: SSEEventType[] = [
   'text.started', 'text_delta', 'text.ended',
@@ -123,6 +129,7 @@ export const EVENT_TYPES: SSEEventType[] = [
   'compact',
   'compact_count',
   'llm_usage', 'session_total_tokens',
+  'context.breakdown', // R-014 H1
   'attempt.started', 'queue_paused', 'queue_state',
   // Study task system (StudyScheduler → EventStore → SSE)
   'study_queued', 'study_started', 'study_round',
@@ -154,6 +161,10 @@ export const EVENT_TYPES: SSEEventType[] = [
   'todo_updated',
   // Tier 1 A1: permission gate (opencode-style)
   'permission_request', 'permission_result',
+  // G7: 变更集审阅（落盘前 + 终态，两事件共用同一个 change_set part）
+  'change_set', 'change_set_decided',
+  // Fork / turn navigation（2026-11-28 分叉实施）
+  'fork.created',
 ]
 
 /**
@@ -174,12 +185,15 @@ export interface SSEContext {
   // Chat store mutators
   addMessage: (m: Message) => void
   updateMessage: (id: string, updater: (m: Message) => void) => void
+  /** P0-1: single atomic write for text_delta (part text + preview buffer + legacy stream). */
+  applyTextDelta: (messageId: string, textId: string, text: string) => void
   setStreamingMessage: (id: string | null) => void
   setStreamingText: (s: string) => void
   appendStreamingText: (s: string) => void
   setQueuePaused: (sessionId: string, paused: boolean) => void
   setQueueLength: (sessionId: string, length: number) => void
   setTokensUsed: (sessionId: string, tokens: number) => void
+  setContextBreakdown: (sessionId: string, segments: Record<string, number>) => void
   markTotalTokensSeen: (sessionId: string) => void
   setActiveAttempt: (id: string | null) => void
   setAskedUser: (sessionId: string, asked: boolean) => void
@@ -208,6 +222,15 @@ export interface SSEContext {
   setGoal: (g: Goal | null) => void
   // Toast store
   addToast: (kind: 'error' | 'info' | 'success', msg: string) => void
+  /** §9 复核：同一错误（按 message_id/attempt_id 去重）不重复弹 toast。
+   *  SSE 断线重连会回放历史事件；历史 error 不应在每次切回时重新弹出。
+   *  返回 true 表示「本次确实新增提示」，false 表示已提示过。 */
+  addErrorToastOnce: (key: string, msg: string) => boolean
+  /** 2026-11-29：回放边界——`replay.done` 哨兵到达前为 true（本连接
+   *  当前收到的事件全部是回放/补发）。历史 error 不弹 toast（气泡已由
+   *  DB 恢复）；哨兵之后的实时错误照常提示。可选：旧 mock 缺省按
+   *  「非回放」处理。 */
+  isReplay?: () => boolean
   // Session store meta update (auth-side session list patching)
   patchSessionMeta: (session_id: string, patch: Record<string, unknown>) => void
   // Tier 1 A1: permission handshake. The store holds the most recent

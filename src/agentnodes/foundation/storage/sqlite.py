@@ -25,17 +25,17 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Iterator, TypeVar
 
-from agentnodes.foundation import paths as _paths
+from agentnodes.foundation.config.paths import LEGACY_DIRS, PathsConfig
 
 F = TypeVar("F", bound=Callable)
 
-DEFAULT_DATA_DIR = _paths.data_dir()
+DEFAULT_DATA_DIR = PathsConfig.current().data_dir()
 
 #: 重命名前的数据目录（2026-11-05 批次 9 之前叫 ``~/.quantnodes``）。
 #: 首次访问时由 :func:`ensure_data_dir` 做一次性迁移。
-#: **2026-11-09 路径统一**：改为从 ``foundation.paths.LEGACY_DIRS`` 取第一个
+#: **2026-11-09 路径统一**：改为从 ``foundation.config.paths.LEGACY_DIRS`` 取第一个
 #: （``~/.quantnodes``），与其它 legacy 目录共享单一事实源。
-LEGACY_DATA_DIR = _paths.LEGACY_DIRS[0]
+LEGACY_DATA_DIR = LEGACY_DIRS[0]
 
 #: 迁移标记文件——存在即表示已迁移过（避免重复拷贝/覆盖用户新数据）。
 _MIGRATED_MARKER = ".migrated-from-quantnodes"
@@ -43,7 +43,8 @@ _MIGRATED_MARKER = ".migrated-from-quantnodes"
 #: 进程内锁：pytest -n 4 的 worker 虽各自独立进程，但同进程内的多线程
 #: （asyncio worker 线程）仍会并发进入 ensure_data_dir。
 import threading as _threading
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.config.settings import EnvConfig
 
 _ENSURE_LOCK = _threading.Lock()
 
@@ -68,7 +69,7 @@ def ensure_data_dir(base: Path | None = None) -> Path:
     由具体 store 在写入时报错，而不是让 import 期崩掉。
     """
     target = base or Path(
-        _settings.get_str("AGENTNODES_DATA_DIR").strip() or DEFAULT_DATA_DIR
+        EnvConfig.current().get_str("AGENTNODES_DATA_DIR").strip() or DEFAULT_DATA_DIR
     )
     target = Path(target).expanduser()
 
@@ -117,7 +118,13 @@ def _write_marker(target: Path) -> None:
 
 
 def now_iso() -> str:
-    """UTC ISO-8601 timestamp for ledger columns."""
+    """UTC ISO-8601 timestamp for ledger columns.
+
+    **仓内唯一的 tz-aware ISO 时间戳实现**（微秒精度、``+00:00`` 后缀）。
+    原先有 5 份各自抄写的同款实现（session models / session store /
+    workflow store / model catalog / 本模块），现已收敛到此处；其余调用方直接
+    import 本函数。见 ``docs/design/timestamp-helper-consolidation-20261209.md``。
+    """
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -241,7 +248,7 @@ def write_transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     try:
         yield conn
         conn.commit()
-    except Exception:
+    except Exception:  # noqa: BLE001  事务体失败必须 rollback 再原样重抛，连接不留未提交事务
         conn.rollback()
         raise
 

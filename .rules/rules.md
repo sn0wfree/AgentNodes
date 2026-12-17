@@ -13,7 +13,7 @@
 **R-001. 四层单向依赖** · MUST
 
 - **触发**：新增/搬动 `src/agentnodes/` 下的任何文件。
-- **做法**：`foundation`（L1）← `kernel`（L2）← `apps`（L3）← `interfaces`（L4），只许向下 import。在 `scripts/arch/layer_matrix.py::LAYER_MEMBERSHIP` 登记新文件的层级。
+- **做法**：唯一层级口径为 `interfaces`（L1）→ `apps`（L2）→ `kernel`（L3）→ `foundation`（L4）。层间只允许从小编号依赖大编号；同层依赖由模块边界约束。在 `scripts/arch/layer_matrix.py::LAYER_MEMBERSHIP` 登记新文件的层级。
 - **失败**：门禁 `check_dangling_imports.py --layers` 报上行违规；未登记的文件判不出层级归属。
 - **来源**：L2 2026-11-11（架构图同步）；设计 `layered-skeleton-design-20261103.md`。
 
@@ -21,19 +21,19 @@
 
 | 层 | 目录 | 职责 |
 |---|---|---|
-| **L1** | `foundation/` | 零业务依赖的基础设施（paths / settings / llm 客户端 / 存储）|
-| **L2** | `kernel/` | 框架内核（agent loop / gateway / session / workflow / runtimes）|
-| **L3** | `apps/` | 业务能力（goal / agent_plugins）|
-| **L4** | `interfaces/` | 交付界面（cli / api / webui）|
+| **L1** | `interfaces/` | 交付界面（cli / api / webui）|
+| **L2** | `apps/` | 业务能力（goal / agent_plugins）|
+| **L3** | `kernel/` | 框架内核（agent loop / gateway / session / workflow / runtimes）|
+| **L4** | `foundation/` | 零业务依赖的基础设施（config 域：settings / paths / llm 客户端 / 存储）|
 
-**已知例外**：`L4→L3` 的 import 由 `check_dangling_imports.py --layers` 放行（interfaces 消费 apps 是设计意图）。上行（L4→L1/L2、L3→L1/L2）一律为 0。
+**合法依赖**：`L1→L2`（interfaces 消费 apps）是正常的向下依赖，不是例外。上行依赖（`L2→L1`、`L3→L1/L2`、`L4→L1/L2/L3`）必须为 0。
 
 ### 1.2 配置读取唯一入口
 
 **R-002. 环境变量只经 settings 读** · MUST / 禁止直读
 
 - **触发**：任何需要读环境变量的代码。
-- **做法**：① 在 `foundation/settings.py` 的 `ENV_TABLE` 声明（`_s`/`_i`/`_f`/`_b`/`_flag`）；② 经 `settings.get_str()`/`get_int()`/`get_float()`/`get_bool()` 读取。
+- **做法**：① 在 `foundation/config/settings.py` 的 `ENV_TABLE` 声明（`_s`/`_i`/`_f`/`_b`/`_flag`）；② 经 `settings.get_str()`/`get_int()`/`get_float()`/`get_bool()` 读取。
 - **失败**：`check_env_access.py`（batch_gate 第 8 步）报错。
 - **来源**：L2 2026-11-09（批 A/B'）；设计 `param-naming-unification-20261109.md`。
 
@@ -72,7 +72,7 @@
 **R-005. 目录名只从 PROFILES 取** · 禁止硬编码
 
 - **触发**：任何需要拼 `.agentnodes` / `.quantnodes` 之类目录的地方。
-- **做法**：从 `foundation/paths.py::PROFILES` 取 `home_dir_name`。
+- **做法**：从 `foundation/config/paths.py::PROFILES` 取 `home_dir_name`。
 - **失败**：`check_path_literals.py`（batch_gate 第 3 步）拦下；profile 改名时链不跟随。
 - **来源**：L2 2026-11-09（批 D 初版被门禁拦下）；设计 `data-dir-unification-20261109.md`。
 
@@ -181,13 +181,24 @@ numpy/pymupdf/playwright 的峰值远超单 worker 内存。
 **不许**的做法：把规则里的 `-n` 永久改小当"修复"。worker 数是环境参数，
 写死小值等于用慢档位掩盖环境问题（同 R-017 的反例）。
 
+#### 内循环加速：pytest-testmon（2026-12-04 落地）
+
+```bat
+:: 内循环（改完一处就跑）：只执行受影响用例；-p 双禁参数同样不可省
+C:\Users\1\AppData\Local\Programs\Python\Python313\python.exe -m pytest tests\test_xxx.py -q -p no:hypothesispytest -p no:hypothesis --testmon
+```
+
+- **testmon 与 xdist 不叠加**：内循环串行 `--testmon`；提交前仍按上面全量 `-n 12 --dist loadgroup`，两者不混用。
+- **baseline 先建**：首次/大重构后串行全量 `--testmon` 跑一次（≈11 分钟）；`.testmondata*` 已 gitignore。
+- **testmon 绿 ≠ 提交许可**：提交前三件套（R-007）不变，testmon 只做内循环反馈提速。
+
 ### 2.2 batch_gate（提交前）
 
 ```bat
 scripts\batch_gate.cmd
 ```
 
-9 步（第 9 步可选）：
+20 个编号步骤（全部必跑）+ 2 个附加判定（graphify 可选 / coverage 锚点）：
 
 | 步 | 检查 | 失败含义 |
 |---|---|---|
@@ -199,7 +210,24 @@ scripts\batch_gate.cmd
 | 6 | `check_tool_refs.py` | 工具名引用了不存在的工具 |
 | 7 | `check_kernel_nouns.py` | kernel 层出现业务名词 |
 | 8 | `check_env_access.py` | 环境变量绕过 settings |
-| 9 | `graph_layer_audit.py`（需 `--graph`）| 符号级层级泄漏 |
+| 9 | `check_framework_numbers.py` | 框架文档里的体量数字与代码漂移 |
+| 10 | `check_logging_assembly.py` | observability 包外出现日志装配调用或裸 `getLogger()` |
+| 11 | `check_no_relative_imports.py` | `src/agentnodes` 里出现相对 import |
+| 12 | `check_kernel_scc.py` | kernel 子包存在模块级 import 环；懒环未在 `KNOWN_LAZY_SCCS` 登记同样算违规 |
+| 13 | `check_token_hygiene.py` | 前端 token 违规数超出基线（裸 hex / 离标字号 / 坏渐变）|
+| 14 | `check_doc_links.py` | `docs/` 里的相对链接出现死链 |
+| 15 | `gene_locus_inventory.py --check` | 位点清单漂移：`AGENTS.md` / `.rules/rules.md` 与 manifest 登记不符 |
+| 16 | `check_cluster_counts.py` | 架构图簇计数与代码漂移（L3 条带 / L4 分桶）|
+| 17 | `check_doc_code_refs.py` | `docs/` 里**新增**的 `file:line` 引用漂移（文件不存在 / 行号越界 / 符号漂移）；既存漂移记在 `tests/baselines/doc_code_refs.json`，只拦新增 |
+| 18 | `scripts/export_openapi.py --check` | 提交的 `webui/frontend/openapi.json` 与实时路由漂移（契约不同步）；CI 的 `architecture-gates` 同口径 |
+| 19 | `ruff check src scripts/arch` | `src/` 或 `scripts/arch/` 有 lint 违规（未用 import / import 顺序 / 复杂度超限等）；范围与 CI 的 lint job 一致，本地是快速反馈、CI 为准 |
+| 20 | `check_broad_except.py` | `noqa: BLE001` 没有理由、或理由短于 12 字符的宽捕获，总数超过 `tests/baselines/broad_except_anchor.json` 的 `max_violations`（方向性：只减不增，补完一批手工下调）|
+
+表里的步号按 `scripts/batch_gate.cmd` 的实际执行顺序；`.cmd` 里 20 个编号步骤的 echo 分母统一为 `/20`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
+
+**可选步（`--graph`）**：`graph_layer_audit.py` —— 符号级层级泄漏；不带 `--graph` 时该步 SKIP。
+
+**coverage 锚点判定**：读最近一次 coverage 日志与基线比对。**未达 90% 目标是已知缺口，不判失败**；跌破基线 = 回归，硬失败。无日志时 SKIP，需要重跑用 `scripts\cov_gate.py --run`（约 3–5 分钟）。
 
 **双解释器**：`PYTEST_PI` = Python 3.13（跑 pytest），`PROBE_PI` = `D:\tools\python312\python.exe`（跑 arch 门禁，3.13 缺 parser 依赖）。
 
@@ -221,6 +249,7 @@ D:\tools\python312\python.exe scripts\arch\sync_architecture_diagram.py --write 
 3. `scripts\batch_gate.cmd` ALL GREEN；
 4. 架构图一致（若动了 `src/`）；
 5. 相关设计文档同步更新（见 §4）。
+6. `ruff check src scripts/arch` 零违规（batch_gate 第 19 步已含；与 CI 的 lint job 同范围，本地快速反馈、CI 为准）。
 
 ---
 
@@ -375,7 +404,7 @@ stream    sync  流式        astream   async 流式   ← stream_mode=True（�
 - **失败**：2026-11-11 实测 8 道门禁，7 道真拦，1 道有盲区——
   `check_path_literals` 的 `PATTERN_BRAND_DIR` 要求字符串**恰好**是 `.quantnodes`，
   于是 `".quantnodes/probe"`（拼路径的常见写法）**完全放行**。
-- **注**：注入前先确认该文件**不在 `EXEMPT_FILES` 里**（`settings.py` 是 env 门禁的豁免文件，
+- **注**：注入前先确认该文件**不在 `EXEMPT_FILES` 里**（`config/settings.py` 是 env 门禁的豁免文件，
   往那里注入当然不报——这是探针设计错误，不是门禁盲区）。
 - **来源**：L2 2026-11-11（同文档 §2）。
 

@@ -16,6 +16,7 @@ import { ToolCallGroup } from './ToolCallGroup'
 import { ThinkingBlock } from './ThinkingBlock'
 import { JsonActionCard, parseStructuredContent } from './JsonActionCard'
 import { FileEditBlock } from './FileEditBlock'
+import { ChangeSetBlock } from './ChangeSetBlock'
 import { TableBlock } from './TableBlock'
 import { ChartBlock } from './ChartBlock'
 import { ImageBlock } from './ImageBlock'
@@ -67,7 +68,7 @@ function QueuedIndicator({
   const len = queueLength ?? pos
   return (
     <div
-      className="inline-flex items-center gap-2 rounded-md border border-slate-700/60 bg-slate-800/40 px-3 py-2 text-xs text-slate-400 animate-pulse"
+      className="inline-flex items-center gap-2 rounded-md border border-subtle bg-surface px-3 py-2 text-xs text-muted animate-pulse"
       aria-label={`消息排队中，第 ${pos} 位，共 ${len} 条`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
@@ -103,8 +104,8 @@ function VerifiabilityBadge({ cv }: { cv?: ClaimValidation }) {
     <span
       className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-bold leading-none ${
         red
-          ? 'bg-red-500/20 text-red-400 ring-1 ring-red-500/40'
-          : 'bg-amber-500/20 text-amber-400 ring-1 ring-amber-500/40'
+          ? 'bg-danger-surface text-danger-fg ring-1 ring-red-500/40'
+          : 'bg-warning-fill text-warning-fg ring-1 ring-warning/40'
       }`}
       title={cv.detail}
       aria-label={cv.detail}
@@ -298,6 +299,8 @@ function PartRenderer({
     }
     case 'file_edit':
       return <FileEditBlock fileEdit={part} />
+    case 'change_set':
+      return <ChangeSetBlock changeSet={part} />
     case 'table':
       return <TableBlock table={part} />
     case 'chart':
@@ -323,7 +326,6 @@ export function AssistantMessage({
   const provider = useSystemStore((s) => s.llm.provider)
   const readPartText = useReadPartText()
   const currentSessionId = useChatSessionId()
-  const messages = useChatStore((s) => s.messages)
   const addToast = useToastStore((s) => s.addToast)
 
   /**
@@ -338,8 +340,10 @@ export function AssistantMessage({
     async (tc: ToolCallPart) => {
       const sessionId = currentSessionId
       if (!sessionId) return
-      // Find the user message immediately preceding this assistant message.
-      const sorted = Array.from(messages.values()).sort(
+      // P0-1: read the messages Map lazily on click instead of subscribing to
+      // it — a full-Map subscription re-renders every mounted message on any
+      // streaming delta just to keep this retry handler warm.
+      const sorted = Array.from(useChatStore.getState().messages.values()).sort(
         (a, b) => a.created_at - b.created_at,
       )
       let prevUser: Message | null = null
@@ -366,7 +370,7 @@ export function AssistantMessage({
         addToast('error', `重试失败：${err?.message ?? '未知错误'}`)
       }
     },
-    [currentSessionId, messages, message.id, addToast],
+    [currentSessionId, message.id, addToast],
   )
 
   // Group consecutive tool_call parts into a single ToolCallGroup
@@ -415,7 +419,7 @@ export function AssistantMessage({
   // token usage (from metadata.tokens_used when the backend has pushed it).
   const toolCount = (message.parts ?? []).filter((p) => p.type === 'tool_call').length
   const statusChips = isStreaming ? (
-    <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
+    <span className="flex items-center gap-1.5 text-[11px] text-muted">
       {toolCount > 0 && <span>· {toolCount} 工具</span>}
       {typeof message.metadata?.tokens_used === 'number' && (
         <span>· {message.metadata.tokens_used} tokens</span>
@@ -431,11 +435,13 @@ export function AssistantMessage({
     <div className="mb-1.5 flex items-center gap-2">
       {layout === 'bubble' && (
         <span className={`flex items-center gap-1.5 text-xs font-medium ${agentStyle.text}`}>
-          {isStreaming && (
-            <span className={`h-1.5 w-1.5 animate-pulse rounded-full bg-${chatConfig.colors.streamingDot} shadow-glow`} />
+          {isStreaming && chatConfig.visibility.showStreamingStatus && (
+            <span className={`h-1.5 w-1.5 animate-pulse rounded-full bg-${chatConfig.colors.streamingDot}`} />
           )}
           {modelLabel}
-          <VerifiabilityBadge cv={message.metadata?.claim_validation} />
+          {chatConfig.visibility.showVerifiabilityBadge && (
+            <VerifiabilityBadge cv={message.metadata?.claim_validation} />
+          )}
           {statusChips}
         </span>
       )}
@@ -443,7 +449,7 @@ export function AssistantMessage({
         <>
           <span className={`flex items-center gap-1.5 text-xs font-medium ${agentStyle.text}`}>
             {isStreaming && (
-              <span className={`h-1.5 w-1.5 animate-pulse rounded-full bg-${chatConfig.colors.streamingDot} shadow-glow`} />
+              <span className={`h-1.5 w-1.5 animate-pulse rounded-full bg-${chatConfig.colors.streamingDot}`} />
             )}
             {modelLabel}
             <VerifiabilityBadge cv={message.metadata?.claim_validation} />
@@ -453,13 +459,13 @@ export function AssistantMessage({
         </>
       )}
       {message.agent_id && (
-        <span className="text-xs text-slate-600">{message.agent_id}</span>
+        <span className="text-xs text-muted">{message.agent_id}</span>
       )}
     </div>
   )
 
   const body = (
-    <div className="text-sm text-slate-200 space-y-3">
+    <div className="text-sm text-foreground space-y-3">
       {isQueued ? (
         <QueuedIndicator
           queuePosition={message.metadata?.queue_position}
@@ -505,7 +511,7 @@ export function AssistantMessage({
 
   if (layout === 'flat') {
     return (
-      <div className="group relative px-4 py-3 border-b border-slate-800/40 last:border-b-0">
+      <div className="group relative px-4 py-3 border-b border-subtle/40 last:border-b-0">
         <div className="absolute right-2 top-2">{actions}</div>
         {headerLine}
         {body}
@@ -542,6 +548,8 @@ function partKeyFor(part: MessagePart, idx: number): string {
   if (part.type === 'text') return `text-${part.id}`
   if (part.type === 'tool_call') return `tc-${part.id}`
   if (part.type === 'agent') return `agent-${part.id}`
+  // 变更集 part 以 set_id 为身份（落盘前后同一个 part 就地更新）
+  if (part.type === 'change_set') return `cs-${part.set_id}`
   if (part.type === 'thinking') {
     // thinking parts share the same conceptual id across renders
     // (built from messageId + index in the textHandlers hooks), so

@@ -123,7 +123,7 @@ def test_interrupted_run_marked_and_idempotent(data_dir):
 
 def test_settled_runs_not_marked(data_dir):
     gw1 = Gateway(client=FakeClient(), data_dir=data_dir)
-    sid = _run_three_turns(gw1)
+    _run_three_turns(gw1)
     gw1.close()
 
     gw2 = Gateway(client=FakeClient(), data_dir=data_dir)

@@ -6,7 +6,7 @@
 - CI（0.5）再对清单做静态断言（import guard 等），双层防护。
 
 不变量清单（2026-10-26，随刀号增长）：
-  INV-1 workers=1：多 worker = 多 Gateway = mailbox 分裂（ConfigHub 结构钉死）
+  INV-1 workers=1：多 worker = 多 Gateway = mailbox 分裂（GatewayConfig 结构钉死）
   INV-2 事件只追加：event_log 无 UPDATE/DELETE 路径（PlatformStore 承诺）
   INV-3 唯一开 turn 路径 = admission（mailbox 消费只在控制器）
   INV-4 产物落库必过 fence（写路径出示 FenceToken 且 validate 通过）
@@ -16,13 +16,15 @@
   INV-8 配置 fail-fast（ConfigError 拒启，不猜默认）
 
 本模块 v1 提供：清单注册表 + 可执行的结构检查（能程序化验证的部分）
-+ verify_all()。**检查点本体在各自模块**（ConfigHub/fence/EventStore）——
++ verify_all()。**检查点本体在各自模块**（PlatformConfig/fence/EventStore）——
 这里收录它们的验证入口，而非复制逻辑。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Callable
+
+from agentnodes.foundation.errors import StrategyResearchError
 
 
 @dataclass(frozen=True)
@@ -33,13 +35,13 @@ class Invariant:
     enforced_since: str         # 首次强制执行的刀号
 
 
-class InvariantViolation(Exception):
+class InvariantViolation(StrategyResearchError):
     """启动时不变量被违反 → 拒启。"""
 
 
 def _inv_workers_pinned() -> bool:
-    """INV-1：ConfigHub 的 workers 字段不可配置且恒为 1。"""
-    from agentnodes.kernel.orchestration.config_hub import GatewayConfig
+    """INV-1：GatewayConfig 的 workers 字段不可配置且恒为 1。"""
+    from agentnodes.foundation.config.config_hub import GatewayConfig
 
     try:
         GatewayConfig(workers=4)
@@ -50,7 +52,7 @@ def _inv_workers_pinned() -> bool:
 
 def _inv_fence_supersedes() -> bool:
     """INV-5：fence 认领即超越——旧 run 提交必被拦。"""
-    from .fencing import SessionFence
+    from agentnodes.kernel.gateway.fencing import SessionFence
 
     fence = SessionFence()
     old = fence.claim("inv-check", "old")
@@ -70,9 +72,9 @@ def _inv_settle_passes_fence() -> bool:
     断言 RunResult.ok 为 False 且事件流含 run.fenced。控制器是唯一
     落库发起方，检查它即覆盖全系统。
     """
+    from agentnodes.kernel.gateway.fencing import SessionFence
+    from agentnodes.kernel.gateway.session_controller import SessionController
     from agentnodes.kernel.orchestration import EntryPoint, SourceKind, WorkKind, WorkRequest
-    from .fencing import SessionFence
-    from .session_controller import SessionController
 
     fence = SessionFence()
     events: list[tuple[str, dict]] = []
@@ -109,10 +111,10 @@ def _inv_settle_passes_fence() -> bool:
 
 def _inv_config_fail_fast() -> bool:
     """INV-8：非法配置必须抛 ConfigError（不猜默认）。"""
-    from agentnodes.kernel.orchestration.config_hub import ConfigError, load_platform_config
+    from agentnodes.foundation.config.config_hub import ConfigError, PlatformConfig
 
     try:
-        load_platform_config(env={"QNODES_MAILBOX__CAP": "not-a-number"})
+        PlatformConfig.load(env={"QNODES_MAILBOX__CAP": "not-a-number"})
         return False
     except ConfigError:
         return True
@@ -180,7 +182,7 @@ def verify_all(*, raise_on_violation: bool = True) -> tuple[bool, list[str]]:
     for inv in _REGISTRY:
         try:
             ok = inv.verify()
-        except Exception as exc:  # noqa: BLE001 —— 检查器自身异常也算违反
+        except Exception as exc:  # noqa: BLE001 —— 检查器自身抛异常记为违反并写明原因：不能把检查器坏掉当通过
             ok = False
             violations.append(f"{inv.id}: 检查器异常 {exc!r}")
             continue

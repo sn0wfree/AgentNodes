@@ -37,7 +37,8 @@ import os
 import threading
 import time
 from pathlib import Path
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ def halt_path() -> Path:
     **不硬编码 home 路径**：数据目录的迁移/覆盖逻辑（env、旧目录搬迁）
     全部复用 foundation 的唯一实现。
     """
-    override = _settings.get_str("AGENTNODES_HALT_PATH").strip()
+    override = EnvConfig.current().get_str("AGENTNODES_HALT_PATH").strip()
     if override:
         return Path(override).expanduser()
     try:
@@ -100,17 +101,17 @@ def _peek_path() -> Path:
     （``AGENTNODES_DATA_DIR`` → ``~/.agentnodes``），不做任何 IO；实际写入时
     （``trip_halt``）才走 ``halt_path()`` 的全量解析。
     """
-    override = _settings.get_str("AGENTNODES_HALT_PATH").strip()
+    override = EnvConfig.current().get_str("AGENTNODES_HALT_PATH").strip()
     if override:
         return Path(override).expanduser()
     try:
         from agentnodes.foundation.storage.sqlite import DEFAULT_DATA_DIR
 
         base = (
-            _settings.get_str("AGENTNODES_DATA_DIR").strip() or str(DEFAULT_DATA_DIR)
+            EnvConfig.current().get_str("AGENTNODES_DATA_DIR").strip() or str(DEFAULT_DATA_DIR)
         )
         return Path(base).expanduser() / _HALT_FILENAME
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  取 halt 文件默认目录失败退回 ~/.agentnodes：路径解析失败不阻断读取
         return Path.home() / ".agentnodes" / _HALT_FILENAME
 
 
@@ -133,7 +134,7 @@ def _read_state() -> dict | None:
             return None
         raw = json.loads(path.read_text(encoding="utf-8"))
         return raw if isinstance(raw, dict) else None
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  halt 状态读取失败只 warning 返回 None：状态缺失按未停机处理
         logger.warning("halt state unreadable (%s): %s", path, exc)
         return None
 
@@ -157,7 +158,7 @@ def _write_state() -> None:
             encoding="utf-8",
         )
         os.replace(tmp, path)
-    except Exception as exc:  # noqa: BLE001 —— 落盘失败不阻断内存护栏
+    except Exception as exc:  # noqa: BLE001 —— halt 状态落盘失败只 warning：内存护栏已生效，落盘失败不阻断停机判定
         logger.warning("halt state persist failed (%s): %s", path, exc)
 
 
@@ -166,7 +167,7 @@ def _remove_state() -> None:
     path = halt_path()
     try:
         path.unlink(missing_ok=True)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  halt 状态文件删除失败只 warning：删除是清理，失败不影响停机判定
         logger.warning("halt state removal failed (%s): %s", path, exc)
 
 

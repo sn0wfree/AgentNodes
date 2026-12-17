@@ -92,6 +92,103 @@ class GoalWorkflowHook:
         """Number of evidence records collected."""
         return self._evidence_count
 
+    # ── Runner 侧公开面（第三轮复审候选 G3）────────────────────
+    # runner 此前直读 hook._layer_results / 用 __new__ 恢复 15 私有字段。
+    # 以下接口让跨对象状态传递有显式 interface；字段本身保留（测试锚不动）。
+
+    def state_snapshot(self) -> dict[str, Any]:
+        """给 runner.checkpoint 的可观测状态（不暴露私有字段布局）。"""
+        return {
+            "layer_results": dict(self._layer_results),
+            "evidence_count": self._evidence_count,
+            "completed": self._completed,
+        }
+
+    def seed_layer_results(self, results: dict[str, Any]) -> None:
+        """恢复已保存的层产出（resume_and_continue 用，替私有写）。"""
+        self._layer_results = results
+
+    @classmethod
+    def from_snapshot(
+        cls,
+        session_id: str,
+        goal_id: str,
+        evidence_map: dict[str, int],
+        store: Any,
+        *,
+        runner: Any,
+        layer_results: dict[str, Any],
+        workflow_name: str,
+        event_bus: Any,
+        completion_strategy: Any = None,
+        completion_mode: str = "",
+        metric_targets: list[dict] | None = None,
+    ) -> "GoalWorkflowHook":
+        """从 checkpoint 恢复 hook（第三轮复审候选 G3）。
+
+        经构造器走完整 init（16 字段齐全，含此前 __new__ 恢复漏掉的
+        ``_evidence_agents`` / ``_metric_targets``），再灌入已保存的层产出。
+        取代 runner 里的 ``__new__`` + 15 次私有赋值。
+        """
+        hook = cls(
+            session_id=session_id,
+            goal_id=goal_id,
+            evidence_map=evidence_map,
+            store=store,
+            runner=runner,
+            completion_strategy=completion_strategy,
+            completion_mode=completion_mode,
+            workflow_name=workflow_name,
+            event_bus=event_bus,
+            metric_targets=metric_targets,
+        )
+        hook._layer_results = layer_results
+        return hook
+
+    # ── Runner 公开面适配（第三轮复审候选 G3）──────────────────
+    # 优先走 runner 的窄公开方法/属性；fake runner（测试用 SimpleNamespace
+    # 只带 _state）无这些方法时回落到旧私有布局——行为逐字等价，测试零改动。
+
+    # 公开面按**类型**判定：interface 是类级契约，MagicMock/SimpleNamespace
+    # 等测试替身会在实例上自动生成任意属性，按实例 hasattr 会误判。
+
+    def _set_runner_layer(self, layer: int) -> None:
+        if self._runner is None:
+            return
+        if hasattr(type(self._runner), "current_layer"):
+            self._runner.current_layer = layer
+            return
+        state = getattr(self._runner, "_state", None)
+        if state is not None:
+            state.current_layer = layer
+
+    def _set_runner_agent_status(self, agent_id: str, status: str) -> None:
+        if self._runner is None:
+            return
+        if hasattr(type(self._runner), "set_agent_status"):
+            self._runner.set_agent_status(agent_id, status)
+            return
+        state = getattr(self._runner, "_state", None)
+        if state is not None:
+            setter = getattr(state, "set_agent_status", None)
+            if callable(setter):
+                setter(agent_id, status)
+
+    def _runner_cancelled(self) -> bool:
+        if self._runner is None:
+            return False
+        if hasattr(type(self._runner), "is_cancelled"):
+            return bool(self._runner.is_cancelled())
+        state = getattr(self._runner, "_state", None)
+        return bool(state and getattr(state, "cancelled", False))
+
+    def _runner_goal_id(self) -> str:
+        if self._runner is None:
+            return ""
+        if hasattr(type(self._runner), "goal_id"):
+            return str(getattr(self._runner, "goal_id", "") or "")
+        return str(getattr(self._runner, "_goal_id", "") or "")
+
     # ── SwarmHook callbacks ────────────────────────────────────
 
     def on_layer_start(
@@ -101,11 +198,9 @@ class GoalWorkflowHook:
         context: dict[str, Any],
     ) -> None:
         logger.info("GoalWorkflowHook: layer %d starting, agents=%s", layer_idx, agents)
-        runner_state = getattr(self._runner, "_state", None)
-        if runner_state is not None:
-            runner_state.current_layer = layer_idx + 1
-            for aid in agents:
-                runner_state.set_agent_status(aid, "running")
+        self._set_runner_layer(layer_idx + 1)
+        for aid in agents:
+            self._set_runner_agent_status(aid, "running")
 
         # Phase 1.4: consume and inject directives
         if self._runner is not None:
@@ -133,13 +228,11 @@ class GoalWorkflowHook:
         if not output_text:
             return
 
-        runner_state = getattr(self._runner, "_state", None)
-        if runner_state is not None:
-            result_status = getattr(result, "status", None)
-            runner_state.set_agent_status(
-                agent_id,
-                "skipped" if result_status == "skipped" else "success",
-            )
+        result_status = getattr(result, "status", None)
+        self._set_runner_agent_status(
+            agent_id,
+            "skipped" if result_status == "skipped" else "success",
+        )
 
         # Auto-collect evidence
         criterion_idx = self._evidence_map.get(agent_id, -1)
@@ -170,7 +263,7 @@ class GoalWorkflowHook:
                     self._run_id, agent_id,
                     {"answer": output_text, "agent_id": agent_id},
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  hook 写 RunStore 失败只 warning，不阻断 agent 完成后的主流程
                 logger.warning("RunStore save failed for %s: %s", agent_id, exc)
 
         if self._event_bus:
@@ -239,9 +332,8 @@ class GoalWorkflowHook:
         ``pause(immediate=True)`` actually interrupts DAG execution
         via SwarmRuntime's ``should_stop`` hook.
         """
-        # Check runner's cancelled flag (P1.2)
-        runner_state = getattr(self._runner, "_state", None)
-        if runner_state and getattr(runner_state, "cancelled", False):
+        # Check runner's cancelled flag (P1.2) — 经公开面 + legacy fallback
+        if self._runner_cancelled():
             return True
         return self._completed
 
@@ -252,14 +344,15 @@ class GoalWorkflowHook:
         执行依赖。无 goal_id（runner 尚未 start）时跳过。
         """
         runner = self._runner
-        if runner is None or not getattr(runner, "_goal_id", ""):
+        goal_id = self._runner_goal_id()
+        if runner is None or not goal_id:
             return
         try:
             runner.checkpoint()
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "Auto-checkpoint failed for goal %s: %s",
-                runner._goal_id, exc,
+                goal_id, exc,
             )
 
     # ── Internal helpers ───────────────────────────────────────
@@ -283,7 +376,7 @@ class GoalWorkflowHook:
         criterion_idx: int,
     ) -> bool:
         """Append agent output as goal evidence. Returns True on success."""
-        from .models import EvidenceInput
+        from agentnodes.apps.goal.models import EvidenceInput
 
         if len(output_text.strip()) < 10:
             return False
@@ -313,32 +406,23 @@ class GoalWorkflowHook:
                 ),
             )
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  单个 criterion 的证据收集失败返回 False（该条视为未满足），不影响其它 criterion
             logger.warning("Evidence collection failed for %s: %s", agent_id, exc)
             return False
 
     def _check_all_criteria_covered(self) -> bool:
-        """Check if all required criteria have at least one evidence."""
+        """全部 required criterion 已覆盖（委托 audit 单源，修 status 漏判）。
+
+        原实现自建 evidence_by_criterion 只看 evidence——status 已覆盖但无
+        evidence 的 criterion 被误判未覆盖。现统一到
+        :func:`apps.goal.audit.all_criteria_covered`（status + evidence 口径）。
+        """
+        from agentnodes.apps.goal.audit import all_criteria_covered
+
         snapshot = self._store.get_current_snapshot(self._session_id)
         if snapshot is None:
             return False
-
-        criteria = snapshot.get("criteria", [])
-        evidence = snapshot.get("evidence", [])
-
-        evidence_by_criterion: dict[str, list] = {}
-        for ev in evidence:
-            cid = ev.get("criterion_id")
-            if cid:
-                evidence_by_criterion.setdefault(cid, []).append(ev)
-
-        for criterion in criteria:
-            if not criterion.get("required", True):
-                continue
-            cid = criterion.get("criterion_id", "")
-            if not evidence_by_criterion.get(cid):
-                return False
-        return True
+        return all_criteria_covered(snapshot)
 
     def _auto_complete(self) -> None:
         """Trigger goal completion via the configured strategy."""
@@ -349,38 +433,35 @@ class GoalWorkflowHook:
         if snapshot is None:
             return
 
-        from .completion_strategy import CompletionStrategyFactory
+        from agentnodes.apps.goal.completion_strategy import (
+            CompletionContext,
+            complete_goal,
+        )
 
-        strategy = self._completion_strategy or CompletionStrategyFactory.get(
-            self._completion_mode,
+        mode = "lite" if self._completion_mode == "lite" else "auto"
+        recap = (
+            f"Workflow {self._workflow_name} auto-completed"
+            + (" (lite)" if mode == "lite" else "")
+        )
+        context = CompletionContext(
+            store=self._store,
+            session_id=self._session_id,
+            goal_id=self._goal_id,
+            snapshot=snapshot,
+            mode=mode,
+            workflow_name=self._workflow_name,
+            recap=recap,
+            strategy=self._completion_strategy,  # 注入策略（测试/宿主）仍生效
         )
 
         try:
-            import asyncio
-            # If we're already in an async context, schedule; otherwise call sync
-            try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(strategy.complete(
-                    self._store, self._session_id, self._goal_id,
-                    snapshot.get("criteria", []),
-                    snapshot.get("evidence", []),
-                    self._workflow_name,
-                ))
-            except RuntimeError:
-                # No running loop — run synchronously
-                asyncio.run(strategy.complete(
-                    self._store, self._session_id, self._goal_id,
-                    snapshot.get("criteria", []),
-                    snapshot.get("evidence", []),
-                    self._workflow_name,
-                ))
-
+            complete_goal(context)
             self._completed = True
-            logger.info("Goal %s auto-completed via %s", self._goal_id, type(strategy).__name__)
+            logger.info("Goal %s auto-completed via %s", self._goal_id, mode)
             if self._event_bus:
                 self._event_bus.emit("workflow_completed", goal_id=self._goal_id)
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  自动完成失败要可见（error 日志 + workflow_failed 事件）但 hook 内不抛，避免打断收尾
             logger.error("Auto-completion failed: %s", exc)
             if self._event_bus:
                 self._event_bus.emit("workflow_failed", error=str(exc))

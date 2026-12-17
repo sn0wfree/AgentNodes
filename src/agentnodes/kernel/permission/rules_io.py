@@ -19,14 +19,14 @@ from typing import Any
 
 import yaml
 
-from .evaluator import DEFAULT_RULES
-from .schema import Permission, PermissionAction, PermissionRule
-from agentnodes.foundation import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.kernel.permission.evaluator import DEFAULT_RULES
+from agentnodes.kernel.permission.schema import Permission, PermissionAction, PermissionRule
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_RULES_PATH = Path(
-    _settings.get_str("AGENTNODES_PERMISSIONS_PATH")
+    EnvConfig.current().get_str("AGENTNODES_PERMISSIONS_PATH")
     or str(Path.home() / ".agentnodes" / "permissions.yaml")
 )
 
@@ -103,7 +103,7 @@ def load_rules(path: Path = DEFAULT_RULES_PATH) -> list[PermissionRule]:
     for entry in raw:
         try:
             out.append(_coerce_rule(entry))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  单条规则非法只 warning 并跳过：一条坏规则不废整份规则文件
             logger.warning("skipping invalid permission rule %r: %s", entry, exc)
     return out
 

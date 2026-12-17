@@ -31,6 +31,7 @@ from agentnodes.kernel.evolution.genome_proposals import (  # noqa: E402
     ProposalStatus,
 )
 from agentnodes.kernel.evolution.holdout import HoldoutSet  # noqa: E402
+from agentnodes.kernel.evolution.proposal_service import ProposalService  # noqa: E402
 from agentnodes.kernel.evolution.validation_gate import (  # noqa: E402
     DEGRADATION_THRESHOLD,
     HELDOUT_DEGRADATION_THRESHOLD,
@@ -41,7 +42,6 @@ from agentnodes.kernel.evolution.validation_gate import (  # noqa: E402
 from agentnodes.kernel.orchestration.genome_version import (  # noqa: E402
     GenomeVersionStore,
 )
-
 
 # ── 测试替身 ─────────────────────────────────────────────────────────
 
@@ -95,6 +95,10 @@ def _write_heldout(path: Path, tasks: list[GoldenTask]) -> Path:
         encoding="utf-8",
     )
     return path
+
+
+def _prompt_change(text="v"):
+    return {"researcher": {"text": str(text)}}
 
 
 def _gate(
@@ -282,7 +286,7 @@ class TestExternalHolding:
         with pytest.raises(gs.HeldoutUnavailable):
             baseline()
         with pytest.raises(gs.HeldoutUnavailable):
-            replay(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+            replay(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
 
 
 # ── 2b. seed 进程外注入 ─────────────────────────────────────────────
@@ -321,18 +325,24 @@ class TestSeedInjection:
 class TestDualGate:
     def test_both_pass_activates(self):
         gate, emit, genome = _gate()
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
-        assert genome.current_version_id() != "gv-0"
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        assert genome.current_version_id() == "gv-0", "校验通过不得自动生效"
         assert emit.of("genome.heldout_gate")[0]["verdict"] == "passed"
         assert gate.history[-1].heldout_checked is True
+
+        approved, version = ProposalService(genome).approve_and_activate(
+            out, reviewed_by="test-maintainer", evidence=["test:dual-gate"]
+        )
+        assert approved.status is ProposalStatus.APPROVED
+        assert genome.current_version_id() == version != "gv-0"
 
     def test_heldout_degradation_rejects(self):
         """held-in 正常但 held-out 退化超阈值 → 拒（不得 activate）。"""
         gate, emit, genome = _gate(
             heldin_candidate=1.0, heldout_candidate=0.5,
         )
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "held-out degraded" in out.rejection_reason
         assert genome.current_version_id() == "gv-0", "拒绝不得升版"
@@ -344,7 +354,7 @@ class TestDualGate:
             heldin_candidate=1.0 - DEGRADATION_THRESHOLD * 2,
             heldout_candidate=1.0,
         )
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "degraded" in out.rejection_reason
 
@@ -357,13 +367,13 @@ class TestDualGate:
             heldin_candidate=1.0,
             heldout_candidate=1.0 - DEGRADATION_THRESHOLD / 2,
         )
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_unwired_heldout_never_activates(self):
         """**核心**：held-out 未接线时，凭 held-in 单集**不得**通过。"""
         gate, emit, genome = _gate(wire_heldout=False)
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert genome.current_version_id() == "gv-0"
         assert gate.history[-1].heldout_checked is False
@@ -376,7 +386,7 @@ class TestDualGate:
         """未接线是运维问题：escalate 不计入回滚计数（与 slot 不可用同原则）。"""
         gate, _, _ = _gate(wire_heldout=False)
         for _ in range(3):
-            gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+            gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert gate.consecutive_failures == 0
         assert all(r.escalated for r in gate.history)
 
@@ -396,7 +406,7 @@ class TestDualGate:
             replay=lambda p, h: 1.0, baseline_metric=lambda: 1.0,
             **kwargs,
         )
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "held-out unavailable" in out.rejection_reason
         assert genome.current_version_id() == "gv-0"
@@ -415,7 +425,7 @@ class TestDualGate:
             heldout_missing_policy="reject",
             **kwargs,
         )
-        gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert gate.consecutive_failures == 1
 
     def test_invalid_policy_rejected_at_construction(self):
@@ -443,10 +453,67 @@ class TestDualGate:
         )
         # held-in 1.0；held-out 基线 0.5 → 候选 1.0 = 提升 100%
         gate.heldout_baseline = lambda: 0.5
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "implausible jump" in out.rejection_reason
         assert gate.history[-1].escalated is True
+
+    def test_heldout_zero_baseline_escalates(self):
+        """held-out 基线为 0：无法判定，escalate 且不累计回滚计数。"""
+        gate, emit, genome = _gate(
+            heldout_baseline=0.0, heldout_candidate=1.0,
+        )
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("a1")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.REJECTED
+        assert "baseline metric is 0" in out.rejection_reason
+        assert gate.history[-1].escalated is True
+        assert gate.history[-1].heldout_checked is False
+        assert gate.consecutive_failures == 0
+        assert genome.current_version_id() == "gv-0"
+        event = emit.of("genome.heldout_gate")[0]
+        assert event["verdict"] == "unavailable"
+        assert event["kind"] == "zero_baseline"
+
+    def test_heldout_eval_error_escalates_not_counts(self):
+        """held-out 侧基础设施异常（如 429）→ escalate，不冒充候选变差。"""
+        emit = _Emitter()
+
+        def _boom(proposal, holdout):
+            raise RuntimeError("provider 429")
+
+        gate = ValidationGate(
+            genome=GenomeVersionStore(), emit=emit,
+            replay=lambda p, h: 1.0, baseline_metric=lambda: 1.0,
+            heldout_replay=_boom, heldout_baseline=lambda: 1.0,
+        )
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("a1")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.REJECTED
+        assert "held-out eval failed" in out.rejection_reason
+        assert "provider 429" in out.rejection_reason
+        assert "escalated" in out.rejection_reason
+        assert gate.history[-1].escalated is True
+        assert gate.consecutive_failures == 0
+        event = emit.of("genome.heldout_gate")[0]
+        assert event["verdict"] == "unavailable"
+        assert event["kind"] == "error"
+
+    def test_heldout_disabled_is_emitted_not_silent(self):
+        """显式 heldout_required=False 仍须留痕，不得静默退化。"""
+        gate, emit, _ = _gate(wire_heldout=False, heldout_required=False)
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("a1")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        event = emit.of("genome.heldout_gate")[0]
+        assert event["verdict"] == "skipped_disabled"
+        assert event["kind"] == "unwired"
 
 
 # ── 4. 分歧 kill-switch ──────────────────────────────────────────────
@@ -461,7 +528,7 @@ class TestDivergenceKillSwitch:
             heldout_candidate=0.5,     # held-out 退化 50%
             trip_halt=lambda reason: calls.append(reason),
         )
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert genome.current_version_id() == "gv-0", "分歧提案不得 activate"
 
@@ -488,7 +555,7 @@ class TestDivergenceKillSwitch:
             trip_halt=lambda reason: None,
         )
         for _ in range(3):
-            gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+            gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert gate.consecutive_failures == 0
 
     def test_no_divergence_when_heldin_also_degrades(self):
@@ -498,7 +565,7 @@ class TestDivergenceKillSwitch:
             heldin_candidate=0.95, heldout_candidate=0.5,
             trip_halt=lambda reason: calls.append(reason),
         )
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert calls == [], "非分歧不得触发 kill-switch"
         assert emit.of("genome.heldout_divergence") == []
@@ -509,7 +576,7 @@ class TestDivergenceKillSwitch:
         gate, emit, _ = _gate(
             heldin_candidate=1.15, heldout_candidate=0.5, trip_halt=None,
         )
-        gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         event = emit.of("genome.heldout_divergence")[0]
         assert event["halted"] is False
         assert "not injected" in event["halt_error"]
@@ -521,12 +588,51 @@ class TestDivergenceKillSwitch:
         gate, emit, _ = _gate(
             heldin_candidate=1.15, heldout_candidate=0.5, trip_halt=boom,
         )
-        gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         event = emit.of("genome.heldout_divergence")[0]
         assert event["halted"] is False
         assert "disk full" in event["halt_error"]
         # 分歧本身仍然被记为 escalate
         assert gate.history[-1].heldout_divergence is True
+
+    def test_trip_halt_positional_only_adapter_is_supported(self):
+        """halt 实现只收位置参数（签名 ``(reason, /)``）也能调用。"""
+        calls: list[str] = []
+
+        def halt(reason, /):
+            calls.append(reason)
+
+        gate, emit, _ = _gate(
+            heldin_candidate=1.15, heldout_candidate=0.5, trip_halt=halt,
+        )
+        gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
+
+        event = emit.of("genome.heldout_divergence")[0]
+        assert event["halted"] is True
+        assert event["halt_error"] == ""
+        assert len(calls) == 1 and "divergence" in calls[0]
+
+    def test_divergence_emit_failure_still_rejects(self):
+        """告警通道故障不得吞掉分歧判定（护栏事件是观测，不是判定）。"""
+        seen: list[str] = []
+
+        def flaky_emit(kind, data):
+            if kind == "genome.heldout_divergence":
+                raise RuntimeError("sink down")
+            seen.append(kind)
+
+        gate, _, genome = _gate(
+            heldin_candidate=1.15, heldout_candidate=0.5,
+            trip_halt=lambda reason: None, emit=flaky_emit,
+        )
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("a1")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.REJECTED
+        assert gate.history[-1].heldout_divergence is True
+        assert genome.current_version_id() == "gv-0"
+        assert "genome.heldout_gate" in seen, "门事件仍应发出"
 
 
 class TestKillSwitchCrossProcess:
@@ -541,7 +647,7 @@ class TestKillSwitchCrossProcess:
                 heldin_candidate=1.15, heldout_candidate=0.5,
                 trip_halt=halt.trip_halt,
             )
-            gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+            gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
             assert halt.is_halted() is True
             state = json.loads((tmp_path / "halt.json").read_text(encoding="utf-8"))
             assert state["halted"] is True

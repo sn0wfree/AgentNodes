@@ -7,17 +7,19 @@ know the strategy asked the model to verify its claims.
 
 Composition:
 - ReAct base, but ``LoopConfig`` is tightened.
-- ``finalization`` is replaced with ``ClaimValidationFinalizationStep``
-  so the post-loop hook is guaranteed to fire.
+- ``finalization`` is replaced with ``ClaimValidationFinalizationStep``,
+  which **extends** the default finalization step: the real behaviours
+  (metrics / claim validation / ``after_run`` hook) still run, and the step
+  only adds the ``claim_validation_ran`` marker on top.
 """
 
 from __future__ import annotations
 
 from typing import Optional
 
-from .custom_steps import ClaimValidationFinalizationStep
-from .factory import CustomStrategy, ReActStrategyFactory
-from .loop_strategy import LoopConfig, LoopStrategy
+from agentnodes.kernel.agent.strategy.custom_steps import ClaimValidationFinalizationStep
+from agentnodes.kernel.agent.strategy.factory import CustomStrategy, ReActStrategyFactory
+from agentnodes.kernel.agent.strategy.loop_strategy import LoopConfig, LoopStrategy
 
 __all__ = ["ValidatorStrategy", "ValidatorStrategyFactory"]
 

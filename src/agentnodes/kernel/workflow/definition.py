@@ -296,10 +296,10 @@ class WorkflowDefinition:
 
     def topological_layers(self) -> list[list[str]]:
         """Return node ids in topological layers (raises on cycle)."""
-        from ..workflow.dag import topological_layers as _tl
+        from agentnodes.kernel.dag import topological_layers as _tl
         try:
             return _tl(self.adjacency())
-        except Exception as exc:  # dag module raises ValueError on cycles
+        except Exception as exc:  # dag module raises ValueError on cycles  # noqa: BLE001  理由见行内注释（dag 模块抛 ValueError 表示有环）：转 WorkflowDefinitionError 且已有 from
             raise WorkflowDefinitionError(f"cycle detected: {exc}") from exc
 
     def ordered_ids(self) -> list[str]:
@@ -408,7 +408,7 @@ class WorkflowDefinition:
         (dispatch in workflow/node_types.py handles execution).
         """
         from agentnodes.kernel.swarm.types import SwarmPreset
-        from ..workflow.types import AgentCall
+        from agentnodes.kernel.workflow.types import AgentCall
 
         agents: list[AgentCall] = []
         dag: dict[str, list[str]] = {}

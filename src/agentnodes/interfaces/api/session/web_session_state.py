@@ -14,7 +14,6 @@ _shape_workflow_for_frontend / _shape_workflow_for_frontend_from_config）
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 logger = logging.getLogger(__name__)
 

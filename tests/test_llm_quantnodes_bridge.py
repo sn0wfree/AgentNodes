@@ -181,7 +181,7 @@ class TestLLMConfigIntegration:
             "model": "minimax-M3",
         }}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         cfg = LLMConfig.load()
@@ -199,7 +199,7 @@ class TestLLMConfigIntegration:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"provider": "openai"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         monkeypatch.setenv("LLM_API_KEY", "sk-from-shell-env")
@@ -216,7 +216,7 @@ class TestLLMConfigIntegration:
             "api_key": "sk-from-bridge",
         }}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         monkeypatch.setenv("LLM_API_KEY", "sk-from-shell")
@@ -230,7 +230,7 @@ class TestLLMConfigIntegration:
             monkeypatch.delenv(k, raising=False)
         llm = tmp_path / "missing.json"  # never created
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         cfg = LLMConfig.load()
@@ -245,7 +245,7 @@ class TestLLMConfigIntegration:
         llm = tmp_path / "llm.json"
         llm.write_text("not json {{{")
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         cfg = LLMConfig.load()

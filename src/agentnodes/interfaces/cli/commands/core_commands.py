@@ -19,12 +19,11 @@ from __future__ import annotations
 import argparse
 import logging
 
-from .registry import cli_command
+from agentnodes.interfaces.cli.commands.registry import cli_command
 
 logger = logging.getLogger(__name__)
 
 # Shared parent for LLM-flagged commands (run / evaluate / autoresearch).
-from agentnodes.interfaces.cli.llm_config import _LLM_PARENT  # noqa: E402
 
 # ── init ────────────────────────────────────────────────────────────
 

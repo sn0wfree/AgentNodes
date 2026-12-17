@@ -194,11 +194,22 @@ python scripts/run_test_matrix.py --lane pr --cov --shards 1   # 覆盖率需单
 | browser（AN_RUN_BROWSER_TESTS=1） | 12s | 10 passed |
 | **合计** | **约 7.5 分钟** | 三层全覆盖 |
 
-### 为什么不用 pytest-xdist
+### 为什么 lane 矩阵不用 pytest-xdist
 
 试过。`-n 4` 能把 PR 门压到 120s，但同进程并发破坏了依赖隐式导入顺序的
 用例，失败集不稳定。文件级分片的**进程隔离**才是正确解法——CI 早在
-2026-10-08 就选了这条路。xdist 已卸载，不进依赖。
+2026-10-08 就选了这条路。
+
+> **更正（2026-12-04）**：本节原结论「 xdist 已卸载，不进依赖」**已过期**。
+> 那句话针对的是 §9 的**本地验证矩阵**（lane 矩阵走文件级分片），不是本仓的
+> 默认全量流程。实际情况：本仓默认全量命令**就是并行**——`.rules/rules.md`
+> §2.1 / §2.4 规定 `pytest tests -q -p no:hypothesispytest -p no:hypothesis -n 12 --dist loadgroup`，
+> `pyproject.toml` 里给 `xdist_group` marker 配的 `--dist loadgroup` 就是为它服务（同组测试钉在同一 worker，
+> 见 rules §3.7）。所以 **pytest-xdist 是 dev 依赖**（`pyproject.toml` 的 `dev` extra），2026-12-04 起显式声明。
+>
+> 结论收窄后仍然成立的部分：**跨 lane 混跑**仍必须走文件级分片的进程隔离
+> (§9 开头那 5 个假回归不会因为换成 xdist 而消失）——这与「全量并行要不要用
+> xdist」是两件事，后者恰恰依赖它。
 
 它暴露的那个 bug 独立成立：`test_cli_server_cmd.py` 的 6 个用例 patch
 `agentnodes.webui.routes.router`，而该模块在 W3 结构债清理中已删除
@@ -215,4 +226,35 @@ python scripts/run_test_matrix.py --lane pr --cov --shards 1   # 覆盖率需单
 
 - **不要**跨 lane 混跑（`pytest tests` 不带 `-m`）
 - **不要**在迭代循环里每次带 `--cov`（额外 30–50%）；攒完改动跑一次
+
+---
+
+## 10. 白名单刷新（2026-12-04，阶段 3 批 2）
+
+§7 的白名单是 **2026-10-08** 定的，此后文件增删一直没回填——实测：
+
+| 白名单 | 当时 | 刷新前（2026-12-04） | 刷新后 |
+|---|---|---|---|
+| `llm` | 2 | 6（无幽灵） | 6 |
+| `e2e` | 6 | 16（**7 条幽灵**） | **9**（幽灵 0） |
+| `slow` | 16 | 21（**14 条幽灵**，且漏掉 13 个真重文件） | **21**（幽灵 0，按新基线 ≥5s 全量重算） |
+
+**两条教训**：
+
+1. **幽灵条目要定期清**。条目指向的文件已删 ⇒ 它不产生任何标记，
+   唯一效果是让白名单失真（「这个文件为什么没进 e2e 车道」再也查不出答案）。
+2. **`slow` 列表必须跟着基线重算**，不能只增不减。旧列表漏掉的
+   `test_m2c_persistence.py`（30.6s，最重的文件）压根没进列表。
+
+### 刷新后的验收记录（2026-12-04 实测）
+
+| # | 项 | 结果 |
+|---|---|---|
+| 1 | marker 注册 | `pytest --markers` 列出 llm/e2e/slow ✅ |
+| 2 | 打标 collect | llm=**41** · e2e=**118** · slow=**287**（test 数） ✅ |
+| 3 | PR 过滤数量 | **8,743 / 9,185**（442 被反选） ✅ |
+| 4 | slow 数据来源 | `.shard-timings.json` 重建版：**599/599 文件全覆盖**，21 个 ≥5s 文件合计 263.1s = 总额 57.1% ✅ |
+| 5 | 两个文件因优化退出 slow | `test_dead_code_no_imports.py` 75.2s→**0.62s** · `test_legacy_audit.py` 12.7s→**1.54s** ⇒ 回到 PR 门 ✅ |
+
+> 刷新细节与均衡度对比见 `docs/design/test-suite-analysis-20261204.md` §6–§7。
 - 失败集判定一律用 `scripts/c1_gate.py <合并日志>`，不看单次数字

@@ -7,12 +7,13 @@ the stored event lean (metadata + sidecar refs).
 """
 
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 from typing import Any
 from unittest import mock
 
-from agentnodes.kernel.agent.loop import AgentLoop
+from llm_client_mock import patch_llm_client
+
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 
 class EventSink:

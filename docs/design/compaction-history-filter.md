@@ -157,6 +157,18 @@ yield* session.updatePart({...text, synthetic: true})
 
 ## 紧急回退机制
 
+> **2026-12-07 修复**：此前 env 与 Runtime API **只写不读**——
+> `kernel/agent/compact/core.py` 里的 `_KEEP_ALL_COMPACTIONS_OVERRIDE` 零读取点，
+> 真正的判定读 `cfg.compact_config.keep_all_compactions_in_history`，两个入口都不生效。
+> 现在真值源落在 **L4 `foundation/compact_config.py`**（env ∨ admin 两个独立强制源），
+> 三个消费点统一走 `CompactConfig.effective_keep_all()`（2026-12-08 class 化后为类方法）。
+>
+> **2026-12-08 收口**：kernel 侧那份**历史兼容镜像**（`_KEEP_ALL_COMPACTIONS_OVERRIDE` =
+> import 时 env 快照 + admin 写入值）**已删除** —— 它与真值在「env 在 import 之后设置」
+> 或「admin 关掉」时都会分叉，而既有测试断言的正是镜像。
+> `kernel/agent/compact/core.py::set_keep_all_override` 现在只做转发（公开 API 不变），
+> **写入口唯一**；全仓无残留由静态守卫测试锁住。
+
 ### 环境变量
 ```bash
 AGENTNODES_COMPACT_KEEP_ALL=1 python3 -m quantnodes_agentnodes.serve
@@ -172,6 +184,29 @@ curl -X POST "http://localhost:8783/api/admin/compaction/keep-all/true?confirm=y
 curl -X POST "http://localhost:8783/api/admin/compaction/keep-all/false?confirm=yes" \
   -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
+
+### 生效语义
+
+| 源 | 层级 | 生效方式 |
+|---|---|---|
+| `keep_all_compactions_in_history` 字段 | L4 配置 | 基线判定（唯一判据） |
+| `AGENTNODES_COMPACT_KEEP_ALL` | L4 env | 部署级强制源，每次判定实时读 |
+| admin API `/compaction/keep-all/{enabled}` | L1 → L4 | 运行期强制源，进程内立即生效 |
+
+* 紧急开关只做**加法**：把判定抬到 True，不会把配置里显式打开的值压回去。
+* env 与 admin **彼此独立**：admin 关掉只撤销 admin 那一层；env 仍在时判定仍为 True
+  （env 紧急开关只能靠改环境变量撤销）。
+* admin 关闭后，生效值精确回到开启前的判定。
+* Runtime API 的 audit 记录 `enabled` / `previous`（切换前的真实强制状态）/ `effective`；
+  响应额外带 `effective_keep_all`。
+* **响应的两个 keep_all 字段语义不同、互不矛盾**（2026-12-08 明确）：
+  * `keep_all_compactions` = **本次请求值**——admin 运行期层被写成什么；
+  * `effective_keep_all` = **实际生效值**——生产三个消费点真正用的判定
+    （llm.json 基线 ∨ env ∨ admin 运行期层），与 `effective_keep_all()` 同一算法。
+
+  两者**可以不同**（env 仍在强制时，前者 `false` 而后者 `true`）——这是
+  「本次请求」与「实际生效」的差别，不是矛盾。但**两者都不再是第二份判定**：
+  都来自 foundation 真值源，生产与接口对「keep_all 是否生效」永远同答。
 
 ### 配置文件
 `~/.quantnodes/llm.json`:

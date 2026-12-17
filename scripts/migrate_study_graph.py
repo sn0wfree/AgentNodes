@@ -13,6 +13,28 @@ Usage:
 Defaults:
     --db            $AGENTNODES_GOAL_DB_PATH or /home/ll/.agentnodes/goals.db
     --workspace-root Path stored in ``studies.workspace_path`` (each row's own path)
+
+── 退役说明（apps/study 已随 2026-11-05 批次 3 移除）──────────────────
+
+本脚本用于为 legacy study 回填 ``graph.json``，依赖 ``apps/study`` 子系统
+提供的 ``graph_templates.DEFAULT_STANDARD_GRAPH``。该子系统已于 2026-11-05
+随提交 411a7ee7（做减法批次 3 — 移除 study/autoresearch，12,000 行）整体
+移除，``graph_templates.py``（123 行）与同目录 ``graph.py``（253 行，
+``StudyGraph.save`` 在其中）随之删除。
+
+**当前脚本不可运行**：下方导入行既指向已删除的 ``agentnodes.core`` 包，
+也指向已删除的 ``apps/study``；全仓已无 ``graph_templates`` 的等价替代物。
+``--help`` 与「DB 不存在」的早退路径仍可正常走完，但一旦真正执行到
+导入步骤（DB 存在时），即以 ModuleNotFoundError 失败。
+
+恢复方式：业务侧重新提供等价 DAG 表示，或从历史提交取回实现
+（``git show 411a7ee7^:src/strategy_research/apps/study/graph_templates.py``
+及其同目录 ``graph.py``），再改写本脚本的导入路径。
+
+历史遗留（非当前默认）：上文 ``--db`` 默认值写死的
+``/home/ll/.agentnodes/goals.db`` 是原开发机的绝对路径；现行跨平台默认由
+``foundation.storage.sqlite.resolve_db_path`` 解析为
+``~/.agentnodes/goals.db``（``AGENTNODES_GOAL_DB_PATH`` 可覆盖）。
 """
 from __future__ import annotations
 

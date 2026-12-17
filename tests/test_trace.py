@@ -1,35 +1,29 @@
 """Tests for trace.py — TraceWriter JSONL trace writer."""
 from __future__ import annotations
 
-import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agentnodes.kernel.agent.trace import TraceWriter, _env_int
+from agentnodes.kernel.agent.telemetry.trace import TraceWriter, _positive_int
 
 
-class TestEnvInt(unittest.TestCase):
+class TestPositiveInt(unittest.TestCase):
+    """阈值读取的语义守卫（P0：改为经 settings 读取后，解析在 settings 侧，
+    这里守的是「非正数回落默认」这一层）。"""
 
-    def test_env_set(self) -> None:
-        os.environ["_TEST_TRACE_INT"] = "42"
-        self.assertEqual(_env_int("_TEST_TRACE_INT", 10), 42)
-        del os.environ["_TEST_TRACE_INT"]
+    def test_positive_value_is_kept(self) -> None:
+        self.assertEqual(_positive_int(42, 10), 42)
 
-    def test_env_not_set_returns_default(self) -> None:
-        self.assertEqual(_env_int("_TEST_TRACE_MISSING", 10), 10)
+    def test_none_returns_default(self) -> None:
+        self.assertEqual(_positive_int(None, 10), 10)
 
-    def test_env_invalid_returns_default(self) -> None:
-        os.environ["_TEST_TRACE_INT"] = "notanumber"
-        self.assertEqual(_env_int("_TEST_TRACE_INT", 10), 10)
-        del os.environ["_TEST_TRACE_INT"]
-
-    def test_env_non_positive_returns_default(self) -> None:
-        os.environ["_TEST_TRACE_INT"] = "0"
-        self.assertEqual(_env_int("_TEST_TRACE_INT", 10), 10)
-        del os.environ["_TEST_TRACE_INT"]
+    def test_non_positive_returns_default(self) -> None:
+        self.assertEqual(_positive_int(0, 10), 10)
+        self.assertEqual(_positive_int(-5, 10), 10)
 
 
 class TestTraceWriter(unittest.TestCase):
@@ -64,6 +58,28 @@ class TestTraceWriter(unittest.TestCase):
     def test_read_empty_dir(self) -> None:
         empty = Path(tempfile.mkdtemp())
         self.assertEqual(TraceWriter.read(empty), [])
+
+    def test_find_trace_dir_defaults_to_agentnodes_package_root(
+        self,
+    ) -> None:
+        import agentnodes as _sr
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            package_root = Path(temp_dir) / "agentnodes"
+            with patch.object(
+                _sr, "__file__", str(package_root / "__init__.py"),
+            ):
+                run_trace = package_root / "runs" / "run-1"
+                run_trace.mkdir(parents=True)
+                (run_trace / "trace.jsonl").touch()
+                self.assertEqual(TraceWriter.find_trace_dir("run-1"), run_trace)
+
+                session_trace = package_root / "sessions" / "run-1"
+                session_trace.mkdir(parents=True)
+                (session_trace / "trace.jsonl").touch()
+                self.assertEqual(
+                    TraceWriter.find_trace_dir("run-1"), session_trace,
+                )
 
     def test_write_tool_result(self) -> None:
         self.writer.write_tool_result(call_id="c1", result="ok", tool_name="search", status="ok", elapsed_ms=100, iteration=1)

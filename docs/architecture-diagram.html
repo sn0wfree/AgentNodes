@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>架构 v9.1（四层堆叠 · 功能模块化）</title>
+<title>架构 v10.3（四层堆叠 · 功能模块化 · Loop step 化）</title>
 <style>
   body{margin:0;background:#f8fafc;color:#0f172a;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
@@ -25,10 +25,10 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>架构 v10.2 · 四层堆叠 · 功能模块化</h1>
+  <h1>架构 v10.3 · 四层堆叠 · 功能模块化 · Loop step 化</h1>
   <p class="sub">
     依赖只向下流：<b>L1 interfaces → L2 apps → L3 kernel → L4 foundation</b>。
-    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（418 文件 / 91,340 行，AST 实测）。
+    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（520 文件 / 120,442 行，层体量 <b>2026-12-10</b> AST 实测；L2/L3 簇内容仍按 2026-12-02 实测刷新，簇内计数 2026-12-10 复验一致）。
     违规仅剩 0 条（<code>L3→L1</code> 0 · <code>L2→L1</code> 0），<code>L3→L2</code> 已清零。
     <b>2026-11-05 做减法批次 5</b>：移除数据域（data_source · compute_factor · db ·
     tools · data_import · data_readiness · preflight，22 文件 6,822 行），
@@ -71,8 +71,8 @@
   <text x="86" y="76" class="bignum" text-anchor="middle" fill="#0369a1">L1</text>
   <text x="86" y="100" class="lyr" text-anchor="middle">interfaces</text>
   <text x="86" y="122" class="lyrsub" text-anchor="middle">渠道层</text>
-  <text x="86" y="148" class="loc" text-anchor="middle">118 文件</text>
-  <text x="86" y="166" class="loc" text-anchor="middle">27.3k 行</text>
+  <text x="86" y="148" class="loc" text-anchor="middle">124 文件</text>
+  <text x="86" y="166" class="loc" text-anchor="middle">24.5k 行</text>
 
   <rect x="160" y="28" width="1416" height="248" rx="12" class="band"/>
   <text x="180" y="56" class="dom">出口适配 · 哑薄层：只构造 WorkRequest + 订阅事件流，不含业务判断</text>
@@ -109,196 +109,174 @@
   <line x1="420" y1="276" x2="420" y2="308" class="arrow"/>
   <line x1="800" y1="276" x2="800" y2="308" class="arrow"/>
   <line x1="1180" y1="276" x2="1180" y2="308" class="arrow"/>
-  <text x="1230" y="296" class="st mono" fill="#0284c7">L1→L2 59 · L1→L3 121 · L1→L4 83</text>
+  <text x="1230" y="296" class="st mono" fill="#0284c7">L1→L2 77 · L1→L3 161 · L1→L4 94</text>
 
   <!-- ══════════════ L2 apps ══════════════ -->
   <rect x="24" y="332" width="124" height="132" rx="10" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.4"/>
   <text x="86" y="364" class="bignum" text-anchor="middle" fill="#b45309">L2</text>
   <text x="86" y="388" class="lyr" text-anchor="middle">apps</text>
   <text x="86" y="410" class="lyrsub" text-anchor="middle">业务域</text>
-  <text x="86" y="436" class="loc" text-anchor="middle">42 文件</text>
-  <text x="86" y="454" class="loc" text-anchor="middle">9.7k 行</text>
+  <text x="86" y="436" class="loc" text-anchor="middle">51 文件</text>
+  <text x="86" y="454" class="loc" text-anchor="middle">12.1k 行</text>
 
   <rect x="160" y="316" width="1416" height="546" rx="12" class="band"/>
-  <text x="180" y="344" class="dom">研究 IP · 按业务能力分四个功能域（域内高内聚，域间不互相调用）</text>
+  <text x="180" y="344" class="dom">业务能力 · 做减法后的现状（2026-12-02 实测 · 51 文件 / 11.9k 行）</text>
 
-  <!-- L2 domain 1: 研究域 -->
+  <!-- L2 domain 1: goal -->
   <rect x="180" y="360" width="330" height="470" rx="9" class="dombox"/>
-  <text x="196" y="386" class="dom">研究域</text>
-  <text x="196" y="406" class="loc">14.0k 行 · 41 文件</text>
-  <rect x="194" y="418" width="302" height="46" rx="6" class="mod"/>
-  <text x="206" y="437" class="st">study · 研究流水线</text><text x="206" y="454" class="loc">12.0k</text>
-  <rect x="194" y="470" width="302" height="46" rx="6" class="mod"/>
-  <text x="206" y="489" class="st">autoresearch · 自动研究</text><text x="206" y="506" class="loc">1.4k</text>
-  <rect x="194" y="522" width="302" height="46" rx="6" class="mod"/>
-  <text x="206" y="541" class="st">templates · 策略模板</text><text x="206" y="558" class="loc">0.5k</text>
-  <rect x="194" y="574" width="302" height="46" rx="6" class="modhi"/>
-  <text x="206" y="593" class="st">method/ · 方法论六件</text><text x="206" y="610" class="loc">aegis·attribution·claims…</text>
-  <text x="196" y="644" class="sm">study 38 文件：runner / phase_engine /</text>
-  <text x="196" y="664" class="sm">scheduler / graph / dag_planner / store</text>
-  <text x="196" y="684" class="sm">轮末 director 发 study.directive 事件</text>
-  <text x="196" y="704" class="sm">研究产物属 Tier 2，由本域自决（不过闸）</text>
-  <text x="196" y="734" class="rm">goal 19 文件 6.1k · hypothesis 6 文件 1.5k</text>
-  <text x="196" y="754" class="rm">→ 批次 2 移除，归档 testcase/golden/apps/</text>
-  <text x="196" y="774" class="sm">goal 两件残件并入 study：objective_policy</text>
-  <text x="196" y="794" class="sm">（拒绝实盘目标）· scoreboard（AEGIS 杠杆）</text>
+  <text x="196" y="386" class="dom">goal · 目标与研究闭环</text>
+  <text x="196" y="406" class="loc">6.2k 行 · 19 文件（最大域）</text>
+  <rect x="194" y="418" width="302" height="56" rx="6" class="modhi"/>
+  <text x="206" y="438" class="st">goal/store · 目标存储</text><text x="206" y="456" class="loc">1.8k（全仓第 2 大文件）</text>
+  <rect x="194" y="480" width="302" height="56" rx="6" class="mod"/>
+  <text x="206" y="500" class="st">goal/workflow · 目标工作流</text><text x="206" y="518" class="loc">1.1k</text>
+  <text x="196" y="560" class="sm">其余：scheduler / leases / dag_planner /</text>
+  <text x="196" y="580" class="sm">evidence / completion 等 12 文件 ≈ 3.3k</text>
+  <text x="196" y="610" class="sm">研究产物属 Tier 2，由本域自决（不过闸）</text>
+  <text x="196" y="644" class="rm">批次 2（2026-11-05）曾整包移除 goal；</text>
+  <text x="196" y="664" class="rm">后随 goal-gateway 系列批次重引入——</text>
+  <text x="196" y="684" class="rm">本图 2026-11-14 版仍标「已移除」，已过时</text>
+  <text x="196" y="714" class="sm">hypothesis 六个 kind 未随回（运行时</text>
+  <text x="196" y="734" class="sm">惰性 resolve，降级 no-op 不报错）</text>
 
-  <!-- L2 domain 2: 因子与数据 -->
+  <!-- L2 domain 2: 对话/调度/插件 -->
   <rect x="526" y="360" width="330" height="470" rx="9" class="dombox"/>
-  <text x="542" y="386" class="dom">因子与数据</text>
-  <text x="542" y="406" class="loc">7.8k 行 · 25 文件（原 33.0k，-76%）</text>
-  <rect x="540" y="418" width="302" height="46" rx="6" class="mod"/>
-  <text x="552" y="437" class="st">compute_factor · 因子计算</text><text x="552" y="454" class="loc">1.4k</text>
-  <rect x="540" y="470" width="302" height="46" rx="6" class="mod"/>
-  <text x="552" y="489" class="st">data_source · 行情接入</text><text x="552" y="506" class="loc">2.1k</text>
-  <rect x="540" y="522" width="302" height="46" rx="6" class="mod"/>
-  <text x="552" y="541" class="st">db · duckdb_store</text><text x="552" y="558" class="loc">1.3k + 0.4k</text>
-  <rect x="540" y="574" width="302" height="46" rx="6" class="mod"/>
-  <text x="552" y="593" class="st">data_import · readiness</text><text x="552" y="610" class="loc">0.5k + 0.4k</text>
-  <rect x="540" y="626" width="302" height="46" rx="6" class="modhi"/>
-  <text x="552" y="645" class="st">tools · data_transforms + ops</text><text x="552" y="662" class="loc">0.8k（含新迁入算子）</text>
-  <text x="542" y="694" class="sm">config_runner 0.6k · data_store_registry 0.1k</text>
-  <text x="542" y="714" class="sm">workspace_setup 0.2k（模板脚手架）</text>
-  <text x="542" y="734" class="rm">alpha_zoo 25.7k 已移除（批次 1）→ 归档</text>
-  <text x="542" y="754" class="sm">testcase/golden/apps/alpha_zoo/</text>
-  <text x="542" y="774" class="sm">market.duckdb 接入专写（D-3）</text>
+  <text x="542" y="386" class="dom">对话 · 调度 · 插件</text>
+  <text x="542" y="406" class="loc">3.3k 行 · 22 文件</text>
+  <rect x="540" y="418" width="302" height="56" rx="6" class="modhi"/>
+  <text x="552" y="438" class="st">chat · 对话用例层（M3 入口侧）</text><text x="552" y="456" class="loc">10 文件 1,348（send_turn · images · policy）</text>
+  <rect x="540" y="480" width="302" height="56" rx="6" class="mod"/>
+  <text x="552" y="500" class="st">scheduled_research · 定时研究</text><text x="552" y="518" class="loc">6 文件 1,184</text>
+  <rect x="540" y="542" width="302" height="56" rx="6" class="mod"/>
+  <text x="552" y="562" class="st">agent_plugins · 插件面</text><text x="552" y="580" class="loc">5 文件 708</text>
+  <text x="542" y="620" class="sm">swarm_presets 1 文件 26 行</text>
+  <text x="542" y="650" class="sm">chat 是 L1→L2 的最大触点（send_async</text>
+  <text x="542" y="670" class="sm">与 /send 共用 apps 用例，哑适配器约定）</text>
+  <text x="542" y="700" class="sm">图片链路 D1/D2 已接线、入口仍拒绝；</text>
+  <text x="542" y="720" class="sm">D3 受控启用待端到端验收（不宣称可用）</text>
 
-  <!-- L2 domain 3: 回测与验证 -->
+  <!-- L2 domain 3: RSI 领域与算法 -->
   <rect x="872" y="360" width="330" height="470" rx="9" class="dombox"/>
-  <text x="888" y="386" class="dom">回测与验证</text>
-  <text x="888" y="406" class="loc">5.7k 行 · 35 文件</text>
-  <rect x="886" y="418" width="302" height="46" rx="6" class="mod"/>
-  <text x="898" y="437" class="st">engine · 回测引擎</text><text x="898" y="454" class="loc">2.4k</text>
-  <rect x="886" y="470" width="302" height="46" rx="6" class="mod"/>
-  <text x="898" y="489" class="st">backtest + engine + models</text><text x="898" y="506" class="loc">1.3k</text>
-  <rect x="886" y="522" width="302" height="46" rx="6" class="mod"/>
-  <text x="898" y="541" class="st">strategy_acceptance</text><text x="898" y="558" class="loc">0.9k</text>
-  <rect x="886" y="574" width="302" height="46" rx="6" class="mod"/>
-  <text x="898" y="593" class="st">factor_validate · 因子筛选</text><text x="898" y="610" class="loc">0.6k</text>
-  <rect x="886" y="626" width="302" height="46" rx="6" class="mod"/>
-  <text x="898" y="645" class="st">run_card · preflight</text><text x="898" y="662" class="loc">0.2k + 0.3k</text>
-  <text x="888" y="694" class="rm">validation 9 文件 0.8k · portfolio 6 文件 0.6k</text>
-  <text x="888" y="714" class="rm">export 2 文件 0.3k → 批次 2 移除并归档</text>
-  <text x="888" y="734" class="sm">rounds 产物落 studies/{id}/rounds（D-4）</text>
-  <text x="888" y="754" class="sm">大结果走 P-5 指针，不进事件正文</text>
+  <text x="888" y="386" class="dom">RSI 领域 · 算法</text>
+  <text x="888" y="406" class="loc">1.1k 行 · 5 文件</text>
+  <rect x="886" y="418" width="302" height="56" rx="6" class="mod"/>
+  <text x="898" y="438" class="st">apps/evolution · RSI 领域逻辑</text><text x="898" y="456" class="loc">3 文件 803</text>
+  <rect x="886" y="480" width="302" height="56" rx="6" class="mod"/>
+  <text x="898" y="500" class="st">algo · 领域中立算法</text><text x="898" y="518" class="loc">2 文件 326</text>
+  <text x="888" y="560" class="sm">机制侧在 L3：kernel/evolution 12 文件</text>
+  <text x="888" y="580" class="sm">3,475（validation_gate 1.1k · golden_eval）</text>
+  <text x="888" y="610" class="sm">设计裁决 3：RSI 独立成簇，apps 侧只放</text>
+  <text x="888" y="630" class="sm">领域语义，机制归 kernel</text>
 
-  <!-- L2 domain 4: 进化与能力 -->
+  <!-- L2 domain 4: 顶层门面 -->
   <rect x="1218" y="360" width="338" height="470" rx="9" class="dombox"/>
-  <text x="1234" y="386" class="dom">进化与能力供给</text>
-  <text x="1234" y="406" class="loc">2.3k 行 · 13 文件</text>
-  <rect x="1232" y="418" width="310" height="120" rx="6" class="modhi"/>
-  <text x="1244" y="438" class="st" font-weight="600">evolution · RSI 闭环</text>
-  <text x="1244" y="458" class="sm">holdout（只读）· proposals</text>
-  <text x="1244" y="476" class="sm">validation_gate · skill_memory</text>
-  <text x="1244" y="494" class="sm">evolution_agent（5 工具）</text>
-  <text x="1244" y="512" class="sm">golden_eval · default_policy</text>
-  <text x="1244" y="530" class="loc">1.9k</text>
-  <rect x="1232" y="546" width="310" height="66" rx="6" class="modhi"/>
-  <text x="1244" y="566" class="st" font-weight="600">capabilities · 能力注册</text>
-  <text x="1244" y="586" class="sm">32 kind → kernel CapabilityRegistry</text>
-  <text x="1244" y="604" class="loc">0.3k + apps/__init__ 注册门面</text>
-  <text x="1234" y="644" class="sm">进化域只改行为工件：prompt / skill /</text>
-  <text x="1234" y="664" class="sm">tool_set / compaction（graph_shape 待建）</text>
-  <text x="1234" y="684" class="sm">Tier 0 冻结，永不可提；Tier 2 研究产物</text>
-  <text x="1234" y="704" class="sm">能力注册方向：apps 注册、kernel 解析</text>
-  <text x="1234" y="724" class="sm">—— 这是 L3→L2 清零的结构性原因</text>
-  <text x="1234" y="754" class="rm">goal/hypothesis 六个 kind 随包移除</text>
-  <text x="1234" y="774" class="sm">kernel 侧惰性 resolve + try/except，kind</text>
-  <text x="1234" y="794" class="sm">消失后运行时降级为 no-op（不报错）</text>
+  <text x="1234" y="386" class="dom">顶层门面</text>
+  <text x="1234" y="406" class="loc">1.2k 行 · 5 文件</text>
+  <rect x="1232" y="418" width="310" height="76" rx="6" class="modhi"/>
+  <text x="1244" y="438" class="st" font-weight="600">capabilities · 能力注册</text>
+  <text x="1244" y="458" class="sm">tool.* kind → kernel CapabilityRegistry</text>
+  <text x="1244" y="476" class="loc">0.3k + apps/__init__ 注册门面</text>
+  <rect x="1232" y="502" width="310" height="46" rx="6" class="mod"/>
+  <text x="1244" y="522" class="st">data_store_registry</text><text x="1244" y="540" class="loc">0.1k</text>
+  <rect x="1232" y="556" width="310" height="46" rx="6" class="mod"/>
+  <text x="1244" y="576" class="st">workspace_setup · 模板脚手架</text><text x="1244" y="594" class="loc">0.2k</text>
+  <text x="1234" y="630" class="sm">能力注册方向：apps 注册、kernel 解析</text>
+  <text x="1234" y="650" class="sm">—— 这是 L3→L2 清零的结构性原因</text>
+  <text x="1234" y="684" class="rm">2026-11-05 减法移除且未回归的域：</text>
+  <text x="1234" y="704" class="rm">study · autoresearch · templates · method/</text>
+  <text x="1234" y="724" class="rm">因子域 · 回测域 → 归档 testcase/golden/</text>
 
-  <text x="180" y="850" class="sm">L2 是唯一含研究 IP 的层。四个功能域之间不互相 import（域间协作一律走 L3 的端口 / 事件流）。</text>
+  <text x="180" y="850" class="sm">L2 现状（2026-12-02 实测）：goal 为最大域；域间不互相 import、协作走 L3 端口 / 事件流（约定与减法前一致）。</text>
 
   <!-- L2 → L3 -->
   <line x1="420" y1="862" x2="420" y2="894" class="arrow"/>
   <line x1="800" y1="862" x2="800" y2="894" class="arrow"/>
   <line x1="1180" y1="862" x2="1180" y2="894" class="arrow"/>
-  <text x="1230" y="882" class="st mono" fill="#0284c7">L2→L3 33（13 个文件触点）· L2→L4 11</text>
+  <text x="1230" y="882" class="st mono" fill="#0284c7">L2→L3 49（19 个文件触点）· L2→L4 26</text>
 
   <!-- ══════════════ L3 kernel ══════════════ -->
   <rect x="24" y="918" width="124" height="132" rx="10" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1.4"/>
   <text x="86" y="950" class="bignum" text-anchor="middle" fill="#0369a1">L3</text>
   <text x="86" y="974" class="lyr" text-anchor="middle">kernel</text>
   <text x="86" y="996" class="lyrsub" text-anchor="middle">平台机制</text>
-  <text x="86" y="1022" class="loc" text-anchor="middle">195 文件</text>
-  <text x="86" y="1040" class="loc" text-anchor="middle">42.3k 行</text>
+  <text x="86" y="1022" class="loc" text-anchor="middle">255 文件</text>
+  <text x="86" y="1040" class="loc" text-anchor="middle">66.0k 行</text>
 
   <rect x="160" y="902" width="1416" height="448" rx="12" class="band"/>
-  <text x="180" y="930" class="dom">业务无关的平台机制 · 四个子带（同层自由互调，只向下依赖）</text>
+  <text x="180" y="930" class="dom">业务无关的平台机制 · 三个子带（同层自由互调，只向下依赖）· 2026-12-02 按实测刷新</text>
 
-  <!-- L3 strip 1: 控制面 -->
+  <!-- L3 strip 1: 事实源与控制面 -->
   <rect x="180" y="946" width="420" height="372" rx="9" class="dombox"/>
-  <text x="196" y="972" class="dom">控制面</text>
-  <text x="196" y="992" class="loc">5.7k 行 · 29 文件</text>
-  <rect x="194" y="1004" width="392" height="60" rx="6" class="mod"/>
-  <text x="206" y="1024" class="st" font-weight="600">gateway · 唯一控制面</text>
-  <text x="206" y="1042" class="sm">submit/receipt · cancel · recover(fold)</text>
-  <text x="206" y="1058" class="loc">2.2k</text>
-  <rect x="194" y="1070" width="392" height="76" rx="6" class="mod"/>
-  <text x="206" y="1090" class="st" font-weight="600">orchestration · 编排原语</text>
-  <text x="206" y="1108" class="sm">EntryPoint · Mailbox（cap20/老化/steer）</text>
-  <text x="206" y="1126" class="sm">config_hub · genome_version</text>
-  <text x="206" y="1142" class="loc">1.6k</text>
-  <rect x="194" y="1152" width="392" height="58" rx="6" class="mod"/>
-  <text x="206" y="1172" class="st" font-weight="600">events · 事件原语</text>
-  <text x="206" y="1190" class="sm">emit / subscribe / replay（唯一事实源）</text>
-  <text x="206" y="1206" class="loc">0.4k</text>
-  <rect x="194" y="1216" width="392" height="58" rx="6" class="mod"/>
-  <text x="206" y="1236" class="st" font-weight="600">scheduled_research · session</text>
-  <text x="206" y="1254" class="sm">定时研究执行器 · cron 池 · 会话域</text>
-  <text x="206" y="1270" class="loc">1.2k + 0.2k</text>
-  <text x="196" y="1300" class="sm">seq_generator 0.1k（待退役，归 event_log 权威 seq）</text>
+  <text x="196" y="972" class="dom">事实源与控制面</text>
+  <text x="196" y="992" class="loc">16.2k 行 · 44 文件</text>
+  <rect x="194" y="1004" width="392" height="92" rx="6" class="modhi"/>
+  <text x="206" y="1024" class="st" font-weight="600">session · 事实源（kernel 最大包 ★）</text>
+  <text x="206" y="1042" class="sm">event_log（append-only）+ 投影 + parts</text>
+  <text x="206" y="1060" class="sm">service 2.0k · event_store 0.9k · db 0.9k</text>
+  <text x="206" y="1078" class="sm">projection_handlers · history_convert · store</text>
+  <text x="206" y="1092" class="loc">21 文件 9,730</text>
+  <rect x="194" y="1102" width="392" height="56" rx="6" class="mod"/>
+  <text x="206" y="1122" class="st" font-weight="600">gateway · 唯一控制面</text>
+  <text x="206" y="1140" class="sm">SessionController · submit/receipt · recover</text>
+  <text x="206" y="1154" class="loc">10 文件 3,116</text>
+  <rect x="194" y="1164" width="392" height="56" rx="6" class="mod"/>
+  <text x="206" y="1184" class="st" font-weight="600">orchestration · 编排原语</text>
+  <text x="206" y="1202" class="sm">EntryPoint · Mailbox（cap/老化/steer）· config_hub</text>
+  <text x="206" y="1216" class="loc">11 文件 2,875</text>
+  <rect x="194" y="1226" width="392" height="46" rx="6" class="mod"/>
+  <text x="206" y="1246" class="st" font-weight="600">events · 事件原语</text><text x="206" y="1264" class="loc">2 文件 491</text>
+  <text x="196" y="1300" class="sm">seq_generator（待退役，归 event_log 权威 seq）</text>
 
   <!-- L3 strip 2: 执行面 -->
   <rect x="616" y="946" width="420" height="372" rx="9" class="dombox"/>
   <text x="632" y="972" class="dom">执行面</text>
-  <text x="632" y="992" class="loc">6.1k 行 · 30 文件</text>
-  <rect x="630" y="1004" width="392" height="76" rx="6" class="mod"/>
+  <text x="632" y="992" class="loc">12.8k 行 · 49 文件</text>
+  <rect x="630" y="1004" width="392" height="56" rx="6" class="mod"/>
   <text x="642" y="1024" class="st" font-weight="600">runtimes · GraphEngine（唯一 runtime）</text>
   <text x="642" y="1042" class="sm">prepare/run/settle · llm + react 节点</text>
-  <text x="642" y="1060" class="sm">executor_bridge（T2 进程池=CPU-1）</text>
-  <text x="642" y="1076" class="loc">1.6k</text>
-  <rect x="630" y="1086" width="392" height="76" rx="6" class="mod"/>
-  <text x="642" y="1106" class="st" font-weight="600">workflow · 工作流编译器</text>
-  <text x="642" y="1124" class="sm">WorkflowGraphCompiler · resume_from_store</text>
-  <text x="642" y="1142" class="sm">replan 环 · 节点契约</text>
-  <text x="642" y="1158" class="loc">3.2k</text>
-  <rect x="630" y="1168" width="392" height="58" rx="6" class="mod"/>
-  <text x="642" y="1188" class="st" font-weight="600">swarm · 多智能体预设</text>
-  <text x="642" y="1206" class="sm">层循环退役 → 编译到 GraphEngine</text>
-  <text x="642" y="1222" class="loc">1.3k</text>
-  <text x="632" y="1258" class="sm">T1 协程 ✅ · T2 进程池 ✅ · T3 沙箱 ⏳</text>
-  <text x="632" y="1278" class="sm">取消连坐 · fence 挂根 · 事件带 run_id</text>
-  <text x="632" y="1298" class="sm">图 = 纯数据（Preset 注册表）</text>
+  <text x="642" y="1056" class="loc">10 文件 1,756</text>
+  <rect x="630" y="1066" width="392" height="56" rx="6" class="mod"/>
+  <text x="642" y="1086" class="st" font-weight="600">workflow · 工作流编译器</text>
+  <text x="642" y="1104" class="sm">compiler · resume_from_store · replan 环</text>
+  <text x="642" y="1118" class="loc">13 文件 3,308</text>
+  <rect x="630" y="1128" width="392" height="52" rx="6" class="mod"/>
+  <text x="642" y="1148" class="st" font-weight="600">swarm · 多智能体预设</text>
+  <text x="642" y="1166" class="sm">层循环退役 → 编译到 GraphEngine · 6 文件 1,563</text>
+  <rect x="630" y="1186" width="392" height="68" rx="6" class="mod"/>
+  <text x="642" y="1206" class="st" font-weight="600">evolution · RSI 机制（kernel 侧）</text>
+  <text x="642" y="1224" class="sm">validation_gate 1.1k · golden_eval · skill_memory</text>
+  <text x="642" y="1242" class="loc">20 文件 6,175</text>
+  <text x="632" y="1268" class="sm">T1 协程 ✅ · T2 进程池 ✅ · T3 沙箱 ⏳</text>
+  <text x="632" y="1284" class="sm">取消连坐 · fence 挂根 · 事件带 run_id</text>
+  <text x="632" y="1300" class="sm">图 = 纯数据（Preset 注册表）</text>
 
   <!-- L3 strip 3: 能力面 -->
   <rect x="1052" y="946" width="504" height="372" rx="9" class="dombox"/>
-  <text x="1068" y="972" class="dom">能力面</text>
-  <text x="1068" y="992" class="loc">24.9k 行 · 115 文件</text>
-  <rect x="1066" y="1004" width="476" height="76" rx="6" class="mod"/>
-  <text x="1078" y="1024" class="st" font-weight="600">agent · AgentLoop（22.5k，最大子模块）</text>
-  <text x="1078" y="1042" class="sm">loop 状态机 + 转义壳 · tools · prompt_builder</text>
-  <text x="1078" y="1060" class="sm">harness_resolver · capability/registry</text>
-  <text x="1078" y="1076" class="loc">22.5k</text>
-  <rect x="1066" y="1086" width="232" height="76" rx="6" class="mod"/>
-  <text x="1078" y="1106" class="st" font-weight="600">permission</text>
-  <text x="1078" y="1124" class="sm">evaluator + gateway</text>
-  <text x="1078" y="1142" class="sm">ASK 审批闸</text>
-  <text x="1078" y="1158" class="loc">0.8k</text>
-  <rect x="1310" y="1086" width="232" height="76" rx="6" class="mod"/>
-  <text x="1322" y="1106" class="st" font-weight="600">memory</text>
-  <text x="1322" y="1124" class="sm">SQLite 单一源</text>
-  <text x="1322" y="1142" class="sm">cache · auto-repair</text>
-  <text x="1322" y="1158" class="loc">0.6k</text>
-  <rect x="1066" y="1168" width="232" height="58" rx="6" class="mod"/>
-  <text x="1078" y="1188" class="st" font-weight="600">context</text>
-  <text x="1078" y="1206" class="sm">ContextHub · 仲裁策略</text>
-  <text x="1078" y="1222" class="loc">0.4k</text>
-  <rect x="1310" y="1168" width="232" height="58" rx="6" class="mod"/>
-  <text x="1322" y="1188" class="st" font-weight="600">hooks · skills</text>
-  <text x="1322" y="1206" class="sm">只读钩子 · 技能包加载</text>
-  <text x="1322" y="1222" class="loc">0.3k + 0.2k</text>
-  <text x="1068" y="1258" class="sm">能力面是 react 节点的机制底座；</text>
-  <text x="1068" y="1278" class="sm">AgentLoop 的 6 个 Mixin 已改为转发壳；实现见 agent_telemetry / loop_endings / deciders。</text>
+  <text x="1068" y="972" class="dom">能力面（agent 全簇）</text>
+  <text x="1068" y="992" class="loc">35.2k 行 · 152 文件</text>
+  <rect x="1066" y="1004" width="476" height="100" rx="6" class="modhi"/>
+  <text x="1078" y="1024" class="st" font-weight="600">agent/loop ★ + agent/strategy ★（step 化对象）</text>
+  <text x="1078" y="1042" class="sm">loop 14/4,929：core 1,780（含 legacy 270）· engine 562</text>
+  <text x="1078" y="1060" class="sm">strategy 21/1,615：9 默认 step + 4 判定 Protocol + 注册表</text>
+  <text x="1078" y="1078" class="sm">step 化进行中 → 见本图下方「Loop step 化」专节</text>
+  <text x="1078" y="1096" class="loc">34 文件 7,295</text>
+  <rect x="1066" y="1110" width="476" height="76" rx="6" class="mod"/>
+  <text x="1078" y="1130" class="st" font-weight="600">agent 其余 16 项</text>
+  <text x="1078" y="1148" class="sm">builtin_tools 4,356 · tools 3,157 · compact 1,444</text>
+  <text x="1078" y="1166" class="sm">telemetry 1,182 · plugins 1,127 · prompt 1,124 · 其余 10 项 ≈ 4.1k</text>
+  <text x="1078" y="1182" class="loc">96 文件 23,576</text>
+  <rect x="1066" y="1192" width="232" height="56" rx="6" class="mod"/>
+  <text x="1078" y="1212" class="st" font-weight="600">permission</text>
+  <text x="1078" y="1230" class="sm">evaluator + gateway · ASK 审批闸</text>
+  <text x="1078" y="1244" class="loc">5 文件 1,939</text>
+  <rect x="1310" y="1192" width="232" height="56" rx="6" class="mod"/>
+  <text x="1322" y="1212" class="st" font-weight="600">context · ContextHub</text>
+  <text x="1322" y="1230" class="sm">仲裁策略 · 注入端口</text>
+  <text x="1322" y="1244" class="loc">5 文件 725</text>
+  <rect x="1066" y="1254" width="476" height="40" rx="6" class="mod"/>
+  <text x="1078" y="1272" class="st">memory 661 · hooks 260 · skills 282（SQLite 单一源 · 只读钩子 · 技能包）</text>
+  <text x="1078" y="1288" class="loc">12 文件 1,705</text>
+  <text x="1068" y="1310" class="sm">能力面是 react 节点的机制底座；loop step 化进行中（见下方专节）。</text>
 
   <text x="180" y="1340" class="sm">L3 不含任何业务判断。业务能力一律经 CapabilityRegistry 解析（apps 注册、kernel 读），这是 L3→L2 从 46 降到 0 的唯一原因。</text>
 
@@ -306,15 +284,15 @@
   <line x1="420" y1="1360" x2="420" y2="1392" class="arrow"/>
   <line x1="800" y1="1360" x2="800" y2="1392" class="arrow"/>
   <line x1="1180" y1="1360" x2="1180" y2="1392" class="arrow"/>
-  <text x="1230" y="1380" class="st mono" fill="#0284c7">L3→L4 71</text>
+  <text x="1230" y="1380" class="st mono" fill="#0284c7">L3→L4 155</text>
 
   <!-- ══════════════ L4 foundation ══════════════ -->
   <rect x="24" y="1416" width="124" height="132" rx="10" fill="#dcfce7" stroke="#86efac" stroke-width="1.4"/>
   <text x="86" y="1448" class="bignum" text-anchor="middle" fill="#166534">L4</text>
-  <text x="86" y="1472" class="lyr" text-anchor="middle">foundation</text>
+  <text x="86" y="1473" class="lyr" text-anchor="middle">foundation</text>
   <text x="86" y="1494" class="lyrsub" text-anchor="middle">基础设施</text>
-  <text x="86" y="1520" class="loc" text-anchor="middle">63 文件</text>
-  <text x="86" y="1538" class="loc" text-anchor="middle">12.1k 行</text>
+  <text x="86" y="1520" class="loc" text-anchor="middle">90 文件</text>
+  <text x="86" y="1538" class="loc" text-anchor="middle">17.8k 行</text>
 
   <rect x="160" y="1400" width="1416" height="176" rx="12" class="band"/>
   <text x="180" y="1428" class="dom">零业务知识 · 被上面三层共同依赖 · L4 上行违规 = 0</text>
@@ -323,45 +301,45 @@
   <text x="194" y="1466" class="bt">llm</text>
   <text x="194" y="1486" class="sm">provider 适配 · 重试</text>
   <text x="194" y="1504" class="sm">parser · model_hub</text>
-  <text x="194" y="1528" class="loc">4.7k</text>
+  <text x="194" y="1528" class="loc">7.7k</text>
 
   <rect x="404" y="1444" width="212" height="98" rx="8" class="mod"/>
   <text x="418" y="1466" class="bt">storage</text>
   <text x="418" y="1486" class="sm">PlatformStore · 事件库</text>
   <text x="418" y="1504" class="sm">genome · holdout 持久化</text>
-  <text x="418" y="1528" class="loc">2.0k</text>
+  <text x="418" y="1528" class="loc">2.8k</text>
 
   <rect x="628" y="1444" width="212" height="98" rx="8" class="mod"/>
   <text x="642" y="1466" class="bt">utils</text>
   <text x="642" y="1486" class="sm">日期 · 数值 · 路径</text>
   <text x="642" y="1504" class="sm">文本 · 序列化</text>
-  <text x="642" y="1528" class="loc">1.9k</text>
+  <text x="642" y="1528" class="loc">0.8k</text>
 
   <rect x="852" y="1444" width="212" height="98" rx="8" class="mod"/>
   <text x="866" y="1466" class="bt">observability</text>
   <text x="866" y="1486" class="sm">统一日志 · trace</text>
   <text x="866" y="1504" class="sm">健康检查</text>
-  <text x="866" y="1528" class="loc">0.9k</text>
+  <text x="866" y="1528" class="loc">1.2k</text>
 
   <rect x="1076" y="1444" width="212" height="98" rx="8" class="mod"/>
   <text x="1090" y="1466" class="bt">web · git</text>
   <text x="1090" y="1486" class="sm">HTTP 客户端 · 页面渲染</text>
   <text x="1090" y="1504" class="sm">版本控制封装</text>
-  <text x="1090" y="1528" class="loc">0.7k</text>
+  <text x="1090" y="1528" class="loc">1.0k</text>
 
   <rect x="1300" y="1444" width="256" height="98" rx="8" class="mod"/>
   <text x="1314" y="1466" class="bt">其余</text>
   <text x="1314" y="1486" class="sm">errors · protocol · registry</text>
   <text x="1314" y="1504" class="sm">config_loader · compact_config · structured_output</text>
-  <text x="1314" y="1528" class="loc">0.9k</text>
+  <text x="1314" y="1528" class="loc">4.3k</text>
 
   <!-- ══════════════ 门禁 ══════════════ -->
   <rect x="160" y="1602" width="700" height="164" rx="10" class="dombox"/>
   <text x="180" y="1628" class="dom">跨层 import 矩阵（ADR-000 物理口径 · 每语句计 1）</text>
   <text x="180" y="1656" class="st mono">        →L1     →L2     →L3     →L4</text>
-  <text x="180" y="1678" class="st mono">L1       —       59     121      83</text>
-  <text x="180" y="1700" class="st mono">L2     <tspan fill="#dc2626">0 ⚠</tspan>       —       33      11</text>
-  <text x="180" y="1722" class="st mono">L3     <tspan fill="#dc2626">0 ⚠</tspan>       <tspan fill="#16a34a">0 ✅</tspan>       —       71</text>
+  <text x="180" y="1678" class="st mono">L1       —       77     161      94</text>
+  <text x="180" y="1700" class="st mono">L2     <tspan fill="#dc2626">0 ⚠</tspan>       —       49      26</text>
+  <text x="180" y="1722" class="st mono">L3     <tspan fill="#dc2626">0 ⚠</tspan>       <tspan fill="#16a34a">0 ✅</tspan>       —       155</text>
   <text x="180" y="1744" class="st mono">L4       0       0       0        —</text>
 
   <rect x="880" y="1602" width="696" height="164" rx="10" class="dombox"/>
@@ -383,14 +361,215 @@
   <span><b>做减法</b>：移除的模块归档到 <code>testcase/golden/</code>，图内<b>橙字</b>为"已移除"标记</span>
 </div>
 
+<h2>Loop step 化：现状 → 目标（2026-12-02）</h2>
+<p class="sub" style="margin-bottom:10px">
+  当前核心任务：<b>把 loop 优化、step 化</b>。左半是今天的<b>两块石头</b>（同一套语义两份实现），
+  右半是<b>step 化后的目标形态</b>（单一循环体 + 两类协议 + 一个漏斗）。
+  锚点均为 <code>file:line</code>，可复核；配套
+  <code>docs/design/agent-spine-roadmap-20261202.md</code>（长期路线）、
+  <code>docs/design/agent-stage1-bare-loop-plan-20261202.md</code>（阶段 1 计划）。
+</p>
+
+<div class="scroll">
+<svg viewBox="0 0 1600 706" width="1600" height="706" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="a3" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L8,5 L0,10" fill="none" stroke="#0ea5e9" stroke-width="2"/>
+    </marker>
+    <marker id="a4" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L8,5 L0,10" fill="none" stroke="#64748b" stroke-width="1.6"/>
+    </marker>
+  </defs>
+
+  <!-- ═══ 现状 · legacy ═══ -->
+  <rect x="24" y="16" width="760" height="182" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="44" y="42" class="dom" fill="#b91c1c">legacy · 遗留网</text>
+  <text x="190" y="42" class="loc">core.py:1294-1563 · 270 行手写 for 循环体</text>
+  <g>
+    <rect x="44" y="56" width="104" height="54" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="96" y="78" class="st" text-anchor="middle" fill="#0f172a" font-weight="600">Prepare</text>
+    <text x="96" y="96" class="loc" text-anchor="middle">_prepare_run</text>
+    <rect x="162" y="56" width="104" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="214" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">判定</text>
+    <text x="214" y="96" class="loc" text-anchor="middle">内联 if</text>
+    <rect x="280" y="56" width="104" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="332" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">LLM</text>
+    <text x="332" y="96" class="loc" text-anchor="middle">llm_call</text>
+    <rect x="398" y="56" width="104" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="450" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">判定</text>
+    <text x="450" y="96" class="loc" text-anchor="middle">内联 if</text>
+    <rect x="516" y="56" width="104" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="568" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">工具</text>
+    <text x="568" y="96" class="loc" text-anchor="middle">tool_execution</text>
+    <rect x="634" y="56" width="104" height="54" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="1"/>
+    <text x="686" y="78" class="st" text-anchor="middle" fill="#b91c1c" font-weight="600">收尾</text>
+    <text x="686" y="96" class="loc" text-anchor="middle">for-else</text>
+    <path class="arrow" d="M148,83 L160,83"/><path class="arrow" d="M266,83 L278,83"/>
+    <path class="arrow" d="M384,83 L396,83"/><path class="arrow" d="M502,83 L514,83"/>
+    <path class="arrow" d="M620,83 L632,83"/>
+  </g>
+  <text x="44" y="136" class="rm">▪ 判定全部内联 · 事件在循环里 emit · 预算/trace/git 混居</text>
+  <text x="44" y="156" class="rm">▪ ctx 双副本需 rebind（漏 rebind → provider 400）</text>
+  <text x="44" y="176" style="font-size:11px;fill:#dc2626">▪ 异常路径不发 loop_end / iter_end（与 skeleton 不一致）</text>
+
+  <!-- ═══ 现状 · skeleton ═══ -->
+  <rect x="816" y="16" width="760" height="182" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="836" y="42" class="dom" fill="#0369a1">skeleton · 默认路径</text>
+  <text x="1000" y="42" class="loc">engine.py:330-525 · 195 行 · 闸位化</text>
+  <g>
+    <rect x="836" y="56" width="92" height="54" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="882" y="78" class="st" text-anchor="middle" fill="#0f172a" font-weight="600">ATTACH</text>
+    <text x="882" y="96" class="loc" text-anchor="middle">分发器接管</text>
+    <rect x="940" y="56" width="92" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="986" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">PRECHECK</text>
+    <text x="986" y="96" class="loc" text-anchor="middle">deciders_for</text>
+    <rect x="1044" y="56" width="92" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="1090" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">REASON</text>
+    <text x="1090" y="96" class="loc" text-anchor="middle">compact→llm</text>
+    <rect x="1148" y="56" width="92" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="1194" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">DECIDE①</text>
+    <text x="1194" y="96" class="loc" text-anchor="middle">after_reason</text>
+    <rect x="1252" y="56" width="92" height="54" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="1298" y="78" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">ACT</text>
+    <text x="1298" y="96" class="loc" text-anchor="middle">tool_execution</text>
+    <rect x="1356" y="56" width="92" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="1402" y="78" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">DECIDE②</text>
+    <text x="1402" y="96" class="loc" text-anchor="middle">after_act</text>
+    <rect x="1460" y="56" width="92" height="54" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="1506" y="78" class="st" text-anchor="middle" fill="#15803d" font-weight="600">FINALIZE</text>
+    <text x="1506" y="96" class="loc" text-anchor="middle">幂等漏斗</text>
+    <path class="arrow" d="M928,83 L938,83"/><path class="arrow" d="M1032,83 L1042,83"/>
+    <path class="arrow" d="M1136,83 L1146,83"/><path class="arrow" d="M1240,83 L1250,83"/>
+    <path class="arrow" d="M1344,83 L1354,83"/><path class="arrow" d="M1448,83 L1458,83"/>
+    <path d="M1402,112 C1402,132 986,132 986,112" fill="none" stroke="#64748b" stroke-width="1.6"
+          stroke-dasharray="6 4" marker-end="url(#a4)"/>
+    <text x="1194" y="130" class="loc" text-anchor="middle">下一轮（iteration+1）</text>
+  </g>
+  <text x="836" y="156" class="rm">▪ pre_act 闸空置（无 decider）· CONTINUE 被忽略 · 双判定系统并存</text>
+  <text x="836" y="176" class="loc">parity 测试只保证两套实现<tspan font-weight="600">一致</tspan>（test_loop_engine_equivalence / test_engine_parity），不保证它们<tspan font-weight="600">对</tspan></text>
+
+  <!-- ═══ 缺口 ═══ -->
+  <rect x="24" y="212" width="760" height="86" rx="12" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+  <text x="44" y="236" class="dom" fill="#b91c1c">缺口 A · 熔断在默认路径上不阻止工具执行</text>
+  <text x="44" y="256" style="font-size:11.5px;fill:#7f1d1d">CircuitBreakerDecider 自述检查点应为 pre_act（工具执行前），实际注册在 precheck；</text>
+  <text x="44" y="274" style="font-size:11.5px;fill:#7f1d1d">precheck 只处理 Decision.STOP、忽略 CONTINUE → 熔断打开仍执行工具（legacy 有此语义，skeleton 丢失）</text>
+  <text x="44" y="291" class="loc" fill="#991b1b">deciders.py:301-319 · modes.py:149-158 · engine.py:346-361,406-411 · core.py:1466-1473 · 无 loop 级 e2e</text>
+
+  <rect x="816" y="212" width="760" height="86" rx="12" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+  <text x="836" y="236" class="dom" fill="#b91c1c">缺口 B · 工具内的 attempt 超时被吞成普通错误</text>
+  <text x="836" y="256" style="font-size:11.5px;fill:#7f1d1d">_call_step 捕获 Exception（含 AttemptTimeoutError）→ 转成 StepResult.fail → 落到引擎兜底；</text>
+  <text x="836" y="274" style="font-size:11.5px;fill:#7f1d1d">最终 stop_reason="error" 而非 "timeout"（终止原因失真，超时与真错误不可区分）</text>
+  <text x="836" y="291" class="loc" fill="#991b1b">core.py:697-708 → engine_adapters.py:149-152 → engine.py:499-504</text>
+
+  <!-- ═══ 目标 · step 化 ═══ -->
+  <text x="24" y="330" class="dom" fill="#15803d">目标 · step 化后的形态（单一循环体 run_stream · 终态规范 loop-final-design-20261112）</text>
+  <g>
+    <rect x="24" y="342" width="200" height="58" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="124" y="366" class="st" text-anchor="middle" fill="#0f172a" font-weight="600">Prepare</text>
+    <text x="124" y="386" class="loc" text-anchor="middle">Step</text>
+    <rect x="244" y="342" width="200" height="58" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="344" y="366" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">PRECHECK</text>
+    <text x="344" y="386" class="loc" text-anchor="middle">Deciders（只读判定）</text>
+    <rect x="464" y="342" width="200" height="58" rx="9" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="564" y="366" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">REASON</text>
+    <text x="564" y="386" class="loc" text-anchor="middle">Steps（可组合）</text>
+    <rect x="684" y="342" width="200" height="58" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="784" y="366" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">DECIDE</text>
+    <text x="784" y="386" class="loc" text-anchor="middle">Deciders</text>
+    <rect x="904" y="342" width="200" height="58" rx="9" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="1004" y="366" class="st" text-anchor="middle" fill="#0369a1" font-weight="600">ACT</text>
+    <text x="1004" y="386" class="loc" text-anchor="middle">Steps</text>
+    <rect x="1124" y="342" width="200" height="58" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="1224" y="366" class="st" text-anchor="middle" fill="#5b21b6" font-weight="600">OBSERVE</text>
+    <text x="1224" y="386" class="loc" text-anchor="middle">Deciders</text>
+    <rect x="1344" y="342" width="200" height="58" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="1444" y="366" class="st" text-anchor="middle" fill="#15803d" font-weight="600">FINALIZE</text>
+    <text x="1444" y="386" class="loc" text-anchor="middle">幂等漏斗（一切出口）</text>
+    <path class="arrow" d="M224,371 L242,371"/><path class="arrow" d="M444,371 L462,371"/>
+    <path class="arrow" d="M664,371 L682,371"/><path class="arrow" d="M884,371 L902,371"/>
+    <path class="arrow" d="M1104,371 L1122,371"/><path class="arrow" d="M1324,371 L1342,371"/>
+  </g>
+
+  <rect x="24" y="416" width="760" height="92" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="44" y="440" class="dom">两类协议（一种货币）</text>
+  <text x="44" y="460" class="st"><tspan font-family="Consolas,monospace">Decider.decide(input, ctx) → (Decision, reason)</tspan> — 只读判定，驱动控制流</text>
+  <text x="44" y="478" class="st"><tspan font-family="Consolas,monospace">Step.handle(input, ctx) → StepResult{output, events}</tspan> — 产出数据产物</text>
+  <text x="44" y="496" class="loc">事件随返回值走，不靠回调副作用 · Pipeline(*steps) 串行组合：上一 output = 下一 input，fail-fast</text>
+
+  <rect x="816" y="416" width="760" height="92" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1"/>
+  <text x="836" y="440" class="dom" fill="#15803d">移出 loop 体的横切关注点</text>
+  <text x="836" y="460" class="st" fill="#15803d">事件 → Distributor（三写）· 预算 → BudgetHook · 审批/HITL → pause 原语</text>
+  <text x="836" y="478" class="st" fill="#15803d">trace/指标 → TelemetryHook · 注入 → ContextHub（装配层）· 权限 → 工具侧闸（不进 loop）</text>
+  <text x="836" y="496" class="loc">判据：<tspan font-weight="600">环境</tspan>留基础设施、<tspan font-weight="600">拐杖</tspan>尽量不做；每移出一项要能说清它相对「最朴素的 loop」改变了什么</text>
+
+  <!-- ═══ 数据流泳道 ═══ -->
+  <text x="24" y="538" class="dom">数据流：消息与工具的循环（<tspan fill="#b45309">★</tspan> = 数据点）</text>
+  <text x="112" y="562" class="loc" text-anchor="end">消息历史</text>
+  <g>
+    <rect x="124" y="546" width="118" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="183" y="563" class="st" text-anchor="middle">messages[]</text>
+    <rect x="278" y="546" width="96" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="326" y="563" class="st" text-anchor="middle" fill="#0369a1">llm_call</text>
+    <rect x="410" y="546" width="170" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="495" y="563" class="st" text-anchor="middle" fill="#0369a1">assistant ★ tool_calls[]</text>
+    <rect x="616" y="546" width="128" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="680" y="563" class="st" text-anchor="middle" fill="#0369a1">tool_execution</text>
+    <rect x="780" y="546" width="116" height="26" rx="7" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="838" y="563" class="st" text-anchor="middle" fill="#0369a1">tool 结果 ★</text>
+    <rect x="932" y="546" width="180" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="1022" y="563" class="st" text-anchor="middle">messages[] ★ rebind</text>
+    <text x="259" y="563" class="st">→</text><text x="391" y="563" class="st">→</text>
+    <text x="597" y="563" class="st">→</text><text x="761" y="563" class="st">→</text>
+    <text x="913" y="563" class="st">→</text>
+  </g>
+  <text x="112" y="592" class="loc" text-anchor="end">事实源</text>
+  <g>
+    <rect x="124" y="576" width="200" height="26" rx="7" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="224" y="593" class="st" text-anchor="middle" fill="#15803d">event_log ★（append-only）</text>
+    <rect x="360" y="576" width="230" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="475" y="593" class="st" text-anchor="middle">投影 messages / message_parts</text>
+    <rect x="626" y="576" width="120" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="686" y="593" class="st" text-anchor="middle">刷新读回</text>
+    <text x="341" y="593" class="st">→</text><text x="607" y="593" class="st">→</text>
+  </g>
+  <text x="112" y="622" class="loc" text-anchor="end">实时通道</text>
+  <g>
+    <rect x="124" y="606" width="120" height="26" rx="7" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+    <text x="184" y="623" class="st" text-anchor="middle" fill="#15803d">event_log</text>
+    <rect x="280" y="606" width="290" height="26" rx="7" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+    <text x="425" y="623" class="st" text-anchor="middle" fill="#5b21b6">SSE 单轨（Last-Event-ID + replay.done）</text>
+    <rect x="606" y="606" width="300" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="756" y="623" class="st" text-anchor="middle">chatStore → 消息流 / diff / 上下文环</text>
+    <text x="261" y="623" class="st">→</text><text x="587" y="623" class="st">→</text>
+  </g>
+  <text x="112" y="652" class="loc" text-anchor="end">不在流里</text>
+  <g>
+    <rect x="124" y="636" width="180" height="26" rx="7" fill="#fee2e2" stroke="#dc2626" stroke-width="1"/>
+    <text x="214" y="653" class="st" text-anchor="middle" fill="#b91c1c">loop 状态只在内存</text>
+    <rect x="340" y="636" width="400" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="540" y="653" class="st" text-anchor="middle">迭代位置 / 消息历史 / 预算 / hash 窗口 / inbox / 审批 / 挂起</text>
+    <rect x="776" y="636" width="260" height="26" rx="7" fill="#fee2e2" stroke="#dc2626" stroke-width="1"/>
+    <text x="906" y="653" class="st" text-anchor="middle" fill="#b91c1c">崩溃不可恢复（重试 = 整轮重来）</text>
+    <text x="317" y="653" class="st" fill="#dc2626">✕</text><text x="753" y="653" class="st" fill="#dc2626">✕</text>
+  </g>
+  <text x="24" y="688" class="loc">★ = 消息进出的唯一出入口；投影 handler 是整条替换 state.messages[id] = message → 两条路径都发射同一 message_id 时，后到者会抹掉先到者。</text>
+</svg>
+</div>
+
+<div class="legend">
+  <span><b>紫框</b>＝判定型（Decider / 闸位）· <b>蓝框</b>＝执行型（Step）· <b>绿框</b>＝收尾/已达成 · <b>红框</b>＝缺口</span>
+  <span><b>落地顺序</b>：语义契约（8 条不变量）→ 参照实现（唯一可执行说明书）→ bare 形态（零新代码路径）→ 三侧差分 → 不变量门禁 → 侵入点清单</span>
+  <span><b>先裁决两个缺口</b>：改实现 或 改契约，二选一；<b>不得为让测试变绿而弱化不变量</b></span>
+</div>
+
 <h2>层职责与模块化原则</h2>
 <table>
 <thead><tr><th style="width:110px">层</th><th style="width:80px">体量</th><th>职责边界</th><th style="width:300px">模块化原则</th></tr></thead>
 <tbody>
-<tr><td class="k">L1 interfaces</td><td>118 文件<br>27.3k 行</td><td>唯一出口：把外部请求包成 WorkRequest，订阅事件流回给调用方。不含业务判断。</td><td>按<b>渠道</b>分（api / cli / mcp）+ 一个<b>组装根</b>。组装根是唯一允许知道 apps 具体实现的 L1 模块。</td></tr>
-<tr><td class="k">L2 apps</td><td>42 文件<br>9.7k 行</td><td>研究 IP 的全部所在。方法论、因子、回测、进化都在这层。</td><td>按<b>业务能力</b>分四个功能域；域间不互相 import，协作走 L3 的端口或事件流。</td></tr>
-<tr><td class="k">L3 kernel</td><td>195 文件<br>42.3k 行</td><td>业务无关的平台机制：控制、执行、能力供给、领域中立算法（algo，2026-11-14 新增 backtest）。不认识研究语义。</td><td>按<b>机制职责</b>分四个子带（控制面 / 执行面 / 能力面 / 算法面）；同层自由互调，只向下依赖。</td></tr>
-<tr><td class="k">L4 foundation</td><td>63 文件<br>12.1k 行</td><td>零业务知识的基础设施。被上面三层共同依赖。</td><td>按<b>技术能力</b>分（llm / storage / utils / observability / web）。晋升门槛＝去掉 run/session 语义可独立成库。</td></tr>
+<tr><td class="k">L1 interfaces</td><td>124 文件<br>24.5k 行</td><td>唯一出口：把外部请求包成 WorkRequest，订阅事件流回给调用方。不含业务判断。</td><td>按<b>渠道</b>分（api / cli / mcp）+ 一个<b>组装根</b>。组装根是唯一允许知道 apps 具体实现的 L1 模块。</td></tr>
+<tr><td class="k">L2 apps</td><td>51 文件<br>12.1k 行</td><td>业务能力所在：goal（目标与研究闭环，最大域 6.2k）、chat（对话用例层）、scheduled_research、evolution（RSI 领域侧）、agent_plugins、algo 与三个顶层门面。</td><td>按<b>业务能力</b>分功能域；域间不互相 import，协作走 L3 的端口或事件流。</td></tr>
+<tr><td class="k">L3 kernel</td><td>255 文件<br>66.0k 行</td><td>业务无关的平台机制：控制、执行、能力供给、领域中立算法（algo，2026-11-14 新增 backtest）。不认识研究语义。</td><td>按<b>机制职责</b>分四个子带（控制面 / 执行面 / 能力面 / 算法面）；同层自由互调，只向下依赖。</td></tr>
+<tr><td class="k">L4 foundation</td><td>90 文件<br>17.8k 行</td><td>零业务知识的基础设施。被上面三层共同依赖。</td><td>按<b>技术能力</b>分（llm / storage / utils / observability / web）。晋升门槛＝去掉 run/session 语义可独立成库。</td></tr>
 </tbody>
 </table>
 
@@ -418,7 +597,7 @@
 </table>
 
 <footer>
-  数据：AST 实测 2026-11-14（418 文件 / 91,340 行 · C 方案 kernel/algo 入账）· 门禁：<code>check_dangling_imports.py --layers</code> ·
+  数据：层体量 <b>2026-12-10</b> AST 实测（520 文件 / 120,442 行）· L2/L3 簇内容仍按 2026-12-02 实测刷新 · 矩阵边数 2026-12-10 复验 · 门禁：<code>check_dangling_imports.py --layers</code> ·
   版本史：<code>docs/architecture-diagram-changelog.md</code> · 设计：<code>docs/layered-skeleton-design-20261103.md</code>
 </footer>
 </div>

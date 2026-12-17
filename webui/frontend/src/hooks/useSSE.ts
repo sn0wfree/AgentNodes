@@ -45,6 +45,23 @@ export function useSSE(sessionId: string | null) {
   const sourceRef = useRef<EventSource | null>(null)
   const isFirstConnect = useRef(true)
   const prevSessionId = useRef<string | null>(null)
+  const lastEventId = useRef('')
+  // §9 复核：已提示过的错误键（message_id / attempt_id + 错误摘要）。
+  // SSE 断线重连会回放历史事件，历史 error 不该在每次切回时重新弹 toast。
+  // 按 session 隔离——切换会话时清空，新会话里的新错误仍会提示。
+  const seenErrorKeys = useRef<Set<string>>(new Set())
+  // 2026-11-29：回放边界。`replay.done` 哨兵（后端 subscribe 回放批次结束
+  // 时发送，SSE 帧无 id 不推进游标）到达前，本连接收到的事件全部是回放/
+  // 补发——历史 error 不弹 toast（气泡已由 DB 恢复），实时错误照常提示。
+  // 每次新建连接（切会话/重连）重置为 false，等哨兵再次到来。
+  const replayDoneRef = useRef(false)
+  // P0-2: event-level idempotency. Backend emits `id: <event.id>` on every
+  // SSE frame (chat.py::_format_event_v2); on reconnect the server replays
+  // from Last-Event-ID, which can re-deliver already-applied events.
+  // Mark-before-dispatch so handlers can't double-apply a re-entrant event.
+  // Bounded to avoid unbounded growth in long-running sessions.
+  const seenEventIds = useRef<Set<string>>(new Set())
+  const MAX_SEEN_EVENT_IDS = 5000
   // Consecutive rejected connections (e.g. 403 — session not owned by
   // this user) cap the reconnect loop; the browser reports CLOSED for
   // non-2xx responses and we would otherwise retry forever, hammering
@@ -54,6 +71,15 @@ export function useSSE(sessionId: string | null) {
   // Pending reconnect timer — cleared on unmount so a delayed connect()
   // cannot create an orphan EventSource after the component is gone.
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Last-alive timestamp for the liveness watchdog (P0-5): refreshed by
+  // onopen, any dispatched event, and the named heartbeat. The backend
+  // pings every 15s, so >50s of silence while "connected" means the
+  // connection is a zombie (e.g. backend died behind a proxy that keeps
+  // the TCP half open) and the pill must flip to 已断开 honestly.
+  const lastAliveRef = useRef<number>(Date.now())
+  // 看门狗最后一次重连发起时刻（挂载时刻起算）—— disconnected 分支用
+  // ≥10s 间隔防打爆。
+  const lastReconnectRef = useRef<number>(Date.now())
 
   const addMessage = useChatStore((s) => s.addMessage)
   const updateMessage = useChatStore((s) => s.updateMessage)
@@ -65,19 +91,34 @@ export function useSSE(sessionId: string | null) {
   const setQueuePaused = useChatStore((s) => s.setQueuePaused)
   const setQueueLength = useChatStore((s) => s.setQueueLength)
   const setTokensUsed = useChatStore((s) => s.setTokensUsed)
+  const setContextBreakdown = useChatStore((s) => s.setContextBreakdown)
   const markTotalTokensSeen = useChatStore((s) => s.markTotalTokensSeen)
+  const applyTextDelta = useChatStore((s) => s.applyTextDelta)
   const updateAgent = useAgentStore((s) => s.updateAgent)
   const updateNodeStatus = useWorkflowStore((s) => s.updateNodeStatus)
   const addToast = useToastStore((s) => s.addToast)
 
   const handleEvent = useCallback(
     (e: MessageEvent) => {
+      lastAliveRef.current = Date.now()
       const event = e.type as SSEEventType
       let data: Record<string, unknown>
       try {
         data = JSON.parse(e.data)
       } catch {
         return
+      }
+
+      // P0-2: drop replayed events by SSE id. Events without an id
+      // (heartbeat / legacy frames) bypass dedupe and keep prior behavior.
+      const eventId = e.lastEventId
+      if (eventId) {
+        if (seenEventIds.current.has(eventId)) return
+        seenEventIds.current.add(eventId)
+        if (seenEventIds.current.size > MAX_SEEN_EVENT_IDS) {
+          const oldest = seenEventIds.current.values().next().value
+          if (oldest !== undefined) seenEventIds.current.delete(oldest)
+        }
       }
 
       // Pull read-through state snapshots at dispatch time so handlers
@@ -89,12 +130,14 @@ export function useSSE(sessionId: string | null) {
         sessionId,
         addMessage,
         updateMessage,
+        applyTextDelta,
         setStreamingMessage,
         setStreamingText,
         appendStreamingText,
         setQueuePaused,
         setQueueLength,
         setTokensUsed,
+        setContextBreakdown,
         markTotalTokensSeen,
         setActiveAttempt: (id) => useChatStore.getState().setActiveAttempt(id),
         setAskedUser: (sid, asked) => useChatStore.getState().setAskedUser(sid, asked),
@@ -113,6 +156,13 @@ export function useSSE(sessionId: string | null) {
         setExecutionProgress: (p) => useWorkflowStore.getState().setExecutionProgress(p),
         setGoal: (g) => useGoalStore.getState().setGoal(g),
         addToast,
+        addErrorToastOnce: (key, msg) => {
+          if (seenErrorKeys.current.has(key)) return false
+          seenErrorKeys.current.add(key)
+          addToast('error', msg)
+          return true
+        },
+        isReplay: () => !replayDoneRef.current,
         patchSessionMeta: (sid, patch) =>
           useSessionStore.setState((state) => ({
             sessions: state.sessions.map((sess) =>
@@ -125,16 +175,18 @@ export function useSSE(sessionId: string | null) {
         setPendingPermission: (req) => {
           useChatStore.setState({ pendingPermission: req })
         },
-        clearPendingPermission: (_toolCallId) => {
-          // Single-slot today: the most-recent pending request is
-          // always the one the dialog shows. When the backend
-          // resolves it (allow/deny), we clear the slot.
-          useChatStore.setState({ pendingPermission: null })
+        clearPendingPermission: (toolCallId) => {
+          useChatStore.setState((state) =>
+            state.pendingPermission?.tool_call_id === toolCallId
+              ? { pendingPermission: null }
+              : {},
+          )
         },
       }
 
       const handler = HANDLERS[event]
       if (handler) handler(data, ctx)
+      if (eventId) lastEventId.current = eventId
 
       // C3: store trace_id from any SSE event for log correlation
       const tid = data?.trace_id as string | undefined
@@ -146,6 +198,7 @@ export function useSSE(sessionId: string | null) {
       sessionId,
       addMessage,
       updateMessage,
+      applyTextDelta,
       setStreamingMessage,
       setStreamingText,
       appendStreamingText,
@@ -154,6 +207,7 @@ export function useSSE(sessionId: string | null) {
       setQueuePaused,
       setQueueLength,
       setTokensUsed,
+      setContextBreakdown,
       markTotalTokensSeen,
       updateAgent,
       updateNodeStatus,
@@ -162,7 +216,12 @@ export function useSSE(sessionId: string | null) {
   )
 
   const connect = useCallback(() => {
-    if (!sessionId) return
+    if (!sessionId) {
+      prevSessionId.current = null
+      lastEventId.current = ''
+      seenEventIds.current.clear()
+      return
+    }
     if (sourceRef.current) {
       sourceRef.current.close()
     }
@@ -170,6 +229,13 @@ export function useSSE(sessionId: string | null) {
     if (prevSessionId.current !== sessionId) {
       isFirstConnect.current = true
       failedAttempts.current = 0
+      lastEventId.current = ''
+      // §9 复核：清空已提示错误键，让新会话的错误能正常提示；
+      // 但同一会话内的历史错误在回放时不会重复弹出。
+      seenErrorKeys.current.clear()
+      // P0-2: event ids are session-scoped (EventStore per session) — drop
+      // the old session's ids so a reused id can't suppress new events.
+      seenEventIds.current.clear()
       prevSessionId.current = sessionId
     }
 
@@ -182,14 +248,24 @@ export function useSSE(sessionId: string | null) {
 
     const params = new URLSearchParams({ session_id: sessionId })
     if (parsedToken) params.set('token', parsedToken)
+    if (lastEventId.current) params.set('Last-Event-ID', lastEventId.current)
     const es = new EventSource(`/api/chat/events?${params}`)
+
+    // 2026-11-29：每条连接（切会话/重连）都从「回放中」开始，等后端的
+    // replay.done 哨兵（subscribe 回放批次结束时发送）翻转为实时段。
+    replayDoneRef.current = false
+    es.addEventListener('replay.done', () => {
+      replayDoneRef.current = true
+      lastAliveRef.current = Date.now()
+    })
 
     es.onopen = () => {
       failedAttempts.current = 0
+      lastAliveRef.current = Date.now()
       useSSEStore.getState().setStatus('connected')
       if (isFirstConnect.current) {
         isFirstConnect.current = false
-      } else {
+      } else if (!lastEventId.current) {
         // Reconnect: clean stale streaming state that may be stuck
         const chat = useChatStore.getState()
         if (chat.streamingMessageId) {
@@ -201,6 +277,7 @@ export function useSSE(sessionId: string | null) {
     }
 
     es.onerror = (e) => {
+      if (e instanceof MessageEvent) return
       // Let the browser's native EventSource reconnect automatically —
       // it sends the Last-Event-ID header so missed events are replayed.
       const target = e.currentTarget as EventSource | null
@@ -218,6 +295,8 @@ export function useSSE(sessionId: string | null) {
             )
             useSSEStore.getState().setStatus('disconnected')
             sourceRef.current?.close()
+            // 恢复交还给看门狗的 disconnected 分支（P0-5：代理半开时
+            // onerror 可能永远不来，且放弃后无人重连会把状态钉死在已断开）。
             return
           }
           console.warn('[SSE] EventSource CLOSED, reconnecting in 1s...')
@@ -243,6 +322,7 @@ export function useSSE(sessionId: string | null) {
     // marked as alive — defending against the browser prematurely
     // reporting onerror on idle streams.
     es.addEventListener('heartbeat', () => {
+      lastAliveRef.current = Date.now()
       useSSEStore.getState().setStatus('connected')
     })
 
@@ -251,7 +331,27 @@ export function useSSE(sessionId: string | null) {
 
   useEffect(() => {
     connect()
+    // Liveness watchdog（P0-5 双分支）：
+    //   ① zombie-connected：心跳每 15s 一跳，静默 >50s（3 跳 + 余量）＝
+    //      连接是僵尸（TCP 经代理半开，onerror 不会来）→ 杀掉僵尸、
+    //      立即重连，状态诚实翻转为已断开直到 onopen。
+    //   ② disconnected：>10s 未尝试即主动慢速重连 —— 后端复活后最多
+    //      ~15s 自动恢复，不再依赖「用户切会话/刷新」触发。
+    const watchdog = setInterval(() => {
+      const sse = useSSEStore.getState()
+      const now = Date.now()
+      if (sse.status === 'connected' && now - lastAliveRef.current > 50_000) {
+        sse.setStatus('disconnected')
+        lastReconnectRef.current = now
+        sourceRef.current?.close()
+        connect()
+      } else if (sse.status === 'disconnected' && now - lastReconnectRef.current > 10_000) {
+        lastReconnectRef.current = now
+        connect()
+      }
+    }, 5_000)
     return () => {
+      clearInterval(watchdog)
       if (reconnectTimer.current) {
         clearTimeout(reconnectTimer.current)
         reconnectTimer.current = null

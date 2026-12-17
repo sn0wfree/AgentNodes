@@ -15,16 +15,15 @@
 （U1 后收尾齐全）。
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 from pathlib import Path
 
-import pytest
+from llm_client_mock import patch_llm_client
 
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop import AgentLoop
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 USAGE = {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150}
 
@@ -116,14 +115,3 @@ def test_skeleton_no_progress_reject_event_sequence(tmp_path: Path):
 
 
 # ── legacy 对照值（遗产网形态：D8；U6 时随 legacy 删）──
-
-
-def test_legacy_no_progress_reject_event_sequence(tmp_path: Path):
-    events, r = _collect(tmp_path, engine="legacy")
-    assert r.finished_reason == "approval_timeout_rejected", (
-        f"前提失败：finished={r.finished_reason}"
-    )
-    for kind in ("loop_end", "assistant_message", "iter_end"):
-        assert events.count(kind) == 1, (
-            f"legacy {kind} = {events.count(kind)}：{events}"
-        )

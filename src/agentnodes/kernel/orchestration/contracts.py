@@ -68,6 +68,7 @@ class RejectReason(str, Enum):
     UNSUPPORTED_QUEUE_MODE = "unsupported_queue_mode"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
     PAYLOAD_PROTOCOL_FIELD = "payload_protocol_field"
+    QUEUE_FULL = "queue_full"
 
 
 DEFAULT_QUEUE_MODE: dict[SourceKind, QueueMode] = {
@@ -91,7 +92,12 @@ class ExecutionSpec:
 
 @dataclass(frozen=True)
 class BudgetSpec:
-    """预算上限声明；None 字段=不设限，缺省值由会话默认补齐（ConfigHub）。"""
+    """预算上限声明；None 字段=不设限，缺省值由会话默认补齐。
+
+    缺省当前由 ``kernel/orchestration/budget_gate.py`` 的
+    ``DEFAULT_SESSION_BUDGET`` 常量提供——旧注释写的「（ConfigHub）」是早期
+    设计残留，仓内并无「缺省预算提供方」实现（订正 2026-12-13）。
+    """
 
     max_tokens: int | None = None
     max_llm_calls: int | None = None
@@ -129,14 +135,23 @@ class Receipt:
     accepted: bool
     session_id: str = ""
     reason: RejectReason | None = None
+    current_size: int | None = None
 
     @staticmethod
     def ok(session_id: str) -> "Receipt":
         return Receipt(accepted=True, session_id=session_id)
 
     @staticmethod
-    def reject(reason: RejectReason) -> "Receipt":
-        return Receipt(accepted=False, reason=reason)
+    def reject(
+        reason: RejectReason,
+        *,
+        current_size: int | None = None,
+    ) -> "Receipt":
+        return Receipt(
+            accepted=False,
+            reason=reason,
+            current_size=current_size,
+        )
 
 
 def validate_work_request(req: WorkRequest) -> RejectReason | None:

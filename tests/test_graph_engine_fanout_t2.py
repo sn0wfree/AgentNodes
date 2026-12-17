@@ -14,11 +14,10 @@ from agentnodes.kernel.agent.strategy.budget import BudgetLimits
 from agentnodes.kernel.runtimes.executor_bridge import ExecutorBridge
 from agentnodes.kernel.runtimes.graph_engine import (
     END,
-    GraphEngine,
     INTERRUPT_KEY,
+    GraphEngine,
 )
 from agentnodes.kernel.runtimes.run_budget import RunBudget
-
 
 # ── 模块级 worker（可 pickle）────────────────────────────
 
@@ -51,7 +50,7 @@ def interrupt_worker(payload, branch_state):
         from agentnodes.kernel.runtimes.graph_engine import GraphInterrupt
 
         raise GraphInterrupt("t2_stop", {"where": "child"})
-    time.sleep(0.05)
+    time.sleep(0.4)
     return {"v": payload}
 
 

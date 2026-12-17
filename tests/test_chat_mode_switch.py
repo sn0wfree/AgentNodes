@@ -8,14 +8,8 @@ Verifies that:
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest import mock
-
-import pytest
-
 from agentnodes import _TEMPLATES_DIR
 from agentnodes.interfaces.cli.interactive.main import InteractiveContext
-from agentnodes.interfaces.cli.tui.session import ChatSession
 
 _CHAT_PROMPT_PATH = _TEMPLATES_DIR / ".prompts" / "chat.md"
 

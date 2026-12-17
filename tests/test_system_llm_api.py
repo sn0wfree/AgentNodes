@@ -91,11 +91,11 @@ def isolated(tmp_path: Path, monkeypatch):
         "agentnodes.interfaces.api.routers.system._DOTENV_PATH", dotenv
     )
     monkeypatch.setattr(
-        "agentnodes.foundation.llm.config._resolve_bridge_path",
+        "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
         lambda env: llm_json,
     )
     monkeypatch.setattr(
-        "agentnodes.foundation.llm.config._try_load_dotenv", lambda: None
+        "agentnodes.foundation.llm.config.LLMConfig.try_load_dotenv", staticmethod(lambda: None)
     )
     for k in ("OPENAI_API_KEY", "LLM_API_KEY", "MINIMAX_API_KEY",
               "NVIDIA_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL",
@@ -138,6 +138,21 @@ class TestGetLLM:
         assert nv["key_var"] == "NVIDIA_API_KEY"
         assert nv["key_configured"] is True
         assert providers["minimax"]["key_configured"] is False
+
+    def test_catalog_models_include_configured_model_first(self, client, isolated):
+        """模型选择 fix（2026-11-26）：当前配置的 model 必须在候选列表里，
+        否则下拉看不到正在用的模型（如 MiniMax-M3.1-Flash），误以为选择被忽略。"""
+        llm_json, _ = isolated
+        # PROFILE_JSON 的 minimax model = "minimax-M3"（不在 onboarding 建议列表）
+        llm_json.write_text(json.dumps(PROFILE_JSON))
+        resp = client.get("/api/system/llm")
+        assert resp.status_code == 200
+        providers = {p["name"]: p for p in resp.json()["providers"]}
+        mm = providers["minimax"]
+        assert mm["model"] == "minimax-M3"
+        assert "minimax-M3" in mm["models"]
+        # 配置模型置顶
+        assert mm["models"][0] == "minimax-M3"
 
     def test_legacy_config_without_profiles(self, client, isolated):
         llm_json, _ = isolated
@@ -287,11 +302,11 @@ class TestCheckLLMConfig:
         monkeypatch.setattr(lcc, "LLM_JSON_PATH", llm_json)
         monkeypatch.setattr(lcc, "DOTENV_PATH", dotenv)
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm_json,
         )
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._try_load_dotenv", lambda: None
+            "agentnodes.foundation.llm.config.LLMConfig.try_load_dotenv", staticmethod(lambda: None)
         )
         monkeypatch.setenv("MINIMAX_API_KEY", "sk-minimax-real")
         for k in ("OPENAI_API_KEY", "LLM_API_KEY"):
@@ -314,14 +329,71 @@ class TestCheckLLMConfig:
         monkeypatch.setattr(lcc, "LLM_JSON_PATH", llm_json)
         monkeypatch.setattr(lcc, "DOTENV_PATH", dotenv)
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm_json,
         )
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._try_load_dotenv", lambda: None
+            "agentnodes.foundation.llm.config.LLMConfig.try_load_dotenv", staticmethod(lambda: None)
         )
         for k in ("OPENAI_API_KEY", "LLM_API_KEY", "MINIMAX_API_KEY"):
             monkeypatch.delenv(k, raising=False)
 
         status = lcc.check_llm_config()
         assert status["configured"] is False
+
+
+# ── _read_dotenv / _write_dotenv (M9-3: io_utils 单源语义锚) ─────────
+
+
+class TestDotenvIOHelpers:
+    """M9-3（批 3c）：``system._read_dotenv`` / ``_write_dotenv`` 收敛到
+    ``io_utils.read_dotenv`` / ``atomic_write_text`` 后的语义锚。
+
+    与旧内联实现的关键差异（io_utils 契约）：值**原样保留**——不 strip
+    首尾空白、不剥引号；文件缺失/不可读返回 {}；写入改为原子
+    （tmp + os.replace），父目录不存在时自动创建。
+    """
+
+    def test_read_dotenv_preserves_raw_value(self, isolated):
+        from agentnodes.interfaces.api.routers import system as system_router
+
+        _, dotenv = isolated
+        dotenv.write_text(
+            'NVIDIA_API_KEY= "nv-key" \nMINIMAX_API_KEY=sk-mm\n',
+            encoding="utf-8",
+        )
+        data = system_router._read_dotenv()
+        # io_utils 契约：值不 strip 空白、不剥引号（旧实现 v.strip() 会吃掉）。
+        # 注意整行先 strip()：行尾空白被去掉，`=` 后的前导空格保留。
+        assert data["NVIDIA_API_KEY"] == ' "nv-key"'
+        assert data["MINIMAX_API_KEY"] == "sk-mm"
+
+    def test_read_dotenv_missing_file_returns_empty(self, isolated):
+        from agentnodes.interfaces.api.routers import system as system_router
+
+        _, dotenv = isolated  # fixture 不创建 .env
+        assert system_router._read_dotenv() == {}
+
+    def test_write_dotenv_preserves_other_keys(self, isolated):
+        from agentnodes.interfaces.api.routers import system as system_router
+
+        _, dotenv = isolated
+        dotenv.write_text("MINIMAX_API_KEY=sk-old\nOTHER=keep\n", encoding="utf-8")
+        system_router._write_dotenv({"NVIDIA_API_KEY": "nv-new"})
+        content = dotenv.read_text(encoding="utf-8")
+        assert "NVIDIA_API_KEY=nv-new" in content
+        assert "MINIMAX_API_KEY=sk-old" in content
+        assert "OTHER=keep" in content
+
+    def test_write_dotenv_creates_missing_parent(self, tmp_path, monkeypatch):
+        """行为注：旧 write_text 在父目录缺失时抛 FileNotFoundError；
+        atomic_write_text 自动创建父目录。"""
+        from agentnodes.interfaces.api.routers import system as system_router
+
+        deep = tmp_path / "nested" / ".env"
+        monkeypatch.setattr(
+            "agentnodes.interfaces.api.routers.system._DOTENV_PATH", deep
+        )
+        system_router._write_dotenv({"NVIDIA_API_KEY": "nv-new"})
+        assert deep.exists()
+        assert "NVIDIA_API_KEY=nv-new" in deep.read_text(encoding="utf-8")

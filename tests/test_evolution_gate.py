@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ from agentnodes.kernel.evolution import (
     EvolutionAgent,
     GenomeProposal,
     HoldoutSet,
+    ProposalService,
     ProposalStatus,
     ReplayOutcome,
     TierViolation,
@@ -36,12 +38,13 @@ from agentnodes.kernel.evolution import (
 from agentnodes.kernel.evolution.genome_proposals import (
     TIER0_COMPONENTS,
     TIER1_COMPONENTS,
+    ChangeShapeError,
+    validate_change,
 )
 from agentnodes.kernel.orchestration.genome_version import (
     GenomeVersion,
     GenomeVersionStore,
 )
-
 
 # ── 测试替身 ─────────────────────────────────────────────────────────
 
@@ -89,6 +92,17 @@ def _gate(genome, emit, metric_fn, baseline=1.0):
     )
 
 
+def _prompt_change(text="v"):
+    return {"researcher": {"text": str(text)}}
+
+
+def _approve_and_activate(genome, proposal, *, reviewed_by="test-maintainer"):
+    """D7 辅助：校验通过后显式批准并生效。"""
+    return ProposalService(genome).approve_and_activate(
+        proposal, reviewed_by=reviewed_by, evidence=["test:e2e"]
+    )
+
+
 # ── Tier 划分 ────────────────────────────────────────────────────────
 
 
@@ -104,8 +118,15 @@ class TestTierEnforcement:
             GenomeProposal.new("made_up_component", {})
 
     def test_tier1_accepted(self):
+        valid = {
+            "prompt": _prompt_change("x"),
+            "skill": ["skill-x"],
+            "tool_set": {"tools": ["read"]},
+            # 行为轴字段（2026-12-07 裁决：compaction 按字段分轴）。
+            "compaction": {"tail_turns": 3},
+        }
         for comp in TIER1_COMPONENTS:
-            p = GenomeProposal.new(comp, {"k": "v"})
+            p = GenomeProposal.new(comp, valid[comp])
             assert p.status is ProposalStatus.DRAFT
             assert p.target_component == comp
 
@@ -133,6 +154,49 @@ class TestTierEnforcement:
             assert out.status is ProposalStatus.REJECTED
 
 
+class TestChangeSchema:
+    """D8-2：change 形状校验，重点拒绝 prompt 顶层 text no-op。"""
+
+    def test_prompt_top_level_text_rejected(self):
+        with pytest.raises(ChangeShapeError, match="role-keyed"):
+            validate_change("prompt", {"text": "v2"})
+        with pytest.raises(ChangeShapeError, match="role-keyed"):
+            GenomeProposal.new("prompt", {"text": "v2"})
+
+    def test_prompt_role_keyed_accepted(self):
+        validate_change("prompt", {"researcher": {"text": "v2"}})
+
+    def test_prompt_role_value_shape_enforced(self):
+        with pytest.raises(ChangeShapeError, match="must be"):
+            validate_change("prompt", {"researcher": "v2"})
+        with pytest.raises(ChangeShapeError, match="empty text"):
+            validate_change("prompt", {"researcher": {"text": "  "}})
+
+    def test_empty_change_rejected(self):
+        for comp in ("prompt", "tool_set", "compaction"):
+            with pytest.raises(ChangeShapeError, match="must not be empty"):
+                validate_change(comp, {})
+
+    def test_skill_and_tool_set_lists_normalised(self):
+        skill = GenomeProposal.new("skill", ["a", "b"])
+        assert skill.change == {"skills": ["a", "b"]}
+        tools = GenomeProposal.new("tool_set", ["read"])
+        assert tools.change == {"tools": ["read"]}
+
+    def test_gate_rejects_wild_prompt_noop_before_replay(self):
+        genome = GenomeVersionStore()
+        gate = _gate(genome, _Emitter(), lambda: 1.0)
+        wild = GenomeProposal(
+            proposal_id="gpr-wild",
+            target_component="prompt",
+            change={"text": "v2"},
+        )
+        out = gate.validate(wild, _holdout())
+        assert out.status is ProposalStatus.REJECTED
+        assert "role-keyed" in out.rejection_reason
+        assert genome.current_version_id() == "gv-0"
+
+
 # ── 验证通过/拒绝 ────────────────────────────────────────────────────
 
 
@@ -141,24 +205,32 @@ class TestValidationFlow:
         genome = GenomeVersionStore()
         emit = _Emitter()
         gate = _gate(genome, emit, lambda: 1.0)
-        p = GenomeProposal.new("prompt", {"researcher": "v2"})
+        p = GenomeProposal.new("prompt", _prompt_change("v2"))
         out = gate.validate(p, _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
         assert out.validated_at is not None
-        assert genome.current_version_id() != "gv-0"
+        assert out.validation_summary, "审批必须能拿到校验读数摘要"
+        assert genome.current_version_id() == "gv-0", "校验通过不得自动生效"
+
+        approved, version = _approve_and_activate(genome, out)
+        assert approved.status is ProposalStatus.APPROVED
+        assert approved.reviewed_by == "test-maintainer"
+        assert genome.current_version_id() == version != "gv-0"
         assert genome.current().activated_by_proposal == p.proposal_id
-        assert genome.tier1_active()["prompt"] == {"researcher": "v2"}
+        assert genome.tier1_active()["prompt"] == {
+            "researcher": {"text": "v2"}
+        }
 
     def test_degradation_within_threshold_passes(self):
         genome = GenomeVersionStore()
         gate = _gate(genome, _Emitter(), lambda: 1.0 - DEGRADATION_THRESHOLD / 2)
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_degradation_over_threshold_rejected(self):
         genome = GenomeVersionStore()
         gate = _gate(genome, _Emitter(), lambda: 1.0 - DEGRADATION_THRESHOLD * 2)
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "degraded" in out.rejection_reason
         assert genome.current_version_id() == "gv-0"
@@ -167,16 +239,149 @@ class TestValidationFlow:
         """指标暴涨可能是奖励黑客信号 → 不静默放行，走 escalation。"""
         genome = GenomeVersionStore()
         gate = _gate(genome, _Emitter(), lambda: 5.0)
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "reward hacking" in out.rejection_reason
 
     def test_no_baseline_does_not_silently_pass(self):
         genome = GenomeVersionStore()
         gate = _gate(genome, _Emitter(), lambda: 1.0, baseline=None)
-        out = gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        out = gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         assert out.status is ProposalStatus.REJECTED
         assert "no baseline" in out.rejection_reason
+
+
+class TestReplayUnavailable:
+    """A1' 实测回归：provider 429 → error rate 10/10 → replay 抛 SlotUnavailable。
+
+    **关键语义**：这是基础设施不可用，不是模型退化。gate 必须 escalate 并
+    **拒绝**提案，但不得累计回滚失败计数、不得自动降级基因组。
+    """
+
+    def test_error_rate_skip_escalates_without_rollback(self):
+        from agentnodes.kernel.evolution.isolated_replay import SlotUnavailable
+
+        genome = GenomeVersionStore()
+        emit = _Emitter()
+
+        def _unavailable():
+            raise SlotUnavailable(
+                "golden eval skipped: error rate 10/10 exceeds 20%"
+            )
+
+        gate = _gate(genome, emit, _unavailable)
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("v2")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.REJECTED
+        assert "replay slot unavailable" in out.rejection_reason
+        assert "error rate 10/10 exceeds 20%" in out.rejection_reason
+        assert "escalated" in out.rejection_reason
+        assert gate.consecutive_failures == 0, "基础设施失败不得累计为模型退化"
+        assert emit.of("genome.rollback") == []
+
+    def test_generic_replay_error_is_a_normal_failure(self):
+        """非 SlotUnavailable 的回放崩溃是普通失败：计入回滚，不 escalate。"""
+
+        def _boom(proposal, holdout):
+            raise RuntimeError("runner crashed")
+
+        gate = ValidationGate(
+            genome=GenomeVersionStore(), emit=_Emitter(),
+            replay=_boom, baseline_metric=lambda: 1.0,
+            heldout_replay=lambda p, h: 1.0, heldout_baseline=lambda: 1.0,
+        )
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("v2")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.REJECTED
+        assert "replay failed" in out.rejection_reason
+        assert "escalated" not in out.rejection_reason
+        assert gate.consecutive_failures == 1
+
+    def test_broken_emitter_does_not_change_verdict(self):
+        """事件总线故障不得影响判定（与 skip monitor 同原则）。"""
+
+        def _broken(kind, data):
+            raise RuntimeError("event bus down")
+
+        gate = ValidationGate(
+            genome=GenomeVersionStore(), emit=_broken,
+            replay=lambda p, h: 1.0, baseline_metric=lambda: 1.0,
+            heldout_replay=lambda p, h: 1.0, heldout_baseline=lambda: 1.0,
+        )
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("v2")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        assert gate.consecutive_failures == 0
+
+
+class TestApprovalSeparation:
+    """D7：校验通过 ≠ 批准；未批准不得 activate。"""
+
+    def _pending(self):
+        genome = GenomeVersionStore()
+        gate = _gate(genome, _Emitter(), lambda: 1.0)
+        return genome, gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("a1")), _holdout()
+        )
+
+    def test_pending_review_cannot_activate(self):
+        genome, pending = self._pending()
+        assert pending.status is ProposalStatus.PENDING_REVIEW
+        with pytest.raises(ValueError, match="approved before activation"):
+            ProposalService(genome).activate(pending)
+        assert genome.current_version_id() == "gv-0"
+
+    def test_approval_requires_reviewer(self):
+        genome, pending = self._pending()
+        with pytest.raises(ValueError, match="reviewed_by"):
+            pending.to_approved(reviewed_by="")
+        with pytest.raises(ValueError, match="reviewed_by"):
+            ProposalService(genome).approve(pending, reviewed_by="  ")
+
+    def test_approved_proposal_activates(self):
+        genome, pending = self._pending()
+        service = ProposalService(genome)
+        approved = service.approve(
+            pending, reviewed_by="maintainer", evidence=["eval:run-1"]
+        )
+        assert approved.status is ProposalStatus.APPROVED
+        assert approved.reviewed_by == "maintainer"
+        assert approved.approved_at is not None
+        version = service.activate(approved)
+        assert genome.current_version_id() == version != "gv-0"
+        assert genome.current().activated_by_proposal == pending.proposal_id
+
+    def test_store_activate_approved_guards(self):
+        genome, pending = self._pending()
+        with pytest.raises(ValueError, match="approved status"):
+            genome.activate_approved(pending)
+        approved = ProposalService(genome).approve(
+            pending, reviewed_by="maintainer"
+        )
+        forged = replace(approved, reviewed_by=None)
+        with pytest.raises(ValueError, match="reviewed_by"):
+            genome.activate_approved(forged)
+        version = genome.activate_approved(approved)
+        assert genome.current_version_id() == version != "gv-0"
+
+    def test_manually_approved_without_reviewer_cannot_activate(self):
+        """即便手工把 status 改成 approved，缺 reviewed_by 也不得生效。"""
+        genome, pending = self._pending()
+        forged = replace(
+            pending,
+            status=ProposalStatus.APPROVED,
+            reviewed_by=None,
+            approved_at="2026-12-06T00:00:00Z",
+        )
+        with pytest.raises(ValueError, match="no reviewed_by"):
+            ProposalService(genome).activate(forged)
+        assert genome.current_version_id() == "gv-0"
 
 
 # ── 回滚 ─────────────────────────────────────────────────────────────
@@ -189,7 +394,7 @@ class TestRollback:
         emit = _Emitter()
         gate = _gate(genome, emit, lambda: 0.1)  # 远低于基线
         results = [
-            gate.validate(GenomeProposal.new("prompt", {"v": i}), _holdout())
+            gate.validate(GenomeProposal.new("prompt", _prompt_change(f"v{i}")), _holdout())
             for i in range(ROLLBACK_AFTER_FAILURES)
         ]
         assert results[-1].status is ProposalStatus.ROLLED_BACK
@@ -205,7 +410,7 @@ class TestRollback:
         it = iter(metrics)
         gate = _gate(genome, emit, lambda: next(it))
         statuses = [
-            gate.validate(GenomeProposal.new("prompt", {"v": i}), _holdout()).status
+            gate.validate(GenomeProposal.new("prompt", _prompt_change(f"v{i}")), _holdout()).status
             for i in range(len(metrics))
         ]
         assert ProposalStatus.ROLLED_BACK not in statuses, (
@@ -281,7 +486,7 @@ class TestRollback:
         emit = _Emitter()
         gate = _gate(genome, emit, lambda: 0.1)
 
-        gate.validate(GenomeProposal.new("prompt", {"v": 2}), _holdout())
+        gate.validate(GenomeProposal.new("prompt", _prompt_change("v2")), _holdout())
         assert gate._anchor_version == v1
 
         # 外部升版后，下一次 validate 的锚应当是**新版本**，不是 v1
@@ -289,7 +494,7 @@ class TestRollback:
         v2 = genome.current_version_id()
         assert v2 != v1
 
-        gate.validate(GenomeProposal.new("prompt", {"v": 3}), _holdout())
+        gate.validate(GenomeProposal.new("prompt", _prompt_change("v3")), _holdout())
         assert gate._anchor_version == v2, (
             "锚应在每次 validate() 入口按当时的生效版本重记"
         )
@@ -303,12 +508,60 @@ class TestRollback:
         emit = _Emitter()
         gate = _gate(genome, emit, lambda: 0.1)
         for i in range(ROLLBACK_AFTER_FAILURES):
-            gate.validate(GenomeProposal.new("prompt", {"v": i}), _holdout())
+            gate.validate(GenomeProposal.new("prompt", _prompt_change(f"v{i}")), _holdout())
 
         events = emit.of("genome.rollback")
         assert len(events) == 1
         assert events[0]["anchor_version"] == anchor
         assert events[0]["new_version_id"] == anchor
+
+    def test_missing_anchor_keeps_current_version(self):
+        """锚不在链上（外部重建 genome）时不得盲目 cursor−1，保持现状并留痕。"""
+
+        class _StaleAnchor:
+            def __init__(self):
+                self.rolled_to: list[str] = []
+
+            def current_version_id(self):
+                return "gv-stale"
+
+            def rollback_to(self, version_id):
+                self.rolled_to.append(version_id)
+                raise KeyError(f"unknown genome version: {version_id!r}")
+
+        genome = _StaleAnchor()
+        emit = _Emitter()
+        gate = _gate(genome, emit, lambda: 0.1)
+        results = [
+            gate.validate(
+                GenomeProposal.new("prompt", _prompt_change(f"v{i}")), _holdout()
+            )
+            for i in range(ROLLBACK_AFTER_FAILURES)
+        ]
+
+        assert results[-1].status is ProposalStatus.ROLLED_BACK
+        assert genome.rolled_to == ["gv-stale"], "锚缺失时只尝试一次，不逐级后退"
+        event = emit.of("genome.rollback")[0]
+        assert event["anchor_version"] == "gv-stale"
+        assert event["new_version_id"] == "gv-stale", "保持现状，不盲退"
+
+    def test_current_version_falls_back_to_current_object(self):
+        """只有 current() 的旧适配器也能读锚（不因缺 current_version_id 崩）。"""
+
+        class _CurrentOnly:
+            def __init__(self, version_id):
+                self._version = GenomeVersion(version_id=version_id)
+
+            def current(self):
+                return self._version
+
+        gate = _gate(_CurrentOnly("gv-legacy"), _Emitter(), lambda: 1.0)
+        out = gate.validate(
+            GenomeProposal.new("prompt", _prompt_change("a1")), _holdout()
+        )
+
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        assert gate._anchor_version == "gv-legacy"
 
 
 # ── genome_version 层 ────────────────────────────────────────────────
@@ -366,7 +619,7 @@ def _validate(gate, proposal_id: str = "p") -> tuple:
 
     ``validate()`` 的返回值是推进后的提案；判定细节在 ``gate.history[-1]``。
     """
-    out = gate.validate(GenomeProposal.new("prompt", {"a": proposal_id}), _holdout())
+    out = gate.validate(GenomeProposal.new("prompt", _prompt_change(proposal_id)), _holdout())
     return out, gate.history[-1]
 
 
@@ -375,15 +628,15 @@ class TestReplayOutcomeCompat:
 
     def test_bare_float_still_accepted(self):
         out = _gate(GenomeVersionStore(), _Emitter(), lambda: 1.0).validate(
-            GenomeProposal.new("prompt", {"a": 1}), _holdout()
+            GenomeProposal.new("prompt", _prompt_change("a1")), _holdout()
         )
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_float_means_no_cost_samples(self):
         genome = GenomeVersionStore()
         emit = _Emitter()
         gate = _gate(genome, emit, lambda: 1.0)
-        gate.validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
+        gate.validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
         verdict = gate.history[-1]
         assert verdict.cost_checked is False
         # 无样本 → 跳过并留痕，不装 0 分、不误判
@@ -394,8 +647,8 @@ class TestReplayOutcomeCompat:
             GenomeVersionStore(), _Emitter(),
             cand=ReplayOutcome(metric=1.0, cost=0.9, cost_samples=5),
             base=ReplayOutcome(metric=1.0, cost=0.9, cost_samples=5),
-        ).validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        ).validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
 
 class TestCostGate:
@@ -423,8 +676,8 @@ class TestCostGate:
             GenomeVersionStore(), _Emitter(),
             cand=ReplayOutcome(metric=1.0, cost=0.9, cost_samples=6),
             base=ReplayOutcome(metric=1.0, cost=1.0, cost_samples=6),
-        ).validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        ).validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
+        assert out.status is ProposalStatus.PENDING_REVIEW
 
     def test_ability_improves_but_cost_spikes_escalates(self):
         """能力升 + 成本涨超 tradeshold → escalate（不静默通过、不计回滚）。"""
@@ -452,8 +705,64 @@ class TestCostGate:
             GenomeVersionStore(), _Emitter(),
             cand=ReplayOutcome(metric=1.0, cost=1.0, cost_samples=6),
             base=ReplayOutcome(metric=1.0, cost=0.5, cost_samples=6),
-        ).validate(GenomeProposal.new("prompt", {"a": 1}), _holdout())
-        assert out.status is ProposalStatus.APPROVED
+        ).validate(GenomeProposal.new("prompt", _prompt_change("a1")), _holdout())
+        assert out.status is ProposalStatus.PENDING_REVIEW
+
+
+class TestCostGateSaturation:
+    """b2 归一化的已知边界：0 处饱和必须可见，不得伪装成「没变化」。"""
+
+    def test_zero_baseline_cost_is_flagged_not_silent(self):
+        genome = GenomeVersionStore()
+        emit = _Emitter()
+        gate = _cost_gate(
+            genome, emit,
+            cand=ReplayOutcome(metric=1.0, cost=0.0, cost_samples=5),
+            base=ReplayOutcome(metric=1.0, cost=0.0, cost_samples=5),
+        )
+        out, verdict = _validate(gate)
+
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        assert verdict.cost_degradation is None, "饱和时读不出变化，不得伪造 0"
+        event = emit.of("genome.cost_gate")[0]
+        assert event["verdict"] == "passed"
+        assert event["cost_saturated"] is True
+
+    def test_zero_baseline_cost_with_positive_candidate_is_not_compared(self):
+        """基线已超预算（0）→ 候选回到预算内：无百分比可比，不得除零。"""
+        genome = GenomeVersionStore()
+        emit = _Emitter()
+        gate = _cost_gate(
+            genome, emit,
+            cand=ReplayOutcome(metric=1.0, cost=0.5, cost_samples=5),
+            base=ReplayOutcome(metric=1.0, cost=0.0, cost_samples=5),
+        )
+        out, verdict = _validate(gate)
+
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        assert verdict.cost_degradation is None
+        event = emit.of("genome.cost_gate")[0]
+        assert event["verdict"] == "passed"
+        assert event["cost_saturated"] is False
+
+    def test_zero_baseline_tokens_is_not_a_degradation(self):
+        """基线 tokens=0 无法算百分比：跳过该维度，而不是除零或装 0。"""
+        genome = GenomeVersionStore()
+        emit = _Emitter()
+        gate = _cost_gate(
+            genome, emit,
+            cand=ReplayOutcome(
+                metric=1.0, cost=None, tokens=5000.0, tokens_samples=5,
+            ),
+            base=ReplayOutcome(
+                metric=1.0, cost=None, tokens=0.0, tokens_samples=5,
+            ),
+        )
+        out, verdict = _validate(gate)
+
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        assert verdict.tokens_degradation is None
+        assert emit.of("genome.cost_gate")[0]["verdict"] == "passed"
 
 
 class TestNoMixedMean:
@@ -509,7 +818,7 @@ class TestNoMixedMean:
             base=ReplayOutcome(metric=1.0, cost=None),
         )
         out, verdict = _validate(gate)
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
         assert verdict.cost_checked is False
         ev = emit.of("genome.cost_gate")
         assert ev and ev[0]["verdict"] == "skipped"
@@ -611,7 +920,9 @@ class TestSkillMemoryResolver:
             ),
             _holdout(),
         )
-        assert out.status is ProposalStatus.APPROVED
+        assert out.status is ProposalStatus.PENDING_REVIEW
+        _, version = _approve_and_activate(g, out)
+        assert version != "gv-0"
 
         cfg = resolve_harness("sig", source=g)
         assert cfg.tool_set == frozenset({"read", "list", "write"})
@@ -706,7 +1017,7 @@ class TestEvolutionAgent:
 
     def test_policy_can_produce_proposal(self):
         def policy(ctx):
-            return GenomeProposal.new("prompt", {"r": "v2"}, evidence_refs=["j1"])
+            return GenomeProposal.new("prompt", _prompt_change("v2"), evidence_refs=["j1"])
 
         out = _agent(policy=policy).propose(
             objective="o", role="r", tool_set=frozenset({"a"}), seed=1
@@ -754,3 +1065,41 @@ class TestNoNewLayerViolation:
 
         viol, _ = lm._collect()
         assert viol.get("L3>L2", 0) == 0
+
+
+class TestGatePortConformance:
+    """C7：gate 的 port 方法集 == 实际调用集（interface is the test surface）。
+
+    Protocol 里**没有**盲退 rollback()——那正是 `_rollback` docstring 称为
+    原 bug 的 cursor−1；gate 只允许 `rollback_to(锚)`。
+    """
+
+    def test_protocol_matches_gate_calls(self):
+        import inspect
+        import io
+
+        from agentnodes.kernel.evolution import validation_gate as vg
+
+        protocol_methods = {
+            name
+            for name, _ in inspect.getmembers(
+                vg.GenomeVersionStore, predicate=inspect.isfunction,
+            )
+            if not name.startswith("_")
+        }
+        assert protocol_methods == {
+            "current_version_id", "activate", "rollback_to",
+        }
+
+        # gate 源码对 genome 的调用面 == Protocol 方法集（无 rollback()）
+        text = io.open(vg.__file__, encoding="utf-8").read()
+        called = {
+            m.group(1)
+            for m in __import__("re").finditer(
+                r"self\.genome\.(\w+)\(", text,
+            )
+        }
+        assert called <= protocol_methods, (
+            f"gate 调用了 port 未声明的方法: {called - protocol_methods}"
+        )
+        assert "self.genome.rollback(" not in text, "gate 不得盲退 cursor−1"

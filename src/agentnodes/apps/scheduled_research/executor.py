@@ -25,12 +25,11 @@ import logging
 import subprocess
 import threading
 import time
-from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
-from .cron_parser import next_cron_trigger
-from .models import JobStatus, ScheduledResearchJob
-from .store import ScheduledResearchStore
+from agentnodes.apps.scheduled_research.cron_parser import next_cron_trigger
+from agentnodes.apps.scheduled_research.models import JobStatus, ScheduledResearchJob
+from agentnodes.apps.scheduled_research.store import ScheduledResearchStore
 
 logger = logging.getLogger(__name__)
 
@@ -137,10 +136,23 @@ class ScheduledResearchExecutor:
     # ── internals ──────────────────────────────────────────────────
 
     def _run_loop_sync(self) -> None:
-        """Run the event loop in a thread (CLI mode)."""
+        """Run the event loop in a thread (CLI mode).
+
+        2026-12-12（D-04）：**只跑 start() 已建好的那个 task**。此前这里
+        又 ``self._run_loop()`` 新建一份协程，与 start() 里的
+        ``ensure_future(self._run_loop(), loop=...)`` 叠成两份调度循环 ——
+        同一个 loop 上跑两份 tick（DB 轮询与派发翻倍），且 stop() 取消的是
+        没在跑的那一份，真正在跑的循环收不到取消信号。
+        """
         asyncio.set_event_loop(self._loop)
         assert self._loop is not None
-        self._loop.run_until_complete(self._run_loop())
+        assert self._task is not None
+        try:
+            self._loop.run_until_complete(self._task)
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001 —— stop() 取消即退出
+            # stop() 取消 task → run_until_complete 抛 CancelledError；
+            # 线程到此结束即可，不外泄异常噪声。
+            pass
 
     async def _run_loop(self) -> None:
         """Main scheduler loop."""
@@ -169,15 +181,18 @@ class ScheduledResearchExecutor:
 
     async def _dispatch_async(self, job: ScheduledResearchJob) -> None:
         """Dispatch a single job (awaits async dispatch_fn)."""
-        # Pre-check: skip jobs with non-existent workspace (test cleanup, stale jobs)
-        if job.workspace and not Path(job.workspace).exists():
-            logger.warning(
-                "Job %s skipped: workspace not found (%s)",
-                job.id, job.workspace,
-            )
-            self._schedule_next(job)
-            self._store.update(job)
-            return
+        # M2-A / G11：纵深复检——DB 可能被手工改坏，派发前再确认 workspace
+        # 仍在允许的工作区根内（与 L1 create 端点同一判据）。
+        if job.workspace:
+            from agentnodes.foundation.utils.path_scope import resolve_workspace
+
+            try:
+                resolve_workspace(job.workspace)
+            except ValueError as exc:
+                logger.warning("Job %s skipped: %s", job.id, exc)
+                self._schedule_next(job)
+                self._store.update(job)
+                return
 
         self._mark_running(job)
         try:
@@ -199,15 +214,17 @@ class ScheduledResearchExecutor:
 
     def _dispatch(self, job: ScheduledResearchJob) -> Optional[Awaitable[Optional[str]]]:
         """Sync variant of ``_dispatch_async`` — may return an awaitable."""
-        # Pre-check: skip jobs with non-existent workspace
-        if job.workspace and not Path(job.workspace).exists():
-            logger.warning(
-                "Job %s skipped: workspace not found (%s)",
-                job.id, job.workspace,
-            )
-            self._schedule_next(job)
-            self._store.update(job)
-            return None
+        # M2-A / G11：同步派发同样做 workspace containment 复检。
+        if job.workspace:
+            from agentnodes.foundation.utils.path_scope import resolve_workspace
+
+            try:
+                resolve_workspace(job.workspace)
+            except ValueError as exc:
+                logger.warning("Job %s skipped: %s", job.id, exc)
+                self._schedule_next(job)
+                self._store.update(job)
+                return None
 
         self._mark_running(job)
         try:
@@ -238,13 +255,26 @@ class ScheduledResearchExecutor:
         if job.status == JobStatus.CANCELLED:
             return
         if not job.is_recurring():
+            # 2026-12-12（D-05）：一次性任务跑完不再排下一次。此前这里直接
+            # return，next_run_at 仍停在过去的时间点，而 ScheduledResearchJob.
+            # is_due 允许 COMPLETED 状态 —— 于是每个 tick 都被判为到期并
+            # 重新派发一遍（实测 3 次 tick → 3 次派发）。
+            # 失败（FAILED）时保留原 next_run_at 供排查。
+            if job.status == JobStatus.COMPLETED:
+                job.next_run_at = 0.0
             return
         try:
             if job.cron:
                 job.next_run_at = next_cron_trigger(job.cron)
             elif job.interval_ms > 0:
                 job.next_run_at = time.time() + job.interval_ms / 1000
-            job.status = JobStatus.PENDING  # Reset for next run
+            # 2026-12-12（缺陷 B）：失败状态必须留得住。原实现无条件重置为
+            # PENDING，把 _dispatch_async / _dispatch 里刚写入的 FAILED 覆盖掉 ——
+            # recurring job 的失败永远不落库，运维看到的永远是 pending。
+            # 契约依据：ScheduledResearchJob.is_due 明确排除 FAILED（失败即停、
+            # 等人工介入），batch3 设计 §5.1 亦要求「调度记录留 FAILED + 可读原因」。
+            if job.status != JobStatus.FAILED:
+                job.status = JobStatus.PENDING  # Reset for next run
         except Exception as exc:  # noqa: BLE001
             logger.error("Failed to compute next_run_at for %s: %s", job.id, exc)
             job.status = JobStatus.FAILED

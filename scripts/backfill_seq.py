@@ -40,6 +40,13 @@ import sqlite3
 import sys
 from pathlib import Path
 
+# 复用生产端的用户库路径规则（同一份解析 = 不会各读各的库）。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from agentnodes.foundation.storage.user_db_paths import (  # noqa: E402
+    resolve_user_db_path,
+)
+
 
 def _get_default_db_path() -> Path:
     """Mirror ``user_db.get_user_db()`` 的默认路径（user DB，不是 session DB）。
@@ -48,7 +55,7 @@ def _get_default_db_path() -> Path:
     读取）+ 硬编码 ``~/.quantnodes`` 回退——旧名失效后会静默落到旧品牌目录。
     现在照抄生产入口的默认（``Path.home()/".agentnodes"``）。
     """
-    return Path.home() / ".agentnodes" / "quantnodes_agentnodes_user.db"
+    return resolve_user_db_path(Path.home() / ".agentnodes")
 
 
 def _ensure_seq_column(conn: sqlite3.Connection) -> None:

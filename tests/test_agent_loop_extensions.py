@@ -1,19 +1,20 @@
 """Tests for PR6-c3 extensions: compression + heartbeat + trace + git commit."""
 
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+from llm_client_mock import patch_llm_client
+
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop import (
+from agentnodes.kernel.agent.loop.core import (
     AgentLoop,
     LoopResult,
 )
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
@@ -80,7 +81,7 @@ class TestMicrocompact:
 class TestLLMSummarize:
     def test_structured_summary_prompt(self):
         """L4 should use structured template for summarization."""
-        from agentnodes.kernel.agent.compact import DEFAULT_SUMMARY_TEMPLATE, _build_summary_prompt
+        from agentnodes.kernel.agent.compact.core import DEFAULT_SUMMARY_TEMPLATE, _build_summary_prompt
         prompt = _build_summary_prompt("test conversation", None, DEFAULT_SUMMARY_TEMPLATE)
         assert "## Objective" in prompt
         assert "## Work State" in prompt
@@ -88,7 +89,7 @@ class TestLLMSummarize:
 
     def test_incremental_summary(self):
         """L4 should support incremental summary updates."""
-        from agentnodes.kernel.agent.compact import DEFAULT_SUMMARY_TEMPLATE, _build_summary_prompt
+        from agentnodes.kernel.agent.compact.core import DEFAULT_SUMMARY_TEMPLATE, _build_summary_prompt
         prompt = _build_summary_prompt("new conversation", "old summary text", DEFAULT_SUMMARY_TEMPLATE)
         assert "Update the anchored summary" in prompt
         assert "<previous-summary>" in prompt
@@ -222,7 +223,7 @@ class TestGitCommit:
                 auto_git_commit=True,
             )
             patch_llm_client(loop, mock.chat)
-            with patch("agentnodes.kernel.agent.loop.git_commit", return_value=True) as mock_commit:
+            with patch("agentnodes.kernel.agent.loop.core.git_commit", return_value=True) as mock_commit:
                 loop.run("task")
                 mock_commit.assert_called_once()
                 args = mock_commit.call_args
@@ -244,7 +245,7 @@ class TestGitCommit:
                 auto_git_commit=False,
             )
             patch_llm_client(loop, mock.chat)
-            with patch("agentnodes.kernel.agent.loop.git_commit") as mock_commit:
+            with patch("agentnodes.kernel.agent.loop.core.git_commit") as mock_commit:
                 loop.run("task")
                 mock_commit.assert_not_called()
 
@@ -285,7 +286,7 @@ class TestThresholdEdgeCases:
 
     def test_microcompact_only_when_needed(self):
         """Microcompact should only trim large tool results."""
-        from agentnodes.kernel.agent.context import estimate_tokens
+        from agentnodes.kernel.agent.context.core import estimate_tokens
 
         # Check that a message with 100-char tool result has low token count
         msgs = [

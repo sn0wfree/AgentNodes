@@ -138,6 +138,89 @@ def _exempt(src_lines: list[str], node, alias) -> bool:
     return False
 
 
+def _scan_plain_import(path: str, src_lines: list[str], node) -> list[str]:
+    """`import a.b.c as x` 形态的悬空检查。
+
+    别名形式此前被漏检：2026-11-05 批次 2 删掉 interfaces/api/routers/workflow.py 后，
+    两个测试文件用 `import ...routers.workflow as wf` 继续引用它，
+    收集期不报错、fixture setup 期才炸 —— 门禁当时是绿的。
+    """
+    bad: list[str] = []
+    for alias in node.names:
+        mod = alias.name
+        if not mod.startswith("agentnodes"):
+            continue
+        if not module_exists(mod):
+            if _exempt(src_lines, node, alias):
+                continue
+            bad.append(f"{path}:{node.lineno}: import {alias.name} -> {mod}")
+    return bad
+
+
+def _scan_from_import(path: str, src_lines: list[str], node, pkg: list[str]) -> list[str]:
+    """`from <包> import ...` 形态的悬空检查（宿主包不存在 + 名字已消失）。"""
+    bad: list[str] = []
+    if node.level == 0:
+        mod = node.module or ""
+    else:
+        base_pkg = pkg[: len(pkg) - (node.level - 1)]
+        mod = ".".join(base_pkg + ([node.module] if node.module else []))
+    if not mod.startswith("agentnodes"):
+        return bad
+    if not module_exists(mod):
+        if not _exempt(src_lines, node, None):
+            bad.append(f"{path}:{node.lineno}: "
+                       f"{'.' * node.level}{node.module or ''} -> {mod}")
+        return bad
+    # 第三种形态：`from <包> import <名字>`
+    # 模块本身存在不代表被 import 的名字存在 —— 删掉
+    # interfaces/api/routers/workflow.py 后，
+    # `from agentnodes.interfaces.api.routers import workflow`
+    # 的宿主包还在，门禁看不出名字已消失。
+    pkg_dir = package_dir(mod)
+    if pkg_dir is None:
+        return bad
+    exports = package_exports(os.path.join(pkg_dir, "__init__.py"))
+    if exports is None:
+        return bad  # PEP 562 __getattr__ 兜底 → 无法静态判定，放过
+    for alias in node.names:
+        if alias.name == "*":
+            continue
+        if os.path.isfile(os.path.join(pkg_dir, alias.name + ".py")):
+            continue
+        if os.path.isdir(os.path.join(pkg_dir, alias.name)):
+            continue
+        if alias.name in exports:
+            continue
+        if _exempt(src_lines, node, alias):
+            continue
+        bad.append(
+            f"{path}:{node.lineno}: "
+            f"from {mod} import {alias.name} -> {mod}.{alias.name}")
+    return bad
+
+
+def _scan_file(path: str, base: str) -> list[str]:
+    """单个文件的悬空 import 检查。"""
+    try:
+        src = io.open(path, encoding="utf-8", errors="replace").read()
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []  # 语法错误由编译门禁负责
+    src_lines = src.splitlines()
+    # 相对基准必须用绝对 base（CWD 不在仓库根时 relpath 会跨盘报错）
+    pkg = os.path.relpath(path, base).replace(os.sep, ".").split(".")[:-2]
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            bad += _scan_plain_import(path, src_lines, node)
+            continue
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        bad += _scan_from_import(path, src_lines, node, pkg)
+    return bad
+
+
 def scan(roots: list[str]) -> list[str]:
     bad: list[str] = []
     for root in roots:
@@ -147,70 +230,7 @@ def scan(roots: list[str]) -> list[str]:
             for f in fn:
                 if not f.endswith(".py"):
                     continue
-                path = os.path.join(dp, f)
-                try:
-                    src = io.open(path, encoding="utf-8", errors="replace").read()
-                    tree = ast.parse(src)
-                except SyntaxError:
-                    continue  # 语法错误由编译门禁负责
-                src_lines = src.splitlines()
-                # 相对基准必须用绝对 base（CWD 不在仓库根时 relpath 会跨盘报错）
-                pkg = os.path.relpath(path, base).replace(os.sep, ".").split(".")[:-2]
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.Import):
-                        # `import a.b.c as x` —— 别名形式此前被漏检：
-                        # 2026-11-05 批次 2 删掉 interfaces/api/routers/workflow.py 后，
-                        # 两个测试文件用 `import ...routers.workflow as wf` 继续引用它，
-                        # 收集期不报错、fixture setup 期才炸 —— 门禁当时是绿的。
-                        for alias in node.names:
-                            mod = alias.name
-                            if not mod.startswith("agentnodes"):
-                                continue
-                            if not module_exists(mod):
-                                if _exempt(src_lines, node, alias):
-                                    continue
-                                bad.append(f"{path}:{node.lineno}: "
-                                           f"import {alias.name} -> {mod}")
-                        continue
-                    if not isinstance(node, ast.ImportFrom):
-                        continue
-                    if node.level == 0:
-                        mod = node.module or ""
-                    else:
-                        base_pkg = pkg[: len(pkg) - (node.level - 1)]
-                        mod = ".".join(base_pkg + ([node.module] if node.module else []))
-                    if not mod.startswith("agentnodes"):
-                        continue
-                    if not module_exists(mod):
-                        if not _exempt(src_lines, node, None):
-                            bad.append(f"{path}:{node.lineno}: "
-                                       f"{'.' * node.level}{node.module or ''} -> {mod}")
-                        continue
-                    # 第三种形态：`from <包> import <名字>`
-                    # 模块本身存在不代表被 import 的名字存在 —— 删掉
-                    # interfaces/api/routers/workflow.py 后，
-                    # `from agentnodes.interfaces.api.routers import workflow`
-                    # 的宿主包还在，门禁看不出名字已消失。
-                    pkg_dir = package_dir(mod)
-                    if pkg_dir is None:
-                        continue
-                    exports = package_exports(os.path.join(pkg_dir, "__init__.py"))
-                    if exports is None:
-                        continue  # PEP 562 __getattr__ 兜底 → 无法静态判定，放过
-                    for alias in node.names:
-                        if alias.name == "*":
-                            continue
-                        if os.path.isfile(os.path.join(pkg_dir, alias.name + ".py")):
-                            continue
-                        if os.path.isdir(os.path.join(pkg_dir, alias.name)):
-                            continue
-                        if alias.name in exports:
-                            continue
-                        if _exempt(src_lines, node, alias):
-                            continue
-                        bad.append(
-                            f"{path}:{node.lineno}: "
-                            f"from {mod} import {alias.name} -> {mod}.{alias.name}")
+                bad += _scan_file(os.path.join(dp, f), base)
     return bad
 
 

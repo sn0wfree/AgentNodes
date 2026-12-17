@@ -9,8 +9,6 @@ and live queues; event_log persistence stays round-scoped.
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -19,7 +17,7 @@ import pytest
 def store(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTNODES_GOAL_DB_PATH", str(tmp_path / "g.db"))
     monkeypatch.setenv("AGENTNODES_HYPOTHESES_PATH", str(tmp_path / "h.json"))
-    from agentnodes.kernel.agent.event_store import EventStore
+    from agentnodes.kernel.session.state.event_store import EventStore
 
     pushes: list[tuple[str, object]] = []
 
@@ -31,7 +29,7 @@ def store(tmp_path, monkeypatch):
 
 
 def test_parent_study_channel_parsing():
-    from agentnodes.kernel.agent.event_store import parent_study_channel
+    from agentnodes.kernel.session.state.event_store import parent_study_channel
 
     assert parent_study_channel("study:abc:round:3") == "study:abc"
     assert parent_study_channel("study:abc") is None

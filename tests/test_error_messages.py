@@ -129,10 +129,10 @@ class TestAssistantMessageSSEEvent:
         import sqlite3
         import time
 
-        from tests._fixtures.legacy_events import EventBus
         from agentnodes.interfaces.api.session.models import Attempt
         from agentnodes.interfaces.api.session.service import SessionService
         from agentnodes.interfaces.api.session.store import SessionStore
+        from tests._fixtures.legacy_events import EventBus
 
         # Track emitted events
         emitted = []
@@ -258,9 +258,9 @@ class TestRunWithAgentCfgParam:
         import time
 
         from agentnodes.interfaces.api.routers.web_session import _ensure_schema
-        from tests._fixtures.legacy_events import EventBus
         from agentnodes.interfaces.api.session.models import Attempt
         from agentnodes.interfaces.api.session.store import SessionStore
+        from tests._fixtures.legacy_events import EventBus
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             db_path = f"{tmpdir}/test.db"
             conn = sqlite3.connect(db_path)

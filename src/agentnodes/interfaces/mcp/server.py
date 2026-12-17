@@ -18,9 +18,9 @@ import logging
 from pathlib import Path
 from typing import Any, Callable
 
-from agentnodes.kernel.agent.builtin_tools.utils import tool_err
-from agentnodes.kernel.agent.tools import BaseTool, ToolContext, _schema_from_signature
 from agentnodes.apps import swarm_presets as _swarm_presets
+from agentnodes.kernel.agent.builtin_tools.utils import tool_err
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolContext, _schema_from_signature
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,12 @@ def _df_to_records(rows: Any) -> list[dict]:
 
 
 def _package_fetch_result(data: dict, max_rows: int) -> tuple[dict, int, bool]:
-    """Convert fetched DataFrames into JSON-safe records with truncation."""
+    """Convert fetched DataFrames into JSON-safe records with truncation.
+
+    DEPRECATED（2026-11-19，批 2 删除预警）：所属 data_source 工具面已随
+    apps/data_source 移除，本函数及其 df 序列化辅助全仓零调用（三查确认）；
+    删除延后一个版本，本版保留、零行为改动。依据见三前端一核心设计 §2.3。
+    """
     result_data = {}
     total_rows = 0
     truncated = False
@@ -197,19 +202,29 @@ class MCPServer:
         self._register_swarm_execution_tools()
 
     def _register_skill_tools(self) -> None:
+        def _workspace_hint() -> "Any":
+            """M8（批 3c）：MCP 无 workspace 概念，env 显式注入才启用覆盖。
+
+            行为变更（已声明）：设了 ``AGENTNODES_WORKSPACE`` 时 MCP 开始
+            看到 workspace ``.skills/`` 同名覆盖（设计钦定）；未设时仅
+            bundled——与旧行为兼容。
+            """
+            from agentnodes.foundation.config.settings import EnvConfig
+
+            ws = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
+            return Path(ws) if ws else None
+
         def list_skills(**kwargs: Any) -> str:
             from agentnodes.kernel.skills import SkillRegistry
-            skills_dir = Path(__file__).parent.parent.parent / "templates" / ".skills"
             registry = SkillRegistry()
-            registry.load_directory(skills_dir)
+            registry.load_default(_workspace_hint())
             skills = registry.list_all()
             return json.dumps([{"name": s.name, "category": s.category, "description": s.description} for s in skills], ensure_ascii=False)
 
         def load_skill(name: str = "", **kwargs: Any) -> str:
             from agentnodes.kernel.skills import SkillRegistry
-            skills_dir = Path(__file__).parent.parent.parent / "templates" / ".skills"
             registry = SkillRegistry()
-            registry.load_directory(skills_dir)
+            registry.load_default(_workspace_hint())
             skill = registry.get(name)
             if skill is None:
                 return f"Skill '{name}' not found"
@@ -298,7 +313,7 @@ class MCPServer:
                         for e in entries
                     ],
                 }, ensure_ascii=False)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  MCP 工具失败作为 JSON 值返回（status=error），不抛断 MCP 会话
                 return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
 
         def add_memory(title: str = "", content: str = "", memory_type: str = "project", **kwargs: Any) -> str:
@@ -312,7 +327,7 @@ class MCPServer:
                     "path": str(path),
                     "memory_type": memory_type,
                 }, ensure_ascii=False)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  add_memory 失败作为 JSON 值返回（status=error），不抛断 MCP 会话
                 return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
 
         self.register(MCPTool(
@@ -347,7 +362,7 @@ class MCPServer:
         def list_sessions(**kwargs: Any) -> str:
             # B4 Step 3: unified DB (the legacy SessionDB dataclass had no
             # `workspace` field, so this payload was mostly null).
-            from agentnodes.kernel.session.unified import list_sessions as _list
+            from agentnodes.kernel.session.reader import list_sessions as _list
             rows = _list()
             return json.dumps(
                 [{"id": r["id"], "title": r["title"]} for r in rows],
@@ -355,7 +370,7 @@ class MCPServer:
             )
 
         def search_messages(query: str = "", **kwargs: Any) -> str:
-            from agentnodes.kernel.session.unified import search_messages as _search
+            from agentnodes.kernel.session.reader import search_messages as _search
             return json.dumps(_search(query), ensure_ascii=False)
 
         self.register(MCPTool(
@@ -377,7 +392,6 @@ class MCPServer:
 
     def _register_swarm_tools(self) -> None:
         def list_swarm_presets(**kwargs: Any) -> str:
-            import agentnodes.kernel.swarm as swarm_module
             from agentnodes.kernel.swarm import list_presets
             presets_dir = _swarm_presets.PRESETS_DIR  # batch 8: presets moved to L2  # 层无关：跟随 swarm 包实际位置
             presets = list_presets(presets_dir)
@@ -409,9 +423,12 @@ class MCPServer:
             workspace: str = "",
             task: str = "",
             max_workers: int = 4,
-            timeout: int = 300,
             **kwargs: Any,
         ) -> str:
+            # 批1 #5（三前端一核心）：``timeout`` 形参已删——schema 曾宣告
+            # 「超时秒数（默认 300）」但 handler 从未使用（SwarmRuntime.execute
+            # 无超时形参），属契约欺骗。旧客户端仍传 timeout 被 **kwargs 吸收。
+            # 真超时须先按裁决 3 缺口①的纪律验证执行器可中断，另行独立批次。
             if not preset_name:
                 return json.dumps({"status": "error", "error": "preset_name is required"}, ensure_ascii=False)
             if not workspace:
@@ -421,19 +438,10 @@ class MCPServer:
 
             from pathlib import Path
 
-            import agentnodes.kernel.swarm as swarm_module
-            from agentnodes.kernel.swarm import SwarmRuntime, load_preset
+            from agentnodes.kernel.swarm import SwarmRuntime, find_preset
 
             presets_dir = _swarm_presets.PRESETS_DIR  # batch 8: presets moved to L2  # 层无关：跟随 swarm 包实际位置
-            preset = None
-            for ext in ("*.yaml", "*.yml"):
-                for f in presets_dir.glob(ext):
-                    p = load_preset(f)
-                    if p and p.name == preset_name:
-                        preset = p
-                        break
-                if preset:
-                    break
+            preset = find_preset(preset_name, presets_dir)  # M7: 三处 glob 循环统一单点
 
             if preset is None:
                 return json.dumps({
@@ -469,7 +477,7 @@ class MCPServer:
                     **result_dict,
                 }, ensure_ascii=False, default=str)
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  run_swarm 失败作为 JSON 值返回（status=error），不抛断 MCP 会话
                 return json.dumps({
                     "status": "error",
                     "error": f"swarm execution failed: {exc}",
@@ -495,7 +503,7 @@ class MCPServer:
 
         self.register(MCPTool(
             name="run_swarm",
-            description="执行 swarm preset（同步阻塞，直到完成或超时）",
+            description="执行 swarm preset（同步阻塞直到完成）",
             parameters={
                 "type": "object",
                 "properties": {
@@ -503,7 +511,6 @@ class MCPServer:
                     "workspace": {"type": "string", "description": "工作区路径"},
                     "task": {"type": "string", "description": "任务描述"},
                     "max_workers": {"type": "integer", "description": "最大并行 worker 数（默认 4）", "default": 4},
-                    "timeout": {"type": "integer", "description": "超时秒数（默认 300）", "default": 300},
                 },
                 "required": ["preset_name", "workspace"],
             },

@@ -230,7 +230,7 @@ evaluator 规则层：连续 2 段失败 → stop；预算超 150% → stop；�
 
 ## 十四、关键复用点
 
-- `run_agent_via_llm`（role_factory.py:163）— 单角色 LLM 任务执行
+- `run_agent_via_llm`（role_factory.py:182）— 单角色 LLM 任务执行
 - `StructuredOutputParser`（structured_output.py:38）— JSON 三层解析
 - `PythonExecutor`（workflow/executors.py:27）— 注册函数机制
 - `SwarmRuntime.execute`（swarm/runtime.py:130）— 段执行引擎（含 pre_completed）

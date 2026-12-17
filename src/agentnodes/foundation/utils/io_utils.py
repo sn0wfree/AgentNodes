@@ -47,7 +47,7 @@ def atomic_write_text(
             os.chmod(path, mode)
         except OSError:
             pass
-    except Exception:
+    except Exception:  # noqa: BLE001  原子写失败必须删掉 mkstemp 临时文件再原样重抛（unlink 失败不覆盖原始异常）
         try:
             os.unlink(tmp_name)
         except OSError:
@@ -69,6 +69,26 @@ def atomic_write_env(path: Path, lines: dict[str, str], *, mode: int = 0o600) ->
     """Atomically write ``KEY=value`` lines (empty values kept as ``KEY=``)."""
     content = "\n".join(f"{k}={v}" for k, v in lines.items()) + "\n"
     return atomic_write_text(path, content, mode=mode)
+
+
+def read_json_dict(path: Path) -> dict[str, Any]:
+    """Read a JSON file into a dict; {} on missing/malformed/non-dict.
+
+    **Never raises** — callers get a fresh dict they can mutate.
+
+    Sibling of :func:`read_dotenv`: both are "read a config file, never
+    raise, {} when absent". `llm.json` used to have its own copy in
+    `foundation/llm/config_audit.py` **and** `interfaces/cli/onboard.py`;
+    both now delegate here (see
+    `docs/design/code-factory-registry-reuse-20261210.md` §3).
+    """
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def read_dotenv(path: Path) -> dict[str, str]:

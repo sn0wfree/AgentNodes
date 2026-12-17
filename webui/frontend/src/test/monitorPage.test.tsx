@@ -4,7 +4,7 @@
 // the allSettled degradation, the 15s poll lifecycle, and navigation.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const navigateMock = vi.hoisted(() => vi.fn())
@@ -13,6 +13,12 @@ vi.mock('react-router-dom', async () => {
   return { ...actual, useNavigate: () => navigateMock }
 })
 
+// H7：注入带 testid 的 stub，让「监控页无假状态 pill」断言真正可检测回归
+vi.mock('../components/common/SSEStatus', () => ({
+  SSEStatus: () => <div data-testid="sse-status" />,
+}))
+vi.mock('../hooks/useSSE', () => ({ useSSE: vi.fn() }))
+
 vi.mock('../api/client', () => ({
   api: {
     study: { list: vi.fn() },
@@ -20,15 +26,12 @@ vi.mock('../api/client', () => ({
   },
 }))
 
-// SSEStatus subscribes to the sse store; a stub keeps this test focused.
-vi.mock('../components/common/SSEStatus', () => ({
-  SSEStatus: () => <div data-testid="sse-status" />,
-}))
-
 import { api } from '../api/client'
+import { useSSE } from '../hooks/useSSE'
 import { useSystemStore } from '../stores/system'
 import { useSessionStore } from '../stores/session'
 import { useAgentStore } from '../stores/agents'
+import { useLayoutStore } from '../stores/layout'
 import { MonitorPage } from '../pages/MonitorPage'
 
 const render = (ui: import('react').ReactElement) =>
@@ -66,8 +69,9 @@ describe('MonitorPage', () => {
     // The workspace path can appear in more than one place (status strip
     // plus an agent/run row), so assert presence rather than uniqueness.
     expect(screen.getAllByText('/ws/demo').length).toBeGreaterThan(0)
-    // PageShell also renders an SSEStatus, so allow more than one.
-    expect(screen.getAllByTestId('sse-status').length).toBeGreaterThan(0)
+    // Q10: 监控页无 useSSE 订阅，不得渲染假连接状态 pill。
+    expect(screen.queryByTestId('sse-status')).toBeNull()
+expect(vi.mocked(useSSE)).not.toHaveBeenCalled()
   })
 
   it('counts only ACTIVE studies in the KPI (running/queued/monitoring)', async () => {
@@ -113,14 +117,29 @@ describe('MonitorPage', () => {
     })
   })
 
-  it('flags the health card as 异常 when loading fails', async () => {
+  it('shows a failed run request instead of reporting an empty run list', async () => {
     vi.mocked(api.run.list).mockRejectedValueOnce(new Error('boom'))
     render(<MonitorPage />)
-    // allSettled swallows the rejection, so the page stays healthy —
-    // this documents that the KPI is driven by page-level error state,
-    // not by a single endpoint failure.
-    await waitFor(() => expect(screen.getByText('系统健康')).toBeInTheDocument())
-    expect(screen.getByText('正常')).toBeInTheDocument()
+    expect(await screen.findByText('运行数据加载失败：boom')).toBeInTheDocument()
+    expect(screen.queryByText('暂无运行记录')).not.toBeInTheDocument()
+    const card = screen.getByText('最近 Run').parentElement!
+    expect(card.querySelector('.font-mono')?.textContent).toBe('—')
+  })
+
+  it('shows a failed study request without hiding successful runs', async () => {
+    vi.mocked(api.study.list).mockRejectedValueOnce(new Error('study unavailable'))
+    vi.mocked(api.run.list).mockResolvedValueOnce({ runs: [{ name: 'r1' }] } as never)
+    render(<MonitorPage />)
+    expect(await screen.findByText('研究数据加载失败：study unavailable')).toBeInTheDocument()
+    expect(screen.getByText('r1')).toBeInTheDocument()
+    expect(screen.queryByText(/暂无进行中的研究/)).not.toBeInTheDocument()
+  })
+
+  it('shows that the workspace is not ready rather than loading indefinitely', async () => {
+    useSystemStore.setState({ workspacePath: '' })
+    render(<MonitorPage />)
+    expect(await screen.findByText('运行数据加载失败：工作区尚未就绪')).toBeInTheDocument()
+    expect(api.run.list).not.toHaveBeenCalled()
   })
 
   it('shows the empty state with a link into Chat', async () => {
@@ -149,7 +168,7 @@ describe('MonitorPage', () => {
     render(<MonitorPage />)
     await waitFor(() => expect(screen.getByText('Chat')).toBeInTheDocument())
     for (const [label, route] of [
-      ['Chat', '/chat'], ['编排', '/dag'], ['因子库', '/factors'], ['策略库', '/strategies'],
+      ['Chat', '/chat'], ['Trace', '/trace'], ['因子库', '/factors'], ['策略库', '/strategies'],
     ] as const) {
       navigateMock.mockReset()
       // The quick-entry button wraps a title div with the same text.
@@ -162,16 +181,33 @@ describe('MonitorPage', () => {
     }
   })
 
+  it('keeps the chat sidebar preference when navigating from the dashboard', async () => {
+    useLayoutStore.setState({ sidebarOpen: true })
+    render(<MonitorPage />)
+    await screen.findByText(/暂无进行中的研究/)
+    fireEvent.click(screen.getByTitle('Chat'))
+    expect(useLayoutStore.getState().sidebarOpen).toBe(true)
+  })
+
+  it('still toggles the sidebar when Chat is already active', async () => {
+    useLayoutStore.setState({ sidebarOpen: true })
+    rtlRender(<MemoryRouter initialEntries={['/chat']}><MonitorPage /></MemoryRouter>)
+    await screen.findByText(/暂无进行中的研究/)
+    fireEvent.click(screen.getByTitle('Chat'))
+    expect(useLayoutStore.getState().sidebarOpen).toBe(false)
+    useLayoutStore.getState().setSidebarOpen(true)
+  })
+
   it('polls every 15s and clears the interval on unmount', async () => {
     // Drive the interval with fake timers from the start, but let the
     // initial load resolve through microtasks so waitFor is not needed.
     vi.useFakeTimers()
     const { unmount } = render(<MonitorPage />)
-    await vi.advanceTimersByTimeAsync(0)
+    await act(() => vi.advanceTimersByTimeAsync(0))
     const callsAfterMount = vi.mocked(api.study.list).mock.calls.length
     expect(callsAfterMount).toBeGreaterThan(0)
 
-    await vi.advanceTimersByTimeAsync(15000)
+    await act(() => vi.advanceTimersByTimeAsync(15000))
     expect(vi.mocked(api.study.list).mock.calls.length).toBeGreaterThan(callsAfterMount)
 
     const beforeUnmount = vi.mocked(api.study.list).mock.calls.length
@@ -185,5 +221,6 @@ describe('MonitorPage', () => {
     render(<MonitorPage />)
     await waitFor(() => expect(api.run.list).toHaveBeenCalled())
     expect(api.study.list).not.toHaveBeenCalled()
+    expect(await screen.findByText('请选择会话以查看研究')).toBeInTheDocument()
   })
 })

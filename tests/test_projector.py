@@ -24,15 +24,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from tests._fixtures.legacy_event_bus_v2 import EventBusV2
-from agentnodes.kernel.events.event_v2 import EventType, EventV2
-from tests._fixtures.legacy_events import EventBus
 from agentnodes.interfaces.api.session.projector import (
     ProjectedMessage,
     ProjectedPart,
     ProjectedSession,
     Projector,
 )
+from agentnodes.kernel.events.event_v2 import EventType, EventV2
+from tests._fixtures.legacy_event_bus_v2 import EventBusV2
+from tests._fixtures.legacy_events import EventBus
 
 
 def _setup_db(db_path: Path) -> None:

@@ -18,8 +18,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from agentnodes.kernel.dag import topological_layers
 from agentnodes.kernel.runtimes import END, INTERRUPT_KEY, GraphEngine, GraphInterrupt
-from agentnodes.kernel.workflow.dag import topological_layers
 
 # W10-2 (2026-11-04): SwarmPreset / AgentResult / SwarmResult are defined in
 # ``.types`` — they are contracts consumed far more widely than produced
@@ -27,7 +27,7 @@ from agentnodes.kernel.workflow.dag import topological_layers
 # at module top level). Keeping them in this 945-line engine made workflow
 # depend on the engine instead of the contract. Re-exported here so every
 # existing ``from ...swarm.runtime import AgentResult`` keeps working.
-from .types import (
+from agentnodes.kernel.swarm.types import (
     AgentCall,
     AgentResult,
     AgentStatus,
@@ -421,7 +421,7 @@ class SwarmRuntime:
                 method = getattr(hook, method_name, None)
                 if method is not None:
                     method(*args)
-            except Exception as exc:                    # noqa: BLE001
+            except Exception as exc:                    # noqa: BLE001  单个 hook 方法失败只 warning：不连坐其它 hook 与主流程
                 logger.warning(
                     "Hook %s.%s failed: %s",
                     getattr(hook, "name", type(hook).__name__),
@@ -434,7 +434,7 @@ class SwarmRuntime:
             try:
                 if hook.should_stop():
                     return True
-            except Exception as exc:                    # noqa: BLE001
+            except Exception as exc:                    # noqa: BLE001  should_stop 钩子失败只 warning 并视为不停止：坏钩子不能停掉 swarm
                 logger.warning("Hook %s.should_stop failed: %s", hook.name, exc)
         return False
 
@@ -486,10 +486,10 @@ class SwarmRuntime:
         - "python_executor": registered Python function
         - "evaluator": decide() function for keep/discard
         """
-        from agentnodes.kernel.agent.dag_config import AgentNodeConfig
-        from agentnodes.kernel.agent.executor import AgentExecutor
-        from agentnodes.kernel.agent.plugin import AgentPlugin
-        from agentnodes.kernel.agent.registry import get_default_registry
+        from agentnodes.kernel.agent.plugins.dag_config import AgentNodeConfig
+        from agentnodes.kernel.agent.plugins.executor import AgentExecutor
+        from agentnodes.kernel.agent.plugins.plugin import AgentPlugin
+        from agentnodes.kernel.agent.plugins.registry import get_default_registry
 
         t0 = time.perf_counter()
         ctx = agent_call.context if hasattr(agent_call, "context") else {}
@@ -627,7 +627,7 @@ class SwarmRuntime:
                 output=output,
                 elapsed_s=round(time.perf_counter() - t0, 2),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  python executor 分支失败转 AgentResult(ERROR)：错误作为值，不连坐其它分支
             return AgentResult(
                 agent_id=agent_call.agent_name,
                 status=AgentStatus.ERROR,
@@ -676,7 +676,7 @@ class SwarmRuntime:
                 output=output,
                 elapsed_s=round(time.perf_counter() - t0, 2),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  evaluator 分支失败转 AgentResult(ERROR)：错误作为值，不连坐其它分支
             return AgentResult(
                 agent_id=agent_call.agent_name,
                 status=AgentStatus.ERROR,
@@ -793,7 +793,7 @@ class SwarmRuntime:
         # 分支条件求值器原走 CapabilityRegistry（kind=goal.expression）；
         # goal 包移除后它已迁入 kernel/swarm（通用 DSL，无业务依赖），
         # 直接 import 即可——不再需要端口解析。
-        from .expression_evaluator import evaluate_condition
+        from agentnodes.kernel.swarm.expression_evaluator import evaluate_condition
 
         skipped: list[str] = []
         retried: list[str] = []
@@ -810,7 +810,7 @@ class SwarmRuntime:
                 continue
             try:
                 hit = evaluate_condition(condition, layer_results)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  分支条件求值失败只 warning 并 continue：单个条件坏掉不阻断其余分支
                 logger.warning("Branch condition %r failed: %s", condition, exc)
                 continue
             if not hit:
@@ -860,7 +860,7 @@ def _register_builtin_executors() -> None:
     swarm.runtime 导入即抛 CapabilityNotFound——这个缺陷在批次 2
     删包后暴露（``test_swarm_branches`` 收集失败）。
 
-    与 ``kernel/agent/exec_registry.py`` 的正确做法保持一致：让"谁需要
+    与 ``kernel/agent/tools/exec_registry.py`` 的正确做法保持一致：让"谁需要
     谁解析"，与注册时机解耦。
 
     **2026-11-05 做减法批次 4**：原先这里注册了两个业务 executor

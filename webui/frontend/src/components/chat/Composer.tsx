@@ -1,5 +1,5 @@
-import { useState, useRef, useCallback, useEffect } from 'react'
-import { Send, Image as ImageIcon, X, Square } from 'lucide-react'
+import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react'
+import { Send, Image as ImageIcon, X, Square, AlertTriangle } from 'lucide-react'
 import { useChatStore } from '../../stores/chat'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
 import { usePersonaStore } from '../../stores/personas'
@@ -9,9 +9,32 @@ import { useModelStore } from '../../stores/model'
 import { useThinkingPrefStore } from '../../stores/thinkingPref'
 import { api } from '../../api/client'
 import { uuid } from '../../utils/uuid'
-import { ComposerToolbar } from './ComposerToolbar'
+import {
+  wrapSelection,
+  applyLinePrefix,
+  type WrapKind,
+  type LinePrefixKind,
+} from '../../utils/markdownShortcuts'
 import { ComposerStatusBar } from './ComposerStatusBar'
 import { SlashCommandMenu } from './SlashCommandMenu'
+import { ContextRing, BreakdownList } from './ContextRing'
+import { useContextUsage } from '../../hooks/useContextUsage'
+import { useSystemStore } from '../../stores/system'
+import { tokenTone } from '../../utils/tokenThresholds'
+import { formatTokens } from '../../utils/contextUsage'
+
+/** 稳定空对象：避免 zustand selector 每次返回新引用导致无限重渲染。 */
+const EMPTY_SEGMENTS: Record<string, number> = {}
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const MAX_IMAGES = 4
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
+
+function imageBytes(dataUrl: string): number {
+  const encoded = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0
+  return encoded.length * 3 / 4 - padding
+}
 
 export interface ComposerProps {
   /** Transform the user-typed text before it is sent to the server.
@@ -40,7 +63,18 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   const [pendingAutoSend, setPendingAutoSend] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const imagesRef = useRef<string[]>([])
+  const imageDraftsRef = useRef(new Map<string | null, string[]>())
+  const pendingImagesRef = useRef(new Map<symbol, { size: number; sessionId: string | null }>())
   const currentSessionId = useChatSessionId()
+  const activeSessionRef = useRef(currentSessionId)
+  const mountedRef = useRef(false)
+  // 设计定稿 2026-11-25：用量环移到卡片右上角（hover 向上弹明细）。
+  const usage = useContextUsage(currentSessionId)
+  const modelInfo = useSystemStore((s) => s.modelInfo)
+  const breakdown = useChatStore((s) =>
+    currentSessionId ? s.contextBreakdown.get(currentSessionId) ?? EMPTY_SEGMENTS : EMPTY_SEGMENTS,
+  )
   const addMessage = useChatStore((s) => s.addMessage)
   const streamingMessageId = useChatStore((s) => s.streamingMessageId)
   const setActiveAttempt = useChatStore((s) => s.setActiveAttempt)
@@ -55,6 +89,30 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   const isStreaming = streamingMessageId !== null
 
   const draftKey = currentSessionId ? `sr-draft-${currentSessionId}` : null
+
+  const updateImages = useCallback((update: (previous: string[]) => string[]) => {
+    const next = update(imagesRef.current)
+    imagesRef.current = next
+    imageDraftsRef.current.set(activeSessionRef.current, next)
+    setImages(next)
+  }, [])
+
+  useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    activeSessionRef.current = currentSessionId
+    const draft = imageDraftsRef.current.get(currentSessionId) ?? []
+    imagesRef.current = draft
+    setImages(draft)
+    return () => {
+      activeSessionRef.current = null
+    }
+  }, [currentSessionId])
 
   // Load persisted mode when switching sessions
   useEffect(() => {
@@ -80,8 +138,13 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
       return
     }
     const t = setTimeout(() => localStorage.setItem(draftKey, text), 300)
-    return () => clearTimeout(t)
-  }, [text, draftKey])
+    return () => {
+      clearTimeout(t)
+      if (activeSessionRef.current !== currentSessionId) {
+        localStorage.setItem(draftKey, text)
+      }
+    }
+  }, [text, draftKey, currentSessionId])
 
   // Auto-resize textarea
   useEffect(() => {
@@ -93,14 +156,27 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   }, [text])
 
   const handleSend = useCallback(async () => {
-    if (!text.trim() && images.length === 0) return
+    if (sending) return
+    if (Array.from(pendingImagesRef.current.values()).some((image) => image.sessionId === currentSessionId)) {
+      addToast('error', '请等待图片读取完成再发送。')
+      return
+    }
+    if (!text.trim() && imagesRef.current.length === 0) return
     if (!currentSessionId) return
+    if (
+      imagesRef.current.length > MAX_IMAGES ||
+      imagesRef.current.reduce((total, image) => total + imageBytes(image), 0) > MAX_TOTAL_IMAGE_BYTES
+    ) {
+      addToast('error', '图片超出限制：最多 4 张，总计不能超过 20 MiB，请移除部分图片。')
+      return
+    }
 
     const content = (composeMessage ?? ((s) => s))(text.trim())
-    const messageImages = [...images]
+    const messageImages = [...imagesRef.current]
     const persona = currentSessionId ? getSessionPersona(currentSessionId) : undefined
+    if (draftKey) localStorage.removeItem(draftKey)
     setText('')
-    setImages([])
+    updateImages(() => [])
     setSending(true)
     setSlashQuery(null)
 
@@ -159,6 +235,23 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
       }
     } catch (err: any) {
       console.error('Send failed:', err)
+      if (activeSessionRef.current === currentSessionId) {
+        setText((draft) => [text, draft].filter(Boolean).join('\n\n'))
+        updateImages((draft) => [...messageImages, ...draft])
+      } else {
+        if (text && draftKey) {
+          const draft = localStorage.getItem(draftKey) ?? ''
+          localStorage.setItem(draftKey, [text, draft].filter(Boolean).join('\n\n'))
+        }
+        if (messageImages.length > 0) {
+          if (!mountedRef.current) {
+            addToast('error', '图片附件未能恢复，请返回原会话重新上传。')
+          } else {
+            const draft = imageDraftsRef.current.get(currentSessionId) ?? []
+            imageDraftsRef.current.set(currentSessionId, [...messageImages, ...draft])
+          }
+        }
+      }
       const status = err?.status
       const detail = err?.detail
       if (status === 429 && detail?.error === 'queue_full') {
@@ -175,13 +268,78 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
     } finally {
       setSending(false)
     }
-  }, [text, images, currentSessionId, addMessage, setActiveAttempt, getSessionPersona, addToast, mode, getModelForSession, thinkingMode])
+  }, [text, currentSessionId, draftKey, composeMessage, sending, addMessage, setActiveAttempt, getSessionPersona, addToast, mode, getModelForSession, thinkingMode, updateImages])
 
   const handleCancel = useCallback(() => {
     cancelAttempt()
   }, [cancelAttempt])
 
+  const applyMarkdown = useCallback((kind: WrapKind) => {
+    const ta = textareaRef.current
+    if (!ta) return
+    const r = wrapSelection(text, ta.selectionStart, ta.selectionEnd, kind)
+    setText(r.text)
+    setSlashQuery(null)
+    // Restore focus + selection after state update
+    requestAnimationFrame(() => {
+      ta.focus()
+      ta.setSelectionRange(r.selectionStart, r.selectionEnd)
+    })
+  }, [text])
+
+  /** 行前缀型（列表 / 引用）——前缀落在整行行首，多行选中逐行加。 */
+  const applyLinePrefixTo = useCallback((kind: LinePrefixKind) => {
+    const ta = textareaRef.current
+    if (!ta) return
+    const r = applyLinePrefix(text, ta.selectionStart, ta.selectionEnd, kind)
+    setText(r.text)
+    setSlashQuery(null)
+    requestAnimationFrame(() => {
+      ta.focus()
+      ta.setSelectionRange(r.selectionStart, r.selectionEnd)
+    })
+  }, [text])
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Markdown 快捷键（R-014 F3）：只在输入框内生效。
+    // 包裹型必须有选区才触发（无选区不插空标记，避免「****」噪音）；
+    // 行前缀型无选区也生效（给当前行加前缀是明确意图）。
+    // 注意 Cmd/Ctrl+B 在输入框内让位给「粗体」，输入框外仍是全局「切换右侧面板」。
+    const mod = e.metaKey || e.ctrlKey
+    if (mod && !e.altKey) {
+      const key = e.key.toLowerCase()
+      const hasSelection = textareaRef.current
+        ? textareaRef.current.selectionStart !== textareaRef.current.selectionEnd
+        : false
+      const wrapMap: Record<string, WrapKind> = {
+        b: 'bold',
+        i: 'italic',
+        e: 'code',
+      }
+      if (hasSelection && wrapMap[key]) {
+        e.preventDefault()
+        e.stopPropagation()
+        applyMarkdown(wrapMap[key])
+        return
+      }
+      if (e.shiftKey) {
+        // 行前缀型用 e.code（物理键位）判定：Shift+8 的 e.key 是 "*"、
+        // Shift+7 是 "&"（美式键盘），按 e.key 匹配会漏。
+        const lineMap: Record<string, LinePrefixKind> = {
+          Digit7: 'ol',
+          Digit8: 'ul',
+          Period: 'quote',
+        }
+        const lineKind = lineMap[e.code]
+        if (lineKind) {
+          e.preventDefault()
+          e.stopPropagation()
+          applyLinePrefixTo(lineKind)
+          return
+        }
+      }
+    }
+
     // Slash command menu navigation
     if (slashQuery !== null) {
       if (e.key === 'ArrowDown') {
@@ -235,28 +393,6 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
     }
   }
 
-  const applyMarkdown = useCallback((prefix: string, suffix?: string) => {
-    const ta = textareaRef.current
-    if (!ta) return
-    const start = ta.selectionStart
-    const end = ta.selectionEnd
-    const sel = text.slice(start, end)
-    const before = text.slice(0, start)
-    const after = text.slice(end)
-    const wrapped = sel
-      ? `${prefix}${sel}${suffix ?? ''}`
-      : `${prefix}${suffix ?? ''}`
-    const next = `${before}${wrapped}${after}`
-    setText(next)
-    setSlashQuery(null)
-    // Restore focus + selection after state update
-    requestAnimationFrame(() => {
-      ta.focus()
-      const newCaret = before.length + prefix.length + sel.length
-      ta.setSelectionRange(newCaret, newCaret)
-    })
-  }, [text])
-
   const selectSlashCommand = useCallback((command: string, autoSend?: boolean) => {
     // Replace the partial `/xxx` token with the full command
     setText((prev) => {
@@ -290,22 +426,62 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
     void handleSend()
   }, [pendingAutoSend, text, sending, currentSessionId, handleSend])
 
+  const addImage = useCallback((file: File) => {
+    if (!IMAGE_TYPES.includes(file.type)) {
+      addToast('error', '图片类型不支持，请选择 PNG、JPEG、GIF 或 WebP。')
+      return
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      addToast('error', '单张图片不能超过 5 MiB。')
+      return
+    }
+    const sessionId = activeSessionRef.current
+    const pending = Array.from(pendingImagesRef.current.values()).filter((image) => image.sessionId === sessionId)
+    if (imagesRef.current.length + pending.length >= MAX_IMAGES) {
+      addToast('error', '每次最多上传 4 张图片。')
+      return
+    }
+    const total = imagesRef.current.reduce((sum, image) => sum + imageBytes(image), 0)
+      + pending.reduce((sum, image) => sum + image.size, 0)
+    if (total + file.size > MAX_TOTAL_IMAGE_BYTES) {
+      addToast('error', '图片总大小不能超过 20 MiB。')
+      return
+    }
+    const id = Symbol()
+    pendingImagesRef.current.set(id, { size: file.size, sessionId })
+    const reader = new FileReader()
+    reader.onload = () => {
+      pendingImagesRef.current.delete(id)
+      const result = reader.result
+      if (typeof result !== 'string') {
+        addToast('error', '图片读取失败，请重试。')
+        return
+      }
+      if (!mountedRef.current || activeSessionRef.current !== sessionId) {
+        addToast('error', '会话已切换或编辑器已关闭，图片未附加，请重新上传。')
+        return
+      }
+      updateImages((prev) => [...prev, result])
+    }
+    reader.onerror = () => {
+      pendingImagesRef.current.delete(id)
+      addToast('error', '图片读取失败，请重试。')
+    }
+    reader.onabort = reader.onerror
+    reader.readAsDataURL(file)
+  }, [addToast, updateImages])
+
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const items = Array.from(e.clipboardData.items)
     for (const item of items) {
       if (item.type.startsWith('image/')) {
         e.preventDefault()
         const blob = item.getAsFile()
-        if (blob && blob.size <= 5 * 1024 * 1024) {
-          const reader = new FileReader()
-          reader.onload = () => {
-            setImages((prev) => [...prev, reader.result as string])
-          }
-          reader.readAsDataURL(blob)
-        }
+        if (blob) addImage(blob)
+        else addToast('error', '图片读取失败，请重试。')
       }
     }
-  }, [])
+  }, [addImage, addToast])
 
   const handleFileSelect = useCallback(() => {
     fileInputRef.current?.click()
@@ -313,24 +489,18 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
 
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file && file.size <= 5 * 1024 * 1024) {
-      const reader = new FileReader()
-      reader.onload = () => {
-        setImages((prev) => [...prev, reader.result as string])
-      }
-      reader.readAsDataURL(file)
-    }
+    if (file) addImage(file)
     e.target.value = ''
-  }, [])
+  }, [addImage])
 
   return (
-    <div className="border-t border-slate-800 bg-slate-900/80 p-4">
+    <div className="border-t border-subtle bg-surface-raised p-4">
       {/* Hidden file input reused for image attachments */}
       {!readOnly && (
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/gif,image/webp"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -342,8 +512,8 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
             <div key={i} className="relative h-16 w-16">
               <img src={src} alt="" className="h-full w-full rounded-lg object-cover" />
               <button
-                onClick={() => setImages((prev) => prev.filter((_, j) => j !== i))}
-                className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-700 p-0.5 text-slate-300 hover:text-white"
+                onClick={() => updateImages((prev) => prev.filter((_, j) => j !== i))}
+                className="absolute -right-1.5 -top-1.5 rounded-full bg-surface-raised p-0.5 text-secondary hover:text-white"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -359,61 +529,104 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
         )}
       </div>
 
-      {/* Toolbar: persona selector + markdown actions */}
-      <ComposerToolbar sessionId={currentSessionId} onApplyMarkdown={applyMarkdown} />
-
-      {/* Status bar: mode toggle, model selector, thinking, context */}
-      <ComposerStatusBar sessionId={currentSessionId} />
-
-      {/* Input area */}
-      <div className="glass rounded-xl flex items-end gap-2 px-4 py-3">
-        <textarea
-          ref={textareaRef}
-          value={text}
-          onChange={(e) => handleChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={readOnly ? undefined : handlePaste}
-          placeholder={
-            isStreaming
-              ? '正在生成中... (Enter 停止)'
-              : currentSessionId
-                ? '输入消息... (Shift+Enter 换行)'
-                : '选择或创建会话'
-          }
-          disabled={!currentSessionId}
-          rows={1}
-          className="flex-1 resize-none bg-transparent text-sm text-slate-100 placeholder-slate-500 outline-none disabled:opacity-50"
-        />
-        <div className="flex items-center gap-1">
+      {/* Composer 卡片（R-014 G0-A）：对齐 ZCode data-composer-layout ——
+          一个大圆角容器包住「编辑器行 + 工具条行（状态行移入框内）」。
+          §9 视觉对齐：focus 边框换 accent(brand)、背景微升 surface-raised、
+          亮色主题带柔和投影（shadow-composer，dark 无阴影），squircle 渐进增强。 */}
+      <div
+        className="glass composer-shell relative flex flex-col gap-2 rounded-2xl border-[0.5px] border-subtle bg-surface px-4 py-3 shadow-composer transition-colors hover:border focus-within:border-accent focus-within:bg-surface-raised"
+        data-composer-leading-content
+      >
+        {/* 上下文用量环：卡片右上角绝对定位（hover 向上弹七段明细） */}
+        {usage.hasLimit && modelInfo && (
+          <div className="group/usage absolute right-4 top-2 z-10" data-testid="composer-context-ring-wrap">
+            <div aria-hidden="true" data-testid="composer-context-ring" className="relative">
+              {/* 2026-11-27 回退：分段环（segments=breakdown）经真机评估退回——
+                  20px 下 7 段 viz 色读不出"用量状态"，且 system_prompt 恒占主导
+                  → 环恒为紫色，丢失原单色 tone（绿/黄/红）的状态语义。
+                  ZCode 同场景即单色 tone 环，分段只在 hover 面板呈现。 */}
+              <ContextRing segments={EMPTY_SEGMENTS} percent={usage.percent} tone={tokenTone(usage.percent)} size={20} />
+              {usage.isStale && (
+                <span
+                  className="absolute -right-1 -top-1 text-warning-fg"
+                  title="模型信息来自内置/fallback 数据，非最新抓取"
+                  data-testid="composer-context-stale"
+                >
+                  <AlertTriangle className="h-2.5 w-2.5" />
+                </span>
+              )}
+            </div>
+            <div className="glass invisible absolute bottom-full right-0 z-50 mb-2 w-72 rounded-xl border border-subtle !bg-[var(--surface-solid)] p-3 opacity-0 shadow-2xl transition-opacity group-hover/usage:visible group-hover/usage:opacity-100" data-testid="context-breakdown-popover">
+              <div className="mb-2 flex items-center justify-between text-[11px]">
+                <span className="font-medium text-foreground">上下文用量</span>
+                <span className="font-mono text-muted">
+                  {formatTokens(usage.usedTokens)} / {formatTokens(usage.limitTokens)} ({usage.percent.toFixed(1)}%)
+                </span>
+              </div>
+              <BreakdownList segments={breakdown} />
+              <div className="mt-2 border-t border-subtle pt-2 text-[10px] text-muted">
+                剩余可用 {formatTokens(usage.remainingTokens)} · {usage.source === 'measured' ? '后端实测' : '后端估算'}
+              </div>
+            </div>
+          </div>
+        )}
+        {/* 编辑器行：上传按钮在 textarea 左侧同一行（普通 flex 流，不 absolute），
+            发送按钮绝对定位卡片右下角。状态栏在下一行，三者互不重叠。 */}
+        <div className="flex items-end gap-2" data-composer-trailing-actions>
           {!readOnly && (
             <button
               onClick={handleFileSelect}
               disabled={isStreaming}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-700/50 hover:text-slate-200 transition-colors disabled:opacity-30"
+              className="shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface hover:text-foreground transition-colors disabled:opacity-30"
               title="上传图片"
             >
               <ImageIcon className="h-4 w-4" />
             </button>
           )}
-          {isStreaming ? (
-            <button
-              onClick={handleCancel}
-              className="rounded-lg bg-red-600 p-1.5 text-white hover:bg-red-700 transition-colors"
-              title="停止生成"
-            >
-              <Square className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              onClick={handleSend}
-              disabled={sending || (!text.trim() && images.length === 0) || !currentSessionId}
-              className="rounded-lg bg-gradient-to-br from-primary-500 to-accent-400 p-1.5 text-white shadow-glow transition-all hover:brightness-110 disabled:opacity-30 disabled:shadow-none disabled:hover:brightness-100"
-              title="发送 (Enter)"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          )}
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(e) => handleChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={readOnly ? undefined : handlePaste}
+            placeholder={
+              isStreaming
+                ? '正在生成中... (Enter 停止)'
+                : currentSessionId
+                  ? '输入消息... (Shift+Enter 换行)'
+                  : '选择或创建会话'
+            }
+            disabled={!currentSessionId}
+            rows={1}
+            className="min-w-0 flex-1 resize-none bg-transparent pr-10 text-sm text-foreground placeholder-slate-500 outline-none disabled:opacity-50"
+          />
+          {/* 发送/停止绝对定位卡片右下角（trailing），不占 DOM 行空间 */}
+          <div className="flex items-center gap-1">
+            {isStreaming ? (
+              <button
+                onClick={handleCancel}
+                className="absolute bottom-3 right-4 rounded-full bg-red-600 p-2 text-white hover:bg-red-700 transition-colors"
+                title="停止生成"
+                aria-label="停止生成"
+              >
+                <Square className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                onClick={handleSend}
+                disabled={sending || (!text.trim() && images.length === 0) || !currentSessionId}
+                className="absolute bottom-3 right-4 rounded-full bg-accent-500 p-2 text-white transition-colors hover:bg-accent-400 disabled:opacity-30"
+                title="发送 (Enter)"
+                data-testid="composer-send"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* 工具条行（框内底部）*/}
+        <ComposerStatusBar sessionId={currentSessionId} />
       </div>
     </div>
   )

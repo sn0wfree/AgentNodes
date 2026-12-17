@@ -9,17 +9,17 @@ const ICONS = {
 }
 
 const COLORS = {
-  success: 'border-emerald-500/30 bg-emerald-950/50',
-  error: 'border-red-500/30 bg-red-950/50',
-  warning: 'border-amber-500/30 bg-amber-950/50',
+  success: 'border-success-fg-muted bg-emerald-950/50',
+  error: 'border-danger-fg-muted bg-red-950/50',
+  warning: 'border-warning/30 bg-warning-fill',
   info: 'border-blue-500/30 bg-blue-950/50',
 }
 
 const ICON_COLORS = {
-  success: 'text-emerald-400',
-  error: 'text-red-400',
-  warning: 'text-amber-400',
-  info: 'text-blue-400',
+  success: 'text-success-fg',
+  error: 'text-danger-fg',
+  warning: 'text-warning-fg',
+  info: 'text-info-fg',
 }
 
 export function ToastManager() {
@@ -40,10 +40,10 @@ export function ToastManager() {
             `}
           >
             <Icon className={`h-4 w-4 flex-shrink-0 ${ICON_COLORS[toast.type]}`} />
-            <span className="text-sm text-slate-200">{toast.message}</span>
+            <span className="text-sm text-foreground">{toast.message}</span>
             <button
               onClick={() => removeToast(toast.id)}
-              className="ml-2 text-slate-400 hover:text-slate-200"
+              className="ml-2 text-muted hover:text-foreground"
             >
               <X className="h-3 w-3" />
             </button>

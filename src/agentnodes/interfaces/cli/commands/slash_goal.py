@@ -17,7 +17,6 @@ Phase 4 v0.5.1 added workflow + checkpoint subcommands.
 from __future__ import annotations
 
 import asyncio
-import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -25,8 +24,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from agentnodes.foundation import paths as _paths
-from agentnodes.interfaces.cli.theme import get_console
+from agentnodes.foundation.config.paths import PathsConfig
+from agentnodes.interfaces.cli.commands._shared import _resolve_console
 
 
 def _resolve_db_path() -> Path:
@@ -47,10 +46,6 @@ def _resolve_db_path() -> Path:
     return _default_db_path()
 
 
-def _resolve_console(console: Any = None) -> Console:
-    return console or get_console()
-
-
 def _store():
     from agentnodes.apps.goal import GoalStore
     return GoalStore(db_path=_resolve_db_path())
@@ -64,9 +59,11 @@ def _user_workflows_dir() -> Path:
 
     **2026-11-09 路径统一**：原先这里独立拼了一遍路径，与
     ``apps/goal/workflow_config._USER_WORKFLOWS_DIR`` 重复——改一处漏一处的
-    典型来源。现在委托给 ``foundation.paths``，与那边同源。
+    典型来源。现在委托给 ``foundation.config.paths``，与那边同源。
     """
-    return _paths.data_subdir("workflows", env_var="AGENTNODES_WORKFLOWS_DIR")
+    return PathsConfig.current().data_subdir(
+        "workflows", env_var="AGENTNODES_WORKFLOWS_DIR"
+    )
 
 
 def _checkpoint_base_dir() -> Path:
@@ -75,7 +72,9 @@ def _checkpoint_base_dir() -> Path:
     Defaults to ``~/.agentnodes/checkpoints/``（随 ``AN_DATA_PROFILE``）。
     Exposed for monkeypatching in tests.
     """
-    return _paths.data_subdir("checkpoints", env_var="AGENTNODES_CHECKPOINTS_DIR")
+    return PathsConfig.current().data_subdir(
+        "checkpoints", env_var="AGENTNODES_CHECKPOINTS_DIR"
+    )
 
 
 def cmd_status(*, console: Any = None, session_id: str = "cli") -> int:
@@ -84,7 +83,7 @@ def cmd_status(*, console: Any = None, session_id: str = "cli") -> int:
     try:
         store = _store()
         snapshot = store.get_current_snapshot(session_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal status 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal status failed:[/red] {exc}")
         return 1
 
@@ -158,11 +157,12 @@ def cmd_start(objective: str, *, console: Any = None,
         if template_key:
             tmpl = get_template(template_key)
             if tmpl is None:
+                # M5（批 3c）：__import__ 反模式改正常 import——
+                # template_names() 是 templates.py 的现成单源。
+                from agentnodes.apps.goal.templates import template_names
+
                 console.print(f"[red]Unknown template:[/red] {template_key}")
-                console.print("[dim]Available: " + ", ".join(
-                    sorted(getattr(__import__('agentnodes.apps.goal.templates',
-                                              fromlist=['TEMPLATES']), 'TEMPLATES').keys())
-                ) + "[/dim]")
+                console.print("[dim]Available: " + ", ".join(template_names()) + "[/dim]")
                 return 1
             criteria = tmpl.criteria
             # tmpl.risk_tier may be a string — coerce to RiskTier enum.
@@ -181,7 +181,7 @@ def cmd_start(objective: str, *, console: Any = None,
             protocol="thesis_review",
             risk_tier=risk_tier,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal start 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal start failed:[/red] {exc}")
         return 1
     console.print(f"[green]Started goal:[/green] {goal.goal_id}")
@@ -211,15 +211,19 @@ def _start_workflow(
         console.print(f"[red]Workflow not found:[/red] {workflow_name}")
         console.print(f"[dim]{exc}[/dim]")
         return 1
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  工作流配置装载失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Failed to load workflow:[/red] {exc}")
         return 1
+
+    from agentnodes.kernel.gateway import get_gateway
 
     runner = GoalWorkflowRunner(
         config=config,
         session_id=session_id,
         store=store,
         workspace=Path.cwd(),
+        # B3（裁决 2）：与 chat 执行同一 Gateway 的执行租约（互斥迁移）。
+        execution_lease=get_gateway().execution_lease,
     )
 
     console.print(
@@ -228,7 +232,7 @@ def _start_workflow(
     )
     try:
         goal_id = asyncio.run(runner.start(objective))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  工作流执行失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Workflow execution failed:[/red] {exc}")
         return 1
 
@@ -261,20 +265,10 @@ def cmd_evidence(criterion_ref: str, note: str, *,
 
         goal_id = snapshot["goal"]["goal_id"]
         criteria = snapshot.get("criteria", [])
-        # Resolve criterion_ref — 1-based index or exact id or prefix
-        criterion_id = None
-        try:
-            idx = int(criterion_ref) - 1
-            if 0 <= idx < len(criteria):
-                criterion_id = criteria[idx].get("criterion_id")
-        except ValueError:
-            pass
-        if criterion_id is None:
-            for c in criteria:
-                cid = str(c.get("criterion_id", ""))
-                if cid == criterion_ref or cid.startswith(criterion_ref):
-                    criterion_id = cid
-                    break
+        # M5（批 3c）：引用解析下沉 apps/goal/audit（1-based / 精确 id / 前缀）
+        from agentnodes.apps.goal.audit import resolve_criterion_ref
+
+        criterion_id = resolve_criterion_ref(criteria, criterion_ref)
         if criterion_id is None:
             console.print(f"[red]Unknown criterion:[/red] {criterion_ref}")
             return 1
@@ -290,7 +284,7 @@ def cmd_evidence(criterion_ref: str, note: str, *,
                 source_type="manual_note",
             ),
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal evidence 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal evidence failed:[/red] {exc}")
         return 1
     console.print("[green]Evidence recorded.[/green]")
@@ -306,7 +300,14 @@ def cmd_complete(recap: str = "", *, console: Any = None,
     """
     console = _resolve_console(console)
     try:
-        from agentnodes.apps.goal.models import AuditRow, GoalStatus
+        from agentnodes.apps.goal.audit import (
+            all_criteria_covered,
+            build_completion_audit_rows,
+        )
+        from agentnodes.apps.goal.completion_strategy import (
+            CompletionContext,
+            complete_goal,
+        )
 
         store = _store()
         snapshot = store.get_current_snapshot(session_id)
@@ -314,40 +315,30 @@ def cmd_complete(recap: str = "", *, console: Any = None,
             console.print("[yellow]No active goal.[/yellow]")
             return 0
         goal_id = snapshot["goal"]["goal_id"]
-        criteria = snapshot.get("criteria", [])
 
         if lite:
             # Lite mode: just verify all required criteria have evidence
-            store.complete_lite(
-                session_id=session_id,
-                goal_id=goal_id,
-                expected_goal_id=goal_id,
+            context = CompletionContext(
+                store=store, session_id=session_id, goal_id=goal_id,
+                snapshot=snapshot, mode="lite", workflow_name="cli",
                 recap=recap or "(lite completion)",
             )
         else:
-            all_covered = snapshot.get("all_covered", False)
-            if criteria and not all_covered:
+            # M5（批 3c）：完成闸改 goal_progress_tuple 单源——原读快照的
+            # ``all_covered`` 幻影键（无生产方），有 criteria 时恒拒绝。
+            # 行为变更（已声明）：非 lite 完成从「恒拒绝」变为「证据齐即可完成」。
+            if not all_criteria_covered(snapshot):
                 console.print("[red]Cannot complete:[/red] not all criteria have evidence.")
                 return 1
-            evidence_ids = [e.get("evidence_id", "") for e in snapshot.get("evidence", [])]
-            audit_rows = [
-                AuditRow(
-                    criterion_id=str(c.get("criterion_id", "")),
-                    result="satisfied",
-                    evidence_ids=evidence_ids,
-                    notes=recap or "",
-                )
-                for c in criteria
-            ]
-            store.update_status(
-                session_id=session_id,
-                goal_id=goal_id,
-                expected_goal_id=goal_id,
-                status=GoalStatus.COMPLETE,
-                audit=audit_rows,
+            context = CompletionContext(
+                store=store, session_id=session_id, goal_id=goal_id,
+                snapshot=snapshot, mode="auto", workflow_name="cli",
                 recap=recap or None,
+                # CLI 全量 evidence 行形（已决口径）——显式注入，策略不自建。
+                audit_rows=build_completion_audit_rows(snapshot, recap),
             )
-    except Exception as exc:  # noqa: BLE001
+        complete_goal(context)
+    except Exception as exc:  # noqa: BLE001  /goal complete 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal complete failed:[/red] {exc}")
         return 1
     mode = " (lite)" if lite else ""
@@ -375,7 +366,7 @@ def cmd_cancel(recap: str = "", *, console: Any = None,
             status=GoalStatus.CANCELLED,
             recap=recap,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /goal cancel 任意失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]/goal cancel failed:[/red] {exc}")
         return 1
     console.print("[yellow]Goal cancelled.[/yellow]")
@@ -441,7 +432,7 @@ def _list_workflows_for_display() -> list[dict[str, str]]:
     try:
         from agentnodes.apps.goal.workflow_config import list_goal_workflows
         return list_goal_workflows()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  工作流列表读取失败返回空列表：展示层无可用预设，不阻断 slash 处理
         return []
 
 
@@ -619,7 +610,7 @@ def _cmd_checkpoint_save(console: Console) -> int:
     try:
         store = _store()
         snapshot = store.get_current_snapshot("cli")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  checkpoint save 访问 store 失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Failed to access store:[/red] {exc}")
         return 1
 
@@ -760,10 +751,11 @@ def _cmd_checkpoint_resume(console: Console, session_id: str,
 
     from agentnodes.apps.goal.workflow import GoalWorkflowRunner
     from agentnodes.apps.goal.workflow_config import load_goal_workflow
+    from agentnodes.kernel.gateway import get_gateway
 
     try:
         config = load_goal_workflow(workflow_name)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  resume 时工作流装载失败展示提示并返回：保留检视模式，不抛栈
         return _show(
             f"workflow '{workflow_name}' 装载失败（{exc}）；已保留检视模式。",
             is_error=True,
@@ -774,6 +766,9 @@ def _cmd_checkpoint_resume(console: Console, session_id: str,
         goal_id=goal_id,
         config=config,
         workspace=Path.cwd(),
+        # 批1 #2（三前端一核心，裁决 2）：resume 与 start 同一互斥——
+        # 传 Gateway 执行租约，checkpoint 恢复的 DAG 不再绕过会话互斥。
+        execution_lease=get_gateway().execution_lease,
     )
     if runner is None:
         return _show("checkpoint 状态还原失败。", is_error=True)
@@ -785,7 +780,7 @@ def _cmd_checkpoint_resume(console: Console, session_id: str,
     )
     try:
         resumed_goal = asyncio.run(runner.resume_and_continue())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  resume 执行失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Resume failed:[/red] {exc}")
         return 1
 

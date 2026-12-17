@@ -1,20 +1,22 @@
 """First-launch onboarding wizard.
 
-Mirrors ``vibe-trading/cli/onboard.py``. Triggered when
-``~/.quantnodes/llm.json`` has no ``"llm"`` top-level key, or when
+Mirrors ``vibe-trading/cli/onboard.py``. Triggered when the **active
+profile's** ``llm.json`` has no ``"llm"`` top-level key, or when
 ``agentnodes init`` is run with no arguments.
 
 Five back-steppable steps (provider → model → key → timeout → optional
 Tushare for China A-share data).
 
-Outputs:
+Outputs (paths resolved by ``foundation.config.paths`` — they follow the
+current profile: 默认档 ``~/.agentnodes/``，``AGENTNODES_PROFILE=quantnodes``
+时 ``~/.quantnodes/``):
 
 * **LLM structured config** (``provider`` / ``model`` / ``api_key`` /
   ``base_url`` / ``timeout`` / ``max_retries`` / ``enabled``) →
-  ``~/.quantnodes/llm.json`` at top-level key ``"llm"``. Other top-level
+  ``llm.json`` at top-level key ``"llm"``. Other top-level
   keys (``"tools"``, ``"agents"``, ``"cron"``, …) are preserved.
 
-* **Tokens** (``LLM_API_KEY``, ``TUSHARE_TOKEN``) → ``~/.quantnodes/.env``
+* **Tokens** (``LLM_API_KEY``, ``TUSHARE_TOKEN``) → ``.env``
   (chmod 0600).
 
 Public API:
@@ -46,17 +48,63 @@ CANCEL = object()
 # init 向导自身改 env）都不再生效，测试夹具与运行时行为错位。
 # __getattr__ 保证每次访问都重新解析；monkeypatch.setattr 补丁创建真实
 # 模块属性、优先于 __getattr__，测试替换仍然有效。
+#
+# **2026-12-08（M6）**：目录名不再硬编码 `.agentnodes`，改走
+# `foundation.config.paths.PathsConfig.current().data_dir()`——随 `AGENTNODES_PROFILE` /
+# `AGENTNODES_DATA_DIR` 变化。此前 quantnodes 档下向导写 ~/.agentnodes/
+# 而运行时读 ~/.quantnodes/（配置写了等于没写）；现在两者同源。
+
+
+#: 动态解析出去的锚点值（**按对象身份**记录，见 :func:`_patched`）。
+#:
+#: **为什么需要**：pytest 的 ``monkeypatch.setattr(module, name, value)`` 在
+#: 替换前用 ``getattr`` 取旧值 —— 本模块的旧值来自 ``__getattr__`` 的动态
+#: 解析；回滚时 pytest 把这个**已解析的旧值**原样 ``setattr`` 回模块 ⇒
+#: 模块 ``__dict__`` 里留下一个陈旧的具体路径，从此 ``__getattr__`` 不再触发
+#: ⇒ 同进程内 profile 切换后仍读到旧路径（实测 tests/test_init_wizard.py 的
+#: profile 断言在同一进程内随机红，落在哪个 worker 看运气）。
+#:
+#: 记下「我们自己解析出去的那个对象」：回滚写回的若是**同一个对象**，即可
+#: 判定为回滚残留 ⇒ 丢弃它、恢复动态解析；真正的 monkeypatch 替换值是另一个
+#: 对象，不受影响（替换优先于动态解析的契约不变）。
+_DYNAMIC_ANCHOR_VALUES: dict[str, Path] = {}
 
 
 def _patched(name: str) -> Path | None:
-    """被 monkeypatch.setattr 替换过的模块属性（存在即优先）。"""
+    """被 monkeypatch.setattr 替换过的模块属性（存在即优先）。
+
+    回滚残留的识别见 :data:`_DYNAMIC_ANCHOR_VALUES`。
+    """
     value = globals().get(name)
-    return Path(value) if value is not None else None
+    if value is None:
+        return None
+    if value is _DYNAMIC_ANCHOR_VALUES.get(name):
+        # pytest 回滚把「我们动态解析出去的旧值」写回了模块 ⇒ 陈旧残留，
+        # 丢掉它，让 __getattr__ 恢复动态解析（否则同进程内 profile 切换
+        # 读到过期路径）。
+        globals().pop(name, None)
+        return None
+    return Path(value)
 
 
 def _quantnodes_dir() -> Path:
+    """当前 profile 的数据目录（向导写入 llm.json / .env 的位置）。
+
+    **跟随 profile**（2026-12-08，M6）：目录名取自
+    ``foundation.config.paths.PathsConfig.current().data_dir()``（随 ``AGENTNODES_PROFILE`` /
+    ``AGENTNODES_DATA_DIR`` 变化），不再硬编码 ``.agentnodes``——否则
+    quantnodes 档下向导写 ~/.agentnodes/ 而运行时读 ~/.quantnodes/，
+    配置写了等于没写。与 ``commands/llm.py`` 的 ``LLM_JSON_PATH`` /
+    ``DOTENV_PATH``（同源于 paths）保持一致。
+
+    ``_patched()`` 优先：monkeypatch 注入的真实模块属性仍然生效。
+    """
     patched = _patched("_QUANTNODES_DIR")
-    return patched if patched is not None else Path.home() / ".agentnodes"
+    if patched is not None:
+        return patched
+    from agentnodes.foundation.config.paths import PathsConfig
+
+    return PathsConfig.current().data_dir()
 
 
 def _quantnodes_llm_json_path() -> Path:
@@ -76,6 +124,18 @@ def _quantnodes_dotenv_path() -> Path:
     return patched if patched is not None else _quantnodes_dir() / ".env"
 
 
+def _dotenv_display() -> str:
+    """向导写入 .env 的用户可见路径（默认档 ``~/.agentnodes/.env``）。
+
+    **运行时渲染**：随当前 profile 变化——提示文案若写死旧品牌目录名，
+    用户会照着去一个**根本没被写入**的目录找密钥。渲染规则单源在 L4
+    ``foundation.config.paths``（与 CLI banner / gateway 报错同源）。
+    """
+    from agentnodes.foundation.config.paths import PathsConfig
+
+    return PathsConfig.current().display_data_file(_quantnodes_dotenv_path())
+
+
 def __getattr__(name: str):
     """PEP 562：外部 ``module._QUANTNODES_*`` 访问调用时动态解析。
 
@@ -90,13 +150,18 @@ def __getattr__(name: str):
     }
     fn = mapping.get(name)
     if fn is not None:
-        return fn()
+        value = fn()
+        # 登记「本次动态解析出去的对象」：pytest 回滚时会把替换前的旧值
+        # （正是这个对象）写回模块 __dict__，_patched() 据此识别残留并
+        # 丢弃它 —— 否则模块 __dict__ 里的陈旧值会永久遮蔽 __getattr__。
+        _DYNAMIC_ANCHOR_VALUES[name] = value
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # Field written into llm.json["llm"]["api_key"] so the bridge resolves it
-# via the dotenv file. Real key is stored in ~/.quantnodes/.env as
-# LLM_API_KEY=<key>.
+# via the dotenv file. Real key is stored in the active profile's .env
+# as LLM_API_KEY=<key>.
 _LLM_API_KEY_REF: Final[str] = "env:LLM_API_KEY"
 
 
@@ -113,17 +178,22 @@ class Provider:
     default_model: str
     key_prefix: str | None
     suggested_models: tuple[str, ...]
-    base_url: str | None     # None for Ollama (could be configured)
-    key_required: bool       # False for Ollama
+    base_url: str | None     # None = 用 provider 适配器的默认端点
+    key_required: bool       # False = 本地端点（不需要 API key）
 
 
-# Default base URLs for each provider. Ollama is None (auto-detected at runtime).
+# Default base URLs for each provider.
+#
+# 本地端点（Ollama / LM Studio）的 OpenAI 兼容路径**必须带 ``/v1``**——
+# 端点在 ``http://<host>:<port>/v1/chat/completions``，少写前缀就是 404。
 _DEFAULT_BASE_URLS: Final[dict[str, str]] = {
     "openai":     "https://api.openai.com/v1",
     "anthropic":  "https://api.anthropic.com/v1",
     "openrouter": "https://openrouter.ai/api/v1",
     "minimax":    "https://api.minimaxi.com/v1",
     "nvidia":     "https://integrate.api.nvidia.com/v1",
+    "ollama":     "http://localhost:11434/v1",
+    "lmstudio":   "http://localhost:1234/v1",
 }
 
 
@@ -135,9 +205,9 @@ PROVIDERS: Final[tuple[Provider, ...]] = (
         _DEFAULT_BASE_URLS["openai"], True,
     ),
     Provider(
-        "anthropic", "Anthropic", "Claude direct",
-        "claude-3-5-sonnet-latest", "sk-ant-",
-        ("claude-3-5-sonnet-latest", "claude-3-opus-latest"),
+        "anthropic", "Anthropic", "Claude direct (native Messages API)",
+        "claude-sonnet-4-6", "sk-ant-",
+        ("claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5"),
         _DEFAULT_BASE_URLS["anthropic"], True,
     ),
     Provider(
@@ -149,14 +219,20 @@ PROVIDERS: Final[tuple[Provider, ...]] = (
     Provider(
         "minimax", "MiniMax", "minimax provider",
         "MiniMax-M3", "sk-",
-        ("MiniMax-M3", "MiniMax-Text-01"),
+        ("MiniMax-M3",),
         _DEFAULT_BASE_URLS["minimax"], True,
     ),
     Provider(
         "ollama", "Ollama", "Local — free, no API key",
         "qwen2.5:32b", None,
         ("qwen2.5:32b", "llama3.3:70b", "deepseek-r1:14b"),
-        "http://localhost:11434", False,
+        _DEFAULT_BASE_URLS["ollama"], False,
+    ),
+    Provider(
+        "lmstudio", "LM Studio", "Local — free, no API key",
+        "qwen/qwen3-coder-30b", None,
+        ("qwen/qwen3-coder-30b", "qwen/qwen3-30b-a3b-2507"),
+        _DEFAULT_BASE_URLS["lmstudio"], False,
     ),
     Provider(
         "nvidia", "NVIDIA NIM", "NVIDIA-hosted models (GLM/DeepSeek/… via integrate.api.nvidia.com)",
@@ -182,14 +258,14 @@ def _read_llm_json(path: Path) -> dict:
     """Read existing llm.json (or return {} if missing/malformed).
 
     Never raises; caller gets a fresh dict to mutate.
+
+    Thin delegate → `foundation.utils.io_utils.read_json_dict` (the single
+    implementation, shared with `foundation/llm/config_audit.py`).
+    See `docs/design/code-factory-registry-reuse-20261210.md` §3.
     """
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    from agentnodes.foundation.utils.io_utils import read_json_dict
+
+    return read_json_dict(path)
 
 
 def _save_partial(
@@ -246,7 +322,7 @@ def _finalize_llm_json(
             path.chmod(0o600)
         except OSError:
             pass
-    except Exception:
+    except Exception:  # noqa: BLE001  llm.json 原子写失败必须删掉临时文件再原样重抛（unlink 失败不覆盖原始异常）
         try:
             os.unlink(tmp_name)
         except OSError:
@@ -269,48 +345,24 @@ def _save_tokens_to_dotenv(
     *,
     dotenv_path: Path | None = None,
 ) -> Path:
-    """Write key=value lines to ``~/.quantnodes/.env`` (chmod 0600).
+    """Write key=value lines to the active profile's ``.env`` (chmod 0600).
 
     Existing keys with non-empty values are preserved; new keys are
-    appended. Atomic write via mkstemp + os.replace.
+    appended. M9-3（批 3c）：读写收敛到 L4 IO 单源 ``io_utils``
+    （``read_dotenv`` + ``atomic_write_text``，即 mkstemp + os.replace
+    的共享实现）；``env:VAR`` 引用约定与合并语义不变——传入的非空
+    token 覆盖同名 key，空值跳过。
     """
+    from agentnodes.foundation.utils.io_utils import atomic_write_text, read_dotenv
+
     path = dotenv_path or _quantnodes_dotenv_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    existing: dict[str, str] = {}
-    if path.exists():
-        try:
-            for line in path.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                existing[k.strip()] = v
-        except OSError:
-            existing = {}
-
+    merged = read_dotenv(path)
     for k, v in tokens.items():
         if v:
-            existing[k] = v
+            merged[k] = v
 
-    content = "\n".join(f"{k}={v}" for k, v in existing.items()) + "\n"
-
-    fd, tmp_name = tempfile.mkstemp(prefix=".env.", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(content)
-        os.replace(tmp_name, path)
-        try:
-            path.chmod(0o600)
-        except OSError:
-            pass
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
-    return path
+    content = "\n".join(f"{k}={v}" for k, v in merged.items()) + "\n"
+    return atomic_write_text(path, content, mode=0o600)
 
 
 def is_onboarded(*, llm_json_path: Path | None = None) -> bool:
@@ -670,8 +722,8 @@ def _step_key(
         from agentnodes.interfaces.cli.theme import Theme
 
         msg = (
-            "Ollama runs locally — no API key needed."
-            if provider.key == "ollama"
+            f"{provider.label} runs locally — no API key needed."
+            if provider.key in ("ollama", "lmstudio")
             else "This provider does not require an API key."
         )
         Console().print(f"  {msg}", style=Theme.muted)
@@ -679,7 +731,7 @@ def _step_key(
     while True:
         key = _prompt_secret(
             f"Paste your {provider.label} API key "
-            "(saved to ~/.quantnodes/.env, never logged)"
+            f"(saved to {_dotenv_display()}, never logged)"
         )
         if key in (BACK, CANCEL):
             return key

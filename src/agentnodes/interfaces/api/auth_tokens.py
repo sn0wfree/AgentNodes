@@ -30,7 +30,8 @@ import secrets
 import time
 from pathlib import Path
 from typing import Optional
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.config.settings import EnvConfig
 
 TOKEN_TTL_SECONDS = 86400  # 24h
 
@@ -51,7 +52,7 @@ def _allow_dev_secret() -> bool:
     must configure AGENTNODES_JWT_SECRET explicitly. The fallback is kept as an
     opt-in escape hatch for read-only filesystems / local dev.
     """
-    return _settings.get_str("AGENTNODES_API_ALLOW_DEV_SECRET") == "1"
+    return EnvConfig.current().get_str("AGENTNODES_API_ALLOW_DEV_SECRET") == "1"
 
 
 def _load_secret() -> bytes:
@@ -67,7 +68,7 @@ def _load_secret() -> bytes:
     if _SECRET_CACHE is not None:
         return _SECRET_CACHE
 
-    env_secret = _settings.get_str("AGENTNODES_JWT_SECRET")
+    env_secret = EnvConfig.current().get_str("AGENTNODES_JWT_SECRET")
     if env_secret:
         _SECRET_CACHE = env_secret.encode()
         return _SECRET_CACHE
@@ -142,10 +143,15 @@ def _b64_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(padded)
 
 
-def create_token(user_id: str, *, ttl: int = TOKEN_TTL_SECONDS) -> str:
-    """Create a signed token for ``user_id``."""
+def create_token(user_id: str, *, ttl: int = TOKEN_TTL_SECONDS, ver: int = 0) -> str:
+    """Create a signed token for ``user_id``.
+
+    M2-D（G8）：``ver`` 内嵌用户的 token epoch——改密/重置/登出全部设备
+    时 epoch+1，旧 ver 的 token 在 middleware 比对处失效。旧调用方不传
+    ver 视为 0（与用户行默认 epoch 一致，平滑升级）。
+    """
     payload = json.dumps(
-        {"sub": user_id, "exp": time.time() + ttl},
+        {"sub": user_id, "exp": time.time() + ttl, "ver": ver},
         separators=(",", ":"),
     ).encode()
     encoded = _b64_encode(payload)
@@ -153,8 +159,12 @@ def create_token(user_id: str, *, ttl: int = TOKEN_TTL_SECONDS) -> str:
     return f"{encoded}.{_b64_encode(signature)}"
 
 
-def verify_token(token: str) -> Optional[str]:
-    """Verify signature + expiry; return user_id or None."""
+def verify_token(token: str, *, expected_ver: Optional[int] = None) -> Optional[str]:
+    """Verify signature + expiry; return user_id, or None.
+
+    M2-D：``expected_ver`` 给定时（middleware 路径），token 内嵌 ver 与
+    用户当前 epoch 不匹配 → None（已吊销）。旧 token 无 ver 视为 0。
+    """
     try:
         encoded, signature_b64 = token.rsplit(".", 1)
         expected = hmac.new(
@@ -166,6 +176,18 @@ def verify_token(token: str) -> Optional[str]:
         payload = json.loads(_b64_decode(encoded))
         if payload.get("exp", 0) < time.time():
             return None
+        if expected_ver is not None and int(payload.get("ver", 0)) != expected_ver:
+            return None
         return payload.get("sub")
-    except Exception:
+    except Exception:  # noqa: BLE001  令牌格式、签名、base64 任一环节失败都视为无效令牌返回 None，AuthMiddleware 据此回 401，不向外暴露失败细节
         return None
+
+
+def token_version(token: str) -> int:
+    """读 token 内嵌 ver（不验签——调用方在验签后使用）。非法返回 0。"""
+    try:
+        encoded, _ = token.rsplit(".", 1)
+        payload = json.loads(_b64_decode(encoded))
+        return int(payload.get("ver", 0))
+    except Exception:  # noqa: BLE001  版本号解析失败退回 0（最保守），使旧令牌按最低版本处理
+        return 0

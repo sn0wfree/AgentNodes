@@ -97,11 +97,12 @@ def _build_llm_client():
     Callers that don't need the model name should use ``[0]`` only.
     """
     try:
-        from dotenv import load_dotenv
+        # M9-4（批 3c）：dotenv 加载单点 reload_user_dotenv（override=True
+        # 语义=向导写盘后立即让密钥可见，见其 docstring）。
+        from agentnodes.interfaces.cli.commands.llm import reload_user_dotenv
 
-        from agentnodes.interfaces.cli.onboard import _QUANTNODES_DOTENV_PATH
-        load_dotenv(_QUANTNODES_DOTENV_PATH, override=True)
-    except Exception:
+        reload_user_dotenv()
+    except Exception:  # noqa: BLE001  dotenv 重载可选：失败用已有环境变量继续，不阻断 CLI 启动
         pass
     try:
         from agentnodes.foundation.llm.config import LLMConfig
@@ -110,7 +111,7 @@ def _build_llm_client():
         if not cfg.api_key:
             return None, cfg.model or "unknown"
         return OpenAICompatClient(cfg), cfg.model or "unknown"
-    except Exception:
+    except Exception:  # noqa: BLE001  构建 LLM 客户端失败降级为「无可用 LLM」提示返回，不让 CLI 启动崩
         return None, "unknown"
 
 
@@ -173,7 +174,7 @@ def main(
         from agentnodes.foundation.storage import register_default_data_store
 
         register_default_data_store(get_store())
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  数据存储初始化探测失败静默：存储后端状态不同只影响显示，不阻断 CLI 启动
         pass
 
     # First-launch onboarding (v0.5.0). Mirrors vibe-trading's
@@ -202,7 +203,7 @@ def main(
             return app.run() or 0
         except SystemExit as exc:
             return int(exc.code or 0)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  启动 TUI 失败打印原因并回落 legacy REPL：TUI 起不来不能阻断 CLI 使用
             print(f"TUI failed: {exc}\nFalling back to legacy REPL.")
             return _interactive_main(raw_argv)
 

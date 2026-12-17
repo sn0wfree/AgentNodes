@@ -21,9 +21,10 @@ import json
 import logging
 import sqlite3
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
+
+from agentnodes.foundation.storage.sqlite import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +89,6 @@ CREATE TABLE IF NOT EXISTS run_events (
 def resolve_workflows_db_path(workspace: Path) -> Path:
     """Resolve the workflows DB path inside a workspace root."""
     return workspace / _DEFAULT_DB_NAME
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 class WorkflowStore:
@@ -178,7 +175,7 @@ class WorkflowStore:
         params_snapshot: dict[str, Any],
     ) -> None:
         conn = self._ensure_conn()
-        now = _now()
+        now = now_iso()
         with self._lock:
             conn.execute(
                 "INSERT INTO runs (run_id, definition_name, session_id, objective, "
@@ -218,7 +215,7 @@ class WorkflowStore:
         failures: list[str] | None = None,
     ) -> None:
         conn = self._ensure_conn()
-        sets, values = ["updated_at = ?"], [_now()]
+        sets, values = ["updated_at = ?"], [now_iso()]
         if status is not None:
             sets.append("status = ?")
             values.append(status)
@@ -334,7 +331,7 @@ class WorkflowStore:
             conn.execute(
                 "INSERT OR REPLACE INTO approvals (run_id, node_id, status, created_at) "
                 "VALUES (?, ?, 'awaiting', ?)",
-                (run_id, node_id, _now()),
+                (run_id, node_id, now_iso()),
             )
             conn.commit()
 
@@ -346,7 +343,7 @@ class WorkflowStore:
                 "WHERE run_id = ? AND node_id = ?",
                 ("approved" if approved else "rejected",
                  json.dumps(edits or {}, ensure_ascii=False) if edits else None,
-                 _now(), run_id, node_id),
+                 now_iso(), run_id, node_id),
             )
             conn.commit()
             return cur.rowcount > 0
@@ -369,7 +366,7 @@ class WorkflowStore:
             seq = int(row["next"]) if row else 1
             conn.execute(
                 "INSERT INTO run_events (run_id, seq, event_type, data, time) VALUES (?, ?, ?, ?, ?)",
-                (run_id, seq, event_type, json.dumps(data, ensure_ascii=False, default=str), _now()),
+                (run_id, seq, event_type, json.dumps(data, ensure_ascii=False, default=str), now_iso()),
             )
             conn.commit()
             return seq
@@ -377,6 +374,13 @@ class WorkflowStore:
     def list_events(self, run_id: str, limit: int = 500) -> list[dict[str, Any]]:
         rows = self._ensure_conn().execute(
             "SELECT * FROM run_events WHERE run_id = ? ORDER BY seq DESC LIMIT ?", (run_id, limit),
+        ).fetchall()
+        return cast(list[dict[str, Any]], [_row_to_dict(r) for r in rows])
+
+    def list_events_after(self, run_id: str, seq: int, limit: int = 500) -> list[dict[str, Any]]:
+        rows = self._ensure_conn().execute(
+            "SELECT * FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+            (run_id, seq, limit),
         ).fetchall()
         return cast(list[dict[str, Any]], [_row_to_dict(r) for r in rows])
 

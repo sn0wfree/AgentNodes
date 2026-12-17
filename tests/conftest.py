@@ -33,6 +33,29 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
     _worker_halt.parent.mkdir(parents=True, exist_ok=True)
     os.environ["AGENTNODES_HALT_PATH"] = str(_worker_halt)
 
+# ── xdist worker 隔离：user DB 每 worker 一份 ──────────────────────
+# **为什么需要**：user DB 默认落 ``Path.home()/".agentnodes"`` ⇒ 12 个 worker
+# 共写**同一个** sqlite 文件 ⇒ 偶发 ``database is locked``（``UserDB._lock``
+# 是**进程内**锁，跨 worker 无效 ⇒ 只能靠**路径**隔离）。
+# **只隔离 user DB**：整个沙箱 home 按 worker 分目录实测会让依赖「跨 worker
+# 共享 home」的用例失败（6 failed + 3 errors，2026-12-04 复核）⇒ home 共享是
+# **被依赖**的，不能拆。
+# 手法与 halt 文件同源：按 ``PYTEST_XDIST_WORKER`` 区分；串行时该变量为空
+# ⇒ 不装补丁 ⇒ 行为完全不变。
+if os.environ.get("PYTEST_XDIST_WORKER"):
+    from agentnodes.interfaces.api import user_db as _user_db_mod
+
+    _real_get_user_db = _user_db_mod.get_user_db
+    _worker_user_db_dir = _home_sandbox.worker_user_db_dir()
+
+    def _get_user_db_per_worker(workspace_path=None):
+        """默认位置改落本 worker 专属目录；显式传 workspace 时行为不变。"""
+        if workspace_path is None:
+            workspace_path = _worker_user_db_dir
+        return _real_get_user_db(workspace_path)
+
+    _user_db_mod.get_user_db = _get_user_db_per_worker
+
 from agentnodes.interfaces.cli.halt import clear_halt  # noqa: E402
 
 
@@ -130,7 +153,7 @@ def _isolate_llm_bridge(tmp_path_factory):
 def _purge_llm_env(monkeypatch, request):
     """Strip host LLM credentials before every test.
 
-    ``LLMConfig.load()`` calls ``_try_load_dotenv()`` which re-injects keys
+    ``LLMConfig.load()`` calls ``LLMConfig.try_load_dotenv()`` which re-injects keys
     from ``~/.quantnodes/.env`` into ``os.environ`` after a test's own
     ``monkeypatch.delenv`` has cleared them — so the very first ``load()``
     would see a clean env, but the second (e.g. inside ``should_use_real_llm``)
@@ -139,7 +162,7 @@ def _purge_llm_env(monkeypatch, request):
     This runs per-test (not session) so it re-cleans right before each test,
     and is order-independent of any test-local monkeypatch calls.
 
-    ``_try_load_dotenv`` is neutralized entirely so ``LLMConfig.load()`` can
+    ``LLMConfig.try_load_dotenv`` is neutralized entirely so ``LLMConfig.load()`` can
     never pull host keys from ``~/.quantnodes/.env`` mid-test (tests that
     genuinely need a key load it explicitly, e.g. ``test_chat_real_llm``).
 
@@ -162,8 +185,9 @@ def _purge_llm_env(monkeypatch, request):
     ):
         monkeypatch.delenv(var, raising=False)
 
-    import agentnodes.foundation.llm.config as _cfg
-    monkeypatch.setattr(_cfg, "_try_load_dotenv", lambda: None)
+    from agentnodes.foundation.llm.config import LLMConfig
+
+    monkeypatch.setattr(LLMConfig, "try_load_dotenv", staticmethod(lambda: None))
 
 
 @pytest.fixture(autouse=True)
@@ -174,8 +198,35 @@ def _admin_seed_password(monkeypatch):
     seed_admin_if_empty); without this fixture the 12+ suites that log in
     as admin/admin would break. Declaring it here keeps that dependency
     explicit and host runs unaffected.
+
+    口令常量与子进程夹具共用（_home_sandbox.ADMIN_SEED_PASSWORD）——
+    进程内与进程外必须同一个值，否则两边永远对不上。
     """
-    monkeypatch.setenv("AGENTNODES_ADMIN_PASSWORD", "admin")
+    monkeypatch.setenv(
+        "AGENTNODES_ADMIN_PASSWORD", _home_sandbox.ADMIN_SEED_PASSWORD
+    )
+
+
+@pytest.fixture(scope="session")
+def isolated_subprocess_env(tmp_path_factory):
+    """独立子进程（server 类夹具）用的 env 覆盖片段。
+
+    返回两个键：
+
+    - USERPROFILE / HOME：子进程**专属 home** ⇒ 用户库
+      （Path.home()/".agentnodes"）落在自己的目录里——路径确定，且不与
+      测试进程 / 其它 worker 共用同一个 sqlite 文件；
+    - AGENTNODES_ADMIN_PASSWORD：已知的 admin 播种口令——生产首启播种
+      **随机**口令，子进程不显式拿到这个常量就永远登录不上
+      （/api/auth/login 401）。
+
+    两者缺一，「起独立 server 的夹具」就会随机 401（2026-12-05 修的就是
+    这个：SSE e2e 4 个用例长期红）。
+    """
+    home = tmp_path_factory.mktemp("subproc_home")
+    env = _home_sandbox.subprocess_home_env(home)
+    env["AGENTNODES_ADMIN_PASSWORD"] = _home_sandbox.ADMIN_SEED_PASSWORD
+    return env
 
 
 @pytest.fixture(autouse=True)
@@ -335,7 +386,7 @@ def _close_session_services():
 
     # Close the process-singleton MemoryManager (its SQLiteStore keeps a
     # connection that may hold an uncommitted transaction).
-    from agentnodes.kernel.agent.memory_manager import MemoryManagerFactory
+    from agentnodes.kernel.session.state.memory_manager import MemoryManagerFactory
 
     try:
         MemoryManagerFactory.reset()
@@ -353,10 +404,15 @@ def _close_session_services():
     except Exception:
         pass
 
-    # Drop thread-local web_session connections on the main thread.
-    import agentnodes.interfaces.api.routers.web_session as _ws_mod
+    # Drop thread-local session DB connections on the main thread.
+    # **2026-11-16 批次 B2**：连接缓存原住 L1 的 web_session_db，现在实现下沉到
+    # kernel/session/db.py。此前这里读的是 router 模块的 `_db_thread_local` ——
+    # 而 router 的 re-export 清单从未包含它，所以 `getattr` 恒为 None，
+    # **这段清理一直不生效**（K4 明令连接必须显式关闭；失效的清理正是
+    # WinError-32 flake 的来源）。改指实现模块后它才真正开始工作。
+    import agentnodes.kernel.session.db as _db_mod
 
-    tl = getattr(_ws_mod, "_db_thread_local", None)
+    tl = getattr(_db_mod, "_db_thread_local", None)
     if tl is not None:
         conns = getattr(tl, "conns", None)
         if conns:
@@ -474,22 +530,7 @@ _LANE_E2E_FILES = frozenset({
     # fast e2e-named files (0.01–0.5s, mock-backed) stay in the PR gate
     # because excluding them buys no time and costs coverage.
     "test_chat_e2e_playwright.py",  # browser-driven
-    "test_goal_e2e.py",
     "test_sse_e2e.py",
-    "test_study_e2e_api.py",
-    "test_study_e2e_integration.py",
-    "test_integration.py",
-    "test_p3_integration.py",
-    # A1 (2026-10-28): these five were never tagged, so the PR lane ran
-    # them and hung indefinitely (live uvicorn + socket waits).
-    # NOTE: the 1800s approval wait in test_e2e_full_flow.py was fixed at
-    # the source (make_loop passes approval_timeout=1.0); the lane tag is
-    # still correct because the file drives a live uvicorn process.
-    "test_e2e_full_flow.py",        # live uvicorn
-    "test_e2e_chat.py",             # live uvicorn
-    "test_e2e_comprehensive.py",    # live uvicorn
-    "test_webui_e2e.py",            # live uvicorn
-    "test_webui_e2e_playwright.py", # browser-driven
     # 2026-11-10：playwright 装进 PYTEST_PI 后这 3 个才真正开始执行
     # （此前一直是收集错误）。都驱动 live uvicorn + 真浏览器，且
     # test_e2e_persist 的 backend_server 会触发前端 npm build —— PR 门
@@ -499,35 +540,60 @@ _LANE_E2E_FILES = frozenset({
     "test_webui_visual.py",         # browser (visual baseline)
     # 2026-11-10：驱动真实 uvicorn 子进程（~90s/次），属 e2e 而非纯 live。
     "test_chat_real_llm.py",
+    # 2026-11-11（阶段 3 批 2）：清理 7 个**幽灵条目**——文件已删但白名单
+    # 仍留着（test_goal_e2e / test_study_e2e_api / test_study_e2e_integration /
+    # test_integration / test_p3_integration / test_e2e_full_flow /
+    # test_webui_e2e_playwright）。幽灵条目不产生标记，但会让白名单失真：
+    # 「这个文件为什么没进 e2e 车道」再也查不出答案（文件已经不存在了）。
+    # 真正仍存在的 e2e 文件：
+    "test_e2e_chat.py",             # live uvicorn
+    "test_e2e_comprehensive.py",    # live uvicorn
+    "test_webui_e2e.py",            # live uvicorn
 })
 
 _LANE_SLOW_FILES = frozenset({
-    # >=5s wall time in .shard-timings.json (measured 2026-10-08)
-    "test_dead_code_no_imports.py",   # 75.2s — repo-wide AST scan
-    "test_bg_proc.py",                # 19.3s
-    "test_backtest.py",               # 16.9s
-    "test_decide_wired.py",           # 16.3s
-    "test_cli_init.py",               # 9.4s
-    "test_llm_retry.py",              # 8.4s
-    "test_study_api.py",              # 8.4s
-    "test_mcp_data_tools.py",         # 7.2s
-    "test_api.py",                    # 6.2s
-    "test_backtest_metrics_contract.py",  # 6.2s
-    "test_config_runner_import.py",   # 6.0s
-    "test_data_readiness.py",         # 5.8s
-    "test_security_hardening.py",     # 5.8s
-    "test_load_ohlcv.py",             # 5.7s
-    "test_study_actions.py",          # 5.3s
-    "test_hypothesis_ops.py",         # 5.2s
-    # added after the first incremental timings fill (2026-10-08):
-    # test_alpha_zoo.py 已随 alpha_zoo 移除（2026-11-04 做减法批次 1）
-    "test_swarm_presets_30.py",       # 22.9s
-    "test_tools_integration.py",      # 16.5s
-    "test_tool_retry.py",             # 8.1s
-    "test_system_api.py",             # 7.3s
-    "test_all_tools.py",              # 5.4s
-    # test_session_triggers.py removed (B4 Step 4-5): it tested the retired
-    # legacy session stack.
+    # **判据**：串行实测 >= 5s（沿用 pyproject 里 `slow` marker 的既有定义
+    # ">~5s wall time"）。数据来源 = 2026-12-04 重建的 `.shard-timings.json`
+    # （599/599 全覆盖，合计 460.4s；这 21 个文件合计 263.1s = 总额 57.1%）。
+    #
+    # 2026-12-04（阶段 3 批 2）刷新：旧列表 21 项里 **14 项是幽灵**（文件已删），
+    # 且**漏掉了 13 个真正 ≥5s 的重文件**——最重的 `test_m2c_persistence.py`
+    # （30.6s）压根没进列表。现在这份是**按数据全量重算**的。
+    "test_m2c_persistence.py",            # 30.55s
+    "test_graph_engine_fanout_t2.py",      # 28.15s
+    "test_sse_e2e.py",                    # 25.72s（同时是 e2e）
+    "test_bg_proc.py",                    # 25.05s
+    "test_gateway_timeout_and_strict_history.py",  # 15.44s
+    "test_minimax_search.py",             # 12.44s
+    "test_scripts_arch.py",               # 11.81s
+    "test_isolation_pilot.py",            # 11.36s
+    "test_llm_retry.py",                  # 10.31s
+    "test_dead_params.py",                # 10.08s
+    "test_bare_loop_differential.py",     # 10.02s
+    "test_workflow_sse_stream.py",        #  8.57s
+    "test_tool_retry.py",                 #  8.04s
+    "test_workflow_segment_loop.py",      #  8.00s
+    "test_loop_engine_equivalence.py",    #  7.77s
+    "test_executor_bridge.py",            #  7.56s
+    "test_system_api.py",                 #  7.36s
+    "test_engine_parity.py",              #  6.61s
+    "test_workflow_approval_api.py",      #  6.57s
+    "test_isolation_channel.py",          #  6.41s
+    "test_shell_tool.py",                 #  5.28s
+    #
+    # **退出 slow 车道**（本批优化后的实测值，说明优化确实见效）：
+    #   test_dead_code_no_imports.py  75.2s -> 0.62s（结果缓存）
+    #   test_legacy_audit.py          12.7s -> 1.54s（生产侧预筛 + 复用）
+    # 两个都不再 ≥5s ⇒ 回到 PR 门。
+    #
+    # 历史条目已随文件删除而失效（2026-11-04 减法批次 1 起陆续删除）：
+    # test_backtest.py / test_decide_wired.py / test_cli_init.py /
+    # test_study_api.py / test_mcp_data_tools.py /
+    # test_backtest_metrics_contract.py / test_config_runner_import.py /
+    # test_data_readiness.py / test_load_ohlcv.py / test_study_actions.py /
+    # test_hypothesis_ops.py / test_swarm_presets_30.py /
+    # test_tools_integration.py / test_all_tools.py
+    #
     # not listed (covered by other lanes): test_chat_real_llm (llm),
     # test_goal_e2e (e2e). test_integration was retired with the same legacy
     # stack in B4 Step 4-5.

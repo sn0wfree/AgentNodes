@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from textual.widgets import Footer
 
+from agentnodes import __version__
 from agentnodes.interfaces.cli.components.hint_bar import render_hint_bar
 from agentnodes.interfaces.cli.tui.theme import brand_tokens
 
@@ -50,7 +51,7 @@ def render_hint_strip(width: int = 80) -> str:
     tokens = brand_tokens()
     return render_hint_bar(
         left=f"[{tokens.primary}]f1[/] help · [{tokens.primary}]ctrl+c[/] halt · [{tokens.primary}]ctrl+d[/] quit",
-        right="[muted]vibe-trading parity · QuantNodes-Research v0.4.2[/muted]",
+        right=f"[muted]vibe-trading parity · QuantNodes-Research v{__version__}[/muted]",
         width=width,
     )
 

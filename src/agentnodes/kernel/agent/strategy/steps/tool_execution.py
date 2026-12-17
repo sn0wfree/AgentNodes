@@ -7,7 +7,7 @@ method) and fires the tool lifecycle hooks itself — this is the
 - ``before_execute_tools`` fires before dispatching.
 - ``on_tool_error`` / ``after_tool_executed`` fire per tool result.
 
-The legacy ``_run_loop_core`` retains the ``after_iteration`` hook
+The (now retired) legacy loop retained the ``after_iteration`` hook
 (cross-step, round-level) but removes the tool-specific hooks here —
 they now live in this Step so a custom ToolExecutionStep can vary
 when/if they fire.
@@ -30,20 +30,14 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ..._core_types import StepHandler, StepResult
-from ..loop_context import LoopContext
+from agentnodes.kernel.agent._core_types import StepHandler, StepResult
+from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 logger = logging.getLogger(__name__)
 
 
 class DefaultToolExecutionStep(StepHandler):
     """Runs tools and fires tool lifecycle hooks."""
-
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
 
     @property
     def name(self) -> str:
@@ -89,7 +83,7 @@ class DefaultToolExecutionStep(StepHandler):
             loop._append_tool_results(
                 tool_calls, tool_result_msgs, ctx.messages, ctx.result,
             )
-        except Exception as exc:  # noqa: BLE001 — 工具已执行，产物必须保留
+        except Exception as exc:  # noqa: BLE001 — 写回工具结果失败只 warning：工具已执行，产物必须保留
             logger.warning("tool_execution: append tool results failed: %s", exc)
             return StepResult(
                 output=output, success=False,

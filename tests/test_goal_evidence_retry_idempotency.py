@@ -13,10 +13,6 @@
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-import pytest
-
 from agentnodes.apps.goal.workflow_hook import GoalWorkflowHook
 from agentnodes.kernel.swarm.runtime import AgentResult, AgentStatus
 

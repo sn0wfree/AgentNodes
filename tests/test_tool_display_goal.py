@@ -9,15 +9,15 @@ import json
 
 import pytest
 
+from agentnodes.apps.goal_tools import (
+    GetGoalStatusTool,
+    ListGoalsTool,
+)
 from agentnodes.kernel.agent.builtin_tools.display_tools import (
     ShowChartTool,
     ShowReportTool,
 )
-from agentnodes.apps.builtin_tools.goal_tools import (
-    GetGoalStatusTool,
-    ListGoalsTool,
-)
-from agentnodes.kernel.agent.tools import ToolContext
+from agentnodes.kernel.agent.tools.core import ToolContext
 
 
 @pytest.fixture()

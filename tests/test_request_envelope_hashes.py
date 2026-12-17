@@ -6,9 +6,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-import pytest
+from unittest.mock import MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -18,8 +16,7 @@ class TestTraceLlmRequestHashes:
 
     def _make_loop(self):
         """Create a minimal AgentLoop-like object for testing."""
-        from agentnodes.kernel.agent.loop import AgentLoop
-        from agentnodes.kernel.agent.tools import ToolRegistry
+        from agentnodes.kernel.agent.loop.core import AgentLoop
 
         loop = object.__new__(AgentLoop)
         loop.session_id = "test_session"
@@ -29,7 +26,6 @@ class TestTraceLlmRequestHashes:
 
     def test_hash_fields_present(self):
         """llm_request entry contains system_prompt_hash, tools_hash, history_hash."""
-        from agentnodes.kernel.agent.loop import AgentLoop
 
         loop = self._make_loop()
         messages = [
@@ -40,8 +36,11 @@ class TestTraceLlmRequestHashes:
 
         loop._trace_llm_request(messages, iteration=1, tools=tools)
 
-        loop._emit.assert_called_once()
-        entry = loop._emit.call_args[0][1]
+        # R-014 H1：除 llm_request 外还会 emit 一次 context.breakdown（7 段构成）。
+        # 契约仍是「llm_request 恰好一次」，按 kind 过滤而非断言总调用数。
+        llm_calls = [c for c in loop._emit.call_args_list if c[0][0] == "llm_request"]
+        assert len(llm_calls) == 1
+        entry = llm_calls[0][0][1]
         assert "system_prompt_hash" in entry
         assert "tools_hash" in entry
         assert "history_hash" in entry

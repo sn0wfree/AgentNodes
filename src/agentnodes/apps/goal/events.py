@@ -12,6 +12,12 @@ Design (docs/goal-events-panel-link.md):
   configurable via CompactConfig.goal_evidence_truncate_chars and
   happens HERE — the projector is a pure pass-through and never
   reads configuration.
+
+**截断长度的真值源**（2026-12-08 接线）：llm.json 的 `compact` 段 →
+`LLMConfig.compact_config` → 由**上层调用方**（interfaces/api/routers/goal.py）
+读出后经 `truncate_chars` 传入本模块。本模块不读配置、也不 import
+kernel（L3）——apps（L2）只负责「按给定长度截断」。未传时用
+`CompactConfig` 的 dataclass 默认值（100），与接线前逐字一致。
 """
 
 from __future__ import annotations
@@ -20,7 +26,13 @@ import logging
 import uuid
 from typing import Any, Optional
 
+from agentnodes.foundation.compact_config import CompactConfig
+
 logger = logging.getLogger(__name__)
+
+#: 未显式传值时的默认截断长度（与 CompactConfig 的 dataclass 默认值同源，
+#: 避免两处魔法数各自漂移）。
+DEFAULT_TRUNCATE_CHARS: int = CompactConfig().goal_evidence_truncate_chars
 
 # change_type values, also used as the UI badge label source
 CHANGE_TYPE_CREATE = "create"
@@ -42,7 +54,7 @@ def build_goal_updated_payload(
     store: Any,
     change_type: str,
     *,
-    truncate_chars: int = 100,
+    truncate_chars: int = DEFAULT_TRUNCATE_CHARS,
     evidence_text: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     """Build the full-snapshot ``goal_updated`` SSE payload.
@@ -53,8 +65,10 @@ def build_goal_updated_payload(
             ``get_current_snapshot(session_id)``).
         change_type: one of CHANGE_TYPE_CREATE / CHANGE_TYPE_EVIDENCE /
             CHANGE_TYPE_COMPLETE.
-        truncate_chars: LLM-facing evidence text budget
-            (CompactConfig.goal_evidence_truncate_chars).
+        truncate_chars: LLM-facing evidence text budget. The effective
+            value is read by the caller from the llm.json `compact`
+            section (via `LLMConfig.compact_config`); the
+            default here is the CompactConfig dataclass default (100).
         evidence_text: Optional explicit evidence text. When omitted,
             the most recent evidence row in the snapshot is used.
 

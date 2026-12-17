@@ -10,7 +10,7 @@
    活机制不是 legacy 遗物。桥退役留在冻结的 B2-②。
 2. **StopPolicy 处置判定**：实测 **legacy-only**——唯一消费链
    `legacy._run_loop_core:1225 → _check_budget:739 → StopPolicy(runtime/policy.py)`；
-   统一引擎走 `BudgetDecider`（deciders.py:196）。处置 = **随 legacy 整体退役**，
+   统一引擎走 `BudgetDecider`（deciders.py:197）。处置 = **随 legacy 整体退役**，
    两套预算账合一（invariants.py:148 记的"两套"就此收敛）。
 3. **批次切分（R-020：主体与删除分 commit，删除置末）**：
    - **U6-2-T11（先行，小）**：过渡壳 + `step_adapters.py` 整模块 + `should_run`×3
@@ -68,7 +68,7 @@
 
 - 删 `loop.py` `_check_budget`（L739-748）+ import；`runtime/policy.py` 整模块；
   `runtime/__init__.py` 三出口收敛。
-- 幸存者：`BudgetDecider`（deciders.py:196，引擎在用）+ `loop_spec.BudgetSpec`。
+- 幸存者：`BudgetDecider`（deciders.py:197，引擎在用）+ `loop_spec.BudgetSpec`。
 - `gateway/invariants.py:148` docstring 的"两套"表述同步改写。
 
 ### 2.4 三个对照网退役（A 删除批，前置=钉子移植）

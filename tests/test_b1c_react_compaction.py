@@ -6,18 +6,18 @@
 实现);``make_compactor`` 引擎级与 controller 接线级测试保留原样。
 """
 from __future__ import annotations
-from llm_client_mock import patch_client_achat
 
 from types import SimpleNamespace
 
+from llm_client_mock import patch_client_achat
 
 # ── AgentLoop:压缩时机(原 react 级语义的等价改写)──────────
 
 
 def _recording_loop(client):
     from agentnodes.foundation.llm import LLMConfig
-    from agentnodes.kernel.agent.loop import AgentLoop
-    from agentnodes.kernel.agent.tools import ToolRegistry
+    from agentnodes.kernel.agent.loop.core import AgentLoop
+    from agentnodes.kernel.agent.tools.core import ToolRegistry
 
     reg = ToolRegistry()
     loop = AgentLoop(
@@ -111,7 +111,7 @@ def test_compacted_messages_reach_the_llm():
 
 def test_make_compactor_rolls_back_on_failure(monkeypatch):
     """L4 失败 → 返回原始消息(模型保留完整历史,而非半压缩状态)。"""
-    from agentnodes.kernel.agent import compaction_runtime as cr
+    from agentnodes.kernel.agent.compact import runtime as cr
 
     def boom(*a, **k):
         raise RuntimeError("db down")
@@ -133,7 +133,7 @@ def test_make_compactor_rolls_back_on_failure(monkeypatch):
 
 
 def test_make_compactor_returns_compacted_and_layers(monkeypatch):
-    from agentnodes.kernel.agent import compaction_runtime as cr
+    from agentnodes.kernel.agent.compact import runtime as cr
 
     compacted = [{"role": "system", "content": "S"}]
 
@@ -160,7 +160,7 @@ def test_make_compactor_returns_compacted_and_layers(monkeypatch):
 
 def test_make_compactor_rolls_back_when_persistence_fails(monkeypatch):
     """持久化失败 → 回滚到原始消息(与 mixin 的 rollback 一致)。"""
-    from agentnodes.kernel.agent import compaction_runtime as cr
+    from agentnodes.kernel.agent.compact import runtime as cr
 
     monkeypatch.setattr(
         cr._compact_mod, "compact_messages",
@@ -199,8 +199,7 @@ def test_controller_compaction_wiring_goes_through_loop():
       ``apply_compaction_overrides`` 契约原样返回同一实例)。
     """
     from agentnodes.foundation.compact_config import CompactConfig
-    from agentnodes.foundation.llm import LLMConfig
-    from agentnodes.kernel.agent.loop import AgentLoop
+    from agentnodes.kernel.agent.loop.core import AgentLoop
     from agentnodes.kernel.gateway.session_controller import SessionController
 
     class _EP:

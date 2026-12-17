@@ -79,6 +79,35 @@ export interface HtmlPart {
   isStreaming?: boolean
 }
 
+/**
+ * G7 变更集（审阅 UI 的数据源）。
+ *
+ * 与后端 change_set_event_payload / 投影 _change_set_part_data 同形：
+ * set_id 既是 part 的去重键，也是 /api/chat/changeset/{set_id} 的 id。
+ * change_set（落盘前，status=pending_review）与 change_set_decided（终态）
+ * 打同一个 part —— 后者就地更新，所以这里不区分事件类型。
+ */
+export interface ChangeSetFileEntry {
+  path: string
+  op: string
+  status: string
+  diff_text?: string | null
+  before_hash?: string | null
+  after_hash?: string | null
+  backup_version_id?: string | null
+  error?: string | null
+  /** Q6：批注列预留，本轮不做 UI。 */
+  comment?: string | null
+}
+
+export interface ChangeSetPart {
+  type: 'change_set'
+  set_id: string
+  source: string
+  status: string
+  files: ChangeSetFileEntry[]
+}
+
 export interface AgentPart {
   type: 'agent'
   id: string
@@ -94,7 +123,7 @@ export interface AgentPart {
   isStreaming?: boolean
 }
 
-export type MessagePart = TextPart | ToolCallPart | ThinkingPart | FileEditPart | TablePart | ChartPart | ImagePart | HtmlPart | AgentPart
+export type MessagePart = TextPart | ToolCallPart | ThinkingPart | FileEditPart | TablePart | ChartPart | ImagePart | HtmlPart | ChangeSetPart | AgentPart
 
 export interface Message {
   id: string
@@ -181,6 +210,12 @@ interface ChatState {
    */
   tokensUsed: Map<string, number>
   /**
+   * R-014 H1：per-session 7 段上下文构成（来自 context.breakdown SSE 事件）。
+   * 供圆环 + hover 明细使用；无数据时为空对象，UI 走估算兜底。
+   */
+  contextBreakdown: Map<string, Record<string, number>>
+  setContextBreakdown: (sessionId: string, segments: Record<string, number>) => void
+  /**
    * Per-session flag: true once `session_total_tokens` has been seen.
    * `session_total_tokens` is the backend-authoritative value; per-call
    * `llm_usage` deltas must NOT be applied on top of it (double
@@ -217,6 +252,10 @@ interface ChatState {
   addMessage: (message: Message) => void
   removeMessage: (id: string) => void
   updateMessage: (id: string, updater: (msg: Message) => void) => void
+  /** P0-1: atomic text-delta write — canonical part text, per-part preview
+   * buffer and legacy global stream in a single immer set(), so one SSE
+   * chunk triggers one store notification instead of three. */
+  applyTextDelta: (messageId: string, textId: string, text: string) => void
   setStreamingMessage: (id: string | null) => void
   setStreamingText: (text: string) => void
   appendStreamingText: (delta: string) => void
@@ -300,6 +339,7 @@ export const useChatStore = create<ChatState>()(
     askedUserSessions: new Map(),
     queueLengths: new Map(),
     tokensUsed: new Map(),
+    contextBreakdown: new Map(),
     totalTokensSeen: new Map(),
     lastCompaction: null,
     partTextAccumDelta: {},
@@ -350,6 +390,33 @@ export const useChatStore = create<ChatState>()(
       set((state) => {
         const msg = state.messages.get(id)
         if (msg) updater(msg)
+      }),
+    applyTextDelta: (messageId, textId, text) =>
+      set((state) => {
+        // 1) Canonical part text (findLast by id).
+        const msg = state.messages.get(messageId)
+        if (msg) {
+          let found = false
+          for (let i = msg.parts.length - 1; i >= 0; i--) {
+            const p = msg.parts[i]
+            if (p && p.type === 'text' && p.id === textId) {
+              p.text += text
+              p.isStreaming = true
+              found = true
+              break
+            }
+          }
+          if (!found) {
+            msg.parts.push({ type: 'text', id: textId, text, isStreaming: true })
+          }
+        }
+        // 2) Per-part preview buffer with chunk-boundary space recovery.
+        const prev = state.partTextAccumDelta[textId] ?? ''
+        state.partTextAccumDelta[textId] = shouldInsertSpaceBetween(prev, text)
+          ? prev + ' ' + text
+          : prev + text
+        // 3) Legacy global streaming text (back-compat).
+        state.streamingText += text
       }),
     setStreamingMessage: (id) => set({ streamingMessageId: id }),
     setStreamingText: (text) => set({ streamingText: text }),
@@ -411,6 +478,10 @@ export const useChatStore = create<ChatState>()(
       set((state) => {
         state.tokensUsed.set(sessionId, tokens)
       }),
+    setContextBreakdown: (sessionId, segments) =>
+      set((state) => {
+        state.contextBreakdown.set(sessionId, segments)
+      }),
     markTotalTokensSeen: (sessionId) =>
       set((state) => {
         state.totalTokensSeen.set(sessionId, true)
@@ -471,6 +542,18 @@ export const useChatStore = create<ChatState>()(
         if (seq !== loadMessagesSeq) return // stale response (session switched)
         const attempts = data.attempts ?? []
         set((state) => {
+          // §9 复核修复（过时错误反复重现）：
+          // failed attempt 只在「它是本 session 最新一轮」时才显示错误气泡。
+          // 若用户已继续对话（后面有更晚的消息），这次失败早已过时，不该在
+          // 每次切回会话时重新弹出。
+          //
+          // 比较基准用「该失败所对应消息自身的时间」而不是 attempt.created_at：
+          // attempt 记录比消息落库早约 0.1s（先记 attempt，后 flush 消息），
+          // 若用 attempt 时间比较，会把「失败即最新一轮」误判为过时而不显示 ——
+          // 那样真正该弹的错误就丢了。
+          const newestAt = state.messages.size
+            ? Math.max(...[...state.messages.values()].map((m) => m.created_at ?? 0))
+            : 0
           attempts.forEach((a, i) => {
             const mid = a.message_id
             if (!mid) return
@@ -492,8 +575,12 @@ export const useChatStore = create<ChatState>()(
               state.activeAttemptId = a.attempt_id
               state.streamingMessageId = mid
             } else if (a.status === 'failed' && a.error) {
-              // C1: show failed attempt as an error message bubble
-              if (!state.messages.has(mid)) {
+              // C1: show failed attempt as an error message bubble —
+              // 但仅限**最新**失败；更早的失败已被后续对话覆盖（过时）。
+              const failedMsg = state.messages.get(mid)
+              const failedAt = failedMsg?.created_at ?? createdAt
+              const isLatest = failedAt >= newestAt
+              if (isLatest && !state.messages.has(mid)) {
                 state.messages.set(mid, {
                   id: mid,
                   session_id: sessionId,

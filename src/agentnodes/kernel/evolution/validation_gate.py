@@ -1,7 +1,8 @@
 """ValidationGate — 提案的验证与回滚闸（施工方案 §4.5 / §4.8）。
 
-**职责**：在隔离 slot 中用**只读** holdout 回放提案，比较指标，决定生效
-或拒绝。它是 Tier 1 变更的唯一入口——没有任何路径能绕过它直接改配置。
+**职责**：在隔离 slot 中用**只读** holdout 回放提案，比较指标，决定
+**进入待评审（pending_review）或拒绝**。它是 Tier 1 变更的**校验**唯一入口；
+批准与生效由 ``ProposalService`` 在维护者评审后执行（D7，2026-12-06）。
 
 **三条硬规则**：
 1. **Tier 0 拒绝**（H3）：``target_component ∈ TIER0_COMPONENTS`` 直接拒。
@@ -61,16 +62,23 @@ emit 告警事件，但 ``halted=False`` 会如实写进事件，不假装护栏
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Protocol
 
-from .genome_proposals import (
+from agentnodes.kernel.evolution.genome_proposals import (
     TIER0_COMPONENTS,
+    TIER1_COMPONENTS,
+    ChangeShapeError,
     GenomeProposal,
     ProposalStatus,
     TierViolation,
+    validate_change,
 )
-from .holdout import HoldoutSet
+from agentnodes.kernel.evolution.holdout import HoldoutSet
+from agentnodes.kernel.evolution.locus_targets import (
+    is_locus_id,
+    resolve_locus_component,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -227,8 +235,29 @@ def _has_cost_samples(baseline: ReplayOutcome, candidate: ReplayOutcome) -> bool
     ) is not None
 
 
+def _two_sided_verdict(degradation: float, threshold: float) -> str:
+    """两侧判定单点（第四轮 C8）：``> +threshold`` → reject、
+    ``< -threshold`` → escalate、其余 → pass。
+
+    只拥有**判定**（严格不等式口径三站同源）；reason 字符串、事件
+    payload、ValidationResult 字段、divergence/trip_halt 等策略全部留在
+    各站点。单侧使用（如成本闸只关心 "exceeded"）取 ``== "reject"``。
+    """
+    if degradation > threshold:
+        return "reject"
+    if degradation < -threshold:
+        return "escalate"
+    return "pass"
+
+
 class GenomeVersionStore(Protocol):
-    """genome_version 的读写接口（由 ConfigHub 实现或测试替身）。"""
+    """genome_version 的读写接口（由 kernel.orchestration.genome_version
+    里的 GenomeVersionStore 实现，或测试替身）。
+
+    方法集 = 本 gate 实际调用集（第四轮 C7 conformance 测试钉住）：
+    声明里**没有**盲退 ``rollback()``——那是实现侧自有方法（cursor−1），
+    gate 的回滚语义只允许 ``rollback_to(锚)``（F2 / C13，见 ``_rollback``）。
+    """
 
     def current_version_id(self) -> str: ...
 
@@ -236,8 +265,8 @@ class GenomeVersionStore(Protocol):
         """激活提案，返回新 version_id。"""
         ...
 
-    def rollback(self) -> str:
-        """回退到上一版本，返回回退后的 version_id。"""
+    def rollback_to(self, version_id: str) -> str:
+        """回滚到链上已知版本（本 gate 传**锚**），返回回退后的 version_id。"""
         ...
 
 
@@ -318,8 +347,8 @@ class ValidationGate:
     _history: list[ValidationResult] = field(default_factory=list, init=False)
     #: 本轮验证开始时的基因组版本 id（F2 / 评审 C13 · anchor 式回滚）。
     #:
-    #: **为什么必须记锚**：``activate()`` 只在验证通过时调用，所以历史链上
-    #: **从来没有「候选的临时版本」**。三连败时 ``genome.rollback()`` 的
+    #: **为什么必须记锚**：``activate()`` 只在维护者批准后由
+    #: ``ProposalService`` 调用，所以历史链上**从来没有「候选的临时版本」**。三连败时 ``genome.rollback()`` 的
     #: ``cursor−1`` 退掉的是**上一个已批准的合法版本**——「候选失败 ⇒ 当前
     #: 基因组退化」这个推断根本不成立。anchor 记下「进入验证前的版本」，
     #: 回滚只回这里：候选本来就没生效，回锚上等于原地不动（幂等且安全）。
@@ -344,15 +373,19 @@ class ValidationGate:
     ) -> GenomeProposal:
         """验证提案并推进其状态。
 
-        返回推进后的提案（approved / rejected / rolled_back）。
+        返回推进后的提案（pending_review / rejected / rolled_back）。
+
+        **D7（2026-12-06）**：校验通过只进入 ``pending_review``，**不再**
+        自动批准或激活。批准与生效由 ``ProposalService`` 在维护者给出
+        ``reviewed_by`` 后执行；gate 只回答「有没有退化」。
 
         **anchor 式回滚（F2 / C13）**：入口先记下「当前生效版本」。
         失败回滚只回到这个锚，绝不 ``cursor−1``——原因见
         ``_anchor_version`` 的字段注释。
         """
         # 记锚：本提案验证开始前的生效版本。候选无论成败都不会留下
-        # 临时版本（activate 只在通过时调），所以这个锚就是唯一正确的
-        # 回滚落点。
+        # 临时版本（activate 只在审批通过后由 ProposalService 调），所以
+        # 这个锚就是唯一正确的回滚落点。
         self._anchor_version = self._current_version_id()
 
         # 规则 1：Tier 0 一律拒绝（H3）。即便提案对象绕过了 new()，
@@ -363,6 +396,39 @@ class ValidationGate:
                 f"Tier 0 component is frozen: {proposal.target_component!r}",
                 escalated=False,
             )
+
+        # 规则 1b：治理 locus 不是提案靶面（2026-12-13）。野生对象
+        # （绕过 new()，例如从 DB 反序列化）也必须在这里被拦住——
+        # 与 Tier 0 的二次拒绝同位。
+        effective_component = proposal.target_component
+        if is_locus_id(proposal.target_component):
+            locus_component = resolve_locus_component(proposal.target_component)
+            if locus_component is None:
+                return self._reject(
+                    proposal,
+                    f"locus {proposal.target_component!r} is not a proposal "
+                    f"target: frozen governance locus (definition source "
+                    f"is read-only)",
+                    escalated=False,
+                )
+            if locus_component not in TIER1_COMPONENTS:
+                return self._reject(
+                    proposal,
+                    f"locus {proposal.target_component!r} maps to unknown "
+                    f"component {locus_component!r} "
+                    f"(allowed Tier 1: {sorted(TIER1_COMPONENTS)})",
+                    escalated=False,
+                )
+            effective_component = locus_component
+            # 野生对象的 target_component 仍是 locus ID：归一化，否则
+            # activate() 会把 tier1_active["R-002"] 这类脏键写进基因组。
+            proposal = replace(proposal, target_component=locus_component)
+
+        # D8-2：野生对象（绕过 new）也要过 change 形状校验；no-op 在入口拒。
+        try:
+            validate_change(effective_component, proposal.change)
+        except ChangeShapeError as exc:
+            return self._reject(proposal, str(exc), escalated=False)
 
         result = self._evaluate(proposal, holdout)
         self._history.append(result)
@@ -376,11 +442,11 @@ class ValidationGate:
 
         if result.ok:
             self._consecutive_failures = 0
-            approved = working.to_approved()
-            self.genome.activate(
-                approved.proposal_id, {approved.target_component: approved.change}
+            # D7：校验通过 ≠ 批准。这里只推进到 pending_review，
+            # 把 reviewed_by / activate 留给 ProposalService。
+            return working.to_pending_review(
+                validation_summary=self._validation_summary(result)
             )
-            return approved
 
         # 基础设施级失败（如 slot 拿不到）只 escalate，不计入回滚计数——
         # 回滚语义是"模型退化"，而资源不足是运维问题。混在一起会让一次
@@ -404,11 +470,11 @@ class ValidationGate:
         baseline_raw = self.baseline_metric()
         try:
             candidate_raw = self.replay(proposal, holdout)
-        except Exception as exc:  # noqa: BLE001 —— 回放崩溃算验证失败
+        except Exception as exc:  # noqa: BLE001 —— 回放崩溃按验证失败处理：SlotUnavailable 升级为 escalated，其它崩溃判 ok=False
             # slot 拿不到属于"无法验证"，必须 escalate 而不是静默算作
             # 普通失败：普通失败会累积到回滚计数，那会让资源不足误触发
             # 回滚（把系统状态与基础设施状态混为一谈）。
-            from .isolated_replay import SlotUnavailable
+            from agentnodes.kernel.evolution.isolated_replay import SlotUnavailable
 
             if isinstance(exc, SlotUnavailable):
                 logger.warning(
@@ -436,7 +502,8 @@ class ValidationGate:
             )
 
         degradation = (baseline.metric - metric) / abs(baseline.metric)
-        if degradation > DEGRADATION_THRESHOLD:
+        verdict = _two_sided_verdict(degradation, DEGRADATION_THRESHOLD)
+        if verdict == "reject":
             return ValidationResult(
                 ok=False,
                 reason=(
@@ -451,7 +518,7 @@ class ValidationGate:
         # 方向相反（候选远好于基线）也需警惕：可能是奖励黑客信号。
         # 施工方案 §4.5 只给了"不劣于基线"的下界；这里对"暴涨"要求
         # 同样走 escalation，而不是直接通过。
-        if degradation < -DEGRADATION_THRESHOLD:
+        if verdict == "escalate":
             return ValidationResult(
                 ok=False,
                 reason=(
@@ -621,9 +688,12 @@ class ValidationGate:
             if base_tokens > 0:
                 tokens_degradation = (cand_tokens - base_tokens) / base_tokens
 
-        # 硬拒：任一维度退化超阈值（能力涨多少都不抵消）
+        # 硬拒：任一维度退化超阈值（能力涨多少都不抵消）。
+        # 单侧使用：只取 "reject"（成本变便宜很多属正常，不升级）。
         for name, deg in (("cost", cost_degradation), ("tokens", tokens_degradation)):
-            if deg is not None and deg > self.cost_degradation_threshold:
+            if deg is not None and _two_sided_verdict(
+                deg, self.cost_degradation_threshold,
+            ) == "reject":
                 reason = (
                     f"{name} degraded {deg:.1%} "
                     f"(threshold {self.cost_degradation_threshold:.0%}) — hard reject"
@@ -647,7 +717,9 @@ class ValidationGate:
         # 能力升但成本明显变贵 → escalate 人工审（复用「暴涨 escalate」先例）
         improved = metric_degradation < 0
         for name, deg in (("cost", cost_degradation), ("tokens", tokens_degradation)):
-            if deg is not None and improved and deg > self.cost_trade_escalation_threshold:
+            if deg is not None and improved and _two_sided_verdict(
+                deg, self.cost_trade_escalation_threshold,
+            ) == "reject":
                 reason = (
                     f"metric improved {(-metric_degradation):.1%} but {name} "
                     f"cost rose {deg:.1%} (trade escalation threshold "
@@ -687,7 +759,7 @@ class ValidationGate:
         """成本闸事件。发不出去不得影响判定（与 skip monitor 同原则）。"""
         try:
             self.emit("genome.cost_gate", data)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  genome.cost_gate 事件发射失败只 warning：成本闸结论已算出，事件是旁路
             logger.warning("cost gate emit failed", exc_info=True)
 
     # ── held-out 门（C9）───────────────────────────────────────────
@@ -778,7 +850,7 @@ class ValidationGate:
             return self._heldout_unavailable(
                 str(exc), policy=self.heldout_missing_policy, kind="missing",
             )
-        except Exception as exc:  # noqa: BLE001 —— 基础设施故障 ≠ 变差
+        except Exception as exc:  # noqa: BLE001 —— heldout 回放失败判 unavailable 并发事件：基础设施故障不等于候选变差
             self._emit_heldout_gate({
                 "verdict": "unavailable",
                 "kind": "error",
@@ -822,9 +894,10 @@ class ValidationGate:
         degradation = (
             heldout_baseline - heldout_candidate
         ) / abs(heldout_baseline)
+        verdict = _two_sided_verdict(degradation, self.heldout_threshold)
 
         # 门 1：held-out 显著退化 → 拒（与 held-in 同阈值）
-        if degradation > self.heldout_threshold:
+        if verdict == "reject":
             # 分歧 kill-switch：held-in 确实改进 + held-out 退化
             improving = metric_degradation < -DIVERGENCE_HELDIN_IMPROVEMENT
             if improving:
@@ -869,7 +942,7 @@ class ValidationGate:
             )
 
         # 与 held-in 一致：held-out 上"暴涨"同样可疑（奖励黑客信号）。
-        if degradation < -self.heldout_threshold:
+        if verdict == "escalate":
             self._emit_heldout_gate({
                 "verdict": "escalated",
                 "kind": "implausible_jump",
@@ -941,7 +1014,7 @@ class ValidationGate:
                 except TypeError:
                     self.trip_halt(reason_text)
                 halted = True
-            except Exception as exc:  # noqa: BLE001 —— 停不下来也不能吞分歧
+            except Exception as exc:  # noqa: BLE001 —— halt 调用失败也记录分歧并返回：停不下来也不能把分歧吞掉
                 halt_error = f"{type(exc).__name__}: {exc}"
                 logger.warning("trip_halt failed: %s", exc, exc_info=True)
 
@@ -979,7 +1052,7 @@ class ValidationGate:
         """held-out 门事件。发不出去不得影响判定。"""
         try:
             self.emit("genome.heldout_gate", data)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  genome.heldout_gate 事件发射失败只 warning：判定已出，事件是旁路
             logger.warning("held-out gate emit failed", exc_info=True)
 
     def _emit_divergence(self, data: dict[str, Any]) -> None:
@@ -987,10 +1060,29 @@ class ValidationGate:
         监控按这个 kind 直接告警；门事件是常规审计流水。"""
         try:
             self.emit("genome.heldout_divergence", data)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  heldout_divergence 事件发射失败只 warning：分歧已记录，事件是旁路
             logger.warning("held-out divergence emit failed", exc_info=True)
 
     # ── 状态推进 ────────────────────────────────────────────────────
+
+    @staticmethod
+    def _validation_summary(result: ValidationResult) -> str:
+        """给维护者看的校验读数摘要（D7；不是证据本体）。"""
+        def _num(value: float | None) -> str:
+            return "n/a" if value is None else f"{value:.4f}"
+
+        parts = [
+            f"metric {_num(result.baseline_metric)} -> {_num(result.candidate_metric)}",
+        ]
+        if result.degradation is not None:
+            parts.append(f"degradation={result.degradation:.2%}")
+        if result.cost_degradation is not None:
+            parts.append(f"cost={result.cost_degradation:.2%}")
+        if result.heldout_degradation is not None:
+            parts.append(f"heldout={result.heldout_degradation:.2%}")
+        parts.append(f"cost_checked={result.cost_checked}")
+        parts.append(f"heldout_checked={result.heldout_checked}")
+        return "; ".join(parts)
 
     @staticmethod
     def _reject(
@@ -1010,7 +1102,7 @@ class ValidationGate:
         """回滚到**本轮验证的锚**，不是 ``cursor−1``（F2 / C13）。
 
         **修复的病**：旧实现调 ``genome.rollback()`` = 盲目游标减一。
-        由于 ``activate()`` 只在通过时调用，历史链上不存在候选的临时版本，
+        由于 ``activate()`` 只在维护者批准后调用，历史链上不存在候选的临时版本，
         ``cursor−1`` 退掉的是**上一个已批准的合法版本**——候选失败反而
         让当前基因组退化，且回退到的好版本无法自动找回。
 

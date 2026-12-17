@@ -16,33 +16,37 @@ from pathlib import Path
 import yaml
 
 # Core commands: imports this side-effect to register them in the dispatcher.
-from .commands import core_commands  # noqa: F401  (registration side effect)
-from .commands import llm as _llm_cmd  # noqa: F401  (registration side effect)
+from agentnodes import __version__
+from agentnodes.interfaces.cli.commands import core_commands  # noqa: F401  (registration side effect)
+from agentnodes.interfaces.cli.commands import llm as _llm_cmd  # noqa: F401  (registration side effect)
+
 # autoresearch 命令已随 apps/autoresearch 移除（2026-11-05 批次 3）
-from .commands.registry import ensure_builtin_commands as _ensure_builtin
-from .commands.registry import wire_commands as _wire
-from .commands.server import (
+from agentnodes.interfaces.cli.commands.registry import ensure_builtin_commands as _ensure_builtin
+from agentnodes.interfaces.cli.commands.registry import wire_commands as _wire
+from agentnodes.interfaces.cli.commands.server import (
     cmd_api_serve,
     cmd_mcp_list_tools,
     cmd_mcp_serve,
+    cmd_mcp_servers,
     cmd_webui_serve,
 )
-from .commands.session import (
+from agentnodes.interfaces.cli.commands.session import (
     cmd_session_delete,
+    cmd_session_fork,
     cmd_session_list,
     cmd_session_search,
     cmd_session_show,
 )
-from .commands.skills import cmd_skills_list, cmd_skills_search, cmd_skills_show
-from .commands.swarm import (
+from agentnodes.interfaces.cli.commands.skills import cmd_skills_list, cmd_skills_search, cmd_skills_show
+from agentnodes.interfaces.cli.commands.swarm import (
     cmd_swarm_cancel,
     cmd_swarm_inspect,
     cmd_swarm_list,
     cmd_swarm_run,
 )
-from .llm_config import _cli_overrides_from_args as _cli_overrides_from_args
-from .llm_config import _cmd_llm_list_profiles
-from .llm_config import build_llm_config as build_llm_config
+from agentnodes.interfaces.cli.llm_config import _cli_overrides_from_args as _cli_overrides_from_args
+from agentnodes.interfaces.cli.llm_config import _cmd_llm_list_profiles
+from agentnodes.interfaces.cli.llm_config import build_llm_config as build_llm_config
 
 # ============================================================
 # init 命令 — 5 步 TTY 向导，仿 vibe-trading cli/onboard.py:361
@@ -52,10 +56,10 @@ def cmd_run_onboarding(args: argparse.Namespace) -> int:
     """`agentnodes init` — 5 步凭证 TTY 向导。
 
     写入：
-    - LLM 结构化字段 → ``~/.quantnodes/llm.json``（保留其它顶层 key）
-    - 凭证 token → ``~/.quantnodes/.env``（chmod 0600）
+    - LLM 结构化字段 → 当前 profile 的 ``llm.json``（默认 ``~/.agentnodes/llm.json``；
+      保留其它顶层 key）
+    - 凭证 token → 当前 profile 的 ``.env``（默认 ``~/.agentnodes/.env``，chmod 0600）
     """
-    from dotenv import load_dotenv
     from rich.panel import Panel
     from rich.prompt import Confirm
     from rich.table import Table
@@ -98,7 +102,11 @@ def cmd_run_onboarding(args: argparse.Namespace) -> int:
 
     # Load the dotenv sidecar so LLM_API_KEY (and TUSHARE_TOKEN) enter
     # os.environ before the bridge resolves "env:LLM_API_KEY" in llm.json.
-    load_dotenv(_QUANTNODES_DOTENV_PATH, override=True)
+    # M9-4（批 3c）：dotenv 加载单点 reload_user_dotenv（override=True
+    # 语义=向导写盘后立即让密钥可见，见其 docstring）。
+    from agentnodes.interfaces.cli.commands.llm import reload_user_dotenv
+
+    reload_user_dotenv()
 
     panel = Table.grid(expand=True)
     panel.add_column(width=10, style="dim")
@@ -200,7 +208,7 @@ def cmd_status(args: argparse.Namespace) -> int:
                 count = row[0] if row else 0
                 print(f"  - {table_name}: {count} 行")
             conn.close()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  status 展示 best-effort：读 duckdb 失败只打印警告，不让 status 命令崩
             print(f"  ⚠️  读取失败: {e}")
     else:
         print("\n🗄️  DuckDB: 不存在")
@@ -332,6 +340,52 @@ def _platform_arg(parser, canonical: str, alias: str, *, dest: str,
     )
 
 
+class _DeprecatedAliasAppendAction(argparse.Action):
+    """hidden alias 的 append 变体：命中时 stderr 告警一次，再**追加**到 dest。
+
+    与 :class:`_DeprecatedAliasAction` 的差别只在「追加」而非「覆盖」——
+    可重复参数（``--an-workspace`` 可以给多次）必须累积；覆盖会把先给的
+    workspace 悄悄丢掉。
+    """
+
+    def __init__(self, option_strings, dest, canonical_flag: str = "",
+                 **kwargs) -> None:
+        super().__init__(option_strings, dest, **kwargs)
+        self._canonical_flag = canonical_flag
+
+    def __call__(self, parser, namespace, values, option_string=None) -> None:
+        flag = option_string or ",".join(self.option_strings)
+        if flag not in _ALIAS_WARNED:
+            _ALIAS_WARNED.add(flag)
+            print(
+                f"[deprecated] CLI {flag} 已改名（本期仍生效）："
+                f"请改用 {self._canonical_flag}",
+                file=sys.stderr,
+            )
+        items = list(getattr(namespace, self.dest, None) or [])
+        items.append(values)
+        setattr(namespace, self.dest, items)
+
+
+def _platform_append_arg(parser, canonical: str, alias: str, *, dest: str,
+                          default=None, help_text: str = "",
+                          short: str | None = None) -> None:
+    """可重复版的 :func:`_platform_arg`（canonical ``--an-*`` + 旧名 hidden alias）。
+
+    与单值版的差别：**两个 action 都往同一个 list 追加**，不覆盖——
+    可重复参数给几次就是几个值。单值版「argv 后出现者赢」的语义在这里
+    不适用（那是「一个值谁说了算」，这里是「几个值」）。
+    """
+    option_strings = [canonical] + ([short] if short else [])
+    parser.add_argument(*option_strings, dest=dest, default=default,
+                        action="append", help=help_text)
+    parser.add_argument(
+        alias, dest=dest, required=False,
+        default=argparse.SUPPRESS, help=argparse.SUPPRESS,
+        action=_DeprecatedAliasAppendAction, canonical_flag=canonical,
+    )
+
+
 def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
     """Build the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -344,6 +398,15 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         "--llm-list-profiles",
         action="store_true",
         help="列出所有 LLM profile 后退出 (调试用)",
+    )
+
+    # --version: 打印版本号后退出。版本号取自 agentnodes.__version__（单一来源）；
+    # 不用 argparse 内建的 action="version"——它抛 SystemExit 而非返回 int，
+    # 会破坏 main() 的返回码契约。
+    parser.add_argument(
+        "--version",
+        action="store_true",
+        help="显示版本号后退出",
     )
 
     subparsers = parser.add_subparsers(dest="command", help="命令")
@@ -381,6 +444,14 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     # session delete
     session_delete_parser = session_subparsers.add_parser("delete", help="删除会话")
     session_delete_parser.add_argument("session_id", help="会话 ID")
+
+    # session fork（2026-11-28 分叉实施 B3）
+    session_fork_parser = session_subparsers.add_parser("fork", help="分叉会话：复制事件前缀到新会话")
+    session_fork_parser.add_argument("session_id", help="源会话 ID")
+    session_fork_parser.add_argument("--at-message", default=None, help="边界消息 ID（与 --at-seq 二选一）")
+    session_fork_parser.add_argument("--boundary", default="before", choices=["before", "after"],
+                                     help="边界语义：before=不含该消息（重试语义），after=含其整个回合")
+    session_fork_parser.add_argument("--at-seq", type=int, default=None, help="边界事件序号（与 --at-message 二选一）")
 
     # skills
     skills_parser = subparsers.add_parser("skills", help="技能管理")
@@ -424,6 +495,13 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     mcp_serve_parser.add_argument("--port", type=int, default=8900, help="SSE 端口")
 
     mcp_subparsers.add_parser("list-tools", help="列出所有 MCP 工具")
+
+    # client 侧：列出已配置的外部 MCP server 及其工具
+    mcp_servers_parser = mcp_subparsers.add_parser(
+        "servers", help="列出已配置的外部 MCP server 及其工具（client 侧）"
+    )
+    _platform_arg(mcp_servers_parser, "--an-workspace", "--workspace",
+                  dest="workspace", default=".", help_text="工作区路径")
 
     # export 子命令已随 apps/export 移除（2026-11-04 做减法批次 2）
 
@@ -472,6 +550,14 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     serve_parser.add_argument("--host", default="127.0.0.1", help="监听地址 (默认 127.0.0.1)")
     serve_parser.add_argument("--port", type=int, default=8766, help="监听端口 (默认 8766)")
     serve_parser.add_argument("--reload", action="store_true", help="热重载 (开发模式)")
+    serve_parser.add_argument(
+        "--frontend-dev", action="store_true",
+        help="由 Python 启动后端和 Vite 前端热更新服务（仅本机）",
+    )
+    serve_parser.add_argument(
+        "--frontend-port", type=int, default=5173,
+        help="前端开发服务端口 (默认 5173)",
+    )
     _platform_arg(serve_parser, "--an-workspace", "--workspace",
                   dest="workspace", short="-w", default=".", help_text="工作区路径")
     _platform_arg(serve_parser, "--an-goal-db", "--goal-db",
@@ -497,8 +583,41 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     compact_show_parser = compact_subparsers.add_parser(
         "show", help="显示当前生效的 compact 配置（含派生值）"
     )
+    # 默认值由 PathsConfig.current().llm_json_path() 推导（默认档 = ~/.agentnodes/llm.json），
+    # 不写死品牌目录名——否则 profile 切换后 help 与实际默认值不符。
+    from agentnodes.interfaces.cli.llm_config_check import default_llm_json_display
+
     compact_show_parser.add_argument(
-        "--llm-config", help="llm.json 路径 (默认 ~/.quantnodes/llm.json)"
+        "--llm-config",
+        help=f"llm.json 路径 (默认 {default_llm_json_display()})",
+    )
+
+    # ── gene migrate-compaction（M2：行为轴 4 项迁入基因域）──────
+    gene_parser = subparsers.add_parser("gene", help="基因组域命令")
+    gene_subparsers = gene_parser.add_subparsers(
+        dest="gene_command", help="基因命令"
+    )
+    gene_migrate_parser = gene_subparsers.add_parser(
+        "migrate-compaction",
+        help="把 llm.json 行为轴 4 项迁入当前 workspace 的基因域（一次性）",
+    )
+    _platform_arg(
+        gene_migrate_parser, "--an-workspace", "--workspace",
+        dest="workspace", short="-w", default=".", help_text="工作区路径",
+    )
+    gene_migrate_parser.add_argument(
+        "--dry-run", action="store_true",
+        help="只打印将迁移的内容，不写版本",
+    )
+
+    # ── gene compaction-status（S5：workspace 迁移状态只读枚举）──────
+    gene_status_parser = gene_subparsers.add_parser(
+        "compaction-status",
+        help="只读枚举各 workspace 的行为轴迁移状态（不写任何状态）",
+    )
+    _platform_append_arg(
+        gene_status_parser, "--an-workspace", "--workspace",
+        dest="workspace", short="-w", help_text="工作区路径（可重复）",
     )
 
     # ── Wire registered commands (Phase 2.2) ──────────────
@@ -520,6 +639,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         "api": api_parser,
         "webui": webui_parser,
         "compact": compact_parser,
+        "gene": gene_parser,
     }
 
 
@@ -533,6 +653,11 @@ def main() -> int:
     # --llm-list-profiles: print and exit early
     if getattr(args, "llm_list_profiles", False):
         return _cmd_llm_list_profiles()
+
+    # --version: print version and exit early（版本号单一来源 = agentnodes.__version__）
+    if getattr(args, "version", False):
+        print(f"agentnodes {__version__}")
+        return 0
 
     # ── Dispatch to registered handler if present (Phase 2.2) ───
     # Migrated commands (init / status / reproduce / run / evaluate /
@@ -552,6 +677,7 @@ def main() -> int:
         "api": _dispatch_api,
         "webui": _dispatch_webui,
         "compact": _dispatch_compact,
+        "gene": _dispatch_gene,
         "serve": _dispatch_serve,
         # engine / accept / backtest / check 已随批次 4 移除（2026-11-05）
     }
@@ -579,6 +705,8 @@ def _dispatch_session(args, parsers) -> int:
         return cmd_session_search(args)
     elif args.session_command == "delete":
         return cmd_session_delete(args)
+    elif args.session_command == "fork":
+        return cmd_session_fork(args)
     else:
         parsers["session"].print_help()
         return 0
@@ -653,9 +781,29 @@ def _dispatch_mcp(args, parsers) -> int:
         return cmd_mcp_serve(args)
     elif args.mcp_command == "list-tools":
         return cmd_mcp_list_tools(args)
+    elif args.mcp_command == "servers":
+        return cmd_mcp_servers(args)
     else:
         parsers["mcp"].print_help()
         return 0
+
+
+def _dispatch_gene(args, parsers) -> int:
+    """Dispatch the gene subcommand（基因组域：migrate-compaction / compaction-status）。"""
+    if getattr(args, "gene_command", None) == "migrate-compaction":
+        from agentnodes.interfaces.cli.commands.gene import (
+            cmd_gene_migrate_compaction,
+        )
+
+        return cmd_gene_migrate_compaction(args)
+    if getattr(args, "gene_command", None) == "compaction-status":
+        from agentnodes.interfaces.cli.commands.gene_status import (
+            cmd_gene_compaction_status,
+        )
+
+        return cmd_gene_compaction_status(args)
+    parsers["gene"].print_help()
+    return 0
 
 
 def _dispatch_schedule(args, parsers) -> int:
@@ -714,7 +862,7 @@ def _dispatch_webui(args, parsers) -> int:
 def _dispatch_compact(args, parsers) -> int:
     """Dispatch the compact subcommand."""
     if getattr(args, "compact_command", None) == "show":
-        from .commands.compact_show import cmd_compact_show
+        from agentnodes.interfaces.cli.commands.compact_show import cmd_compact_show
 
         return cmd_compact_show(args)
     else:
@@ -724,7 +872,7 @@ def _dispatch_compact(args, parsers) -> int:
 
 def _dispatch_serve(args, parsers) -> int:
     """Dispatch the serve subcommand (W2: --api-only supported)."""
-    from .commands.merged import dispatch_serve
+    from agentnodes.interfaces.cli.commands.merged import dispatch_serve
 
     return dispatch_serve(args)
 

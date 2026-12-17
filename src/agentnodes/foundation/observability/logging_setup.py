@@ -1,4 +1,4 @@
-r"""统一日志入口 — configure_logging(surface) + dual_log。
+r"""统一日志入口 — configure_logging(surface) + dual_log + timed_deco。
 
 设计契约：docs/guides/logging-unified-entry-design-20261102.md §4。
 
@@ -23,19 +23,20 @@ script     stdout      子进程输出被 run_bg 重定向进 run.log（喂 log_
 
 from __future__ import annotations
 
+import functools
 import logging
-import os
 import sys
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
-from .trace import JsonFormatter, TraceFilter, ensure_trace_filter
+from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.foundation.observability.trace import JsonFormatter, ensure_trace_filter
 
 # 文件日志默认目录：项目数据根下 logs/（与各 store 的 ~/.agentnodes
 # 同根；测试经 conftest home 沙箱自动重定向，不触真实目录）。
 from agentnodes.foundation.storage.sqlite import DEFAULT_DATA_DIR
-from agentnodes.foundation import settings as _settings
 
 DEFAULT_TEXT_FORMAT = (
     "%(asctime)s %(levelname)-8s %(name)s "
@@ -69,7 +70,7 @@ _dual_logger = logging.getLogger(__name__)
 def resolve_level(level: int | str | None = None) -> int:
     """级别解析：显式参数 > ``AGENTNODES_LOG_LEVEL`` > INFO（非法名回落 INFO）。"""
     if level is None:
-        level = _settings.get_str("AGENTNODES_LOG_LEVEL")
+        level = EnvConfig.current().get_str("AGENTNODES_LOG_LEVEL")
     if isinstance(level, str):
         return getattr(logging, level.strip().upper(), logging.INFO)
     return int(level)
@@ -78,7 +79,7 @@ def resolve_level(level: int | str | None = None) -> int:
 def _json_requested(json_output: bool | None) -> bool:
     if json_output is not None:
         return json_output
-    return _settings.get_str("AGENTNODES_LOG_JSON").strip().lower() in ("1", "true")
+    return EnvConfig.current().get_str("AGENTNODES_LOG_JSON").strip().lower() in ("1", "true")
 
 
 def _resolve_log_file(log_file: str | Path | None) -> Path | None:
@@ -87,7 +88,7 @@ def _resolve_log_file(log_file: str | Path | None) -> Path | None:
     绝对路径原样使用；相对路径/裸文件名落到 ``<数据根>/logs/`` 下。
     返回 ``None`` 表示不启用文件日志（默认）。
     """
-    raw = log_file if log_file is not None else _settings.get_str("AGENTNODES_LOG_FILE")
+    raw = log_file if log_file is not None else EnvConfig.current().get_str("AGENTNODES_LOG_FILE")
     if not raw or not str(raw).strip():
         return None
     path = Path(str(raw)).expanduser()
@@ -214,3 +215,64 @@ def dual_log(module: str, msg: str, *args) -> None:
     _dual_logger.info("[%s] %s", tag, text)
     if not logging.getLogger().handlers:
         print(f"[{tag}] {text}", flush=True)  # noqa: T201
+
+
+# ── call-site 计时装饰器（吸收自统一中枢批 1 的 deco；源自 CodersWheel LoggerHelper.deco）──
+
+#: ``timed_deco(level=...)`` 白名单 —— 防止 getattr 意外取到非日志方法（如 timed_deco 自身）。
+_DECO_LEVELS = ("debug", "info", "warning", "warn", "error", "critical", "exception")
+
+
+def timed_deco(logger, *, level: str = "info", timer: bool = True, extra_name: str = ""):
+    """函数计时装饰器：成功按 ``level`` 输出、失败 warning + 异常栈，都带耗时。
+
+    与参考实现（CodersWheel ``LoggerHelper.deco`` / pf_analysis ``logger.py``）的差异：
+    原实现异常时计时起点泄漏且无异常日志；这里 ``try/except`` 保证异常路径也记
+    耗时 + ``exc_info=True``，然后原样 re-raise（不吞异常）。logger 由调用方显式
+    传入（自己的模块 logger），不做 frame 魔法。
+
+    用法::
+
+        logger = logging.getLogger(__name__)
+
+        @timed_deco(logger, extra_name="convert.")
+        def convert(msg): ...
+
+    Args:
+        logger: stdlib logger（惯例传模块级 ``logging.getLogger(__name__)``）。
+        level: 成功路径的输出级别（debug/info/warning/...）。
+        timer: True 时额外打 start 行与耗时；False 只打 executed 行。
+        extra_name: 前缀（自动补 ``.``），如 ``"convert."``。
+    """
+    if level not in _DECO_LEVELS:
+        raise ValueError(
+            f"timed_deco(level={level!r}) 不在白名单 {_DECO_LEVELS}；"
+            "避免 getattr 取到非日志方法"
+        )
+    if extra_name and not extra_name.endswith("."):
+        extra_name += "."
+    log_fn = getattr(logger, level)
+
+    def _deco(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            label = f"{extra_name}{func.__name__}"
+            start = time.perf_counter()
+            if timer:
+                log_fn(f"start to execute {label}!")
+            try:
+                result = func(*args, **kwargs)
+            except Exception:  # noqa: BLE001  计时包装器必须先记耗时与 traceback 再原样重抛（异常不吞）
+                spend = time.perf_counter() - start
+                logger.warning(f"{label} failed! spend: {spend:.3f}s", exc_info=True)
+                raise
+            if timer:
+                spend = time.perf_counter() - start
+                log_fn(f"{label} executed! spend: {spend:.3f}s")
+            else:
+                log_fn(f"{label} executed!")
+            return result
+
+        return wrapper
+
+    return _deco

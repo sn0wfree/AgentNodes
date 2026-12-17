@@ -6,11 +6,11 @@ import logging
 import subprocess
 from pathlib import Path
 
-from agentnodes.kernel.agent.tools import (
+from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
+from agentnodes.kernel.agent.tools.core import (
     BaseTool,
     ToolContext,
 )
-from .utils import err_actionable, tool_ok
 
 logger = logging.getLogger(__name__)
 
@@ -300,14 +300,11 @@ class ListSkillsTool(BaseTool):
             from agentnodes.kernel.skills import SkillRegistry
             registry = SkillRegistry()
 
-            # Load from workspace .skills/ first, then bundled templates
-            workspace_skills = workspace / ".skills"
-            if workspace_skills.is_dir():
-                registry.load_directory(workspace_skills)
-
-            bundled_skills = Path(__file__).parent.parent.parent / "templates" / ".skills"
-            if bundled_skills.is_dir():
-                registry.load_directory(bundled_skills)
+            # M8（批 3c）：统一装载入口——bundled 打底 + workspace 覆盖
+            # （后注册者赢）。旧实现两处 bug：顺序反了（bundled 覆盖
+            # workspace，违背下方工具说明书宣称）；bundled 路径三级上溯
+            # 落到 kernel/templates（不存在）→ bundled 技能从未装载。
+            registry.load_default(workspace)
 
             if category:
                 skills = registry.by_category(category)
@@ -328,7 +325,7 @@ class ListSkillsTool(BaseTool):
                 "categories": registry.categories(),
                 "skills": skill_list,
             })
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  list_skills 任意失败（技能包缺失或加载出错）作为 err_actionable 值返回给 LLM，不抛
             return err_actionable(f"list_skills failed: {exc}", tool="list_skills")
 
 
@@ -387,14 +384,9 @@ class LoadSkillTool(BaseTool):
             from agentnodes.kernel.skills import SkillRegistry
             registry = SkillRegistry()
 
-            # Load from workspace .skills/ first (user overrides), then bundled
-            workspace_skills = workspace / ".skills"
-            if workspace_skills.is_dir():
-                registry.load_directory(workspace_skills)
-
-            bundled_skills = Path(__file__).parent.parent.parent / "templates" / ".skills"
-            if bundled_skills.is_dir():
-                registry.load_directory(bundled_skills)
+            # M8（批 3c）：统一装载入口（bundled 打底 + workspace 覆盖），
+            # 修复旧实现的顺序反转与 bundled 路径落空——见 list_skills 侧注。
+            registry.load_default(workspace)
 
             skill = registry.get(name)
             if skill is None:
@@ -411,5 +403,5 @@ class LoadSkillTool(BaseTool):
                 "tags": skill.tags,
                 "content": skill.content,
             })
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  load_skill 任意失败（技能名非法或文件损坏）作为 err_actionable 值返回给 LLM，不抛
             return err_actionable(f"load_skill failed: {exc}", tool="skill")

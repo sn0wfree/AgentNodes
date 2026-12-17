@@ -15,13 +15,12 @@ import pytest
 from agentnodes.foundation.llm.openai_client import (
     _backoff_delay,
     _build_headers,
+    _compute_retry_delay,
     _extract_error_code,
     _is_retryable_status,
     _jitter_backoff,
     _parse_retry_after,
-    _compute_retry_delay,
 )
-
 
 # ── _is_retryable_status ────────────────────────────────────
 

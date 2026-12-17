@@ -46,6 +46,24 @@ export const llmUsage: SSEHandler = (data, ctx) => {
 }
 
 /**
+ * context.breakdown (R-014 H1): 7 段上下文构成估算。后端每次 LLM call
+ * 发一次（agent_telemetry），前端存到 per-session store，供圆环 + hover
+ * 明细使用。事件缺失时 UI 走本地估算兜底。
+ */
+export const contextBreakdown: SSEHandler = (data, ctx) => {
+  const { sessionId, setContextBreakdown } = ctx
+  if (!sessionId) return
+  const segments = data.segments
+  if (!segments || typeof segments !== 'object') return
+  const clean: Record<string, number> = {}
+  for (const [k, v] of Object.entries(segments)) {
+    if (typeof v === 'number' && Number.isFinite(v)) clean[k] = v
+  }
+  if (Object.keys(clean).length === 0) return
+  setContextBreakdown(sessionId, clean)
+}
+
+/**
  * compact: context compaction occurred. Increments the per-agent
  * compaction counter and surfaces a dismissible banner via
  * `setLastCompaction`.
@@ -138,10 +156,27 @@ export const agentDone: SSEHandler = (data, ctx) => {
   }
 }
 
-/** error: backend surfaced a fatal error — toast + clear streaming. */
+/** error: backend surfaced a fatal error — toast + clear streaming.
+ *
+ * §9 复核：SSE 断线重连会回放历史事件；历史 error 若在每次切回时
+ * 重新弹 toast，用户会看到一个早已过时（可能已成功重试多轮）的错误
+ * 反复出现。用 addErrorToastOnce 按 message_id/attempt_id 去重——
+ * 同一错误只提示一次，新错误仍正常提示。
+ */
 export const errorEvent: SSEHandler = (data, ctx) => {
   const error = data.error as string
-  if (error) ctx.addToast('error', error)
+  if (error) {
+    // 优先用 message_id / attempt_id 作为稳定去重键；无 id 时退化为错误摘要
+    const mid = data.message_id as string | undefined
+    const aid = data.attempt_id as string | undefined
+    const key = mid || aid || error.slice(0, 120)
+    // 2026-11-29：回放期（replay.done 哨兵未到）的历史 error 不弹 toast——
+    // 错误气泡已由 DB 恢复（message_type='error' 持久化），重复弹出的完整
+    // 429 文本正是「打开会话重放报错」的根因。哨兵之后的实时错误照常提示。
+    if (!ctx.isReplay?.()) {
+      ctx.addErrorToastOnce(key, error)
+    }
+  }
   clearAllStreamingParts(ctx)
   ctx.setStreamingMessage(null)
   ctx.setActiveAttempt(null)

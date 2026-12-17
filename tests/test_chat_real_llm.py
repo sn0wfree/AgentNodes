@@ -86,7 +86,6 @@ def real_server():
     # ``Invalid credentials`` 随机失败（实测：单跑 3 passed、五套件合跑
     # 4 个 error）。这里给一个临时 HOME，让 seed_admin_if_empty 自己生成
     # 随机密码并落盘到该目录，测试再从同一个文件读回。
-    import tempfile
 
     home = Path(tempfile.mkdtemp(prefix="real_llm_home_"))
     env["USERPROFILE"] = str(home)
@@ -516,7 +515,8 @@ class TestRealLLMChat:
         at startup, so this test launches its own server with an
         invalid LLM_API_KEY under an isolated HOME (the host
         ~/.quantnodes/.env would otherwise be re-injected by
-        load_dotenv(override=True) inside _build_llm_config).
+        _try_load_dotenv — override=False, R-006 — inside
+        LLMConfig.load(), which _build_llm_config calls).
         """
         import tempfile as _tf
 
@@ -543,6 +543,12 @@ class TestRealLLMChat:
         env = os.environ.copy()
         env["LLM_API_KEY"] = "sk-invalid"
         env["HOME"] = str(fake_home)
+        # **Windows 上 Path.home() 读 USERPROFILE**（3.8+ 不再看 HOME）——
+        # 只设 HOME 时 fake home 完全不生效：子进程仍解析到继承来的
+        # USERPROFILE，读得到宿主/沙箱的 ~/.quantnodes/.env，被
+        # _try_load_dotenv 重新注入真 key，测试要的「invalid key」前提就
+        # 塌了。两个都设（与本文件 real_server 夹具同一写法）。
+        env["USERPROFILE"] = str(fake_home)
         # Keep the host's user site-packages importable (uvicorn lives
         # in ~/.local for /usr/bin/python3; a fake HOME would break it).
         env["PYTHONUSERBASE"] = str(Path.home() / ".local")

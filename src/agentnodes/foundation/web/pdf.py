@@ -109,7 +109,7 @@ def read_document(
             "truncated": truncated,
         }, ensure_ascii=False)
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  PDF 抽取任意失败（fitz 缺失、文件损坏、加密）作为 JSON 值返回给 LLM
         logger.warning("read_document failed for %r: %s", path, exc)
         return json.dumps({
             "status": "error",

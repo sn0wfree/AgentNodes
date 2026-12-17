@@ -35,7 +35,7 @@ def _prune_runners() -> None:
     for goal_id, entry in list(_active_runners.items()):
         try:
             progress = entry["runner"].get_progress()
-        except Exception:
+        except Exception:  # noqa: BLE001  取 runner 进度失败按「已结束」处理并回收，避免僵尸 runner 堆积
             terminal.append(goal_id)
             continue
         if progress.get("status") in ("completed", "error") or progress.get("hook_completed"):
@@ -65,7 +65,7 @@ async def _require_run_access(run_id: str, request: Request) -> None:
     table already stores it — no schema change needed). 404 unknown,
     403 foreign, same semantics as chat sessions.
     """
-    from .web_session import _fetch_session_owned, _get_db
+    from agentnodes.interfaces.api.authz import enforce_session_owned
     user_id = getattr(request.state, "user_id", None) or "anonymous"
     registry = _get_run_registry()
     runner = registry.get(run_id)
@@ -75,7 +75,7 @@ async def _require_run_access(run_id: str, request: Request) -> None:
     record = _get_run_store().get_run(run_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
-    _fetch_session_owned(_get_db(), record["session_id"], user_id)
+    enforce_session_owned(request, record["session_id"])
 
 
 @router.post("/start")
@@ -90,12 +90,9 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
     try:
         from agentnodes.apps.goal.workflow import GoalWorkflowRunner
         from agentnodes.apps.goal.workflow_config import load_goal_workflow
-
-        from .chat import _get_session_service
-        from .web_session import _fetch_session_owned, _get_db
-
-        user_id = getattr(request.state, "user_id", None) or "anonymous"
-        _fetch_session_owned(_get_db(), req.session_id, user_id)
+        from agentnodes.interfaces.api.authz import enforce_session_owned
+        from agentnodes.interfaces.api.routers.chat import _get_gateway, _get_session_service
+        enforce_session_owned(request, req.session_id)
 
         config = load_goal_workflow(req.workflow_name)
         session_service = _get_session_service()
@@ -103,10 +100,16 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
             config=config,
             session_id=req.session_id,
             session_service=session_service,
+            # B3（裁决 2）：与 chat 执行同一 Gateway 的执行租约（互斥迁移）。
+            execution_lease=_get_gateway().execution_lease,
         )
 
         goal_id = await runner.start(req.objective)
 
+        # P5-5③：与本文件其余端点同一取法——调用者身份用于 owner 标记，
+        # 后续 status/pause/resume 均按 owner 隔离（P0 修复：此前此变量
+        # 未定义，/start 必然 NameError）。
+        user_id = getattr(request.state, "user_id", None) or "anonymous"
         _active_runners[goal_id] = {
             "runner": runner,
             "session_id": req.session_id,
@@ -120,10 +123,10 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
             "goal_id": goal_id,
             "workflow_name": req.workflow_name,
         }
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail=f"Workflow '{req.workflow_name}' not found")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"Workflow '{req.workflow_name}' not found") from exc
+    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 500（已有 from，异常链完整）
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/status")
@@ -205,10 +208,10 @@ async def workflow_graph(name: str):
     from agentnodes.apps.goal.workflow_config import load_goal_workflow
     try:
         config = load_goal_workflow(name)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail=f"Workflow '{name}' not found")
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"Workflow '{name}' not found") from exc
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     nodes = [{"id": a.id, "label": a.id} for a in config.agents]
     edges = [
@@ -338,7 +341,8 @@ async def workflow_events(goal_id: str, request: Request):
 # ─────────────────────────────────────────────────────────────────────
 
 from pathlib import Path as _Path  # noqa: E402
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.config.settings import EnvConfig
 
 _run_registry = None
 _run_store = None
@@ -356,8 +360,8 @@ def _definition_workspace() -> _Path:
     """
     # 声明的 default 是 None，先兜底成 "" 再 .strip()。
     raw = (
-        (_settings.get_str("AGENTNODES_WORKSPACE") or "").strip()
-        or (_settings.get_legacy("SR_WORKSPACE_PATH", "") or "").strip()
+        (EnvConfig.current().get_str("AGENTNODES_WORKSPACE") or "").strip()
+        or (EnvConfig.current().get_legacy("SR_WORKSPACE_PATH", "") or "").strip()
         or str(_Path.cwd())
     )
     return _Path(raw)
@@ -376,6 +380,9 @@ def _get_run_registry() -> Any:
     if _run_registry is None:
         from agentnodes.kernel.workflow.executor import WorkflowRunRegistry
         _run_registry = WorkflowRunRegistry()
+    # 注：不在此处 prune 终态 run——approve 端点依赖 registry 仍持有终态
+    # runner 以返回 409（而非 404），立即清理会改变可观察 HTTP 语义。
+    # 终态残留的内存治理须连同 approve/status 语义一起裁决（M13 待办）。
     return _run_registry
 
 
@@ -447,17 +454,17 @@ async def orchestrate_session(body: OrchestrateSessionRequest, request: Request)
     """Get (or create) the DAG-bound chat session for a definition.
 
     session_id = "dag:{dag_id}" — the agent loop for these sessions is
-    restricted to the submit_dag_step tool (see core/agent/chat_loop.py).
+    restricted to the submit_dag_step tool (see kernel/agent/factory/chat_loop.py).
     """
     dag_id = body.dag_id.strip()
     if not dag_id or "/" in dag_id or "\\" in dag_id:
         raise HTTPException(status_code=400, detail="invalid dag_id")
     session_id = f"dag:{dag_id}"
-    from .web_session import WebSessionCreate, create_session
+    from agentnodes.interfaces.api.routers.web_session import WebSessionCreate, create_session
     try:
         session = await create_session(WebSessionCreate(title=f"DAG 编排 · {dag_id}", id=session_id), request)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"session error: {exc}")
+    except Exception as exc:  # noqa: BLE001  session 创建与编排失败转 HTTP 500（已有 from，异常链完整）
+        raise HTTPException(status_code=500, detail=f"session error: {exc}") from exc
     return {"status": "ok", "session_id": session["id"]}
 
 
@@ -470,20 +477,27 @@ async def draft_put(body: DraftRequest, request: Request):
     shared-legacy: readable and claimable by the next writer.
     """
     user_id = getattr(request.state, "user_id", None) or "anonymous"
-    conn = _draft_db()
-    try:
-        conn.execute(
-            "INSERT INTO drafts (dag_id, nodes_json, edges_json, updated_at, owner) "
-            "VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(dag_id) DO UPDATE SET nodes_json=excluded.nodes_json, "
-            "edges_json=excluded.edges_json, updated_at=excluded.updated_at, "
-            "owner=excluded.owner",
-            (body.dag_id, json.dumps(body.nodes, ensure_ascii=False),
-             json.dumps(body.edges, ensure_ascii=False), time.time(), user_id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    nodes_json = json.dumps(body.nodes, ensure_ascii=False)
+    edges_json = json.dumps(body.edges, ensure_ascii=False)
+    now = time.time()
+
+    def _upsert() -> None:
+        """整段写入放工作线程（``_draft_db`` 的 upsert + commit 是一次的）。"""
+        conn = _draft_db()
+        try:
+            conn.execute(
+                "INSERT INTO drafts (dag_id, nodes_json, edges_json, updated_at, owner) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(dag_id) DO UPDATE SET nodes_json=excluded.nodes_json, "
+                "edges_json=excluded.edges_json, updated_at=excluded.updated_at, "
+                "owner=excluded.owner",
+                (body.dag_id, nodes_json, edges_json, now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    await asyncio.to_thread(_upsert)
     return {"status": "ok"}
 
 
@@ -491,14 +505,18 @@ async def draft_put(body: DraftRequest, request: Request):
 async def draft_get(dag_id: str, request: Request):
     """Return the saved canvas draft, or {dag: null} when absent/foreign."""
     user_id = getattr(request.state, "user_id", None) or "anonymous"
-    conn = _draft_db()
-    try:
-        row = conn.execute(
-            "SELECT nodes_json, edges_json, owner FROM drafts WHERE dag_id = ?",
-            (dag_id,),
-        ).fetchone()
-    finally:
-        conn.close()
+
+    def _fetch() -> Any:
+        conn = _draft_db()
+        try:
+            return conn.execute(
+                "SELECT nodes_json, edges_json, owner FROM drafts WHERE dag_id = ?",
+                (dag_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+    row = await asyncio.to_thread(_fetch)
     if row is None:
         return {"dag": None}
     owner = row[2]
@@ -511,17 +529,22 @@ async def draft_get(dag_id: str, request: Request):
 async def draft_delete(dag_id: str, request: Request):
     """Clear the draft (after the definition is explicitly saved)."""
     user_id = getattr(request.state, "user_id", None) or "anonymous"
-    conn = _draft_db()
-    try:
-        row = conn.execute(
-            "SELECT owner FROM drafts WHERE dag_id = ?", (dag_id,),
-        ).fetchone()
-        if row is not None and row[0] is not None and row[0] != user_id:
-            raise HTTPException(status_code=404, detail="Draft not found")
-        conn.execute("DELETE FROM drafts WHERE dag_id = ?", (dag_id,))
-        conn.commit()
-    finally:
-        conn.close()
+
+    def _delete() -> None:
+        """权限校验 + 删除同线程完成（校验与写入之间不留跨线程窗口）。"""
+        conn = _draft_db()
+        try:
+            row = conn.execute(
+                "SELECT owner FROM drafts WHERE dag_id = ?", (dag_id,),
+            ).fetchone()
+            if row is not None and row[0] is not None and row[0] != user_id:
+                raise HTTPException(status_code=404, detail="Draft not found")
+            conn.execute("DELETE FROM drafts WHERE dag_id = ?", (dag_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    await asyncio.to_thread(_delete)
     return {"status": "ok", "cleared": dag_id}
 
 
@@ -565,9 +588,8 @@ async def definitions_delete(name: str, request: Request, x_admin_token: str | N
     but destructive writes need the admin token. Builtin definitions are
     read-only regardless.
     """
+    from agentnodes.interfaces.api.routers.admin import _verify_admin
     from agentnodes.kernel.workflow.builtin import delete_user_definition, load_definition
-
-    from .admin import _verify_admin
     _verify_admin(x_admin_token)
     definition = load_definition(name, _definition_workspace())
     if definition is None:
@@ -614,14 +636,13 @@ async def definitions_graph(name: str, request: Request):
 async def start_definition(req: WorkflowStartDefinitionRequest, request: Request):
     """Start a modular workflow definition run (session ownership required;
     the run is owner-stamped for status/detail/events/approve access)."""
+    from agentnodes.interfaces.api.authz import enforce_session_owned
     from agentnodes.kernel.workflow.builtin import load_definition
     from agentnodes.kernel.workflow.executor import WorkflowRunner
     from agentnodes.kernel.workflow.node_types import register_builtin_tool_executors
 
-    from .web_session import _fetch_session_owned, _get_db
-
+    enforce_session_owned(request, req.session_id)
     user_id = getattr(request.state, "user_id", None) or "anonymous"
-    _fetch_session_owned(_get_db(), req.session_id, user_id)
 
     definition = load_definition(req.definition_name, _definition_workspace())
     if definition is None:
@@ -705,17 +726,23 @@ async def run_events(run_id: str, request: Request):
     """SSE event history (polling-based, works after process restart)."""
     await _require_run_access(run_id, request)
     store = _get_run_store()
+    cursor = request.headers.get("Last-Event-ID") or request.query_params.get("Last-Event-ID") or "0"
+    if not cursor.isascii() or not cursor.isdecimal() or len(cursor) > 19:
+        raise HTTPException(status_code=400, detail="Invalid Last-Event-ID")
+    initial_seq = int(cursor)
+    if initial_seq > 2**63 - 1:
+        raise HTTPException(status_code=400, detail="Invalid Last-Event-ID")
 
     async def _stream():
         import asyncio as _asyncio
-        last_seq = 0
+        last_seq = initial_seq
         while True:
-            events = store.list_events(run_id, limit=500)
-            for event in reversed(events):
-                if event["seq"] <= last_seq:
-                    continue
+            events = store.list_events_after(run_id, last_seq, limit=500)
+            for event in events:
                 last_seq = event["seq"]
-                yield f"event: {event['event_type']}\ndata: {json.dumps(event['data'], ensure_ascii=False, default=str)}\n\n"
+                yield f"id: {last_seq}\nevent: {event['event_type']}\ndata: {event['data']}\n\n"
+            if len(events) == 500:
+                continue
             record = store.get_run(run_id)
             if record and record["status"] in ("completed", "failed", "cancelled"):
                 yield f"event: run_terminal\ndata: {json.dumps({'status': record['status']}, ensure_ascii=False)}\n\n"

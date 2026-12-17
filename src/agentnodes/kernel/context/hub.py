@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agentnodes.foundation.utils.token_utils import estimate_tokens as _estimate_message_tokens
-from .policy import ContextPolicy
-from .protocol import ContextItem, ContextProvider, ContextQuery
+from agentnodes.kernel.context.policy import ContextPolicy
+from agentnodes.kernel.context.protocol import ContextItem, ContextProvider, ContextQuery
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +110,7 @@ class ContextHub:
                     raise TypeError(
                         f"returned {type(items).__name__}, expected list",
                     )
-            except Exception as exc:  # noqa: BLE001 — 不变式 4：故障降级
+            except Exception as exc:  # noqa: BLE001 — context provider 抛异常只 warning 并跳过该 provider：不变式 4 故障降级，单个 provider 坏掉不影响上下文组装
                 logger.warning(
                     "context provider %s failed: %s", provider.name, exc,
                 )

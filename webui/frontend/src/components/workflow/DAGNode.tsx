@@ -15,7 +15,7 @@ export interface DAGNodeData {
 const STATUS_CONFIG = {
   pending: {
     icon: Clock,
-    borderColor: 'border-slate-600/70',
+    borderColor: 'border-strong/70',
     iconColor: 'dag-status-pending',
     dotColor: 'dag-status-pending',
     label: '等待中',
@@ -43,7 +43,7 @@ const STATUS_CONFIG = {
   },
   skipped: {
     icon: AlertCircle,
-    borderColor: 'border-slate-600/50',
+    borderColor: 'border-strong/50',
     iconColor: 'dag-status-skipped',
     dotColor: 'dag-status-skipped',
     label: '已跳过',
@@ -60,12 +60,12 @@ export const DAGNode = memo(function DAGNode({ data, selected }: NodeProps) {
   // Light theme needs darker variants of the type colors to keep
   // ≥4.5:1 contrast on white cards; dark theme keeps the originals.
   const LIGHT_AGENT_COLORS: Record<string, string> = {
-    llm_agent: '#0369a1',
-    planner: '#6d28d9',
-    evaluator: '#047857',
-    approval: '#b45309',
-    python: '#be185d',
-    tool: '#c2410c',
+    llm_agent: 'var(--wf-node-1)',
+    planner: 'var(--wf-node-2)',
+    evaluator: 'var(--wf-node-3)',
+    approval: 'var(--wf-node-4)',
+    python: 'var(--wf-node-5)',
+    tool: 'var(--wf-node-6)',
   }
   const titleColor =
     theme === 'light' && nodeData.type && LIGHT_AGENT_COLORS[nodeData.type]
@@ -82,7 +82,7 @@ export const DAGNode = memo(function DAGNode({ data, selected }: NodeProps) {
       {nodeData.agentColor && (
         <div
           className="absolute left-0 top-2 bottom-2 w-1 rounded-full"
-          style={{ backgroundColor: nodeData.agentColor, boxShadow: `0 0 8px ${nodeData.agentColor}66` }}
+          style={{ backgroundColor: nodeData.agentColor, boxShadow: '0 0 8px var(--wf-node-1-soft)' }}
         />
       )}
 
@@ -128,12 +128,12 @@ export const DAGNode = memo(function DAGNode({ data, selected }: NodeProps) {
       <Handle
         type="target"
         position={Position.Left}
-        className="!w-2 !h-2 !bg-slate-600 !border-2 !border-slate-800"
+        className="!w-2 !h-2 !bg-slate-600 !border-2 !border-subtle"
       />
       <Handle
         type="source"
         position={Position.Right}
-        className="!w-2 !h-2 !bg-slate-600 !border-2 !border-slate-800"
+        className="!w-2 !h-2 !bg-slate-600 !border-2 !border-subtle"
       />
     </div>
   )

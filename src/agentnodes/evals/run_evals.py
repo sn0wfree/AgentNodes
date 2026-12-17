@@ -7,12 +7,35 @@ import json
 import sys
 from pathlib import Path
 
-# Allow `python evals/run_evals.py` from repo root.
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
+
+def _repo_root() -> Path | None:
+    """Locate the repository root by structure — **not** by counting parents.
+
+    ``Path(__file__).resolve().parents[1]`` used to be written here, but
+    after ``evals/`` moved into the package it resolves to ``src/agentnodes``
+    (the *package* dir) — neither a valid import root nor the repo root.
+
+    Walk up from this file and take the first directory that looks like the
+    repo root (``pyproject.toml`` + ``src/agentnodes/``). ``None`` when the
+    package is installed standalone and no repo is around it.
+
+    Keep in sync with the same-named helper in the sibling runner.
+    """
+    for candidate in Path(__file__).resolve().parents:
+        if (candidate / "pyproject.toml").is_file() and (
+            candidate / "src" / "agentnodes"
+        ).is_dir():
+            return candidate
+    return None
+
+
+#: 仓库根；推导不出时为 ``None``（包被单独安装的场景）。
+ROOT = _repo_root()
+if ROOT is not None:
+    # ``src`` 是 ``agentnodes`` 包的导入根；仓库根本身让仓库级导入仍可用。
+    for _entry in (ROOT, ROOT / "src"):
+        if str(_entry) not in sys.path:
+            sys.path.insert(0, str(_entry))
 
 from agentnodes.evals.scorecard import (  # noqa: E402
     RunRecord,

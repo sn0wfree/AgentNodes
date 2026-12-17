@@ -21,18 +21,33 @@ import json
 
 import pytest
 
-from agentnodes.foundation import settings as S
+from agentnodes.foundation.config.settings import EnvConfig
+
+
+@pytest.fixture(autouse=True)
+def _reset_env_warning_state():
+    """隔离夹具：告警去重集是**实例状态**（共享实例内唯一）。
+
+    **为什么必须显式隔离**（批次 2 的坑）：状态从模块全局搬进实例后，
+    原先靠 `importlib.reload` 隐式复位的那批路径不再复位 ⇒ 上一个测试
+    文件留下的「已告警」状态会漏进下一个文件（跨文件污染）。
+
+    前后各复位一次：本文件自身不留残留，也不受其它文件的残留影响。
+    """
+    EnvConfig.current().reset_warnings()
+    yield
+    EnvConfig.current().reset_warnings()
 
 
 # ── settings 层：legacy_usage ───────────────────────────────
 
 
 def test_no_legacy_names_reports_empty():
-    assert S.legacy_usage({}) == []
+    assert EnvConfig.current().legacy_usage({}) == []
 
 
 def test_legacy_name_is_detected_and_mapped():
-    usages = S.legacy_usage({"AN_WORKSPACE_PATH": "/data/proj"})
+    usages = EnvConfig.current().legacy_usage({"AN_WORKSPACE_PATH": "/data/proj"})
     assert len(usages) == 1
     u = usages[0]
     assert u.old_name == "AN_WORKSPACE_PATH"
@@ -42,22 +57,22 @@ def test_legacy_name_is_detected_and_mapped():
 
 def test_canonical_name_is_not_reported_as_legacy():
     """canonical 本身不是旧名——不能误报（否则每次审计都"有旧名"）。"""
-    assert S.legacy_usage({"AGENTNODES_WORKSPACE": "/data/proj"}) == []
+    assert EnvConfig.current().legacy_usage({"AGENTNODES_WORKSPACE": "/data/proj"}) == []
 
 
 def test_external_vars_are_not_reported():
     """外部变量（HOME / NO_COLOR …）不归本表管，不能报成旧名。"""
-    env = {name: "x" for name in S.EXTERNAL_ENV_VARS}
-    assert S.legacy_usage(env) == []
+    env = {name: "x" for name in EnvConfig.EXTERNAL_ENV_VARS}
+    assert EnvConfig.current().legacy_usage(env) == []
 
 
 def test_risk_grading():
     """风险分档：高危 = 路径/密钥/安全开关。"""
-    assert S.legacy_risk("AN_WORKSPACE_PATH") == "high"
-    assert S.legacy_risk("AN_ADMIN_PASSWORD") == "high"
-    assert S.legacy_risk("JWT_SECRET") == "high"
-    assert S.legacy_risk("AN_CHAT_ATTEMPT_TIMEOUT") == "medium"
-    assert S.legacy_risk("AN_CACHE_TTL") == "low"
+    assert EnvConfig.current().legacy_risk("AN_WORKSPACE_PATH") == "high"
+    assert EnvConfig.current().legacy_risk("AN_ADMIN_PASSWORD") == "high"
+    assert EnvConfig.current().legacy_risk("JWT_SECRET") == "high"
+    assert EnvConfig.current().legacy_risk("AN_CHAT_ATTEMPT_TIMEOUT") == "medium"
+    assert EnvConfig.current().legacy_risk("AN_CACHE_TTL") == "low"
 
 
 def test_usage_sorted_by_risk_then_name():
@@ -66,7 +81,7 @@ def test_usage_sorted_by_risk_then_name():
         "AN_WORKSPACE_PATH": "/w",
         "AN_CHAT_ATTEMPT_TIMEOUT": "600",
     }
-    usages = S.legacy_usage(env)
+    usages = EnvConfig.current().legacy_usage(env)
     assert [u.old_name for u in usages] == [
         "AN_WORKSPACE_PATH",          # high
         "AN_CHAT_ATTEMPT_TIMEOUT",    # medium
@@ -76,7 +91,7 @@ def test_usage_sorted_by_risk_then_name():
 
 def test_secret_values_are_masked_in_summary():
     """密钥类 canonical 的值必须脱敏——审计输出会进 CI 日志。"""
-    summary = S.legacy_usage_summary({"AN_ADMIN_PASSWORD": "super-secret-pw"})
+    summary = EnvConfig.current().legacy_usage_summary({"AN_ADMIN_PASSWORD": "super-secret-pw"})
     item = summary["items"][0]
     assert item["canonical"] == "AGENTNODES_ADMIN_PASSWORD"
     assert "super-secret-pw" not in json.dumps(summary)
@@ -84,7 +99,7 @@ def test_secret_values_are_masked_in_summary():
 
 
 def test_summary_counts_by_risk():
-    summary = S.legacy_usage_summary({
+    summary = EnvConfig.current().legacy_usage_summary({
         "AN_WORKSPACE_PATH": "/w",
         "AN_CHAT_ATTEMPT_TIMEOUT": "600",
         "AN_CACHE_TTL": "60",
@@ -100,18 +115,17 @@ def test_audit_does_not_mutate_environ():
     import os
 
     before = dict(os.environ)
-    S.legacy_usage()
-    S.legacy_usage_summary()
+    EnvConfig.current().legacy_usage()
+    EnvConfig.current().legacy_usage_summary()
     assert dict(os.environ) == before
 
 
 def test_audit_does_not_emit_alias_warnings():
     """审计不该产生 settings 的弃用告警噪声。"""
-    import logging
 
-    S.reset_warnings()
-    with caplog_at("agentnodes.foundation.settings") as cap:
-        S.legacy_usage({"AN_WORKSPACE_PATH": "/w"})
+    EnvConfig.current().reset_warnings()
+    with caplog_at("agentnodes.foundation.config.settings") as cap:
+        EnvConfig.current().legacy_usage({"AN_WORKSPACE_PATH": "/w"})
     assert not [r for r in cap.records if "deprecated" in r.getMessage()]
 
 
@@ -120,22 +134,22 @@ def test_audit_does_not_emit_alias_warnings():
 
 def test_legacy_catalog_covers_every_old_name():
     """诊断清单必须完整（批 E-3 后 49 组 / 54 个旧名）。"""
-    assert len(S._LEGACY_CATALOG) == 54
-    assert len(S._LEGACY_NAMES) == 49
-    for canonical, olds in S._LEGACY_NAMES.items():
-        assert canonical in S.ENV_TABLE, canonical
+    assert len(EnvConfig._LEGACY_CATALOG) == 54
+    assert len(EnvConfig._LEGACY_NAMES) == 49
+    for canonical, olds in EnvConfig._LEGACY_NAMES.items():
+        assert canonical in EnvConfig.ENV_TABLE, canonical
         for old in olds:
-            assert S._LEGACY_CATALOG[old] == canonical
+            assert EnvConfig._LEGACY_CATALOG[old] == canonical
 
 
 def test_legacy_names_never_collide_with_canonical():
     """旧名不得同时是规范名——否则兼容层被偷偷加回来且无告警。"""
-    assert not (set(S._LEGACY_CATALOG) & set(S.ENV_TABLE))
+    assert not (set(EnvConfig._LEGACY_CATALOG) & set(EnvConfig.ENV_TABLE))
 
 
 def test_audit_still_works_after_compat_layer_removed():
     """**审计命令不能随兼容层一起死**——它是删兼容层的安全网。"""
-    usages = S.legacy_usage({"AN_ADMIN_TOKEN": "tok"})
+    usages = EnvConfig.current().legacy_usage({"AN_ADMIN_TOKEN": "tok"})
     assert len(usages) == 1
     assert usages[0].canonical == "AGENTNODES_ADMIN_TOKEN"
 
@@ -147,22 +161,22 @@ def test_old_name_is_not_read_by_the_settings_layer(monkeypatch):
     """**硬切换**：旧名设了也不生效——读取层只认规范名。"""
     monkeypatch.setenv("AN_WORKSPACE_PATH", "/data/proj")
     monkeypatch.delenv("AGENTNODES_WORKSPACE", raising=False)
-    assert S.get_str("AGENTNODES_WORKSPACE") is None
+    assert EnvConfig.current().get_str("AGENTNODES_WORKSPACE") is None
 
 
 def test_canonical_wins_over_old_name(monkeypatch):
     monkeypatch.setenv("AN_WORKSPACE_PATH", "/old")
     monkeypatch.setenv("AGENTNODES_WORKSPACE", "/new")
-    assert S.get_str("AGENTNODES_WORKSPACE") == "/new"
+    assert EnvConfig.current().get_str("AGENTNODES_WORKSPACE") == "/new"
 
 
 def test_reading_canonical_warns_when_old_name_lurks(monkeypatch):
     """**不留静默失效**：环境里还留着旧名时，读规范名要明确喊出来。"""
     monkeypatch.setenv("AN_WORKSPACE_PATH", "/data/proj")
     monkeypatch.delenv("AGENTNODES_WORKSPACE", raising=False)
-    S.reset_warnings()
-    with caplog_at("agentnodes.foundation.settings") as cap:
-        S.get_str("AGENTNODES_WORKSPACE")
+    EnvConfig.current().reset_warnings()
+    with caplog_at("agentnodes.foundation.config.settings") as cap:
+        EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     msgs = [r.getMessage() for r in cap.records]
     assert any("AN_WORKSPACE_PATH" in m for m in msgs), msgs
     assert any("no longer read" in m for m in msgs), msgs
@@ -171,25 +185,25 @@ def test_reading_canonical_warns_when_old_name_lurks(monkeypatch):
 def test_live_legacy_env_is_still_honored(monkeypatch):
     """``LEGACY_LIVE_ENVS`` 里的旧名仍生效（指向用户数据在哪）。"""
     monkeypatch.setenv("SR_WORKSPACE_PATH", "/legacy/ws")
-    assert S.get_legacy("SR_WORKSPACE_PATH") == "/legacy/ws"
+    assert EnvConfig.current().get_legacy("SR_WORKSPACE_PATH") == "/legacy/ws"
 
 
 def test_get_legacy_rejects_names_that_are_not_live():
     """只有显式登记的"仍然生效"旧名能走这个入口——防止兼容层回流。"""
     with pytest.raises(KeyError):
-        S.get_legacy("AN_WORKSPACE_PATH")
+        EnvConfig.current().get_legacy("AN_WORKSPACE_PATH")
 
 
 def test_live_legacy_env_is_flagged_as_honored():
-    usages = S.legacy_usage({"SR_WORKSPACE_PATH": "/legacy/ws"})
+    usages = EnvConfig.current().legacy_usage({"SR_WORKSPACE_PATH": "/legacy/ws"})
     assert len(usages) == 1
     assert usages[0].honored is True
-    ignored = S.legacy_usage({"AN_WORKSPACE_PATH": "/w"})
+    ignored = EnvConfig.current().legacy_usage({"AN_WORKSPACE_PATH": "/w"})
     assert ignored[0].honored is False
 
 
 def test_summary_separates_honored_from_ignored():
-    summary = S.legacy_usage_summary({
+    summary = EnvConfig.current().legacy_usage_summary({
         "SR_WORKSPACE_PATH": "/legacy/ws",
         "AN_WORKSPACE_PATH": "/w",
     })
@@ -232,16 +246,16 @@ def _run_cli(monkeypatch, env: dict, argv: list[str]) -> tuple[int, str]:
 
     from agentnodes.interfaces.cli.commands import config_cmd
 
-    for k in list(S.ENV_TABLE):
+    for k in list(EnvConfig.ENV_TABLE):
         monkeypatch.delenv(k, raising=False)
-    for old in S._LEGACY_CATALOG:
+    for old in EnvConfig._LEGACY_CATALOG:
         monkeypatch.delenv(old, raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
 
     args = argparse.Namespace(action="audit-legacy", json=False)
-    import io
     import contextlib
+    import io
 
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -298,14 +312,14 @@ def test_cli_masks_secret_values(monkeypatch):
 def test_cli_json_output(monkeypatch):
     """--json 输出可被解析，字段齐全。"""
     import argparse
-    import io
     import contextlib
+    import io
 
     from agentnodes.interfaces.cli.commands import config_cmd
 
-    for k in list(S.ENV_TABLE):
+    for k in list(EnvConfig.ENV_TABLE):
         monkeypatch.delenv(k, raising=False)
-    for old in S._LEGACY_CATALOG:
+    for old in EnvConfig._LEGACY_CATALOG:
         monkeypatch.delenv(old, raising=False)
     monkeypatch.setenv("AN_WORKSPACE_PATH", "/data/proj")
 

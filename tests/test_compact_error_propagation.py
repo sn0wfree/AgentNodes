@@ -13,9 +13,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from agentnodes.kernel.agent.compact import CompactConfig
-from agentnodes.kernel.agent.loop import AgentLoop
 from agentnodes.foundation.llm.config import LLMConfig
+from agentnodes.kernel.agent.compact.core import CompactConfig
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 # ── _persist_compaction_event propagates errors ──────────────
 
@@ -46,7 +46,7 @@ class TestPersistPropagatesErrors:
 
         # Register a persister that raises, so the legacy path actually
         # invokes persist_message and we can verify error propagation.
-        from agentnodes.kernel.agent.loop import (
+        from agentnodes.kernel.agent.loop.core import (
             compaction_persister_registered,
         )
 
@@ -62,12 +62,12 @@ class TestPersistPropagatesErrors:
         """logger.exception is called (includes traceback)."""
         loop = self._make_loop()
 
-        from agentnodes.kernel.agent.loop import (
+        from agentnodes.kernel.agent.loop.core import (
             compaction_persister_registered,
         )
 
         with patch(
-            "agentnodes.kernel.agent.loop_compaction.logger"
+            "agentnodes.kernel.agent.compact.loop_compaction.logger"
         ) as mock_logger:
             with patch(
                 "agentnodes.interfaces.api.routers.web_session.persist_message",
@@ -148,7 +148,7 @@ class TestMaybeCompactRollsBack:
         loop = self._make_loop(msgs)
 
         with patch(
-            "agentnodes.kernel.agent.compact.compact_messages",
+            "agentnodes.kernel.agent.compact.core.compact_messages",
             side_effect=RuntimeError("compact internal error"),
         ):
             new_messages, applied = loop._maybe_compact(list(msgs))

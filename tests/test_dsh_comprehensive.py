@@ -8,24 +8,21 @@ import json
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentnodes.kernel.agent.context_injector import (
-    ContextInjector,
-    GoalContinuationInjector,
+from agentnodes.foundation.utils.registry import Registry
+from agentnodes.kernel.agent.context.injector import (
     GoalContextInjector,
     TodosInjector,
     build_default_injectors,
 )
-from agentnodes.kernel.agent.loop import AgentLoop, LoopResult
-from agentnodes.kernel.agent.tools import ToolGuard, ToolRegistry, BaseTool
-from agentnodes.foundation.registry import Registry
-
+from agentnodes.kernel.agent.loop.core import AgentLoop, LoopResult
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 
 # ══════════════════════════════════════════════════════════════════
 # P1-A: ContextInjector advanced edge cases
@@ -158,7 +155,7 @@ class TestContextInjectorAdvanced:
 
 class TestRequestEnvelopeHashAdvanced:
     def _make_loop(self):
-        from agentnodes.kernel.agent.loop import AgentLoop
+        from agentnodes.kernel.agent.loop.core import AgentLoop
         loop = object.__new__(AgentLoop)
         loop.session_id = "test"
         loop._emit = MagicMock()
@@ -624,14 +621,14 @@ class TestPluginDiscoveryAdvanced:
 class TestPromptDiscoveryAdvanced:
     def test_discover_prompts_handles_nonexistent_dir(self):
         """_discover_prompts handles missing templates directory."""
-        from agentnodes.kernel.agent.prompt_builder import PromptBuilderFactory
+        from agentnodes.kernel.agent.prompt.builder import PromptBuilderFactory
         with patch.object(Path, "__truediv__", return_value=Path("/nonexistent/path")):
             result = PromptBuilderFactory._discover_prompts()
             assert isinstance(result, dict)
 
     def test_list_roles_deduplication(self):
         """list_roles doesn't have duplicates."""
-        from agentnodes.kernel.agent.prompt_builder import PromptBuilderFactory
+        from agentnodes.kernel.agent.prompt.builder import PromptBuilderFactory
         PromptBuilderFactory._discovered = None
         roles = PromptBuilderFactory.list_roles()
         assert len(roles) == len(set(roles))

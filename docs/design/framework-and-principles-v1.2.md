@@ -23,33 +23,18 @@ v1.2 追加一句：**执行面已收敛为单引擎（LoopEngine）**，结构�
 
 ---
 
-## §2.0 层编号口径（v1.2 新增 · 必读）
+## §2.0 层编号口径（唯一规范）
 
-本仓存在**两套互相矛盾**的层编号，读任何文档前必须先确认口径：
+层编号以 `scripts/arch/layer_matrix.py::ORDER` 与 `LAYER_MEMBERSHIP` 为唯一事实源：
 
-| 来源 | 编号 |
-|---|---|
-| `scripts/arch/layer_matrix.py:5`（自称「唯一事实源」）| **L1 interfaces / L2 apps / L3 kernel / L4 foundation** |
-| `.rules/rules.md` §1.1 | 「foundation（L1）← kernel（L2）← apps（L3）← interfaces（L4）」|
+| 层 | 目录 | 依赖方向 |
+|---|---|---|
+| **L1** | `interfaces/` | 可依赖 L2、L3、L4 |
+| **L2** | `apps/` | 可依赖 L3、L4 |
+| **L3** | `kernel/` | 可依赖 L4 |
+| **L4** | `foundation/` | 不依赖更高层 |
 
-**实测判定 = 门禁口径正确**。判据是 `check_dangling_imports.py --layers` 的输出矩阵：
-
-```
-      L1    L2    L3    L4
-  L1   118    59   121    83
-  L2     0    42    33    11
-  L3     0     0   195    71
-  L4     0     0     0    63
-```
-
-- **L4 行只有对角 63** → L4 不 import 任何人 → L4 = 最底层 = `foundation`
-- **L3 行 import L4 共 71 处** → kernel→foundation 合法 → L3 = `kernel`
-- **L2 行 import L3/L4 共 33/11** → apps→kernel/foundation 合法 → L2 = `apps`
-- **L1 行 import 全栈 59/121/83** → interfaces 消费一切 → L1 = `interfaces`
-
-⇒ **本文件全部采用门禁口径**。凡出现「L3→L2」= kernel 不 import apps = 0。
-
-> `.rules/rules.md` §1.1 的编号已记为待修项（进度评估 §5 遗留 #12）。
+层间只允许从小编号依赖大编号；同层依赖由模块边界约束。`L1→L2`（interfaces 使用 apps）是合法的向下依赖；`L3→L2` 表示 kernel 依赖 apps，必须为 0。`.rules/rules.md` §1.1 已于 2026-11-17 同步为此口径。
 
 ### 2.0.1 旁挂评估带：`evals/` 不属于四层
 
@@ -225,11 +210,11 @@ v1.2 追加一句：**执行面已收敛为单引擎（LoopEngine）**，结构�
 
 | 层 | 目录 | 文件 | 行数 | 职责 |
 |---|---|---:|---:|---|
-| L1 | `interfaces/` | 118 | 27,337 | 渠道层 + 组装根（哑适配器 + 唯一知道 apps 的位置）|
-| L2 | `apps/` | 42 | 9,660 | 业务插件层（goal / chat / agent_plugins / swarm_presets / scheduled_research / builtin_tools / **algo**）|
-| L3 | `kernel/` | 195 | 42,266 | 平台机制（agent / workflow / gateway / orchestration / events / session / evolution / swarm / …）|
-| L4 | `foundation/` | 63 | 12,077 | 零业务原语 |
-| — | **合计** | **418** | **91,340** | 上行违规 **0** |
+| L1 | `interfaces/` | 124 | 24,514 | 渠道层 + 组装根（哑适配器 + 唯一知道 apps 的位置）|
+| L2 | `apps/` | 51 | 12,089 | 业务插件层（goal / chat / agent_plugins / swarm_presets / scheduled_research / builtin_tools / **algo** / **evolution**）|
+| L3 | `kernel/` | 255 | 66,019 | 平台机制（agent / workflow / gateway / orchestration / events / session / evolution / swarm / …）|
+| L4 | `foundation/` | 90 | 17,820 | 零业务原语 |
+| — | **合计** | **520** | **120442** | 上行违规 **0** |
 
 ### 2.2 构件落位表（语义 × 物理 · 状态已回填）
 
@@ -270,7 +255,7 @@ src/agentnodes/                                      418 文件 / 91,340 行
 │   ├── builtin_tools/   业务工具
 │   └── algo/            无前视调仓回测（2026-11-16 自 kernel/algo 迁入）
 ├── kernel/              L3  平台机制
-│   ├── agent/           LoopEngine / LoopSpec / loop_assembly / guardrails / deciders
+│   ├── agent/           LoopEngine / LoopSpec / loop_assembly / factory / plugins / guards / telemetry / policy
 │   ├── workflow/        contract.py（B1 节点产物契约）+ 编译器/执行器
 │   ├── evolution/       G/E/P 循环机制（holdout / validation_gate / evolution_agent）
 │   └── gateway/ orchestration/ events/ session/ swarm/ permission/ memory/ skills/
@@ -343,7 +328,7 @@ src/agentnodes/                                      418 文件 / 91,340 行
 | **C5** | 结果解析 | 取文本 / 取增量 | `foundation/llm` · `interfaces/api` |
 | **C6** | 流式回传 | SSE 逐 delta | `interfaces/api` · `kernel/events` |
 | **C7** | 会话标识 | 多轮的载体 | `kernel/gateway` |
-| **C8** | **历史持久化** | 会话落盘 + 取回（重启不丢）| `foundation/storage` |
+| **C8** | **历史持久化** | 会话落盘 + 取回（重启不丢）| `kernel/session` · `foundation/storage`（SQLite 后端） |
 | **C9** | **工具定义与调用** | function calling 协议 | `kernel/agent` · `apps/builtin_tools` |
 | **C10** | **工具执行与回灌** | tool loop：请求→执行→回灌→再请求 | `kernel/agent` |
 | **C11** | **工具权限门** | 哪些工具 / 哪些路径 / 要不要人确认 | `kernel/permission` |
@@ -440,9 +425,9 @@ src/agentnodes/                                      418 文件 / 91,340 行
 | LoopEngine 统一引擎 | `kernel/agent/loop_engine.py` | 562 | 批次 11/12 |
 | LoopSpec 聚合 | `kernel/agent/loop_spec.py` | 284 | 批次 12 |
 | loop_assembly 双工厂收口 | `kernel/agent/loop_assembly.py` | 89 | phase3 |
-| guardrails 护栏 | `kernel/agent/guardrails.py` | 114 | phase5 |
+| guardrails 护栏 | `kernel/agent/guards/guardrails.py` | 114 | phase5 |
 | StepHandler 协议 | `kernel/agent/_core_types.py` | — | 批次 9 |
-| ctx_hash_id 上下文指纹 | `kernel/agent/agent_telemetry.py::compose_ctx_hash_id` | — | `7e68ac77` |
+| ctx_hash_id 上下文指纹 | `kernel/agent/telemetry/agent_telemetry.py::compose_ctx_hash_id` | — | `7e68ac77` |
 | 架构门禁全套 | `scripts/arch/`（14 文件）| — | 批次 4d / 8 |
 | 层级矩阵唯一事实源 | `scripts/arch/layer_matrix.py` | 207 | `layered-skeleton-design-20261103` |
 | 架构图同步器 | `scripts/arch/sync_architecture_diagram.py` | 390 | 批次 4d |
@@ -502,5 +487,5 @@ src/agentnodes/                                      418 文件 / 91,340 行
 | kernel 名词归零 | `python scripts/arch/check_kernel_nouns.py` |
 | 全部 8 道门禁 | `scripts\batch_gate.cmd` |
 | W/R 状态 | `python tmp/probe/wr_status.py`（复核脚本，随用随弃）|
-| 体量数字核对 | `python scripts/arch/check_framework_numbers.py`（本版新增）|
+| 体量数字核对 | `python scripts/arch/check_framework_numbers.py --strict`（本版新增）|
 | 前视性质 | `python -m pytest tests/test_backtest_no_lookahead.py -q` |

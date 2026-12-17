@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """SQLite 后端基类（L4）—— 连接管理 + 健康检查 + 自愈。
 
-**为什么拆出来**：原先 ``SQLiteStore``（kernel/agent/memory_manager.py, 190 行）
+**为什么拆出来**：原先 ``SQLiteStore``（kernel/session/state/memory_manager.py, 190 行）
 把两类职责糅在一起：
 
 - **零会话语义的基建**：连接生命周期（WAL / busy_timeout）、
@@ -13,7 +13,7 @@
 只有会话域才需要。放在同一类里导致 L3 的会话代码和 L4 的存储原语耦合，
 也让「foundation 零业务语义」这条红线无法成立。
 
-本模块只放前者。会话 CRUD 留在 ``kernel.agent.memory_manager.SQLiteStore``
+本模块只放前者。会话 CRUD 留在 ``kernel.session.state.memory_manager.SQLiteStore``
 （继承本类的 ``SQLiteBackend``）。
 
 **依赖方向**：``memory_manager``(L3) → 本模块(L4)，合法下行。
@@ -48,9 +48,11 @@ class SQLiteBackend:
     子类负责 schema 与 CRUD；本类只管「怎么安全地拿到一个连接」。
 
     **schema 初始化走端口**：``_init_schema`` 调用
-    ``foundation.storage.schema_port.ensure_schema``——由上层
-    （L1 的 ``web_session_db``）在 import 时注册真实 DDL，本层不认识
-    具体表结构。这避免了 L3/L4 反向依赖接口层。
+    ``foundation.storage.schema_port.ensure_schema``——由上层在 import 时
+    注册真实 DDL，本层不认识具体表结构。这避免了 L3/L4 反向依赖上层。
+    （2026-11-16 批次 B2 前，注册方是 L1 的 ``web_session_db``；
+    该实现下沉到 L3 的 ``kernel/session/db.py`` 后，注册方随之变为它，
+    但端口机制不变——纯内核场景仍走退化 DDL。）
     """
 
     def __init__(self, db_path: Path):

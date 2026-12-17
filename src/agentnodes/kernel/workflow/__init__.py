@@ -18,8 +18,9 @@
 
 **修法**：``types`` 的三个名字改为 **PEP 562 懒加载**（模块级 ``__getattr__``）
 ——包导入不再有副作用；只有真正取用 ``AgentCall`` / ``AgentStatus`` /
-``SwarmHook`` 时才触发那条链。纯文本工具等无重依赖的模块（如
-``orchestrate_guard``）从此可以安全地从包内 import。
+``SwarmHook`` 时才触发那条链。纯文本工具等无重依赖的模块（如原
+``orchestrate_guard`` 兼容壳——**已于 2026-12-04 删除**，实现见
+``kernel/agent/guards/text_guard.py``）从此可以安全地从包内 import。
 
 详见 ``docs/design/langgraph-implicit-dep-fix-20261113.md``。
 """
@@ -28,10 +29,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from .agents import AgentExecutor, AgentRegistry
-from .dag import topological_layers, validate_dag
-from .executors import AgentLoopExecutor, CLIExecutor, PythonExecutor, StubExecutor
-from .validator import AgentValidator, ValidationResult
+from agentnodes.kernel.dag import topological_layers, validate_dag
+from agentnodes.kernel.workflow.agents import AgentExecutor, AgentRegistry
+from agentnodes.kernel.workflow.executors import AgentLoopExecutor, CLIExecutor, PythonExecutor, StubExecutor
+from agentnodes.kernel.workflow.validator import AgentValidator, ValidationResult
 
 # ``types`` 的三个 re-export 改为懒加载（见模块 docstring）——**不要**改成
 # 顶层 import：那会把 swarm/runtimes/langgraph/langchain_core/uuid_utils
@@ -42,7 +43,7 @@ _LAZY_TYPES: frozenset[str] = frozenset({"AgentCall", "AgentStatus", "SwarmHook"
 def __getattr__(name: str) -> Any:
     """PEP 562：按需加载 ``types`` 的 re-export（零包级副作用）。"""
     if name in _LAZY_TYPES:
-        from . import types as _types
+        from agentnodes.kernel.workflow import types as _types
 
         return getattr(_types, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -90,10 +90,10 @@ def render_history_output(
     if max_chars is None:
         max_chars = DEFAULT_HISTORY_MAX
     try:
-        from agentnodes.kernel.agent.tool_result import from_any, render_for_llm
+        from agentnodes.kernel.agent.tools.result import from_any, render_for_llm
 
         return render_for_llm(from_any(output), max_chars=max_chars or 0)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  结构化结果渲染失败退回 str(output)：历史输出总能给出文本，不向上抛
         text = output if isinstance(output, str) else str(output)
         if max_chars and len(text) > max_chars:
             half = max_chars // 2

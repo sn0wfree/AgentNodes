@@ -35,15 +35,25 @@ LAYER_MEMBERSHIP: dict[str, str] = {
     "agentnodes.interfaces.mcp": "L1",
     # ── L2 apps ───────────────────────────────────────────────────────
     # 2026-11-05 批次 8 后只剩业务插件面（回测/因子/数据/研究模板都已移除）：
-    #   builtin_tools  6 个业务工具模块（批次 6 从 L3 归位）
+    #   goal_tools     业务工具工厂（批次 6 从 L3 归位 apps/builtin_tools/；
+    #                  2026-11-17 批次 α 平铺为 apps/goal_tools.py，路径落
+    #                  agentnodes.apps 前缀，无需单独条目）
     #   capabilities   注册门面（tool.* kind）
     #   data_store_registry / workspace_setup  两个小件
     "agentnodes.apps": "L2",  # 物理层目录
     "agentnodes.apps.capabilities": "L2",
-    "agentnodes.apps.builtin_tools": "L2",
     "agentnodes.apps.data_store_registry": "L2",
     "agentnodes.apps.workspace_setup": "L2",
-    "agentnodes.templates": "L2",
+    "agentnodes.apps.evolution": "L2",  # WP-8 批 3b：RSI 领域逻辑落位（设计裁决 3：独立成簇，不并入 apps/goal）
+    # ── templates：**故意不登记**（2026-12-07 裁决 4 更正）────────────
+    # 正文资产（.prompts / .skills / workflows）是**与代码分层正交的运行期数据**，
+    # 不占任何层编号：
+    #   · src/agentnodes/templates/ 无 __init__.py —— 不是可导入包，层矩阵对它不生效；
+    #   · 被 L1(interfaces) / L2(apps) / L3(kernel) 三层按路径读取
+    #     （interfaces/api/routers/agents.py:25、apps/workspace_setup.py:28、
+    #      kernel/agent/prompt/builder.py:52 …）；
+    #   · 登记成任何单一 L 编号，都会与「L1/L2 读 L3 资产」这类消费事实产生方向矛盾。
+    # 口径来源：apps/agent_plugins/quant_prompts.py:17「资产层，与代码分层正交」。
     # ── L3 kernel (平台机制) ──────────────────────────────────────────
     # 2026-11-05 批次 8：evolution 从 L2 移入（RSI 自我进化是内核机制）。
     "agentnodes.kernel.gateway": "L3",
@@ -82,14 +92,16 @@ LAYER_MEMBERSHIP: dict[str, str] = {
     "agentnodes.foundation.observability": "L4",
     "agentnodes.foundation.utils": "L4",
     "agentnodes.foundation.web": "L4",
-    "agentnodes.foundation.registry": "L4",
-    "agentnodes.foundation.config_loader": "L4",
+    # 阶段 4（G3）：patch 文本解析 / 应用 / diff——纯函数、零 IO、无业务语义。
+    "agentnodes.foundation.patch": "L4",
+    "agentnodes.foundation.utils.registry": "L4",
+    "agentnodes.foundation.config.config_loader": "L4",
     "agentnodes.foundation": "L4",  # W0 试点：层目录 __init__
     "agentnodes.foundation.errors": "L4",
-    "agentnodes.foundation.git": "L4",
+    "agentnodes.foundation.utils.git": "L4",
     "agentnodes.foundation.protocol": "L4",
     "agentnodes.foundation.compact_config": "L4",
-    "agentnodes.foundation.structured_output": "L4",
+    "agentnodes.foundation.llm.structured_output": "L4",
 }
 
 # Facade __init__ modules excluded from direction assertions (re-exports only)

@@ -62,8 +62,8 @@ export function InterruptApprovalCard({
 
   if (status === 'approved') {
     return (
-      <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
-        <div className="flex items-center gap-2 text-xs text-emerald-400">
+      <div className="rounded-lg border border-success-fg-muted bg-success-surface p-3">
+        <div className="flex items-center gap-2 text-xs text-success-fg">
           <Check className="h-4 w-4" />
           <span>已批准</span>
         </div>
@@ -74,7 +74,7 @@ export function InterruptApprovalCard({
   if (status === 'rejected') {
     return (
       <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3">
-        <div className="flex items-center gap-2 text-xs text-rose-400">
+        <div className="flex items-center gap-2 text-xs text-danger-fg">
           <X className="h-4 w-4" />
           <span>已拒绝</span>
         </div>
@@ -85,10 +85,10 @@ export function InterruptApprovalCard({
   if (status === 'error') {
     return (
       <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3">
-        <div className="text-xs text-rose-400">操作失败，请重试</div>
+        <div className="text-xs text-danger-fg">操作失败，请重试</div>
         <button
           onClick={() => setStatus('pending')}
-          className="mt-1 text-[10px] text-rose-300 hover:text-rose-200"
+          className="mt-1 text-[10px] text-danger-fg hover:text-rose-200"
         >
           重试
         </button>
@@ -97,19 +97,19 @@ export function InterruptApprovalCard({
   }
 
   return (
-    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
-      <div className="mb-2 flex items-center gap-2 text-xs font-medium text-amber-400">
+    <div className="rounded-lg border border-warning/30 bg-warning-fill p-3">
+      <div className="mb-2 flex items-center gap-2 text-xs font-medium text-warning-fg">
         ⏳ 等待审批
       </div>
 
       {message && (
-        <div className="mb-2 text-[11px] text-slate-300">{message}</div>
+        <div className="mb-2 text-[11px] text-secondary">{message}</div>
       )}
 
       {hypothesis && (
-        <div className="mb-3 rounded-md bg-slate-800/50 p-2">
-          <div className="mb-1 text-[10px] text-slate-500">假设</div>
-          <div className="text-[11px] leading-relaxed text-slate-300">{hypothesis}</div>
+        <div className="mb-3 rounded-md bg-surface p-2">
+          <div className="mb-1 text-[10px] text-muted">假设</div>
+          <div className="text-[11px] leading-relaxed text-secondary">{hypothesis}</div>
         </div>
       )}
 
@@ -117,7 +117,7 @@ export function InterruptApprovalCard({
         <button
           onClick={handleApprove}
           disabled={loading}
-          className="flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
+          className="flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-success disabled:opacity-50"
         >
           {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
           批准

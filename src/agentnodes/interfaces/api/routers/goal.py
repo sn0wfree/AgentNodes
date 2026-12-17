@@ -6,7 +6,9 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.compact_config import CompactConfig
+from agentnodes.foundation.config.settings import EnvConfig
 
 router = APIRouter()
 
@@ -17,24 +19,16 @@ def _session_owned(request: Request, session_id: str) -> None:
     Reuses web_session's ownership check so goal endpoints scoped to a
     session can't read/mutate another user's goals.
 
-    Two opt-out switches, checked in order:
-
-    1. ``AGENTNODES_ENFORCE_STUDY_IDOR=0`` —— canonical（未设 = 强制校验）；
-    2. ``AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY=0`` —— 旧开关的**规范名**
-       （默认 ``1`` = 开）；历史名 ``SR_ENFORCE_STUDY_IDOR`` 仍生效
-       （见 ``settings.LEGACY_LIVE_ENVS``）。
-
-    两者语义不同（默认值不同），所以不能合并成一个。
+    M2-A / G2（2026-11-30）：**唯一** opt-out =
+    ``AGENTNODES_ENFORCE_STUDY_IDOR=0``（canonical，未设 = 强制校验）。
+    旧的 ``..._LEGACY`` / ``SR_ENFORCE_STUDY_IDOR`` 旁路已删除（复核定性：
+    默认本来就强制，是显式逃生门而非默认漏洞；只保留 canonical 一门，
+    残留旧名由 lifespan 启动时打 warning）。关闭校验仅限可信内网排障。
     """
-    if _settings.get_str("AGENTNODES_ENFORCE_STUDY_IDOR").strip() == "0":
+    if EnvConfig.current().get_str("AGENTNODES_ENFORCE_STUDY_IDOR").strip() == "0":
         return
-    if _settings.get_str("AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY") == "0":
-        return
-    if (_settings.get_legacy("SR_ENFORCE_STUDY_IDOR", "") or "") == "0":
-        return
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", None) or "anonymous"
-    _fetch_session_owned(_get_db(), session_id, user_id)
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, session_id)
 
 
 class GoalStartRequest(BaseModel):
@@ -90,8 +84,8 @@ async def goal_start(req: GoalStartRequest, request: Request):
         return {"status": "ok", "goal_id": goal.goal_id}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 HTTP 500（已补 from e 保留链）；HTTPException 由前置 except HTTPException: raise 原样放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/status")
@@ -131,8 +125,8 @@ async def goal_status(session_id: str, request: Request):
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  goal_status 边界：任意领域异常转 HTTP 500（已 from e）；HTTPException 由前置分支原样放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/list")
@@ -169,8 +163,8 @@ async def goal_list(
                 for g in goals
             ],
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 HTTP 500（已补 from e）；本端点 try 内不调 _session_owned，不会抛 HTTPException
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/evidence")
@@ -211,8 +205,8 @@ async def goal_evidence(req: GoalEvidenceRequest, request: Request):
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  goal_evidence 边界：任意领域异常转 HTTP 500（已 from e）；HTTPException 由前置分支原样放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/complete")
@@ -257,8 +251,29 @@ async def goal_complete(req: GoalCompleteRequest, request: Request):
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # noqa: BLE001  goal_complete 边界：任意领域异常转 HTTP 500（已 from e）；HTTPException 由前置分支原样放行
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+def _goal_evidence_truncate_chars() -> int:
+    """goal 事件证据文本的**生效截断长度**（真值源：llm.json 的 `compact` 段）。
+
+    取值链与 API 层其它 LLM 配置读取同源（``routers/chat.py::_build_llm_config``
+    → ``LLMConfig.load()``），读失败返回 ``None`` ⇒ 回落 ``CompactConfig`` 的
+    dataclass 默认值（100）⇒ **与 2026-12-08 接线前行为逐字一致**。
+
+    为什么在 router 读而不是在 ``apps/goal/events.py`` 读：apps(L2) 不 import
+    L4 之外的层、也不该知道 llm.json 的存在；apps 只负责「按给定长度截断」。
+    """
+    try:
+        from agentnodes.interfaces.api.routers.chat import _build_llm_config
+
+        cfg = _build_llm_config()
+        return CompactConfig.effective_goal_evidence_truncate_chars(
+            getattr(cfg, "compact_config", None)
+        )
+    except Exception:  # noqa: BLE001 —— 配置读不到 ⇒ 用默认值，不影响事件投递
+        return CompactConfig.effective_goal_evidence_truncate_chars(None)
 
 
 def _emit_goal_updated(
@@ -277,8 +292,7 @@ def _emit_goal_updated(
     """
     try:
         from agentnodes.apps.goal.events import build_goal_updated_payload
-
-        from .chat import _get_session_service
+        from agentnodes.interfaces.api.routers.chat import _get_session_service
 
         service = _get_session_service()
         bus = getattr(service, "event_bus", None)
@@ -288,6 +302,7 @@ def _emit_goal_updated(
             session_id,
             store,
             change_type,
+            truncate_chars=_goal_evidence_truncate_chars(),
             evidence_text=evidence_text,
         )
         if payload is not None:

@@ -20,7 +20,7 @@ import pytest
 
 from agentnodes.foundation.llm import config as C
 from agentnodes.foundation.llm import quantnodes_bridge as QB
-
+from agentnodes.foundation.llm.config import LLMConfig
 
 # ── 1. 路径链定义 ────────────────────────────────────────────────────
 
@@ -39,7 +39,7 @@ def test_quantnodes_path_is_in_the_chain():
     agentnodes 目录，但 CONFIG_PATHS 仍是 `(CONFIG_PATH,)`——旧路径就此
     退出读取链，而十几处 docstring 仍宣称它是"兼容回退"。
     """
-    from agentnodes.foundation.paths import PROFILES
+    from agentnodes.foundation.config.paths import PROFILES
 
     qn_home = PROFILES["quantnodes"].home_dir_name
     quantnodes_path = QB.CONFIG_PATHS[-1]
@@ -48,12 +48,12 @@ def test_quantnodes_path_is_in_the_chain():
 
 
 def test_chain_dirs_come_from_profiles():
-    """链里的目录名来自 ``foundation.paths.PROFILES``，不是硬编码字面量。
+    """链里的目录名来自 ``foundation.config.paths.PROFILES``，不是硬编码字面量。
 
     路径字面量门禁（``check_path_literals``）拦下过一版硬编码旧品牌；
     这条测试保证"取自 PROFILES"这个性质不被后续改动破坏。
     """
-    from agentnodes.foundation.paths import PROFILES
+    from agentnodes.foundation.config.paths import PROFILES
 
     an = PROFILES["agentnodes"].home_dir_name
     qn = PROFILES["quantnodes"].home_dir_name
@@ -64,13 +64,15 @@ def test_chain_dirs_come_from_profiles():
 
 def test_switching_profile_moves_the_chain(monkeypatch):
     """profile 的目录名若改变，链跟着变（证明不是硬编码）。"""
-    from agentnodes.foundation import paths as P
+    from agentnodes.foundation.config.paths import DataProfile
 
     fake_profiles = {
-        "agentnodes": P.DataProfile("agentnodes", ".renamed-an", "x.db"),
-        "quantnodes": P.DataProfile("quantnodes", ".renamed-qn", "y.db"),
+        "agentnodes": DataProfile("agentnodes", ".renamed-an", "x.db"),
+        "quantnodes": DataProfile("quantnodes", ".renamed-qn", "y.db"),
     }
-    monkeypatch.setattr(P, "PROFILES", fake_profiles)
+    # 按**模块属性路径**打（字符串形式）：PROFILES 是模块级常量（批次 4 K5 裁决），
+    # 不是类属性——全仓已清零「别名 import 模块」的写法。
+    monkeypatch.setattr("agentnodes.foundation.config.paths.PROFILES", fake_profiles)
     paths = QB._llm_config_paths()
     assert paths[0].parent.name == ".renamed-an"
     assert paths[2].parent.name == ".renamed-qn"
@@ -124,9 +126,9 @@ def test_yaml_wins_over_both_json(sandbox_home):
     _write_json(sandbox_home["agentnodes"] / "llm.json", "from-an-json")
     _write_json(sandbox_home["quantnodes"] / "llm.json", "from-qn-json")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved.name == "config.yaml"
-    assert C._load_bridge_dict(resolved).get("model") == "from-yaml"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-yaml"
 
 
 def test_agentnodes_json_wins_over_quantnodes(sandbox_home):
@@ -134,9 +136,9 @@ def test_agentnodes_json_wins_over_quantnodes(sandbox_home):
     _write_json(sandbox_home["agentnodes"] / "llm.json", "from-an-json")
     _write_json(sandbox_home["quantnodes"] / "llm.json", "from-qn-json")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved == sandbox_home["paths"][1]
-    assert C._load_bridge_dict(resolved).get("model") == "from-an-json"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-an-json"
 
 
 def test_quantnodes_json_is_read_when_it_is_the_only_one(sandbox_home):
@@ -146,14 +148,14 @@ def test_quantnodes_json_is_read_when_it_is_the_only_one(sandbox_home):
     """
     _write_json(sandbox_home["quantnodes"] / "llm.json", "from-qn-json")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved == sandbox_home["paths"][2]
-    assert C._load_bridge_dict(resolved).get("model") == "from-qn-json"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-qn-json"
 
 
 def test_falls_back_to_write_target_when_nothing_exists(sandbox_home):
     """三个候选都不存在 → 返回写入目标（给诊断用，不崩）。"""
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved == QB.CONFIG_PATH
 
 
@@ -166,9 +168,9 @@ def test_env_override_uses_single_file_no_chain(sandbox_home, tmp_path):
     custom = tmp_path / "custom.json"
     _write_json(custom, "from-env")
 
-    resolved = C._resolve_bridge_path({"AGENTNODES_LLM_CONFIG": str(custom)})
+    resolved = LLMConfig.resolve_bridge_path({"AGENTNODES_LLM_CONFIG": str(custom)})
     assert resolved == custom
-    assert C._load_bridge_dict(resolved).get("model") == "from-env"
+    assert LLMConfig.load_bridge_dict(resolved).get("model") == "from-env"
 
 
 # ── 4. 坏文件不静默跳过 ──────────────────────────────────────────────
@@ -203,9 +205,33 @@ def test_broken_yaml_blocks_fallback(sandbox_home):
         "llm: [bad: yaml", encoding="utf-8")
     _write_json(sandbox_home["agentnodes"] / "llm.json", "should-not-be-used")
 
-    resolved = C._resolve_bridge_path({})
+    resolved = LLMConfig.resolve_bridge_path({})
     assert resolved.name == "config.yaml"      # 选中了坏的那个
-    assert C._load_bridge_dict(resolved) == {}  # 解析为空
+    assert LLMConfig.load_bridge_dict(resolved) == {}  # 解析为空
+
+
+def test_public_load_does_not_skip_broken_high_priority_config(sandbox_home, caplog):
+    (sandbox_home["agentnodes"] / "config.yaml").write_text(
+        "llm: [bad: yaml", encoding="utf-8"
+    )
+    _write_json(sandbox_home["quantnodes"] / "llm.json", "fallback-must-not-win")
+
+    cfg = C.LLMConfig.load(env={}, load_dotenv=False)
+
+    assert cfg.model == "gpt-4o-mini"
+    assert "config.yaml" in caplog.text
+
+
+def test_public_load_explicit_file_overrides_existing_chain(sandbox_home, tmp_path):
+    _write_yaml(sandbox_home["agentnodes"] / "config.yaml", "chain-model")
+    explicit = tmp_path / "explicit.json"
+    _write_json(explicit, "explicit-model")
+
+    cfg = C.LLMConfig.load(
+        env={"AGENTNODES_LLM_CONFIG": str(explicit)}, load_dotenv=False
+    )
+
+    assert cfg.model == "explicit-model"
 
 
 def test_empty_yaml_file_is_explicit_empty_config(tmp_path):
@@ -257,7 +283,7 @@ def test_yaml_and_json_produce_same_config(tmp_path):
         encoding="utf-8",
     )
 
-    assert C._load_bridge_dict(js) == C._load_bridge_dict(yml)
+    assert LLMConfig.load_bridge_dict(js) == LLMConfig.load_bridge_dict(yml)
 
 
 def test_yaml_supports_env_api_key_reference(tmp_path, monkeypatch):
@@ -270,7 +296,7 @@ def test_yaml_supports_env_api_key_reference(tmp_path, monkeypatch):
         "      api_key: env:BATCH_D_TEST_KEY\n",
         encoding="utf-8",
     )
-    md = C._load_bridge_dict(p)
+    md = LLMConfig.load_bridge_dict(p)
     assert md.get("api_key") == "sk-from-yaml"
 
 
@@ -283,7 +309,7 @@ def test_yaml_never_inlines_plaintext_key(tmp_path):
         "      api_key: env:NOT_SET_ANYWHERE_XYZ\n",
         encoding="utf-8",
     )
-    md = C._load_bridge_dict(p)
+    md = LLMConfig.load_bridge_dict(p)
     assert md.get("api_key") in ("", None)
 
 
@@ -297,4 +323,144 @@ def test_yml_suffix_also_parsed_as_yaml(tmp_path):
         "      provider: minimax\n      model: from-yml\n",
         encoding="utf-8",
     )
-    assert C._load_bridge_dict(p).get("model") == "from-yml"
+    assert LLMConfig.load_bridge_dict(p).get("model") == "from-yml"
+
+# ── 7. per-turn 换模型：模型能力四字段按新模型重解析 ──────────────────
+#
+# 2026-12-08 缺陷：llm.json 为 model-a 声明的能力覆盖，在 per-turn 换到
+# model-b 后原样沿用 → 压缩阈值与图片准入按 A 的数据算（实测：ctx 仍 2000000、
+# vision 仍 True）。
+# 判据：生效 (provider, model) 对 ≠ 配置层解析出的对 ⇒ 按新模型重新解析。
+# 设计：docs/design/per-turn-model-capability-resolve-20261208.md
+
+
+@pytest.fixture
+def capability_llm_json(tmp_path):
+    """llm.json：为 model-a 声明四项能力覆盖（值刻意夸张，便于识别串味）。"""
+    from agentnodes.foundation.llm import model_catalog
+
+    path = tmp_path / "llm.json"
+    path.write_text(json.dumps({"llm": {
+        "provider": "openai",
+        "model": "model-a",
+        "model_context_tokens": 2000000,
+        "model_max_output_tokens": 32000,
+        "model_supports_vision": True,
+        "model_supports_reasoning": True,
+    }}), encoding="utf-8")
+    # 目录单例的内存缓存跨用例共享——清掉，避免别的用例污染本次断言。
+    model_catalog.reset_cache_for_tests()
+    yield path
+    model_catalog.reset_cache_for_tests()
+
+
+def _resolve_with(path, **kwargs):
+    """按指定 llm.json 解析 provider/model。"""
+    from agentnodes.foundation.llm import model_hub
+
+    return model_hub.resolve(env={"AGENTNODES_LLM_CONFIG": str(path)}, **kwargs)
+
+
+def test_same_model_keeps_declared_capability_fields(capability_llm_json):
+    """声明针对的就是当前模型 ⇒ 原样保留（不被重解析改写）。
+
+    这是另一半不变量：修复不能变成"一律重解析"——用户为当前模型写的窗口
+    与能力位必须仍然生效。
+    """
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-a"
+    ).config
+
+    assert cfg.model == "model-a"
+    assert cfg.model_context_tokens == 2000000
+    assert cfg.model_max_output_tokens == 32000
+    assert cfg.model_supports_vision is True
+    assert cfg.model_supports_reasoning is True
+
+
+def test_declared_vision_still_applies_to_the_same_model(capability_llm_json):
+    """同模型时，消费侧的图片准入仍认用户的 vision 声明。"""
+    from agentnodes.foundation.llm.model_catalog import get_default_catalog
+    from agentnodes.foundation.llm.vision import model_supports_images
+
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-a"
+    ).config
+
+    assert model_supports_images(cfg, get_default_catalog()) is True
+
+
+def test_switching_model_uses_new_models_catalog_values(capability_llm_json):
+    """换到目录里有数据的模型 ⇒ 四个字段取**新模型**的目录值。
+
+    绝对值断言（R-009）：内置目录 data/providers/openai/gpt-4o-mini.toml
+    写的是 [limit] context=128_000 / output=16_384、modalities.input 含 image、
+    reasoning=false。
+    """
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="gpt-4o-mini"
+    ).config
+
+    assert cfg.model == "gpt-4o-mini"
+    assert cfg.model_context_tokens == 128000
+    assert cfg.model_max_output_tokens == 16384
+    assert cfg.model_supports_vision is True
+    assert cfg.model_supports_reasoning is False
+
+
+def test_switching_to_unknown_model_does_not_keep_old_overrides(capability_llm_json):
+    """目录里没有的新模型 ⇒ 回落既有默认值链，**不沿用** A 的声明。
+
+    回落链与装载层同源（LLMConfig.apply_provider_defaults →
+    LLMConfig.catalog_window）：上下文窗口取目录的通用 fallback（
+    data/_default_fallback.json 的 context_tokens=200000），输出窗口取不到
+    真实数据 ⇒ None；vision / reasoning 无真实条目 ⇒ None（未知），
+    消费侧 fail-closed 按 False 处理。
+    """
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-b"
+    ).config
+
+    assert cfg.model == "model-b"
+    assert cfg.model_context_tokens == 200000
+    assert cfg.model_context_tokens != 2000000
+    assert cfg.model_max_output_tokens is None
+    assert cfg.model_supports_vision is None
+    assert cfg.model_supports_reasoning is None
+
+
+def test_new_model_rejects_images_though_old_model_declared_vision(capability_llm_json):
+    """消费侧后果：旧模型的 vision=True 不得让新模型放行图片。"""
+    from agentnodes.foundation.llm.model_catalog import get_default_catalog
+    from agentnodes.foundation.llm.vision import model_supports_images
+
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-b"
+    ).config
+
+    assert model_supports_images(cfg, get_default_catalog()) is False
+
+
+def test_switching_back_restores_declared_fields(capability_llm_json):
+    """换走再换回 ⇒ 声明侧的值原样回来（每次 resolve 都重新装载配置）。"""
+    _resolve_with(capability_llm_json, provider="openai", model="model-b")
+    cfg = _resolve_with(
+        capability_llm_json, provider="openai", model="model-a"
+    ).config
+
+    assert cfg.model_context_tokens == 2000000
+    assert cfg.model_supports_vision is True
+
+
+def test_switching_provider_only_resolves_capabilities_again(capability_llm_json):
+    """provider 换了、模型名没换 ⇒ 目录键已变，能力字段同样要重解析。"""
+    cfg = _resolve_with(
+        capability_llm_json, provider="deepseek", model="model-a"
+    ).config
+
+    assert cfg.provider == "deepseek"
+    assert cfg.model_context_tokens == 200000
+    assert cfg.model_context_tokens != 2000000
+    assert cfg.model_max_output_tokens is None
+    assert cfg.model_supports_vision is None
+

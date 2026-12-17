@@ -26,9 +26,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation import settings as _settings
-
-from .channel import ChannelSpec, ErrorRule
+from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.foundation.llm.provider.channel import ChannelSpec, ErrorRule
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +38,7 @@ try:  # Python 3.11+
 except ImportError:  # pragma: no cover - 3.10 fallback
     import tomli as tomllib  # type: ignore[import-untyped,no-redef]
 
-from . import MODELS_DEV_ID as _MODELS_DEV_ID  # noqa: E402  (循环安全：仅取映射)
+from agentnodes.foundation.llm.provider import MODELS_DEV_ID as _MODELS_DEV_ID  # noqa: E402  (循环安全：仅取映射)
 
 #: 内置模型/渠道规格目录（``foundation/llm/data/providers``）。
 #: 注意：本模块在 ``provider/`` 下，数据在 ``llm/data/``——是上上级。
@@ -59,14 +58,14 @@ def _user_specs_dir() -> Path:
     """
     import os
 
-    from agentnodes.foundation import paths as _paths
+    from agentnodes.foundation.config.paths import PathsConfig
 
-    override = _settings.get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
+    override = EnvConfig.current().get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
     if override:
         base = Path(override).expanduser()
     else:
         home = Path(os.environ.get("HOME") or str(Path.home()))
-        base = home / _paths.active_profile().home_dir_name
+        base = home / PathsConfig.current().active_profile().home_dir_name
     return base / "model_specs"
 
 

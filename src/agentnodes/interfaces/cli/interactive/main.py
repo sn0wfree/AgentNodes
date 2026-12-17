@@ -24,6 +24,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from agentnodes import __version__
 from agentnodes.interfaces.cli.commands.help import render_help_table
 from agentnodes.interfaces.cli.commands.show import cmd_pine, cmd_show, cmd_skill
 from agentnodes.interfaces.cli.commands.slash_chat import (
@@ -278,7 +279,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("--banner", action="store_true", help="Print the startup banner and exit")
     parser.add_argument("--model", default=os.environ.get("LANGCHAIN_MODEL_NAME", "unknown"))
-    parser.add_argument("--version", default="0.4.2")
+    parser.add_argument("--version", default=__version__)
     parser.add_argument("input", nargs="?", help="Optional single-line input to dispatch")
 
     args = parser.parse_args(argv)

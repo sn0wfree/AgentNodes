@@ -1,22 +1,21 @@
 """Tests for AgentLoop (mock LLM)."""
 
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import json
 from pathlib import Path
 
 import pytest
-
-from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop import AgentLoop, LoopResult, _tool_call_hash
-from agentnodes.kernel.agent.tools import ToolRegistry
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
-from agentnodes.foundation.llm.errors import LLMAuthError
+from llm_client_mock import patch_llm_client
 
 # 批次 6：业务工具住在 apps/ 并经 CapabilityRegistry 注册。kernel 侧
 # 不能 import apps（L3→L2 违规），因此**测试**负责触发这次注册。
 import agentnodes.apps  # noqa: F401,E402
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
+from agentnodes.foundation.llm.errors import LLMAuthError
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.kernel.agent.loop.core import AgentLoop, LoopResult, _tool_call_hash
+from agentnodes.kernel.agent.tools.core import ToolRegistry
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
@@ -278,7 +277,7 @@ class TestErrorHandling:
 class TestWorkspaceInjection:
     def test_workspace_injected_into_tool_call(self, workspace):
         # Tool call without workspace kwarg → should be auto-injected
-        from agentnodes.kernel.agent.tools import BaseTool
+        from agentnodes.kernel.agent.tools.core import BaseTool
         captured_kwargs = []
 
         class FakeTool(BaseTool):

@@ -11,14 +11,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentnodes.foundation.observability.hanging_events import (
-    HangingEventsStore,
-    EVENT_WALLCLOCK,
+    _ALL_EVENT_TYPES,
+    EVENT_CIRCUIT_OPEN,
     EVENT_LOG_STALL,
     EVENT_NO_PROGRESS,
-    EVENT_CIRCUIT_OPEN,
-    EVENT_WATCHDOG,
-    EVENT_CHAT_STALL,
-    _ALL_EVENT_TYPES,
+    EVENT_WALLCLOCK,
+    HangingEventsStore,
 )
 
 

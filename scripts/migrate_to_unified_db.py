@@ -8,7 +8,7 @@ that already exist in the target are skipped (no duplicate-key errors,
 no data loss).
 
 Source DBs (in merge order — earlier sources win on key conflict):
-  1. <workspace>/quantnodes_agentnodes_user.db  (current production)
+  1. <workspace>/<user db>  (current production; 历史文件优先)
   2. ~/.quantnodes/quantnodes_agentnodes_user.db (older home-dir DB)
 
 Target:
@@ -35,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from agentnodes.foundation.storage.session_paths import resolve_session_db_path  # noqa: E402
+from agentnodes.foundation.storage.user_db_paths import resolve_user_db_path  # noqa: E402
 
 MIGRATE_TABLES = ["sessions", "messages", "message_parts", "event_log", "attempts"]
 
@@ -57,7 +58,7 @@ def _row_count(conn: sqlite3.Connection, table: str) -> int:
 
 def _ensure_target_schema(target_path: Path) -> None:
     """Run the canonical schema setup on the target DB so all tables exist."""
-    from agentnodes.api.routers.web_session import _ensure_schema
+    from agentnodes.interfaces.api.routers.web_session import _ensure_schema
 
     conn = sqlite3.connect(str(target_path))
     try:
@@ -163,8 +164,10 @@ def main() -> int:
     workspace_dir = (
         Path(os.environ.get("AGENTNODES_WORKSPACE", str(Path.cwd())))
     )
+    # workspace 源用生产端同一套解析规则（历史文件优先：既有部署的数据
+    # 不能因为改名而丢）——这里只读，不改源文件。
     sources = [
-        ("workspace_old", workspace_dir / "quantnodes_agentnodes_user.db"),
+        ("workspace_old", resolve_user_db_path(workspace_dir)),
         ("home_old", Path.home() / ".quantnodes" / "quantnodes_agentnodes_user.db"),
     ]
 

@@ -48,10 +48,10 @@ function Stat({
   const Icon = tone === 'up' ? TrendingUp : tone === 'down' ? TrendingDown : null
   const color = tone === 'up' ? 'text-emerald-400'
     : tone === 'down' ? 'text-red-400'
-    : 'text-slate-200'
+    : 'text-foreground'
   return (
-    <div className="rounded border border-slate-800/50 bg-slate-900/40 px-2 py-1.5">
-      <div className="text-[9px] text-slate-500">{label}</div>
+    <div className="rounded border border-subtle bg-surface px-2 py-1.5">
+      <div className="text-[9px] text-muted">{label}</div>
       <div className={`flex items-center gap-1 font-mono text-xs ${color}`}>
         {Icon && <Icon className="h-3 w-3" />}
         {value}
@@ -94,6 +94,12 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
     [curve],
   )
 
+  // P6 空态诚实（业界调研 ux-side-panel-industry-survey-20261123）：
+  // 无 renderable / metrics / curve 时不渲染卡片 —— 右栏不摆空占位卡，
+  // run 产出后本卡自动出现。
+  const hasContent = Boolean(item) || Boolean(metrics) || (Boolean(curve) && (curve?.points.length ?? 0) > 0)
+  if (!hasContent) return null
+
   const title =
     item?.kind === 'chart'
       ? item.chart?.title || '图表'
@@ -110,15 +116,15 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
         : LineChartIcon
 
   return (
-    <div className="rounded-lg border border-slate-800/50 bg-slate-900/30 p-3">
-      <div className="mb-2 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+    <div className="rounded-lg border border-subtle bg-slate-900/30 p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted">
         <HeaderIcon className="h-3 w-3" />
         <span>表现曲线</span>
       </div>
 
       {item?.kind === 'chart' ? (
         <div>
-          {title && <div className="mb-2 text-xs text-slate-400">{title}</div>}
+          {title && <div className="mb-2 text-xs text-muted">{title}</div>}
           <ChartRenderer
             chart={{
               type: 'chart',
@@ -130,18 +136,18 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
         </div>
       ) : item?.kind === 'html' ? (
         <div>
-          {title && <div className="mb-2 text-xs text-slate-400">{title}</div>}
+          {title && <div className="mb-2 text-xs text-muted">{title}</div>}
           <iframe
             title={title}
             sandbox=""
             srcDoc={item.html!.content}
-            className="h-[260px] w-full rounded border border-slate-800 bg-white"
+            className="h-[260px] w-full rounded border border-subtle bg-white"
           />
         </div>
       ) : stats && curve ? (
         <div>
           {curve.title && (
-            <div className="mb-2 text-xs text-slate-400">{curve.title}</div>
+            <div className="mb-2 text-xs text-muted">{curve.title}</div>
           )}
           <div className="mb-2 grid grid-cols-3 gap-2">
             <Stat label="最新" value={fmt(stats.latest)} />
@@ -157,20 +163,20 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
               <LineChart data={curve.points} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={stats.totalReturn >= 0 ? '#10b981' : '#ef4444'} stopOpacity={0.25} />
-                    <stop offset="100%" stopColor={stats.totalReturn >= 0 ? '#10b981' : '#ef4444'} stopOpacity={0} />
+                    <stop offset="0%" stopColor={stats.totalReturn >= 0 ? 'var(--success)' : 'var(--danger)'} stopOpacity={0.25} />
+                    <stop offset="100%" stopColor={stats.totalReturn >= 0 ? 'var(--success)' : 'var(--danger)'} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--viz-axis-line)" vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 9, fill: '#64748b' }}
+                  tick={{ fontSize: 9, fill: 'var(--viz-axis)' }}
                   tickLine={false}
-                  axisLine={{ stroke: '#1e293b' }}
+                  axisLine={{ stroke: 'var(--viz-axis-line)' }}
                   minTickGap={24}
                 />
                 <YAxis
-                  tick={{ fontSize: 9, fill: '#64748b' }}
+                  tick={{ fontSize: 9, fill: 'var(--viz-axis)' }}
                   tickLine={false}
                   axisLine={false}
                   width={44}
@@ -178,13 +184,13 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#0f172a',
-                    border: '1px solid #334155',
+                    backgroundColor: 'var(--viz-tooltip-bg)',
+                    border: '1px solid var(--viz-tooltip-border)',
                     borderRadius: 8,
                     fontSize: 11,
                   }}
-                  labelStyle={{ color: '#94a3b8' }}
-                  itemStyle={{ color: stats.totalReturn >= 0 ? '#10b981' : '#ef4444' }}
+                  labelStyle={{ color: 'var(--viz-tooltip-label)' }}
+                  itemStyle={{ color: stats.totalReturn >= 0 ? 'var(--success)' : 'var(--danger)' }}
                 />
                 <Area
                   type="monotone"
@@ -196,7 +202,7 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
                 <Line
                   type="monotone"
                   dataKey="value"
-                  stroke={stats.totalReturn >= 0 ? '#10b981' : '#ef4444'}
+                  stroke={stats.totalReturn >= 0 ? 'var(--success)' : 'var(--danger)'}
                   strokeWidth={2}
                   dot={false}
                   isAnimationActive={false}
@@ -216,10 +222,10 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
               ? `${metrics.strategy}${metrics.run ? ` · ${metrics.run}` : ''}`
               : metrics?.run ?? '最近回测'
             return (
-              <div className="mb-2 text-[10px] text-slate-500">{subtitle}</div>
+              <div className="mb-2 text-[10px] text-muted">{subtitle}</div>
             )
           })()}
-          <p className="mb-2 text-[10px] text-slate-500">
+          <p className="mb-2 text-[10px] text-muted">
             暂无曲线数据，以下为最近一次回测的关键指标
           </p>
           <div className="grid grid-cols-3 gap-2">
@@ -247,7 +253,7 @@ export function PanelRenderCard({ item, metrics, curve }: Props) {
           </div>
         </div>
       ) : (
-        <p className="py-6 text-center text-[11px] text-slate-500">
+        <p className="py-6 text-center text-[11px] text-muted">
           暂无回测净值数据
         </p>
       )}

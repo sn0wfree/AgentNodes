@@ -12,9 +12,6 @@ Tests for:
 from __future__ import annotations
 
 import asyncio
-import tempfile
-import time
-from pathlib import Path
 
 import pytest
 
@@ -192,7 +189,8 @@ class TestSignalTimer:
 class TestCheckpoint:
     def test_json_checkpoint(self, tmp_path):
         from strategy_research.core.study.checkpoint import (
-            CheckpointManager, CheckpointConfig, CheckpointTrigger,
+            CheckpointConfig,
+            CheckpointManager,
         )
 
         config = CheckpointConfig(
@@ -217,7 +215,8 @@ class TestCheckpoint:
 
     def test_sqlite_checkpoint(self, tmp_path):
         from strategy_research.core.study.checkpoint import (
-            CheckpointManager, CheckpointConfig,
+            CheckpointConfig,
+            CheckpointManager,
         )
 
         config = CheckpointConfig(
@@ -243,7 +242,8 @@ class TestCheckpoint:
 
     def test_checkpoint_cleanup(self, tmp_path):
         from strategy_research.core.study.checkpoint import (
-            CheckpointManager, CheckpointConfig,
+            CheckpointConfig,
+            CheckpointManager,
         )
 
         config = CheckpointConfig(
@@ -269,7 +269,8 @@ class TestStreaming:
     @pytest.mark.asyncio
     async def test_stream_emitter(self):
         from strategy_research.core.study.streaming import (
-            StreamingEmitter, StreamEventType,
+            StreamEventType,
+            StreamingEmitter,
         )
 
         emitter = StreamingEmitter()
@@ -319,7 +320,9 @@ class TestStreaming:
 class TestDAG:
     def test_dag_definition(self):
         from strategy_research.core.study.dag import (
-            DAGDefinition, TaskDefinition, TaskType,
+            DAGDefinition,
+            TaskDefinition,
+            TaskType,
         )
 
         dag = DAGDefinition(
@@ -375,7 +378,11 @@ class TestDAG:
     @pytest.mark.asyncio
     async def test_dag_scheduler(self):
         from strategy_research.core.study.dag import (
-            DAGDefinition, DAGScheduler, TaskDefinition, TaskType, TaskStatus,
+            DAGDefinition,
+            DAGScheduler,
+            TaskDefinition,
+            TaskStatus,
+            TaskType,
         )
 
         dag = DAGDefinition(
@@ -406,7 +413,10 @@ class TestDAG:
 
     def test_execution_order(self):
         from strategy_research.core.study.dag import (
-            DAGDefinition, DAGScheduler, TaskDefinition, TaskType,
+            DAGDefinition,
+            DAGScheduler,
+            TaskDefinition,
+            TaskType,
         )
 
         dag = DAGDefinition(
@@ -433,10 +443,11 @@ class TestDAG:
 class TestIntegration:
     def test_event_store_with_checkpoint(self, tmp_path):
         """Test event store integration with checkpoint manager."""
-        from strategy_research.core.study.event_store import EventStore, EventType
         from strategy_research.core.study.checkpoint import (
-            CheckpointManager, CheckpointConfig,
+            CheckpointConfig,
+            CheckpointManager,
         )
+        from strategy_research.core.study.event_store import EventStore, EventType
 
         # Create event store
         event_store = EventStore(db_path=tmp_path / "events.db")

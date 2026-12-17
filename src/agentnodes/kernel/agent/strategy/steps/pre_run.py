@@ -10,7 +10,7 @@ as the legacy hard-coded pre-run block.
 从不走 strategy 槽位。现在 ``LoopPrepare`` 改为委托本 step：
 
 - 引擎路径：``LoopPrepare`` → ``strategy.pre_run.handle`` → ``_prepare_run``
-- legacy 路径：``_run_loop_core`` 内联 ``_prepare_run``（U6-2 随 legacy 删除）
+- 旧循环体路径：内联 ``_prepare_run``（legacy 已于阶段 2 批 3 退役）
 
 两条路径各自单跑、互斥（**不会双跑**）——原 docstring 的 ⚠ 互斥约定
 按路径成立，见 §3.6 的 grep 网（``_prepare_run(`` 代码调用恰 3 处：
@@ -27,27 +27,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..._core_types import StepHandler, StepResult
-from ..loop_context import LoopContext
+from agentnodes.kernel.agent._core_types import StepHandler, StepResult
+from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 
 class DefaultPreRunStep(StepHandler):
     """PreRunStep that delegates to ``agent_loop._prepare_run``."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        """L7 wiring — AgentLoop injects itself after strategy creation."""
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "pre_run"
-
-    def should_run(self, ctx: LoopContext) -> bool:
-        # T11 随 should_run 契约一并删除（零生产调用者）。
-        return True
 
     def handle(self, input: Any, ctx: LoopContext) -> StepResult:
         """同步实现——``_prepare_run`` 是同步的，异常直接向上抛。
@@ -62,9 +51,14 @@ class DefaultPreRunStep(StepHandler):
                 "messages": list(ctx.messages), "t0": ctx.t0,
             })
 
-        full_task, result, messages, t0 = loop._prepare_run(
-            ctx.task, ctx.context, ctx.history,
-        )
+        if ctx.images:
+            full_task, result, messages, t0 = loop._prepare_run(
+                ctx.task, ctx.context, ctx.history, images=ctx.images,
+            )
+        else:
+            full_task, result, messages, t0 = loop._prepare_run(
+                ctx.task, ctx.context, ctx.history,
+            )
         # step 自治：prepare 完成 ctx 即就绪——ctx.task 换成带前缀的
         # full_task（下游 git_commit / guardrail 读它）。
         ctx.task = full_task

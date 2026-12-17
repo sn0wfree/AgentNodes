@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import logging
 
-from agentnodes.kernel.agent.tools import BaseTool, ToolContext, ToolRegistry
-from .utils import err_actionable
+from agentnodes.kernel.agent.builtin_tools.utils import err_actionable
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolContext, ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +71,14 @@ class WebSearchTool(BaseTool):
         except ImportError:
             pass
         try:
-            import duckduckgo_search  # noqa: F401
+            import ddgs  # noqa: F401  （2026-12-02：duckduckgo-search 更名为 ddgs）
             return True
         except ImportError:
-            return False
+            try:
+                import duckduckgo_search  # noqa: F401  旧名回退
+                return True
+            except ImportError:
+                return False
 
     def execute(
         self,

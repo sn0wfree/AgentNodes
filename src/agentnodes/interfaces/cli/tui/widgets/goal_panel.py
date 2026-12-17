@@ -116,7 +116,7 @@ class GoalPanel(Static):
         self._continuation_paused = continuation_paused
         # Show the panel when goal is active
         self.remove_class("no-goal")
-        self._render()
+        self._render_panel()
 
     def clear_goal(self) -> None:
         """Clear goal data and hide the panel."""
@@ -137,10 +137,22 @@ class GoalPanel(Static):
             self.remove_class("collapsed")
         else:
             self.add_class("collapsed")
-        self._render()
+        self._render_panel()
 
-    def _render(self) -> None:
-        """Re-render the panel content."""
+    def _render_panel(self) -> None:
+        """Re-render the panel content.
+
+        **名字不能叫 `_render`**（2026-12-03 修）：Textual 的
+        ``Widget._render() -> Visual`` 是框架内部契约（被
+        ``_render_content`` 与 ``get_content_height`` 调用），本类原来
+        把它**覆盖**成返回 ``None`` 的同名方法 → Textual 量高度时
+        ``visual.get_height(...)`` 拿到 None → ``AttributeError:
+        'NoneType' object has no attribute 'get_height'``。
+        症状是**负载相关的间歇红**：只有当面板可见且 Textual 需要
+        重算内容高度（缓存未命中）时才走到那条路径——满载跑批时
+        ``tests/test_goal_workflow_v052.py`` 连续两轮红、串行 20/20 绿。
+        这不只是测试问题：真机上 goal 面板显示后触发布局重算同样会崩。
+        """
         if not self._objective:
             self.update("")
             return
@@ -233,7 +245,7 @@ class GoalPanel(Static):
                 if c.get("agent_id") == agent_id or not c.get("agent_id"):
                     c["_agent_status"] = "running"
                     break
-            self._render()
+            self._render_panel()
 
         elif event == "agent_complete":
             for c in self._criteria:
@@ -242,31 +254,31 @@ class GoalPanel(Static):
                     c["status"] = "covered"
                     break
             self._evidence_count = data.get("evidence_count", self._evidence_count)
-            self._render()
+            self._render_panel()
 
         elif event == "agent_error":
             for c in self._criteria:
                 if c.get("agent_id") == agent_id:
                     c["_agent_status"] = "error"
                     break
-            self._render()
+            self._render_panel()
 
         elif event == "workflow_completed":
             self._status = "complete"
             self._progress = 100.0
-            self._render()
+            self._render_panel()
 
         elif event == "workflow_failed":
             self._status = "error"
-            self._render()
+            self._render_panel()
 
         elif event in ("workflow_paused", "workflow_resumed"):
             # The continuation_paused flag is set by the caller
-            self._render()
+            self._render_panel()
 
         elif event == "layer_start":
             # Could show layer progress in the footer
-            self._render()
+            self._render_panel()
 
 
 __all__ = ["GoalPanel"]

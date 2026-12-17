@@ -10,7 +10,7 @@
 ## 工具范式 v2（设计定稿）
 
 > 状态：**已完成实施（P1-P5，2026-08-05）**。本范式由 9 个维度的逐项讨论收敛而成；
-> 实施计划、契约测试见下文；P6 被动学习已立项，规划见 [docs/archive/undated/passive-learning-proposal.md](passive-learning-proposal.md)。
+> 实施计划、契约测试见下文；P6 被动学习已立项，规划见 [docs/archive/undated/passive-learning-proposal.md](../archive/undated/passive-learning-proposal.md)。
 > 落地验证：477 tests passed（工具/loop/chat/workflow/role 相关面），
 > 遗留事项见"落地验证与遗留"小节。
 
@@ -102,7 +102,7 @@
 说明书 8 节完整性已纳入契约（全部 34 个注册工具，`test_spec_sections_complete`）。
 
 **遗留事项**：
-- **P6 被动学习**（后置立项，规划详见 [docs/archive/undated/passive-learning-proposal.md](passive-learning-proposal.md)）：trace.jsonl + event_log 双源、双粒度（同 turn 合作性 / 跨 turn 流程性）共现挖掘 → 规则初筛 + 组合提案 + 人工确认 → 写入组合库；框架已就绪（组合库/加载器/契约测试），缺挖掘器 + 产线 trace 接线（当前 `trace_dir` 无人传）
+- **P6 被动学习**（后置立项，规划详见 [docs/archive/undated/passive-learning-proposal.md](../archive/undated/passive-learning-proposal.md)）：trace.jsonl + event_log 双源、双粒度（同 turn 合作性 / 跨 turn 流程性）共现挖掘 → 规则初筛 + 组合提案 + 人工确认 → 写入组合库；框架已就绪（组合库/加载器/契约测试），缺挖掘器 + 产线 trace 接线（当前 `trace_dir` 无人传）
 - **pre-existing 失败**：`test_assistant_message_event.py` 5 例（loop compact 溢出检测对 mock config 的 `overflow_ratio` 比较抛 TypeError）；`test_b3_read_path_consistency` 的 limit 语义已修；`test_role_factory` 偶发 LLM 超时（环境相关，单跑绿）
 - **说明书已全量补全**：goal/analysis/skills 等 17 个简版工具说明书已补全为 8 节模板（版本 1.1.0），契约测试强制全部注册工具 8 节完整
 
@@ -115,13 +115,39 @@
 | P3 | 33 个存量工具迁移（一次性切换，无旧 `parameters` dict 回退）：docstring 说明书填写、删手写解析与样板、effects 声明 | **已完成** |
 | P4 | 分层注册重构 + 组合库：核心显式清单 + 能力组 + 组合库加载器 + 组合执行器 | **已完成** |
 | P5 | 契约测试（注册表↔说明书↔effects↔schema 一致性；fix_msg 与说明书同源断言）+ 文档同步 | **已完成** |
-| P6 | 被动学习：挖掘器（双源双粒度共现）+ 评估器（规则初筛 + 提案 + 人工确认）+ 沉淀（组合库 + 回馈统计） | 已立项，规划见 [docs/archive/undated/passive-learning-proposal.md](passive-learning-proposal.md) |
+| P6 | 被动学习：挖掘器（双源双粒度共现）+ 评估器（规则初筛 + 提案 + 人工确认）+ 沉淀（组合库 + 回馈统计） | 已立项，规划见 [docs/archive/undated/passive-learning-proposal.md](../archive/undated/passive-learning-proposal.md) |
 
 ### 对本文档其余部分的衔接
 
 - **通用约定**（下方）：已随 v2 落地更新——`workspace`/`session_id` 从 schema 剥离（经 ToolContext 注入）、副作用改为 effects 声明、错误范式分两档（ToolError 结构化 / 框架兜底）
 - **各工具条目**（§1-§8）：已按说明书模板重写（与源码 docstring 同源；契约测试守护 docstring 首行 = brief 同源）
 - **工具后续引导策略（next_step 取舍）**：由维度 6"三层面引导"继承并演进——返回值仍保持纯净（`next_step` 不回归），引导迁入说明书与运行时 fix
+
+### 超时能力声明（`timeout_capability`，批 4a · 路线步骤 4）
+
+BaseTool 类属性，沿 `effects` 声明惯例。**四级是机制属性，非强弱排序**；
+**声明 ≠ 事实**：attempt 超时事件按每次调用的**实际**状态记录
+（`stopped` / `still_running` / `returned` / `unknown`），不由声明推断，
+未知显式记 unknown。
+
+| 声明 | 机制语义 | 你能承诺 / 不能承诺 |
+|---|---|---|
+| `cancellable` | 执行体是可协作取消的原生异步协程 | 取消会**被交付并等待**；清理可能超时——确认退出才报告"已停止"，不承诺墙钟内停止 |
+| `abandonable` | 等待可放弃、底层不可终止（sync-only 桥型） | 等待方可以走；**底层工作继续，副作用照常发生** |
+| `isolatable` | 经进程隔离终止（worker 树 + 确认退出） | 进程级停止；**进程终止 ≠ 远端操作取消**；已发生副作用不撤销。**准入门槛**：过隔离清单（超时设计 §9.7/§10.3）才可声明，未接生产前不得宣称 |
+| `unstoppable`（默认） | 无任何终止手段 | 到点只标记超时；工具继续到自然结束，**结果将被拒收** |
+
+**远端操作三条规则**（契约正文）：
+
+1. 工具内远端操作若声明高于 `unstoppable`，必须提供服务端取消路径并在
+   截止时调用且**等待确认**；无法提供 → 如实归 `unstoppable`；
+2. **禁止截止后提交**：deadline 后不得发起新的远端写操作（框架在工具
+   入口/重试/批次返回后强制检查）；
+3. **幂等不能代替取消**：操作幂等 ≠ 可取消，不得以幂等为由声明更高级别。
+
+工具作者速查：纯内存/本地计算 → 默认 `unstoppable` 即可（通常很快返回，
+无关超时）；`asyncio` 原生协程且可被取消 → `cancellable`；调外部 HTTP/DB
+且无法服务端取消 → 保持 `unstoppable` 并在说明书写明副作用不可撤销。
 
 ---
 
@@ -142,6 +168,7 @@
 
 - **调用约定**：`execute(ctx: ToolContext, 显式参数)`——参数名/类型/默认值由签名与注解单源承担；schema 由注册时从签名派生。
 - **注入参数**：`workspace`/`session_id` 由框架经 ToolContext 注入（loop 统一接线），**不出现在 schema**，LLM 无需（也不应）传值；显式调用时 `ctx=None` 兼容部分工具。
+- **执行前检查**：AgentLoop 可在 `ToolContext.before_execute` 注入截止检查；`BaseTool` 在权限批准后及同步 `invoke` 入口调用它。覆盖 `ainvoke` 的工具须自行遵守该契约；它不能中断已经开始的同步操作或撤销远端副作用。
 - **副作用**：写工具在类上声明 `effects`（`db`=写数据库 / `fs`=写文件系统 / `net`=网络访问）；`is_readonly` 由 effects 派生。写工具清单（9 个）：`write_file` `run_backtest` `get_market_data` `import_data` `clean_data` `create_goal` `add_evidence` `complete_goal` `run_command`。
 - **错误范式**（两档）：
   - 业务/容错失败抛 `ToolError` → 结构化 `{"status": "error", "error", [received/expected/fix/tool]}`（received/expected/fix 可选，按场景填充）；
@@ -451,7 +478,7 @@
   IC 均值/标准差/IR/IC>0 比例, 并附前 5 个样本日期。验证因子在
   横截面上是否有区分度。单资产验证用 factor_analysis。
 - **参数**：
-  - factor_code: 因子表达式 (必填, 语法见 .skills/factor-research.md)
+  - factor_code: 因子表达式 (必填, 语法见 templates/.skills/factor-research/SKILL.md)
   - universe: 逗号分隔代码或 all (默认 all)
   - start_date/end_date: 数据时间窗 (可选, ISO 日期)
   - forward_days: 前向收益窗口天数 (默认 5)

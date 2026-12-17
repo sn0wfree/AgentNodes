@@ -102,12 +102,19 @@ class WorkflowWorker:
         self._error = None
         self._subscribe_panel_observer()
         self._notify(
-            f"Workflow '{self._runner._config.name}' started",
+            f"Workflow '{self._runner.name}' started",
             severity="information",
         )
 
         try:
             self._goal_id = await self._runner.start(objective)
+            if self._state == WorkflowWorkerState.CANCELLED:
+                # 批1 #3（三前端一核心）：硬取消后的协同停止——runner 正常
+                # 返回（不走 CancelledError 分支），此处不得盖章 COMPLETED，
+                # 也不得发 "finished"；worker.cancel(immediate=True) 已置
+                # CANCELLED 且 resume() 的 PAUSED 守卫会拦下复活尝试。
+                self._notify("Workflow stopped (cancelled)", severity="warning")
+                return self._goal_id
             self._state = WorkflowWorkerState.COMPLETED
             progress = self._safe_progress()
             self._notify(
@@ -121,7 +128,7 @@ class WorkflowWorker:
             self._state = WorkflowWorkerState.CANCELLED
             self._notify("Workflow cancelled", severity="warning")
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  工作流失败置 FAILED 状态并通知后原样重抛：错误要进 worker 结果，不吞
             self._state = WorkflowWorkerState.FAILED
             self._error = exc
             self._notify(
@@ -151,10 +158,18 @@ class WorkflowWorker:
 
         try:
             self._runner.pause(immediate=immediate)
-            self._state = WorkflowWorkerState.PAUSED
+            # 批1 #3（三前端一核心）：immediate 是硬取消而非暂停——按文件头
+            # 状态机图 ``cancel(immediate=True)──▶ CANCELLED`` 落状态；
+            # 此前误记 PAUSED，resume() 会经 runner.resume() 清掉 cancelled
+            # 标志，硬取消可被"复活"。
+            self._state = (
+                WorkflowWorkerState.CANCELLED
+                if immediate
+                else WorkflowWorkerState.PAUSED
+            )
             mode = "cancelled" if immediate else "paused"
             self._notify(f"Workflow {mode}", severity="warning")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  worker.cancel 调 pause 失败只 warning：取消动作交给后续状态兜底
             logger.warning("Worker.cancel() pause failed: %s", exc)
 
     def resume(self) -> None:
@@ -165,7 +180,7 @@ class WorkflowWorker:
             self._runner.resume()
             self._state = WorkflowWorkerState.RUNNING
             self._notify("Workflow resumed", severity="information")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  worker.resume 失败只 warning：恢复失败不抛进 TUI 事件线程
             logger.warning("Worker.resume() failed: %s", exc)
 
     # ── Internals ──────────────────────────────────────────────
@@ -174,7 +189,7 @@ class WorkflowWorker:
         """Wire the GoalPanel widget as an event observer."""
         try:
             panel = self._app.query_one("#goal-panel")
-        except Exception:
+        except Exception:  # noqa: BLE001  goal 面板未就绪时 panel=None，后续按无面板处理
             panel = None
         if panel is None:
             return
@@ -182,7 +197,7 @@ class WorkflowWorker:
         self._observer = GoalPanelObserver(panel)
         try:
             self._runner.event_bus.subscribe(self._observer)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  订阅 GoalPanelObserver 失败只 warning：面板观察是增强，不阻断工作流
             logger.warning("Failed to subscribe GoalPanelObserver: %s", exc)
 
     def _unsubscribe_panel_observer(self) -> None:
@@ -190,7 +205,7 @@ class WorkflowWorker:
             return
         try:
             self._runner.event_bus.unsubscribe(self._observer)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  退订 GoalPanelObserver 失败只 warning：清理失败不影响工作流结果
             logger.warning("Failed to unsubscribe GoalPanelObserver: %s", exc)
         self._observer = None
 
@@ -200,13 +215,13 @@ class WorkflowWorker:
             notify = getattr(self._app, "notify", None)
             if notify is not None:
                 notify(message, severity=severity)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  app.notify 失败只 debug：通知是旁路，不影响 worker 状态
             logger.debug("app.notify failed for: %s", message)
 
     def _safe_progress(self) -> dict[str, Any]:
         try:
             return self._runner.get_progress() or {}
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  取工作流进度失败返回空映射：进度是展示，按无进度处理
             return {}
 
 

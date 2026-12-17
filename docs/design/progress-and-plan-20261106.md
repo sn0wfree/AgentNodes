@@ -158,7 +158,7 @@ after good-1: gv-c7a08b59 {'prompt': {'v': 1}}
 FINAL: gv-0 {}
 ```
 
-`_rollback`（`validation_gate.py:990-1005`）调 `genome.rollback()` =
+`_rollback`（`validation_gate.py:1066-1109`）调 `genome.rollback()` =
 盲目 `cursor−1`，回退的是**上一个已批准的合法版本**，而非「候选的临时状态」。
 
 **影响**：评审 F2 原本点名的「退化不可逆」，至今未修。

@@ -76,6 +76,10 @@ class EventType:
     SESSION_CREATED = "session.created"
     SESSION_META_UPDATED = "session_meta_updated"
     ATTEMPT_CREATED = "attempt.created"
+    # Attempt lifecycle（产品层事件名；wire 值固定，引用单点）
+    ATTEMPT_STARTED = "attempt.started"
+    ATTEMPT_COMPLETED = "attempt.completed"
+    ATTEMPT_FAILED = "attempt.failed"
     QUEUE_STATE = "queue_state"
     QUEUE_PAUSED = "queue_paused"
 
@@ -104,12 +108,21 @@ class EventType:
     TOOL_PROGRESS = "tool_progress"
     TOOL_HEARTBEAT = "tool_heartbeat"
     TOOL_INPUT = "tool.input"
+    RULE_CHECK = "rule_check"
+    RULE_BEHAVIOR = "rule_behavior"
 
     # Permission gate (Tier 1 A1) — emitted by PermissionGateway when
     # a tool call hits an ASK rule. The frontend answers via
     # POST /api/chat/permission/respond which calls gateway.respond().
     PERMISSION_REQUEST = "permission_request"
     PERMISSION_RESULT = "permission_result"
+    # G13 plan 闭环：plan 模式产出计划时 emit（只扩字段：
+    # plan_id / session_id / message_id / summary / state）。
+    PLAN_DRAFTED = "plan.drafted"
+    # M2-A / A3-G8：工具被拒绝的专用可观测事件（2026-11-30）。
+    # 此前 DENY 只返回 JSON error envelope，SSE 侧无法区分「拒绝」与其他错误。
+    # 纯观测事件——投影不挂 handler，不影响消息状态。
+    TOOL_DENIED = "tool.denied"
 
     # Iteration
     ITER_START = "iter_start"
@@ -126,6 +139,8 @@ class EventType:
     # LLM usage
     LLM_USAGE = "llm_usage"
     SESSION_TOTAL_TOKENS = "session_total_tokens"
+    # 上下文 7 段拆解（R-014 H1）：每次 LLM call 的上下文构成估算
+    CONTEXT_BREAKDOWN = "context.breakdown"
 
     # LLM request envelope (DSH request-envelope pattern): recorded once
     # per LLM call. Large fields (system_prompt, tools_schema) are
@@ -143,6 +158,12 @@ class EventType:
 
     # Misc
     FILE_EDIT = "file_edit"
+    # 变更集（G7，2026-12-14）：一次改动尝试的聚合视图。与 ``file_edit`` 同范式——
+    # 落 event_log 并投影成 message_part（前端 ChangeSetBlock 逐文件审阅）。
+    # ``change_set`` 在落盘前发（status=pending_review），``change_set_decided``
+    # 在终态回填后发；两者共用同一个 part id（= set_id），重放幂等。
+    CHANGE_SET = "change_set"
+    CHANGE_SET_DECIDED = "change_set_decided"
     TABLE = "table"
     CHART = "chart"
     IMAGE = "image"
@@ -211,6 +232,11 @@ class EventType:
     STUDY_KNOWLEDGE_UPDATE = "study_knowledge_update"
     STUDY_KNOWLEDGE_COMPACTED = "study_knowledge_compacted"
     STUDY_DIRECTIVES_CONSUMED = "study_directives_consumed"
+
+    # Isolated execution observability（B2.4 深化 · grilling Q2/Q11）：
+    # 观测事件——不投影 message_part，仅用于决策/终态的可观测性。
+    ISOLATION_SHADOW_DECISION = "isolation.shadow_decision"
+    ISOLATION_TERMINAL = "isolation.terminal"
 
 
 # Set of all known event types (for validation)

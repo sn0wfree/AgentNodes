@@ -24,8 +24,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ..._core_types import StepHandler, StepResult
-from ..loop_context import LoopContext
+from agentnodes.kernel.agent._core_types import StepHandler, StepResult
+from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 logger = logging.getLogger(__name__)
 
@@ -33,19 +33,9 @@ logger = logging.getLogger(__name__)
 class DefaultLLMCallStep(StepHandler):
     """LLMCallStep that delegates to ``agent_loop._get_response``."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "llm_call"
-
-    def should_run(self, ctx: LoopContext) -> bool:
-        # T11 随 should_run 契约一并删除（零生产调用者）。
-        return True
 
     async def handle(self, input: Any, ctx: LoopContext) -> StepResult:
         loop = self._loop
@@ -91,7 +81,7 @@ class DefaultLLMCallStep(StepHandler):
             if ctx.result is not None:
                 try:
                     ctx.result.ctx_hash_id = _ctx_hash_id
-                except Exception:  # noqa: BLE001 — 冻结 result 不阻断
+                except Exception:  # noqa: BLE001 — 写 ctx_hash_id 到冻结的 result 失败静默：冻结对象只影响追踪，不阻断调用
                     pass
         # Mirror _append_assistant_msg so messages carry the response.
         #
@@ -109,7 +99,7 @@ class DefaultLLMCallStep(StepHandler):
             loop._append_assistant_msg(
                 response, ctx.messages, ctx.result, ctx.iteration,
             )
-        except Exception as exc:  # noqa: BLE001 — 记录失败但保住产物
+        except Exception as exc:  # noqa: BLE001 — 写回 assistant 消息失败只 warning：LLM 产物已拿到，记录失败不得丢产物
             logger.warning("llm_call: append assistant message failed: %s", exc)
             return StepResult(
                 output=response, success=False,

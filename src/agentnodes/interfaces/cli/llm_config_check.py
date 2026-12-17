@@ -1,8 +1,12 @@
-"""LLM 配置检测：检查 ~/.quantnodes/ 是否存在并已配置。
+"""LLM 配置检测：检查用户数据目录（默认 ~/.agentnodes/）是否已配置。
+
+用户可见提示里的路径**由实际解析结果渲染**（见 :func:`display_data_dir` /
+:func:`display_data_file`）——不硬编码品牌目录名，否则用户会照着提示去一个
+根本没被检查的目录排查。
 
 检测三件事：
-1. `~/.quantnodes/llm.json` 是否存在且包含有效 LLM 段
-2. `~/.quantnodes/.env` 是否存在且包含 LLM_API_KEY
+1. `llm.json` 是否存在且包含有效 LLM 段
+2. 用户数据目录的 `.env` 是否存在且包含 LLM_API_KEY
 3. `OPENAI_API_KEY` 环境变量是否设置
 
 返回值：
@@ -12,16 +16,49 @@
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 from typing import TypedDict
-from agentnodes.foundation import settings as _settings
 
-# QuantNodes 标准配置位置（与 onboard.py 一致）
-QUANTNODES_DIR = Path.home() / ".agentnodes"
-LLM_JSON_PATH = QUANTNODES_DIR / "llm.json"
-DOTENV_PATH = QUANTNODES_DIR / ".env"
+from agentnodes.foundation.config.paths import PathsConfig
+from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.foundation.utils import io_utils
+
+# 用户数据目录标准配置位置（M9-2：公式单源到 foundation.config.paths；
+# 与 onboard.py 一致）。旧常量名保留作测试锚（tests patch 模块属性）。
+QUANTNODES_DIR = PathsConfig.current().data_dir()
+LLM_JSON_PATH = PathsConfig.current().llm_json_path()
+DOTENV_PATH = PathsConfig.current().dotenv_path()
+
+
+def display_data_dir(path: Path) -> str:
+    """把用户数据目录渲染成提示文案里的形态（默认档 = ``~/.agentnodes``）。
+
+    **实现单源在 foundation**（:mod:`agentnodes.foundation.config.paths`）——
+    渲染规则要在 L1 的 CLI banner 与 L3 的 gateway 报错两处用，而 L3 不能
+    上行引用 L1，所以规则只写一份、放在两层都能向下依赖的 L4。
+
+    规则（见 :func:`paths.display_data_dir`）：点目录 → ``~/`` + 目录名；
+    其它名字（``AGENTNODES_DATA_DIR`` 覆盖等）→ 绝对路径。
+    """
+    return PathsConfig.current().display_data_dir(path)
+
+
+def display_data_file(path: Path) -> str:
+    """把数据目录下的文件渲染成提示文案里的形态（``~/.agentnodes/llm.json``）。
+
+    实现单源在 foundation（:func:`paths.display_data_file`）——理由同
+    :func:`display_data_dir`。
+    """
+    return PathsConfig.current().display_data_file(path)
+
+
+def default_llm_json_display() -> str:
+    """当前 profile 下 ``llm.json`` 的默认路径文案（``~/.agentnodes/llm.json``）。
+
+    **运行时求值**：随 ``AGENTNODES_PROFILE`` / ``AGENTNODES_DATA_DIR`` 变化，
+    所以 CLI help 里的默认值不会与实际写入位置漂移。
+    """
+    return PathsConfig.current().display_llm_json_path()
 
 
 class LLMConfigStatus(TypedDict):
@@ -41,33 +78,35 @@ class LLMConfigStatus(TypedDict):
 
 
 def _read_llm_json(path: Path) -> dict:
-    """读取 llm.json，失败返回空 dict。"""
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return {}
+    """读取 llm.json，失败返回空 dict。
+
+    Thin delegate → ``foundation.utils.io_utils.read_json_dict`` (the single
+    implementation, shared with ``foundation/llm/config_audit.py`` and
+    ``interfaces/cli/onboard.py``).
+
+    **本副本原先少了 isinstance 判定**：llm.json 若是合法 JSON 但**不是对象**
+    （如 `[1,2]`），旧实现会原样返回该 list，调用方 `data.get("llm")` 直接
+    抛 AttributeError。公共实现统一返回 {} —— 缺失/坏 JSON/非对象三种情况一致。
+    See ``docs/design/code-factory-registry-reuse-20261210.md`` §3.
+    """
+    return io_utils.read_json_dict(path)
 
 
 def _read_dotenv_api_key(path: Path) -> str:
-    """从 .env 文件提取 LLM_API_KEY 或 OPENAI_API_KEY。"""
-    if not path.exists():
-        return ""
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if "=" not in line:
-                    continue
-                key, _, value = line.partition("=")
-                key = key.strip()
-                value = value.strip().strip('"').strip("'")
-                if key in ("LLM_API_KEY", "OPENAI_API_KEY"):
-                    return value
-    except OSError:
-        pass
+    """从 .env 文件提取 LLM_API_KEY 或 OPENAI_API_KEY。
+
+    M9-3（批 3c）：解析单源 ``io_utils.read_dotenv``。语义裁决：
+
+    - **按文件行序取第一个匹配 key**（dict 保序，遍历 items() 复刻旧
+      实现的行序语义），不按 key 名固定优先级——两个 key 同时在文件里
+      时行为与旧实现一致；
+    - **引号/空白剥离留在调用方**：io_utils 契约是 values are NOT
+      quote-stripped（且 ``=`` 后空白原样保留），所以 ``strip() +
+      剥引号`` 在这里补上，不能省略也不重复。
+    """
+    for key, value in io_utils.read_dotenv(path).items():
+        if key in ("LLM_API_KEY", "OPENAI_API_KEY"):
+            return value.strip().strip('"').strip("'")
     return ""
 
 
@@ -98,13 +137,13 @@ def _profile_effective(
                 effective_api_key = cfg.api_key or ""
                 if effective_api_key and api_key_source == "none":
                     api_key_source = "config"
-    except Exception:
+    except Exception:  # noqa: BLE001  读不到 llm.json 时保留已解析的 profile 值，不覆盖为未知
         pass
     return provider, model, effective_api_key, api_key_source
 
 
 def check_llm_config() -> LLMConfigStatus:
-    """检测 ~/.quantnodes/ 配置状态。
+    """检测用户数据目录（默认 ``~/.agentnodes/``）的配置状态。
 
     Returns:
         LLMConfigStatus: 包含所有检测字段。``configured=True`` 表示
@@ -127,8 +166,8 @@ def check_llm_config() -> LLMConfigStatus:
 
     # 3. api_key 来源探测（优先级：env var > .env > llm.json）
     env_var_value = (
-        _settings.get_str("OPENAI_API_KEY")
-        or _settings.get_str("LLM_API_KEY")
+        EnvConfig.current().get_str("OPENAI_API_KEY")
+        or EnvConfig.current().get_str("LLM_API_KEY")
     )
     env_var_set = bool(env_var_value)
 
@@ -188,12 +227,12 @@ def get_install_message(status: LLMConfigStatus) -> str:
         lines.append("  → 跳过 LLM 设置步骤")
         return "\n".join(lines)
 
-    # 未配置：提示原因
+    # 未配置：提示原因（路径从实际解析结果渲染，不写死品牌目录名）
     if not status["quantnodes_dir_exists"]:
-        lines.append("✗ ~/.quantnodes/ 目录不存在")
+        lines.append(f"✗ {display_data_dir(QUANTNODES_DIR)}/ 目录不存在")
         lines.append("  → 需要运行 init 配置 LLM")
     elif not status["llm_json_has_llm_section"]:
-        lines.append("✗ ~/.quantnodes/llm.json 缺少 [llm] 段")
+        lines.append(f"✗ {display_data_file(LLM_JSON_PATH)} 缺少 [llm] 段")
         lines.append("  → 需要运行 init 配置 LLM")
     elif not status["env_var_set"] and not status["dotenv_has_api_key"]:
         lines.append("✗ 未找到 API key")

@@ -29,9 +29,9 @@ def _cache_dir_name() -> str:
     2026-11-09 路径统一：测试不再硬编码 ``.quantnodes``——否则一次
     profile 切换会静默让这些测试变成「断言旧路径」的死测试。
     """
-    from agentnodes.foundation.paths import active_profile
+    from agentnodes.foundation.config.paths import PathsConfig
 
-    return active_profile().home_dir_name
+    return PathsConfig.current().active_profile().home_dir_name
 
 
 @pytest.fixture(autouse=True)
@@ -141,6 +141,56 @@ def _mock_fetch(monkeypatch, toml_text: str = _CANNED_GPT4O_MINI_TOML) -> None:
     monkeypatch.setattr(ModelCatalog, "_fetch_toml", fake_fetch)
 
 
+#: 另一个模型的罐头 TOML——窗口值刻意与 gpt-4o-mini 不同（111111 vs 128000），
+#: 一眼能看出「拿到的是不是被刷新模型自己的值」。
+_OTHER_MODEL_TOML = """\
+[limit]
+context = 111111
+output = 22222
+
+[modalities]
+input = ["text"]
+
+tool_call = true
+description = "canned other-model for tests"
+"""
+
+def test_refresh_async_ignores_user_config_declared_for_another_model(tmp_path, monkeypatch):
+    """声明属于别的模型 ⇒ 目录层也不合并、不落盘（兜底防线）。
+
+    2026-12-08 缺陷：``_merge_user_on_fetched`` 把 user_config 的窗口套到被
+    刷新的模型上，并随落盘长期留在模型目录的磁盘缓存里。调用方（API 层）
+    已拦一道，这里是目录层自己的兜底——换个调用方也不会错配。
+    """
+    from agentnodes.foundation.llm.config import LLMConfig
+
+    _mock_fetch(monkeypatch, toml_text=_OTHER_MODEL_TOML)
+    cfg = LLMConfig(
+        provider="openai",
+        model="model-a",
+        model_context_tokens=2_500_000,
+    )
+
+    async def run():
+        catalog = ModelCatalog()
+        return await catalog.refresh_async(
+            "openai", "other-model", user_config=cfg
+        )
+
+    info = asyncio.run(run())
+
+    # 被刷新模型的目录值，不是 model-a 的声明值
+    assert info.context_tokens == 111_111
+    assert info.max_output_tokens == 22_222
+    assert info.source == "fetched"
+
+    # 落盘条目同样不含错配的声明值
+    cache_path = Path(os.environ["HOME"]) / _cache_dir_name() / "model_catalog.json"
+    payload = json.loads(cache_path.read_text())
+    assert payload["openai/other-model"]["context_tokens"] == 111_111
+
+
+
 def test_disk_cache_written_after_refresh(tmp_path, monkeypatch):
     """refresh_async writes ~/.agentnodes/model_catalog.json on success."""
     _mock_fetch(monkeypatch)
@@ -162,18 +212,102 @@ def test_disk_cache_written_after_refresh(tmp_path, monkeypatch):
 
 
 def test_cached_entry_returned_after_refresh(tmp_path, monkeypatch):
-    """After refresh, get_info returns source='cached' (disk cache)."""
+    """After refresh, get_info returns source='cached' (disk cache).
+
+    2026-12-02（既有问题 E5）：策展元数据（bundled）现在**先于**磁盘缓存，
+    所以这条用例必须用**没有策展数据**的模型，才走得到缓存分支。
+    """
     _mock_fetch(monkeypatch)
 
     async def setup():
         catalog = ModelCatalog()
-        await catalog.refresh_async("openai", "gpt-4o-mini")
+        await catalog.refresh_async("openai", "gpt-4o-mini-turbo")
 
     asyncio.run(setup())
 
-    info = ModelCatalog().get_info("openai", "gpt-4o-mini")
+    info = ModelCatalog().get_info("openai", "gpt-4o-mini-turbo")
     assert info.source == "cached"
     assert info.context_tokens == 128_000
+
+
+def test_bundled_wins_over_disk_cache(tmp_path, monkeypatch):
+    """策展元数据（bundled）优先于磁盘缓存。
+
+    2026-12-02（既有问题 E5）：models.dev 的渠道条目是占位（能力位全
+    false），缓存先命中会把我们自己的实测 TOML 压掉。
+    """
+    cache_path = Path(os.environ["HOME"]) / _cache_dir_name() / "model_catalog.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps({
+        "openai/gpt-4o-mini": {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "models_dev_id": "openai",
+            "context_tokens": 1,
+            "max_output_tokens": 1,
+            "supports_vision": False,
+            "supports_audio": False,
+            "supports_pdf": False,
+            "supports_tools": False,
+            "supports_reasoning": False,
+            "supports_structured_output": False,
+            "cost_input": None,
+            "cost_output": None,
+            "cost_cache_read": None,
+            "cost_cache_write": None,
+            "description": "",
+            "release_date": None,
+            "source": "fetched",
+            "fetched_at": "2026-12-01T00:00:00+00:00",
+        }
+    }))
+
+    info = ModelCatalog().get_info("openai", "gpt-4o-mini")
+    assert info.source == "bundled"
+    # bundled TOML 声明 modalities.input 含 "image"
+    assert info.supports_vision is True
+    assert info.context_tokens == 128_000
+
+
+def test_bundled_minimax_not_shadowed_by_channel_placeholder_cache(tmp_path, monkeypatch):
+    """minimax 的渠道占位缓存不得压过仓库自带实测 TOML（E5 回归）。
+
+    实测事故：磁盘缓存里的 ``minimax-cn-coding-plan/MiniMax-M3.1-Flash``
+    是 models.dev 的渠道占位条目（supports_vision/tools/reasoning 全
+    false、max_output 128000），而仓库自带 TOML 明确声明 image 输入、
+    tool_call/reasoning 为 true、max_output 524288。缓存优先会把能力
+    判成「不支持」。
+    """
+    cache_path = Path(os.environ["HOME"]) / _cache_dir_name() / "model_catalog.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps({
+        "minimax-cn-coding-plan/MiniMax-M3.1-Flash": {
+            "provider": "minimax",
+            "model": "MiniMax-M3.1-Flash",
+            "models_dev_id": "minimax-cn-coding-plan",
+            "context_tokens": 1000000,
+            "max_output_tokens": 128000,
+            "supports_vision": False,
+            "supports_audio": False,
+            "supports_pdf": False,
+            "supports_tools": False,
+            "supports_reasoning": False,
+            "supports_structured_output": False,
+            "cost_input": None,
+            "cost_output": None,
+            "cost_cache_read": None,
+            "cost_cache_write": None,
+            "description": "",
+            "release_date": None,
+            "source": "fetched",
+            "fetched_at": "2026-12-01T02:26:15+00:00",
+        }
+    }))
+
+    info = ModelCatalog().get_info("minimax", "MiniMax-M3.1-Flash")
+    assert info.source == "bundled"
+    assert info.supports_vision is True
+    assert info.max_output_tokens == 524_288
 
 
 # ── 5. Failure path ─────────────────────────────────────────────────

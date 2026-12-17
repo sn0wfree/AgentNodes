@@ -15,15 +15,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
-from agentnodes.interfaces.cli.theme import get_console
-
-
-def _resolve_console(console: Any = None) -> Console:
-    return console or get_console()
+from agentnodes.interfaces.cli.commands._shared import _resolve_console
 
 
 def _coming_soon(command: str, hint: str, console: Any = None) -> int:
@@ -63,7 +58,7 @@ def cmd_clear(ctx: Any = None, *args: str) -> int:
     console = _resolve_console(None)
     try:
         console.clear()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  清屏控制序列失败静默：终端不支持清屏不应报错
         pass
     if ctx is not None and hasattr(ctx, "history"):
         ctx.history = []

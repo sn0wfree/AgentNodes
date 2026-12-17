@@ -68,6 +68,12 @@ class _AsyncCapableClient:
     行为不变。
     """
 
+    # 批 4a（路线步骤 4 · 超时契约 §10）：机制标记——本桥的等待可放弃
+    # （弃等），但底层同步调用在工作线程继续（不可终止）。AgentLoop
+    # 据此在 attempt 超时事件中记实际状态 still_running（机制已知，
+    # 非推断）；声明面归 abandonable。
+    is_sync_only_bridge = True
+
     def __init__(self, inner: Any) -> None:
         self._inner = inner
 
@@ -140,8 +146,15 @@ def make_agent_loop_node(loop: Any) -> NodeFn:
         messages = list(state.get("messages") or [])
         task = ""
         history: list[dict] = []
+        images: list[str] = []
         if messages:
-            task = str(messages[-1].get("content") or "")
+            content = messages[-1].get("content") or ""
+            if isinstance(content, list):
+                from agentnodes.foundation.llm.vision import split_image_message_content
+
+                task, images = split_image_message_content(content)
+            else:
+                task = str(content)
             history = messages[:-1]
 
         # steer 注入通道（R2.2）：react 在每次 LLM 调用前 drain；
@@ -151,7 +164,10 @@ def make_agent_loop_node(loop: Any) -> NodeFn:
         if inbox is not None:
             loop._inbox_drain_hook = inbox.drain
 
-        result = _run_coro_in_sync(loop.arun(task, history=history))
+        if images:
+            result = _run_coro_in_sync(loop.arun(task, history=history, images=images))
+        else:
+            result = _run_coro_in_sync(loop.arun(task, history=history))
         if result.error:
             # react 语义：异常冒泡 → controller 捕获 → run.failed + settled。
             # ``DefaultLLMCallStep`` 已把任意 LLM 异常折叠成

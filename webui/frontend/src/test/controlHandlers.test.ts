@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   sessionTotalTokens,
   llmUsage,
+  contextBreakdown,
   compact,
   agentDone,
   errorEvent,
@@ -28,6 +29,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     },
     addMessage: store.addMessage,
     updateMessage: store.updateMessage,
+    applyTextDelta: store.applyTextDelta,
     setStreamingMessage: store.setStreamingMessage,
     setStreamingText: store.setStreamingText,
     appendStreamingText: store.appendStreamingText,
@@ -36,6 +38,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     setQueuePaused: () => {},
     setQueueLength: () => {},
     setTokensUsed: store.setTokensUsed,
+    setContextBreakdown: store.setContextBreakdown,
     markTotalTokensSeen: store.markTotalTokensSeen,
     setLastCompaction: store.setLastCompaction,
     accumulatePartText: store.accumulatePartText,
@@ -46,6 +49,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     setGoal: () => {},
     updateGoal: () => {},
     addToast: (...args: [string, string]) => toasts.push(args),
+    addErrorToastOnce: (_key: string, msg: string) => { toasts.push(['error', msg]); return true },
     patchSessionMeta: () => {},
     ...overrides,
   } as SSEContext
@@ -61,6 +65,7 @@ beforeEach(() => {
     streamingText: '',
     partTextAccumDelta: {},
     tokensUsed: new Map(),
+    contextBreakdown: new Map(),
     totalTokensSeen: new Map(),
     lastCompaction: null,
   })
@@ -197,5 +202,46 @@ describe('errorEvent', () => {
   it('does not push a toast when no error string is provided', () => {
     errorEvent({}, ctx())
     expect(toasts).toEqual([])
+  })
+
+  it('dedupes historical error events by message_id (§9: SSE replay must not re-toast)', () => {
+    // 用真实去重逻辑（Set）而非透传 mock，验证同一 message_id 的回放不重复提示
+    const seen = new Set<string>()
+    const once = (_key: string, msg: string) => {
+      if (seen.has(_key)) return false
+      seen.add(_key)
+      toasts.push(['error', msg])
+      return true
+    }
+    const c = ctx({ addErrorToastOnce: once })
+
+    errorEvent({ message_id: '85dfb024', error: 'rate limited (429)' }, c)
+    errorEvent({ message_id: '85dfb024', error: 'rate limited (429)' }, c) // 回放
+    const rateLimitedToasts = toasts.filter(
+      (t) => Array.isArray(t) && typeof t[1] === 'string' && t[1].includes('rate limited'),
+    )
+    expect(rateLimitedToasts.length).toBe(1)
+  })
+})
+
+describe('contextBreakdown (R-014 H1)', () => {
+  it('stores the 7 segments per session', () => {
+    const segments = {
+      messages: 100, system_prompt: 50, meta_user_context: 30, skills: 10,
+      tool_prompt: 40, system_tool_schemas: 60, mcp_tool_schemas: 5,
+    }
+    contextBreakdown({ segments }, ctx())
+    expect(useChatStore.getState().contextBreakdown.get('sess-1')).toEqual(segments)
+  })
+
+  it('ignores malformed segments', () => {
+    contextBreakdown({ segments: { messages: 'bad', skills: 12 } }, ctx())
+    const stored = useChatStore.getState().contextBreakdown.get('sess-1')
+    expect(stored).toEqual({ skills: 12 })
+  })
+
+  it('does nothing without a session id', () => {
+    contextBreakdown({ segments: { skills: 12 } }, ctx({ sessionId: null }))
+    expect(useChatStore.getState().contextBreakdown.size).toBe(0)
   })
 })

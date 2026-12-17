@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 
-from agentnodes.kernel.agent.plugin import AgentPlugin
+from agentnodes.kernel.agent.plugins.plugin import AgentPlugin
 
 #: 本插件集引用、但当前环境**没有实现**的工具。
 #: 与 ``tools.py`` 里的定义逐项对应，用于两件事：
@@ -289,7 +289,7 @@ def _is_plugin_usable(plugin: AgentPlugin, have: set[str]) -> bool:
     if fn:
         if fn in PENDING_EXECUTORS:
             return False  # 已登记待恢复，仍不可用
-        from agentnodes.kernel.agent.exec_registry import (
+        from agentnodes.kernel.agent.tools.exec_registry import (
             get_evaluator,
             get_python_executor,
         )

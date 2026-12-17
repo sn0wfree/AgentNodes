@@ -3,15 +3,15 @@
 See docs/archive/undated/claim-validation-badge-design.md §7.2.
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 from pathlib import Path
 
 import pytest
+from llm_client_mock import patch_llm_client
 
-from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop import AgentLoop
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 
 @pytest.fixture(autouse=True)
@@ -120,7 +120,7 @@ class TestStrictMode:
     def test_strict_does_not_rewrite_when_verified(self, workspace):
         """strict 模式 + 数字可追溯 → 不追加警告."""
         # Custom tool that returns a sharpe the model then references.
-        from agentnodes.kernel.agent.tools import BaseTool, ToolContext
+        from agentnodes.kernel.agent.tools.core import BaseTool, ToolContext
 
         class FakeBacktest(BaseTool):
             name = "fake_backtest"

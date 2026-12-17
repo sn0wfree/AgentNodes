@@ -1,10 +1,7 @@
 """阶段 3a adapter + Gateway 组装测试（不触碰现有入口，纯新增层）。"""
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
-
-import pytest
 
 from agentnodes.kernel.gateway import (
     Gateway,
@@ -13,8 +10,7 @@ from agentnodes.kernel.gateway import (
     mcp_request,
     scheduler_request,
 )
-from agentnodes.kernel.orchestration import QueueMode, SourceKind, WorkKind
-
+from agentnodes.kernel.orchestration import SourceKind, WorkKind
 
 # ── adapter 翻译 ─────────────────────────────────────────
 
@@ -115,7 +111,6 @@ def test_gateway_multiple_sessions_isolated():
 
 def test_gateway_engine_factory_injection():
     """A1 前的注入点：自定义引擎（如 react 图）。"""
-    from agentnodes.kernel.runtimes import GraphEngine, make_llm_node
 
     client = FakeClient("注入引擎回答")
     gw = Gateway(client=client, engine_factory=lambda: _build(client))

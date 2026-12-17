@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { TraceViewer } from '../components/chat/TraceViewer'
+import { useAuthStore } from '../stores/auth'
 
 function mockFetch(events: unknown[]) {
   return vi.fn().mockResolvedValue({
@@ -15,6 +16,21 @@ function mockFetch(events: unknown[]) {
 describe('TraceViewer', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    useAuthStore.setState({ token: null, user: null })
+  })
+
+  it('authenticates requests for the current session trace', async () => {
+    useAuthStore.setState({ token: 'test-token' })
+    const fetchMock = mockFetch([])
+    vi.stubGlobal('fetch', fetchMock)
+    render(<TraceViewer sessionId="s-1" />)
+    await screen.findByText('No trace events found')
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/chat/session/s-1/trace?limit=500',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+      }),
+    )
   })
 
   it('sends the types filter as the backend param name', async () => {
@@ -48,9 +64,15 @@ describe('TraceViewer', () => {
 
     // Expand to reveal the reconstructed envelope.
     fireEvent.click(screen.getByText(/LLM Request — 1 tools/))
-    expect(screen.getByText('System prompt (120 chars)')).toBeTruthy()
+    // Q4：标签与 meta 分离；原文默认折叠，需点「显示原始」
+    expect(screen.getByText('System prompt')).toBeTruthy()
+    expect(screen.queryByText(bigPrompt)).toBeNull()
+    const revealBtns = screen.getAllByText(/显示原始/)
+    fireEvent.click(revealBtns[0]) // system prompt
     expect(screen.getByText(bigPrompt)).toBeTruthy()
-    expect(screen.getByText(/Tools schema \(1 tools\)/)).toBeTruthy()
+    fireEvent.click(screen.getAllByText(/显示原始/).at(-1)!) // tools schema
+
+    expect(screen.getByText('Tools schema')).toBeTruthy()
     expect(screen.getByText(/"name": "t1"/)).toBeTruthy()
   })
 
@@ -124,8 +146,26 @@ describe('TraceViewer', () => {
 
     fireEvent.click(screen.getByText('Diff'))
     expect(screen.getByText('Envelope diff')).toBeTruthy()
+    // Q4：diff 同样默认折叠，显式展开后才见原文
+    expect(screen.queryByText(/sys A/)).toBeNull()
+    screen.getAllByText(/显示 diff/).forEach((b) => fireEvent.click(b))
     expect(screen.getByText(/sys A/)).toBeTruthy()
     expect(screen.getByText(/sys B/)).toBeTruthy()
     expect(screen.getByText(/shared/)).toBeTruthy()
   })
+
+  it('shows only the latest 50 events and loads older ones in 50-item pages (Q9)', async () => {
+    const events = Array.from({ length: 60 }, (_, i) => ({
+      type: 'heartbeat', time_created: i + 1, iteration: 1,
+    }))
+    vi.stubGlobal('fetch', mockFetch(events))
+    render(<TraceViewer sessionId="s-1" />)
+
+    expect(await screen.findByText(/50\/60 events/)).toBeTruthy()
+    const loadMore = screen.getByRole('button', { name: /加载更早（剩余 10 条）/ })
+    fireEvent.click(loadMore)
+    expect(screen.getByText(/60\/60 events/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /加载更早/ })).toBeNull()
+  })
+
 })

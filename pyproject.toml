@@ -11,7 +11,7 @@ description = "可自我进化的 Agent 框架 — 四层单向依赖 + 能力�
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-authors = [{name = "AgentNodes Team"}]
+authors = [{name = "sn0wfree"}]
 keywords = ["agent", "harness", "llm", "orchestration", "capability"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -34,7 +34,7 @@ dependencies = [
     "prompt-toolkit>=3.0",  # REPL input layer (Phase A)
     "textual>=0.50",        # Full-screen Textual TUI (Phase B v0.4.0)
     "markdownify>=0.13",    # HTML → Markdown (Phase 2: Web I/O)
-    "duckduckgo-search>=7.0",  # Free web search, no API key (Phase 2: Web I/O)
+    "ddgs>=9.0",  # Free web search, no API key (Phase 2: Web I/O；2026-12-02 自 duckduckgo-search 更名迁移；search.py 保留旧包名回退)
     "tomli>=2.0; python_version<'3.11'",  # TOML parser for Python <3.11 (model_catalog)
 ]
 
@@ -43,6 +43,7 @@ dev = [
     "pytest>=7.0",
     "pytest-asyncio>=0.23",        # asyncio_mode=auto 需要此插件，否则 async 测试从不执行
     "pytest-timeout>=2.1",         # [tool.pytest.ini_options].timeout 需要此插件
+    "pytest-xdist>=3.0",           # 默认全量命令 -n N --dist loadgroup 依赖此插件（.rules/rules.md §2.1）
     "pytest-cov>=4.0",
     "pytest-rerunfailures>=12.0",  # CI: retry flaky tests so偶发不阻塞门禁
     "pytest-split>=0.9",           # CI: 时间感知分片（读取 .shard-timings.json）
@@ -59,6 +60,12 @@ api = [
 engine = [
     "pydantic>=2.5",
     "QuantOPT>=0.1.1",
+]
+otel = [
+    # 阶段 6 批③（G10）：**可选** extra。不进 dependencies——默认关时
+    # otel.py 不 import 这两个包，装了也只是多占磁盘。
+    "opentelemetry-api>=1.20",   # span/tracer API（无 SDK 时 span 是 no-op）
+    "opentelemetry-sdk>=1.20",   # TracerProvider + console/OTLP 导出器
 ]
 langgraph = [
     "langgraph>=0.2",
@@ -85,11 +92,35 @@ agentnodes = "agentnodes.interfaces.cli.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agentnodes = ["templates/**/*", "templates/.prompts/**/*"]
+# 运行期数据必须随包分发：这些资产被**包内相对路径**读取（Path(__file__).parent 系），
+# 源码树与装包布局下路径同义——缺的不是路径，是文件本身没进包（装包后功能失效）。
+#   · kernel/evolution/*.json          位点清单（RuleObserver 的坐标底座）
+#   · apps/swarm_presets/*.yaml        swarm 编排拓扑（PRESETS_DIR 相对读取）
+#   · evals/*.jsonl + golden_sets_manifest.json  held-in 评测集与拆分清单
+#   · foundation/llm/data/**            模型目录索引 + 策展 TOML（model_catalog 相对读取）
+#   · interfaces/cli/tui/*.tcss          TUI 样式表（CSS_PATH 相对读取；缺失 ⇒ Textual 启动即崩）
+# 评测三件套用**逐个列举**而非通配：通配会把将来任何落进 evals/ 的 held-out 明文
+# 一并扫进包（held-out 按拆分契约必须留在仓外）。
+agentnodes = [
+    "templates/**/*",
+    "templates/.prompts/**/*",
+    "kernel/evolution/*.json",
+    "apps/swarm_presets/*.yaml",
+    "evals/golden_tasks.jsonl",
+    "evals/golden_tasks_heldin.jsonl",
+    "evals/golden_sets_manifest.json",
+    "foundation/llm/data/*.json",
+    "foundation/llm/data/providers/**/*.toml",
+    "interfaces/cli/tui/*.tcss",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# pytest-asyncio：显式写死 fixture loop 作用域（= 该插件的未来默认值）。
+# 不写则每次全量都刷 PytestDeprecationWarning，且未来版本会静默改行为
+# （既有问题 E2，见 docs/design/preexisting-issues-fix-20261202.md）。
+asyncio_default_fixture_loop_scope = "function"
 # Honor @pytest.mark.xdist_group markers via loadgroup distribution so
 # same-group tests land on the same worker (avoids parallel pollution
 # e.g. test_workflow_segment_loop — see tech-debt ⑥).
@@ -121,10 +152,12 @@ line-length = 120
 # testcase/ holds frozen golden snapshots of code that was removed from the
 # package during the AgentNodes split. They are reference material, not
 # maintained source — never lint or format them.
-extend-exclude = ["testcase"]
+# tests/attic/ 同理：冻结的旧测试档案（部分文件连语法都不完整，且不满足
+# test_*.py 命名、不会被 pytest 收集）——2026-12-02 起同样不 lint。
+extend-exclude = ["testcase", "tests/attic"]
 
 [tool.ruff.lint]
-select = ["F", "E", "W", "I", "C90"]
+select = ["F", "E", "W", "I", "C90", "BLE"]
 ignore = ["E501", "E741", "E402"]
 
 [tool.ruff.lint.mccabe]

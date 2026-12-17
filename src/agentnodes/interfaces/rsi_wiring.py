@@ -24,6 +24,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
+from agentnodes.apps.evolution.baseline_policy import BaselinePolicy
+
 logger = logging.getLogger(__name__)
 
 
@@ -45,6 +47,8 @@ class RsiLoop:
         seed: int = 0,
         limit: int = 20,
         emit: Callable[[str, dict], None] | None = None,
+        proposal_service: Any | None = None,
+        workspace: Any | None = None,
     ) -> None:
         self._agent = agent
         self._gate = gate
@@ -54,8 +58,53 @@ class RsiLoop:
         self._seed = seed
         self._limit = limit
         self._emit = emit or (lambda kind, data: None)
+        self._proposal_service = proposal_service
+        # workspace 归属：候选 overlay 盖在**同一个 workspace 的槽**上，
+        # 否则装配期读到的是别的 workspace 的配置（跨 workspace 串用）。
+        self._workspace = workspace
 
     # ── 一轮 ────────────────────────────────────────────────────────
+
+    def _effect_rejection(
+        self, proposal: Any, *, role: str, task_signature: str
+    ) -> Any | None:
+        """D8-3：候选装配指纹与基线相同 → 返回 rejected 提案。
+
+        只对 prompt/skill/tool_set/compaction 生效（2026-12-07 裁决：
+        graph_shape 已移出可提案面，不再有"暂不检查"的分量）。
+        检查在 LLM 之前，失败/无变化都不进入 gate replay。
+        """
+        from agentnodes.kernel.evolution.expression import (
+            snapshot,
+            supports_effect_check,
+        )
+        from agentnodes.kernel.orchestration.genome_runtime import (
+            get_active_genome,
+            set_active_genome,
+        )
+
+        component = str(getattr(proposal, "target_component", ""))
+        if not supports_effect_check(component):
+            return None
+
+        # 候选 overlay 必须盖在**同一个 workspace 的槽**上，否则装配期读到的
+        # 仍是别的 workspace 的配置（跨 workspace 串用）。
+        workspace = self._workspace
+        baseline = snapshot(role, task_signature, workspace=workspace)
+        previous = get_active_genome(workspace)
+        set_active_genome(
+            _CandidateGenome(self._genome, proposal), workspace=workspace
+        )
+        try:
+            candidate = snapshot(role, task_signature, workspace=workspace)
+        finally:
+            set_active_genome(previous, workspace=workspace)
+
+        if candidate.changed_from(baseline, component):
+            return None
+        return proposal.to_validating().to_rejected(
+            f"proposal has no observable effect on {component}"
+        )
 
     def run_once(
         self,
@@ -132,6 +181,53 @@ class RsiLoop:
             "target_component": proposal.target_component,
         })
 
+        # D8-3：先做“候选是否改变装配”的廉价检查，再决定是否花 LLM 调用。
+        no_effect = None
+        try:
+            no_effect = self._effect_rejection(
+                proposal, role=role, task_signature=task_signature
+            )
+        except Exception as exc:  # noqa: BLE001 —— 检查失败按“无法验证”拒
+            logger.warning("proposal effect check failed: %s", exc)
+            self._emit("rsi.effect_check_failed", {
+                "proposal_id": proposal.proposal_id,
+                "error": str(exc),
+            })
+            no_effect = proposal.to_validating().to_rejected(
+                f"effect check failed: {exc}"
+            )
+        if no_effect is not None:
+            self._emit("rsi.proposal_no_effect", {
+                "proposal_id": no_effect.proposal_id,
+                "target_component": no_effect.target_component,
+                "reason": no_effect.rejection_reason,
+            })
+            if self._proposal_service is not None:
+                try:
+                    self._proposal_service.record_validation(no_effect)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("proposal store validation failed: %s", exc)
+            return {
+                "ok": False,
+                "requires_review": False,
+                "reason": no_effect.rejection_reason or "proposal_no_effect",
+                "proposal_id": no_effect.proposal_id,
+                "target_component": no_effect.target_component,
+                "holdout_size": len(holdout),
+                "genome_version": _version_of(self._genome),
+            }
+
+        if self._proposal_service is not None:
+            try:
+                self._proposal_service.record_created(proposal)
+            except Exception as exc:  # noqa: BLE001 —— 持久化失败必须可见，但不崩
+                logger.warning("proposal store create failed: %s", exc)
+                self._emit("rsi.proposal_store_failed", {
+                    "proposal_id": proposal.proposal_id,
+                    "phase": "created",
+                    "error": str(exc),
+                })
+
         verdict = self._gate.validate(proposal, holdout)
         status = getattr(getattr(verdict, "status", None), "value", None)
         self._emit("rsi.validated", {
@@ -139,8 +235,24 @@ class RsiLoop:
             "status": status,
             "task_signature": task_signature,
         })
+        if self._proposal_service is not None:
+            try:
+                self._proposal_service.record_validation(verdict)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("proposal store validation failed: %s", exc)
+                self._emit("rsi.proposal_store_failed", {
+                    "proposal_id": getattr(verdict, "proposal_id", ""),
+                    "phase": "validated",
+                    "status": status,
+                    "error": str(exc),
+                })
+        # D7：校验通过 = 进入维护者评审，不等于已经生效。
+        # ``ok`` 表示「本轮校验完成且提案可评审」；真正生效需由维护者
+        # 经 ProposalService 批准后 activate。
+        pending_review = status == "pending_review"
         return {
-            "ok": status == "approved",
+            "ok": pending_review,
+            "requires_review": pending_review,
             "reason": status or "unknown",
             "proposal_id": getattr(verdict, "proposal_id", ""),
             "target_component": getattr(verdict, "target_component", ""),
@@ -151,12 +263,17 @@ class RsiLoop:
 
 def _version_of(genome: Any) -> str:
     try:
-        return str(genome.current().version)
+        getter = getattr(genome, "current_version_id", None)
+        if callable(getter):
+            return str(getter())
+        return str(getattr(genome.current(), "version_id", ""))
     except Exception:  # noqa: BLE001
         return ""
 
 
-def build_rsi_loop(gw: Any, *, seed: int = 0) -> Any | None:
+def build_rsi_loop(
+    gw: Any, *, emit: Callable[[str, dict], None], seed: int = 0
+) -> Any | None:
     """按 Gateway 上已接线的子系统组装 RSI 闭环。
 
     缺任何一环（容量闸 / 基因组 / TicketSink 事件流）都返回 None 并
@@ -164,6 +281,7 @@ def build_rsi_loop(gw: Any, *, seed: int = 0) -> Any | None:
     无法诊断的幽灵问题。
 
     :param gw: 已由 ``wire_gateway`` 接线的 Gateway
+    :param emit: 事件发射器（由宿主经 loop_builder 显式注入，带 session_id 分区）
     :param seed: holdout 抽样种子（附录 C：必须显式给，不许默认随机）
 
     **C9 seed 进程外注入**：若设置了 ``AN_GOLDEN_SEED``，它**覆盖**本参数。
@@ -171,7 +289,6 @@ def build_rsi_loop(gw: Any, *, seed: int = 0) -> Any | None:
     「按固定抽样过拟合」的入口留在被检方手里。未设时沿用 ``seed``，并
     emit ``rsi.golden_seed``（``source=default``）让默认值可见。
     """
-    emit = getattr(gw, "_combined_sink", None) or (lambda k, d: None)
     genome = getattr(gw, "genome", None)
     capacity = getattr(gw, "capacity", None)
 
@@ -235,8 +352,36 @@ def build_rsi_loop(gw: Any, *, seed: int = 0) -> Any | None:
             emit=emit,
             replay=replay,
             baseline_metric=_baseline_metric(gw, golden_tasks, seed),
-            **_heldout_kwargs(gw, seed=seed, emit=emit),
+            **_heldout_kwargs(seed=seed, emit=emit),
         )
+
+        # D7：提案必须跨进程可查/可批。store 与 genome 同目录；
+        # workspace 不可知（测试替身/纯内存）时不落盘，显式告知。
+        proposal_service = None
+        workspace = getattr(gw, "_workspace", None)
+        if workspace is not None:
+            try:
+                from agentnodes.kernel.evolution.proposal_service import (
+                    ProposalService,
+                )
+                from agentnodes.kernel.evolution.proposal_store import (
+                    ProposalStore,
+                    default_proposal_store_path,
+                )
+
+                proposal_service = ProposalService(
+                    genome,
+                    ProposalStore(default_proposal_store_path(workspace)),
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("proposal store wiring failed: %s", exc)
+                emit("rsi.proposal_store_skipped", {"error": str(exc)})
+        else:
+            emit(
+                "rsi.proposal_store_skipped",
+                {"reason": "gateway workspace unavailable"},
+            )
+
         return RsiLoop(
             agent=agent,
             gate=gate,
@@ -245,6 +390,8 @@ def build_rsi_loop(gw: Any, *, seed: int = 0) -> Any | None:
             replay=replay,
             seed=seed,
             emit=emit,
+            proposal_service=proposal_service,
+            workspace=workspace,
         )
     except Exception as exc:  # noqa: BLE001 —— 装配失败不得影响 chat
         logger.warning("rsi loop assembly failed: %s", exc)
@@ -263,7 +410,7 @@ def _resolve_seed(
     结果同时喂给两条通道。
     """
     try:
-        from agentnodes.evals.golden_sets import SEED_ENV, resolve_golden_seed
+        from agentnodes.evals.golden_sets import resolve_golden_seed
 
         resolved, source = resolve_golden_seed(emit=emit, default=int(seed))
         if source.startswith("default") and int(seed) != resolved:
@@ -278,7 +425,7 @@ def _resolve_seed(
 
 
 def _heldout_kwargs(
-    gw: Any, *, seed: int, emit: Callable[[str, dict], None]
+    *, seed: int, emit: Callable[[str, dict], None]
 ) -> dict[str, Any]:
     """C9：构造 ``ValidationGate`` 的 held-out 关键字参数（失败即空 dict）。
 
@@ -368,6 +515,7 @@ def _build_replay(
         return (
             make_golden_replay(
                 tasks, seed=seed, size=DEFAULT_SAMPLE_SIZE,
+                harness_workspace=getattr(gw, "_workspace", None),
                 apply_proposal=_make_applier(gw),
             ),
             tasks,
@@ -384,35 +532,59 @@ def _build_replay(
         return make_replay(), []
 
 
+class _CandidateGenome:
+    """评测期间的候选基因组视图（只读 overlay，不写生产版本链）。
+
+    ``skill_memory.resolve()`` 只需要 ``tier1_active()``；这里在 base 的
+    当前配置上叠加一条 proposal change，评测结束即丢弃。
+    """
+
+    def __init__(self, base: Any, proposal: Any) -> None:
+        self._base = base
+        self._proposal = proposal
+
+    def tier1_active(self) -> dict[str, Any]:
+        getter = getattr(self._base, "tier1_active", None)
+        data = dict(getter() or {}) if callable(getter) else {}
+        component = str(getattr(self._proposal, "target_component", ""))
+        if component:
+            data[component] = getattr(self._proposal, "change", {})
+        return data
+
+
 def _make_applier(gw: Any) -> Callable[[Any], Any]:
-    """把提案临时应用到基因组，返回复原函数。
+    """把提案临时挂成**候选 genome**，返回复原函数。
 
     **这是"验证"与"自证"的分界线**：不应用提案，候选评测跑的是当前配置，
     分数必然与基线相同，验证闸会算出 0% 退化并判为通过——激活一个从未
     被真正验证过的提案。
 
-    实现：``genome.activate(proposal_id, {component: change})`` 临时升版
-    （这会持久化，但紧接着的 undo 会回滚到原版本），评测结束后
-    ``rollback_to(原版本)`` 精确复原。若验证通过，``ValidationGate`` 自己
-    会再调一次 ``activate``——那时才是真正的生效。
+    **D7-3（2026-12-06）**：不再调用 ``genome.activate("replay:...")``。
+    临时 activate 会持久化一行 ``replay:`` 版本，污染生产链，并与
+    回滚后重启的 active 指针交互出噪声。现在只在进程内注册一个
+    ``_CandidateGenome`` overlay，评测结束恢复原 active genome；
+    ``GenomeStore.chain.jsonl`` 逐字节不变。
     """
     genome = getattr(gw, "genome", None)
+    # overlay 盖在**同一个 workspace 的槽**上（与 store 的归属一致）。
+    workspace = getattr(gw, "_workspace", None)
 
     def _apply(proposal: Any) -> Any:
         if genome is None:
             return None
         try:
-            before = genome.current_version_id()
-            genome.activate(
-                f"replay:{getattr(proposal, 'proposal_id', '')}",
-                {getattr(proposal, "target_component", ""): getattr(proposal, "change", {})},
+            from agentnodes.kernel.orchestration.genome_runtime import (
+                get_active_genome,
+                set_active_genome,
+            )
+
+            previous = get_active_genome(workspace)
+            set_active_genome(
+                _CandidateGenome(genome, proposal), workspace=workspace
             )
 
             def _undo() -> None:
-                try:
-                    genome.rollback_to(before)
-                except Exception:  # noqa: BLE001
-                    logger.warning("replay undo failed", exc_info=True)
+                set_active_genome(previous, workspace=workspace)
 
             return _undo
         except Exception as exc:  # noqa: BLE001 —— 应用失败按"无法验证"处理
@@ -425,122 +597,14 @@ def _make_applier(gw: Any) -> Callable[[Any], Any]:
 def _baseline_metric(
     gw: Any, tasks: list[Any], seed: int
 ) -> Callable[[], float | None]:
-    """基线：当前（未应用提案的）配置在 golden 抽样上的均分。
+    """基线指标入口（WP-8 批 3b.1 迁移注）：实现抽到可测类
+    ``apps.evolution.baseline_policy.BaselinePolicy``——滚动中位数窗口 /
+    genome_version 分区失效 / ``ReplayOutcome`` 汇总，零行为变化。
 
-    **必须与候选用同一批任务**（同 seed、同 size），否则基线分与候选分
-    不可比——那是"拿苹果比橘子"，退化阈值会算出无意义的百分比。
-
-    无 golden task（降级路径）时返回 None，``ValidationGate`` 对 None 的
-    处理是 escalate（"无法判断"），不是静默放行。
-
-    **返回值是 ``ReplayOutcome``**（D3 双闸）：只返回能力分会让成本闸在
-    候选侧有样本、基线侧恒为 None → 成本闸永远 skipped，整道闸形同虚设。
-    这里把同一轮评测的 cost / tokens 一起交出去，两侧口径一致。
-
-    **滚动中位数（C10 / 评审 F7）**：旧实现 ``cached["value"]`` 无条件
-    缓存单轮值，长驻进程里多轮改进后基线永久停留在第一轮，候选正常提升
-    就会被读成"暴涨 → reward hacking"（假阳性）。现在的口径：
-
-    - 每次调用都**重新评测**，把结果推入有界滚动窗口，返回窗口**中位数**
-    - 窗口按 genome_version 分区：基因组升版 = 基线失效，旧样本不再
-      代表"当前配置"
-    - 中位数而非均值：单轮偶发低分（网络抖动/超时率升高）不会把基线
-      拖低——那正是"监考被收买"的入口
-
-    ``run_golden_eval`` 返回 ``skipped`` 时**不写入窗口**（基线硬条款：
-    无效轮次不得污染基线），返回窗口现状；窗口空则 None。
+    测试锚点不变：test_golden_eval 对 ``kernel.evolution.golden_eval``
+    的模块属性 patch 经本入口 → BaselinePolicy 的函数内懒 import 生效。
     """
-    # 有界窗口：最近 N 次有效基线观察。N=5 在"抗抖动"与"跟上真实漂移"
-    # 之间取折中，且必为奇数以便中位数落在一个真实观测上。
-    window_size = 5
-    observations: list[dict[str, Any]] = []
-    window_version: dict[str, str] = {}
-
-    def _baseline() -> Any:
-        if not tasks:
-            return None
-
-        # 基因组升版 → 窗口失效（旧版本下的分数不代表当前基线）
-        version = _genome_version_id(gw)
-        if version and window_version.get("version") != version:
-            observations.clear()
-            window_version["version"] = version
-
-        try:
-            from agentnodes.kernel.evolution.golden_eval import (
-                DEFAULT_SAMPLE_SIZE,
-                run_golden_eval,
-            )
-
-            result = run_golden_eval(tasks, seed=seed, size=DEFAULT_SAMPLE_SIZE)
-            if result.skipped:
-                # 无效轮次不入窗口（不装 0 分、不污染基线）
-                logger.warning(
-                    "baseline golden eval skipped: %s (window n=%d)",
-                    result.skip_reason, len(observations),
-                )
-            else:
-                observations.append({
-                    "metric": float(result.metric),
-                    "cost": result.cost,
-                    "cost_samples": int(result.cost_samples),
-                    "tokens": result.tokens,
-                    "tokens_samples": int(result.tokens_samples),
-                })
-                if len(observations) > window_size:
-                    del observations[0: len(observations) - window_size]
-            if not observations:
-                return None
-            return _aggregate_baseline(observations)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("baseline golden eval failed: %s", exc)
-            return _aggregate_baseline(observations) if observations else None
-
-    return _baseline
-
-
-def _aggregate_baseline(observations: list[dict[str, Any]]) -> Any:
-    """把窗口内的多轮观察汇成 ``ReplayOutcome``（各维度独立取中位数）。
-
-    ``*_samples`` 取窗口内**最小**的有效任务数：中位数跨轮平滑了值，
-    但没有凭空产生独立任务样本——最小样本数检查必须按真实任务数算。
-    """
-    from agentnodes.kernel.evolution.validation_gate import ReplayOutcome
-
-    metrics = [o["metric"] for o in observations]
-    costs = [o["cost"] for o in observations if o["cost"] is not None]
-    tokens = [o["tokens"] for o in observations if o["tokens"] is not None]
-    cost_counts = [o["cost_samples"] for o in observations if o["cost"] is not None]
-    token_counts = [o["tokens_samples"] for o in observations if o["tokens"] is not None]
-
-    return ReplayOutcome(
-        metric=_median(metrics),
-        cost=_median(costs) if costs else None,
-        cost_samples=min(cost_counts) if cost_counts else 0,
-        tokens=_median(tokens) if tokens else None,
-        tokens_samples=min(token_counts) if token_counts else 0,
-    )
-
-
-def _median(values: list[float]) -> float:
-    """中位数（不改变输入）。滚动基线用它抗单轮离群值。"""
-    ordered = sorted(values)
-    n = len(ordered)
-    mid = n // 2
-    if n % 2:
-        return ordered[mid]
-    return (ordered[mid - 1] + ordered[mid]) / 2.0
-
-
-def _genome_version_id(gw: Any) -> str:
-    """当前 genome_version_id；拿不到返回空串（空串 = 不做分区失效）。"""
-    genome = getattr(gw, "genome", None)
-    if genome is None:
-        return ""
-    try:
-        return str(genome.current_version_id())
-    except Exception:  # noqa: BLE001
-        return ""
+    return BaselinePolicy(gw, tasks, seed)
 
 
 def _baseline_from_source(source: Any, genome: Any) -> Callable[[], float | None]:

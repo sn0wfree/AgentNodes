@@ -18,7 +18,6 @@ from agentnodes.kernel.orchestration import (
     WorkKind,
     WorkRequest,
 )
-from agentnodes.kernel.orchestration.entry_point import EntryPoint
 
 
 @dataclass

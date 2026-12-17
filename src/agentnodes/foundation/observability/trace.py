@@ -24,12 +24,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Iterator
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.config.settings import EnvConfig
 
 # ── ContextVars ──────────────────────────────────────────────────────
 
@@ -179,7 +179,7 @@ def setup_trace_logging(
             ``AGENTNODES_LOG_LEVEL``).
     """
     if json_output is None:
-        json_output = _settings.get_str("AGENTNODES_LOG_JSON").lower() in ("1", "true")
+        json_output = EnvConfig.current().get_str("AGENTNODES_LOG_JSON").lower() in ("1", "true")
 
     root = logging.getLogger()
     root.setLevel(log_level)

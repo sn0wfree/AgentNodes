@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.interfaces.cli import (
     _cli_overrides_from_args,
     _cmd_llm_list_profiles,
@@ -120,7 +121,7 @@ class TestBuildLLMConfig:
                   "LLM_API_KEY", "AGENTNODES__LLM__PROVIDER"):
             monkeypatch.delenv(k, raising=False)
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: Path("/tmp/__definitely_missing__.json"),
         )
         cfg = build_llm_config()
@@ -139,7 +140,7 @@ class TestBuildLLMConfig:
             "base_url": "https://api.anthropic.com/v1",
         }}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         cfg = build_llm_config()
@@ -151,7 +152,7 @@ class TestBuildLLMConfig:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         cfg = build_llm_config(cli_overrides={"llm_model": "cli-model"})
@@ -163,7 +164,7 @@ class TestListProfiles:
         self, tmp_path, monkeypatch, capsys
     ):
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config.find_llm_config_path",
+            "agentnodes.foundation.llm.config.LLMConfig.find_config_path",
             lambda: tmp_path / "missing.json",
         )
         result = _cmd_llm_list_profiles()
@@ -180,7 +181,7 @@ class TestMainCLI:
         self, tmp_path, monkeypatch, capsys
     ):
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config.find_llm_config_path",
+            "agentnodes.foundation.llm.config.LLMConfig.find_config_path",
             lambda: tmp_path / "missing.json",
         )
         with patch("sys.argv", ["prog", "--llm-list-profiles"]):
@@ -205,6 +206,96 @@ class TestMainCLI:
         assert "usage" in captured.out.lower() or "agentnodes" in captured.out
 
 
+
+
+# ── llm 子命令帮助文本：路径必须指向真实读写位置 ────────────────────
+
+
+def _home_relative(text: str) -> Path:
+    """把 ``~/.agentnodes/llm.json`` 还原成真实绝对路径。"""
+    assert text.startswith('~/'), f'期望 home 相对写法，实际: {text!r}'
+    return Path.home() / text[2:]
+
+
+class TestLLMSubcommandHelpPaths:
+    """``agentnodes llm --help`` 的路径文案必须跟着当前 profile 走。
+
+    **回归锁**：此前帮助文本硬编码 ``~/.quantnodes/llm.json`` /
+    ``~/.quantnodes/.env``，而该命令实际读写的是当前 profile 解析出的
+    位置（默认档 ``~/.agentnodes/``）——用户照着帮助文本去排查会白跑一趟。
+    """
+
+    @pytest.fixture
+    def default_profile(self, monkeypatch):
+        """强制默认档并清掉数据目录覆盖（宿主可能带着 quantnodes 档）。"""
+        for var in (
+            "AGENTNODES_PROFILE",
+            "AN_DATA_PROFILE",
+            "AGENTNODES_DATA_DIR",
+        ):
+            monkeypatch.delenv(var, raising=False)
+
+    @staticmethod
+    def _run_help() -> None:
+        """跑一次 ``agentnodes llm --help``（argparse 打印后退出）。"""
+        with patch("sys.argv", ["prog", "llm", "--help"]):
+            with pytest.raises(SystemExit) as exc:
+                main()
+        assert exc.value.code == 0
+
+    def test_help_points_at_actual_paths(self, default_profile, capsys):
+        self._run_help()
+        out = capsys.readouterr().out
+
+        # 旧品牌路径不再出现在用户可见的帮助文本里。
+        assert "~/.quantnodes/llm.json" not in out
+        assert "~/.quantnodes/.env" not in out
+        # 默认档的真实位置确实出现在帮助文本里。
+        assert "~/.agentnodes/llm.json" in out
+        assert "~/.agentnodes/.env" in out
+
+    def test_help_paths_match_resolved_targets(self, default_profile, capsys):
+        """帮助文本里的路径还原后 == 该命令真正读写的路径（不是自证同源）。"""
+        self._run_help()
+        out = capsys.readouterr().out
+
+        rendered_llm_json = PathsConfig.current().display_llm_json_path()
+        rendered_dotenv = PathsConfig.current().display_data_file(
+            PathsConfig.current().dotenv_path()
+        )
+        assert rendered_llm_json in out
+        assert rendered_dotenv in out
+        # 还原成绝对路径后，必须等于本命令真正读写的目标。
+        assert (_home_relative(rendered_llm_json)
+                == PathsConfig.current().llm_json_path())
+        assert (_home_relative(rendered_dotenv)
+                == PathsConfig.current().dotenv_path())
+
+    def test_help_follows_profile_switch(self, default_profile, monkeypatch, capsys):
+        """切到 quantnodes 档后，帮助文本跟着走。"""
+        monkeypatch.setenv("AGENTNODES_PROFILE", "quantnodes")
+        self._run_help()
+        out = capsys.readouterr().out
+
+        assert "~/.quantnodes/llm.json" in out
+        assert "~/.quantnodes/.env" in out
+        assert "~/.agentnodes/llm.json" not in out
+
+    def test_no_args_output_shows_resolved_paths(self, default_profile, capsys):
+        """无参运行时打印的用法文案同样指向真实位置。"""
+        from types import SimpleNamespace
+
+        from agentnodes.interfaces.cli.commands import llm as llm_cmd
+
+        args = SimpleNamespace(list=False, use=None, show=False, add_key=None)
+        assert llm_cmd.cmd_llm(args) == 0
+        out = capsys.readouterr().out
+
+        assert PathsConfig.current().display_llm_json_path() in out
+        assert (PathsConfig.current().display_data_file(
+            PathsConfig.current().dotenv_path()) in out)
+        assert "~/.quantnodes/llm.json" not in out
+
 # ── End-to-end config propagation ────────────────────────────────────
 
 
@@ -215,7 +306,7 @@ class TestConfigPropagation:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         from agentnodes.foundation.llm import LLMConfig
@@ -231,7 +322,7 @@ class TestConfigPropagation:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         from agentnodes.foundation.llm import LLMConfig
@@ -246,7 +337,7 @@ class TestConfigPropagation:
         llm = tmp_path / "llm.json"
         llm.write_text(json.dumps({"llm": {"model": "bridge-model"}}))
         monkeypatch.setattr(
-            "agentnodes.foundation.llm.config._resolve_bridge_path",
+            "agentnodes.foundation.llm.config.LLMConfig.resolve_bridge_path",
             lambda env: llm,
         )
         from agentnodes.foundation.llm import LLMConfig

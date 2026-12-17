@@ -20,12 +20,10 @@ from types import SimpleNamespace
 
 from agentnodes.kernel.gateway.gateway import Gateway
 from agentnodes.kernel.orchestration import (
-    EntryPoint,
     SourceKind,
     WorkKind,
     WorkRequest,
 )
-
 
 # ── 假件 ─────────────────────────────────────────────────
 
@@ -146,7 +144,6 @@ def test_singleton_wires_default_evaluator(monkeypatch):
 
 
 def test_singleton_env_mode_overrides_preset(monkeypatch):
-    from agentnodes.kernel.permission.schema import PermissionMode
 
     monkeypatch.setenv("AGENTNODES_PERMISSION_MODE", "L0_readonly")
     gw = _fresh_gateway(monkeypatch, registry=object())

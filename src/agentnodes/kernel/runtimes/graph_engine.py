@@ -30,8 +30,8 @@ from typing import Any, Callable
 from langgraph.graph import END as _LG_END
 from langgraph.graph import StateGraph
 
-from .cancel_scope import RunCancelled
-from .run_budget import RunBudget
+from agentnodes.kernel.runtimes.cancel_scope import RunCancelled
+from agentnodes.kernel.runtimes.run_budget import RunBudget
 
 EventSink = Callable[[str, dict], None]
 NodeFn = Callable[[dict], dict]
@@ -69,7 +69,7 @@ def _t2_branch_entry(worker: WorkerFn, payload: Any, ctx: dict) -> dict:
     budget 对象不跨进程：按 ctx 里的 limits 在子进程重建本地 RunBudget；
     中断转成可 pickle 标记；消耗以 _budget_usage 回传（主进程记回切片）。
     """
-    from .run_budget import RunBudget
+    from agentnodes.kernel.runtimes.run_budget import RunBudget
 
     budget = None
     limits = ctx.get("budget_limits")
@@ -99,11 +99,15 @@ def _t2_branch_entry(worker: WorkerFn, payload: Any, ctx: dict) -> dict:
     return out
 
 
-class GraphInterrupt(Exception):
+class GraphInterrupt(BaseException):
     """协作式中断：在节点边界停图，state 保留 ``__interrupt__`` 标记。
 
     与普通异常的区别：普通异常直接冒出 run()（引擎崩溃，state 丢弃）；
     GraphInterrupt 是「有理由的提前结束」，调用方拿到部分结果 + 原因。
+
+    **控制流信号，不是错误**：继承 ``BaseException`` 而非 ``Exception``，
+    宽泛的 ``except Exception`` 吞不掉它（否则「有理由的提前结束」会被
+    降级成一条 error 结果，中断语义丢失）。引擎与分支执行器已显式捕获。
     """
 
     def __init__(self, reason: str, data: dict | None = None) -> None:
@@ -396,7 +400,7 @@ class GraphEngine:
                 entry["error"] = gi.reason
                 entry["seconds"] = round(time.perf_counter() - branch_started, 4)
                 return entry
-            except Exception as exc:  # noqa: BLE001 —— 业务失败不连坐
+            except Exception as exc:  # noqa: BLE001 —— 单个 worker 失败写进该分支 entry 的 error：业务失败不连坐其它分支
                 entry["status"] = "error"
                 entry["error"] = str(exc)
                 entry["seconds"] = round(time.perf_counter() - branch_started, 4)
@@ -453,8 +457,6 @@ class GraphEngine:
         job、join 不执行）。区别是取消有 5s 硬杀档位，且 worker 必须
         模块级可导入（pickle 预检给出可操作报错）。
         """
-        from .executor_bridge import JobSpec
-
         branches = state.get("branches")
         if not isinstance(branches, list):
             raise ValueError(
@@ -473,6 +475,65 @@ class GraphEngine:
         slices: list[RunBudget] | None = None
         if isinstance(parent_budget, RunBudget) and branches:
             slices = parent_budget.reserve(len(branches))
+
+        entries, interrupted_entry = self._t2_dispatch_branches(
+            node_name, spec, bridge, state, branches, parent_run, slices,
+        )
+
+        # ── 收结果（业务失败不连坐；中断连坐）──
+        interrupted_entry = self._t2_collect_results(
+            spec, bridge, entries, slices, interrupted_entry,
+        )
+
+        if interrupted_entry is not None:
+            # 连坐：协作取消 → 超时硬杀；放弃在飞结果（不再等了）
+            bridge.cancel(hard_timeout=spec.cancel_timeout)
+            bridge.discard_pending()
+        for entry in entries.values():
+            entry.setdefault("status", "cancelled")  # 兜底：绝不留空状态
+        results = [entries[i + 1] for i in range(len(branches))]
+
+        for entry in results:
+            data = {
+                "node": node_name, "branch_id": entry["branch_id"],
+                "ordinal": entry["ordinal"], "status": entry["status"],
+                "seconds": entry["seconds"],
+            }
+            if spec.include_result:
+                data["payload"] = entry.get("payload")
+                data["result"] = entry.get("result")
+                data["error"] = entry.get("error")
+            self._sink("branch.settled", data)
+        if slices:
+            parent_budget.absorb(*slices)
+        out = {**state, "fanout_results": results}
+        if interrupted_entry is not None:
+            data: dict[str, Any] = {
+                "node": node_name,
+                "reason": interrupted_entry["error"] or "branch_interrupt",
+                "data": {"branch_id": interrupted_entry["branch_id"]},
+            }
+            self._sink("graph.interrupted", data)
+            out[INTERRUPT_KEY] = data
+        bridge.drain_events()
+        return out
+
+    def _t2_dispatch_branches(
+        self,
+        node_name: str,
+        spec: _FanoutSpec,
+        bridge: Any,
+        state: dict,
+        branches: list,
+        parent_run: Any,
+        slices: list[RunBudget] | None,
+    ) -> tuple[dict[int, dict], dict | None]:
+        """T2 派发阶段：建 entry、父侧预算预检、派发 job。
+
+        返回 (entries, interrupted_entry)：后者非空表示父侧预检已连坐
+        （饥饿切片），后续分支一律记 cancelled（保持 ordinal 全覆盖）。
+        """
+        from agentnodes.kernel.runtimes.executor_bridge import JobSpec
 
         entries: dict[int, dict] = {}
         interrupted_entry: dict | None = None
@@ -512,8 +573,20 @@ class GraphEngine:
                 timeout=spec.cancel_timeout * 12,  # 单 job 宽限
             ))
             entries[ordinal] = entry
+        return entries, interrupted_entry
 
-        # ── 收结果（业务失败不连坐；中断连坐）──
+    def _t2_collect_results(
+        self,
+        spec: _FanoutSpec,
+        bridge: Any,
+        entries: dict[int, dict],
+        slices: list[RunBudget] | None,
+        interrupted_entry: dict | None,
+    ) -> dict | None:
+        """T2 收结果阶段：业务失败不连坐；分支中断连坐。
+
+        返回最终 interrupted_entry（分支回报中断标记时置位）。
+        """
         pending = [o for o, e in entries.items() if "status" not in e]
         for _ in pending:
             if interrupted_entry is not None:
@@ -548,39 +621,7 @@ class GraphEngine:
             self._credit_slice(
                 slices[entry["ordinal"] - 1] if slices else None, value,
             )
-
-        if interrupted_entry is not None:
-            # 连坐：协作取消 → 超时硬杀；放弃在飞结果（不再等了）
-            bridge.cancel(hard_timeout=spec.cancel_timeout)
-            bridge.discard_pending()
-        for entry in entries.values():
-            entry.setdefault("status", "cancelled")  # 兜底：绝不留空状态
-        results = [entries[i + 1] for i in range(len(branches))]
-
-        for entry in results:
-            data = {
-                "node": node_name, "branch_id": entry["branch_id"],
-                "ordinal": entry["ordinal"], "status": entry["status"],
-                "seconds": entry["seconds"],
-            }
-            if spec.include_result:
-                data["payload"] = entry.get("payload")
-                data["result"] = entry.get("result")
-                data["error"] = entry.get("error")
-            self._sink("branch.settled", data)
-        if slices:
-            parent_budget.absorb(*slices)
-        out = {**state, "fanout_results": results}
-        if interrupted_entry is not None:
-            data: dict[str, Any] = {
-                "node": node_name,
-                "reason": interrupted_entry["error"] or "branch_interrupt",
-                "data": {"branch_id": interrupted_entry["branch_id"]},
-            }
-            self._sink("graph.interrupted", data)
-            out[INTERRUPT_KEY] = data
-        bridge.drain_events()
-        return out
+        return interrupted_entry
 
     def _credit_slice(self, slice_: RunBudget | None, value: dict) -> None:
         """T2 子进程回传的 token/成本消耗记账到父切片（跨进程结算）。"""

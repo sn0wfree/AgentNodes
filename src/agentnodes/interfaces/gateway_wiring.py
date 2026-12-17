@@ -27,12 +27,24 @@ def build_ticket_sink() -> Any | None:
     **不再经 CapabilityRegistry**——它已不是「业务能力」，是内核机制，
     与 CapacityGate / GenomeVersionStore 同类。
 
+    2026-11-18 顺序⑤ S2：显式传入 ``TaskSignaturePolicy``——签名口径
+    （role/tool_set/算法）是应用策略，由装配根声明；通用存储只负责在
+    唯一合法点（store 内部）计算。
+
     构造失败返回 None（不启用 Ticket 记账，turn 照常执行）。
     """
     try:
+        from agentnodes.kernel.orchestration.task_signature import (
+            TaskSignaturePolicy,
+        )
         from agentnodes.kernel.orchestration.ticket_store import TicketStore
 
-        return TicketStore()
+        # 顺序⑤ S2（K4）：签名口径**显式声明**——"用哪套 role/tool_set 算
+        # 任务签名"成为可见决策，而不是隐式默认（通用存储不再自己猜
+        # 应用策略）。算法仍默认取 evolution.holdout 实现。
+        return TicketStore(
+            signature_policy=TaskSignaturePolicy.from_scope(),
+        )
     except Exception as exc:  # noqa: BLE001 —— 未接上不得阻断启动
         logger.debug("ticket_store unavailable: %s", exc)
         return None
@@ -83,20 +95,34 @@ def build_genome_store(workspace: Any | None = None) -> Any | None:
             try:
                 from pathlib import Path
 
-                from agentnodes.foundation import paths as _paths
+                from agentnodes.foundation.config.paths import PathsConfig
                 from agentnodes.foundation.storage.genome_store import (
                     GenomeStore,
                 )
 
                 store = GenomeStore(
-                    Path(workspace) / _paths.active_profile().home_dir_name
+                    Path(workspace) / PathsConfig.current().active_profile().home_dir_name
                     / "genome"
                 )
-            except Exception as exc:  # noqa: BLE001 —— 落盘不可用则纯内存
-                logger.warning("genome persistence unavailable: %s", exc)
-                store = None
+            except Exception as exc:  # noqa: BLE001
+                logger.error("genome persistence unavailable: %s", exc)
+                raise
         return GenomeVersionStore(store=store, tier0=tier0)
+    except ValueError as exc:
+        # **指针损坏/越界**：磁盘上的"当前生效版本"无法确定。这种情况
+        # **不能退化成纯内存或 None**——那等于静默丢弃全部进化成果，
+        # 而用户看到的是"系统照常跑，只是进化没了"。必须显式失败，
+        # 让维护者知道磁盘状态需要人工处理。
+        logger.error(
+            "genome store pointer is inconsistent; refusing to start a "
+            "different genome: %s",
+            exc,
+        )
+        raise
     except Exception as exc:  # noqa: BLE001
+        if workspace is not None:
+            logger.error("genome store unavailable: %s", exc)
+            raise
         logger.debug("genome store unavailable: %s", exc)
         return None
 
@@ -170,18 +196,23 @@ def wire_gateway(gw: Any, *, emit: Callable[[str, dict], None] | None = None) ->
 
     # ── 3. GenomeVersion ────────────────────────────────────────
     # workspace 取自 Gateway（构造时已知）；没有则纯内存。
-    genome = build_genome_store(getattr(gw, "_workspace", None))
+    workspace = getattr(gw, "_workspace", None)
+    genome = build_genome_store(workspace)
     if genome is not None:
         try:
             # 登记到 kernel 的运行期位——**这是装配期 resolver 的唯一入口**。
             # 只挂到 Gateway 上不够：``skill_memory.resolve()`` 在 PromptBuilder
             # / ToolRegistry / CompactConfig 三个装配点被调用，它们手里没有
-            # Gateway，只有这个进程级登记位能到达。
+            # Gateway，只有这个运行期登记位能到达。
+            #
+            # **按 workspace 登记**（2026-12-06）：store 本来就是按 workspace
+            # 建的，持有位也必须按 workspace 分槽——同进程注册第二个 workspace
+            # 不再把第一个挤出全局槽（A 工作区不会读到 B 工作区的配置）。
             from agentnodes.kernel.orchestration.genome_runtime import (
                 set_active_genome,
             )
 
-            set_active_genome(genome)
+            set_active_genome(genome, workspace=workspace)
             attach_genome = getattr(gw, "attach_genome_store", None)
             if attach_genome is not None:
                 attach_genome(genome)

@@ -16,17 +16,16 @@ decider 拿到的 ctx 没有 result（载荷字段在 result 上），且 FINALI
 真触发（finished_reason == "budget"）。
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import asyncio
 from collections import Counter
 from pathlib import Path
 
-import pytest
+from llm_client_mock import patch_llm_client
 
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop import AgentLoop
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 USAGE = {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150}
 

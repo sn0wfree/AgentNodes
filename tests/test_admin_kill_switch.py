@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agentnodes.interfaces.api.app import create_app
-from agentnodes.kernel.agent.compact import (
+from agentnodes.kernel.agent.compact.core import (
     reset_compaction_metrics,
 )
 
@@ -37,7 +37,7 @@ def _reset_state():
     """
     # Re-import to get current module reference (handles reload from
     # other test files like test_compact_safety.py)
-    from agentnodes.kernel.agent import compact as compact_mod
+    from agentnodes.kernel.agent.compact import core as compact_mod
     compact_mod.reset_compaction_metrics()
     # Clear audit log
     from agentnodes.interfaces.api.routers import admin as admin_mod
@@ -93,8 +93,10 @@ class TestKeepAllToggle:
         body = r.json()
         assert body["status"] == "ok"
         assert body["keep_all_compactions"] is True
-        from agentnodes.kernel.agent import compact
-        assert compact._KEEP_ALL_COMPACTIONS_OVERRIDE is True
+        # 真值源在 foundation（L4）：断言真值源的绝对值，不再断言已删除的 kernel 镜像。
+        from agentnodes.foundation.compact_config import CompactConfig
+
+        assert CompactConfig.get_keep_all_override() is True
 
     def test_toggle_to_false(self, client_with_admin_token):
         # Set true first
@@ -125,6 +127,83 @@ class TestKeepAllToggle:
         assert r.status_code == 400
 
 
+# ── 真值源回归：生产真值源是唯一答案 ──────────────────────────────
+
+
+class TestKeepAllTruthSource:
+    """admin 响应的两个 keep_all 字段必须与生产真值源一致。
+
+    2026-12-08：kernel 侧那份**只写不读**的历史兼容镜像已删除（它与真值在
+    「env 在 import 之后设置」或「admin 关掉」时都会分叉，而既有测试断言的正是
+    镜像 ⇒ 紧急开关的测试给的是假保证）。本类锁住替换后的不变量：
+
+    * keep_all_compactions = **本次请求值**（admin 运行期层被写成什么）；
+    * effective_keep_all = **实际生效值**（生产三个消费点真正用的值）。
+
+    两者语义不同、可以不同（这正是「请求」与「生效」的差别），但**都不再是**
+    第二份判定——它们都来自 foundation 的真值源。
+    """
+
+    def test_env_one_admin_off_keeps_production_effective_true(
+        self, client_with_admin_token, monkeypatch
+    ):
+        """env=1 + admin 关掉 ⇒ 生产生效值仍为 True（env 是独立强制源）。
+
+        这条是本卡的核心回归：镜像量在这里会报 False，而生产实际仍强制保留
+        全部压缩历史 ⇒ 读镜像的测试全绿而生产行为相反。
+        """
+        from agentnodes.foundation.compact_config import CompactConfig
+
+        monkeypatch.setenv("AGENTNODES_COMPACT_KEEP_ALL", "1")
+        r = client_with_admin_token.post(
+            "/api/admin/compaction/keep-all/false?confirm=yes",
+            headers={"X-Admin-Token": "test-admin-secret-123"},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        # 本次请求值 = False（admin 层被写成 false）
+        assert body["keep_all_compactions"] is False
+        # 实际生效值 = True（env 仍在强制）
+        assert body["effective_keep_all"] is True
+
+        # 生产真值源同答案
+        assert CompactConfig.get_keep_all_override() is True
+        assert CompactConfig.effective_keep_all(None) is True
+
+    def test_config_baseline_keeps_production_effective_true(
+        self, client_with_admin_token, monkeypatch
+    ):
+        """llm.json 基线 keep_all_compactions_in_history=true ⇒ admin 关掉也不改生效值。
+
+        基线是「唯一判据」的组成部分，紧急开关只做加法（不把显式打开的值压回去）
+        ⇒ admin 关掉后生产仍保留全部压缩历史，响应必须如实报 True。
+        """
+        from agentnodes.foundation.compact_config import CompactConfig
+        from agentnodes.foundation.llm.config import LLMConfig
+        from agentnodes.interfaces.api.routers import chat as chat_mod
+
+        baseline = CompactConfig(keep_all_compactions_in_history=True)
+        monkeypatch.setattr(
+            chat_mod,
+            "_build_llm_config",
+            lambda: LLMConfig(compact_config=baseline),
+        )
+
+        r = client_with_admin_token.post(
+            "/api/admin/compaction/keep-all/false?confirm=yes",
+            headers={"X-Admin-Token": "test-admin-secret-123"},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        # 本次请求值 = False（admin 层被写成 false）
+        assert body["keep_all_compactions"] is False
+        # 实际生效值 = True（基线仍开着）
+        assert body["effective_keep_all"] is True
+
+        # 与生产消费点同一算法
+        assert CompactConfig.effective_keep_all(baseline) is True
+
+
 # ── Metrics tests ────────────────────────────────────────────────────
 
 
@@ -144,7 +223,7 @@ class TestCompactionMetrics:
 
     def test_metrics_reflect_changes(self, client_with_admin_token):
         # Directly bump metrics (use fresh module reference)
-        from agentnodes.kernel.agent import compact as compact_mod
+        from agentnodes.kernel.agent.compact import core as compact_mod
         compact_mod._compaction_metrics["total_hidden"] = 5
         compact_mod._compaction_metrics["total_kept"] = 1
         compact_mod._compaction_metrics["l4_aborts"] = 2
@@ -158,7 +237,7 @@ class TestCompactionMetrics:
         assert body["metrics"]["l4_aborts"] == 2
 
     def test_reset_metrics(self, client_with_admin_token):
-        from agentnodes.kernel.agent import compact as compact_mod
+        from agentnodes.kernel.agent.compact import core as compact_mod
         compact_mod._compaction_metrics["total_hidden"] = 99
         r = client_with_admin_token.post(
             "/api/admin/compaction/metrics/reset?confirm=yes",
@@ -222,22 +301,26 @@ class TestAuditLog:
 
 class TestModuleFunctions:
     def test_get_compaction_metrics_returns_copy(self):
-        from agentnodes.kernel.agent import compact as compact_mod
+        from agentnodes.kernel.agent.compact import core as compact_mod
         m = compact_mod.get_compaction_metrics()
         assert isinstance(m, dict)
         m["total_hidden"] = 999
         # Original should not be modified
         assert compact_mod._compaction_metrics["total_hidden"] != 999
 
-    def test_set_keep_all_override(self):
-        from agentnodes.kernel.agent import compact as compact_mod
+    def test_set_keep_all_override(self, monkeypatch):
+        # env 紧急开关会让真值恒为 True ⇒ 先摘掉，才能断言「关掉后回落」。
+        monkeypatch.delenv("AGENTNODES_COMPACT_KEEP_ALL", raising=False)
+        from agentnodes.foundation.compact_config import CompactConfig
+        from agentnodes.kernel.agent.compact import core as compact_mod
+
         compact_mod.set_keep_all_override(True)
-        assert compact_mod._KEEP_ALL_COMPACTIONS_OVERRIDE is True
+        assert CompactConfig.get_keep_all_override() is True
         compact_mod.set_keep_all_override(False)
-        assert compact_mod._KEEP_ALL_COMPACTIONS_OVERRIDE is False
+        assert CompactConfig.get_keep_all_override() is False
 
     def test_reset_compaction_metrics(self):
-        from agentnodes.kernel.agent import compact as compact_mod
+        from agentnodes.kernel.agent.compact import core as compact_mod
         compact_mod._compaction_metrics["total_hidden"] = 100
         compact_mod._compaction_metrics["total_kept"] = 10
         compact_mod._compaction_metrics["l4_aborts"] = 5
@@ -257,7 +340,7 @@ class TestMetricsIntegration:
         """_convert_messages_to_history should increment filter_calls."""
         from agentnodes.interfaces.api.session.models import Message
         from agentnodes.interfaces.api.session.service import SessionService
-        from agentnodes.kernel.agent import compact as compact_mod
+        from agentnodes.kernel.agent.compact import core as compact_mod
 
         compact_mod.reset_compaction_metrics()
         messages = [
@@ -279,3 +362,20 @@ class TestMetricsIntegration:
         # 3 compactions: 1 kept, 2 hidden
         assert compact_mod._compaction_metrics["total_kept"] == 1
         assert compact_mod._compaction_metrics["total_hidden"] == 2
+
+
+# ── 路径文案（M1 · 讨论纪要裁决 F）────────────────────────────────────
+
+
+def test_keep_all_note_points_at_active_profile_path():
+    """admin 响应的 note 必须指向**实际** llm.json 位置。
+
+    回归：note 曾硬编码 ``~/.quantnodes/llm.json``，而实测默认档是
+    ``~/.agentnodes/`` —— 用户照提示去那个目录排查会白跑一趟。
+    """
+    from agentnodes.foundation.config.paths import PathsConfig
+    from agentnodes.interfaces.api.routers.admin import _llm_json_display
+
+    shown = _llm_json_display()
+    assert shown == PathsConfig.current().display_llm_json_path()
+    assert "quantnodes" not in shown, f"note 仍指向 legacy 目录: {shown}"

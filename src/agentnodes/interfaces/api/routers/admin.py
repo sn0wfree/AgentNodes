@@ -17,26 +17,42 @@ Audit log: in-memory ring buffer of last 100 admin actions.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
-import os
 import time
 from collections import deque
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.compact_config import CompactConfig
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _llm_json_display() -> str:
+    """当前 profile 下 llm.json 的用户可见路径（默认档 ``~/.agentnodes/llm.json``）。
+
+    **为什么运行时求值**：本模块的 note 会回给前端展示；硬编码 ``~/.quantnodes/``
+    时用户按提示去那个目录排查会白跑一趟（实测默认档是 ``~/.agentnodes``）。
+    """
+    try:
+        from agentnodes.foundation.config.paths import PathsConfig
+
+        return PathsConfig.current().display_llm_json_path()
+    except Exception:  # noqa: BLE001 —— 文案降级，不得影响开关本身
+        return "the active profile's llm.json"
 
 # ── Admin token validation ────────────────────────────────────────────
 
 
 def _get_admin_token() -> str:
     """Get the admin token from env. Returns empty string if disabled."""
-    return _settings.get_str("AGENTNODES_ADMIN_TOKEN").strip()
+    return EnvConfig.current().get_str("AGENTNODES_ADMIN_TOKEN").strip()
 
 
 def _verify_admin(x_admin_token: str | None = Header(None)) -> None:
@@ -88,7 +104,14 @@ async def toggle_keep_all_compactions(
         confirm: must be 'yes' to prevent accidental toggles.
 
     Returns:
-        Status of the toggle.
+        两个 keep_all 字段语义不同、互不矛盾：
+
+        * keep_all_compactions —— **本次请求值**：admin 运行期层被写成什么；
+        * effective_keep_all —— **实际生效值**：生产三个消费点真正用的值
+          （llm.json 基线 ∨ env ∨ admin 运行期层）。
+
+        两者可以不同（env 仍在强制时，前者 false 而后者 true）—— 这是
+        「本次请求」与「实际生效」的差别，不是矛盾。
     """
     _verify_admin(x_admin_token)
     if confirm.lower() != "yes":
@@ -97,18 +120,29 @@ async def toggle_keep_all_compactions(
             detail="Confirmation required: pass ?confirm=yes",
         )
 
-    from agentnodes.kernel.agent.compact import set_keep_all_override
+    from agentnodes.interfaces.api.routers.chat import _build_llm_config
 
-    set_keep_all_override(enabled)
+    # 同一份配置只读一次：切换前后各算一次生产生效值（切换只改开关层）。
+    cfg = _build_llm_config()
+    compact_cfg = getattr(cfg, "compact_config", None)
+
+    previous = CompactConfig.effective_keep_all(compact_cfg)
+    CompactConfig.set_keep_all_override(enabled)
+    effective = CompactConfig.effective_keep_all(compact_cfg)
     _record_audit(
         "compaction.keep_all.toggle",
-        {"enabled": enabled, "previous": not enabled},
+        {
+            "enabled": enabled,
+            "previous": previous,
+            "effective": effective,
+        },
     )
 
     return {
         "status": "ok",
         "keep_all_compactions": enabled,
-        "note": "Runtime toggle. Persist by setting in ~/.quantnodes/llm.json or AGENTNODES_COMPACT_KEEP_ALL env var.",
+        "effective_keep_all": effective,
+        "note": f"Runtime toggle. Persist by setting in {_llm_json_display()} or AGENTNODES_COMPACT_KEEP_ALL env var.",
     }
 
 
@@ -118,7 +152,7 @@ async def get_compaction_metrics(
 ) -> dict[str, Any]:
     """Get in-memory compaction metrics for monitoring."""
     _verify_admin(x_admin_token)
-    from agentnodes.kernel.agent.compact import get_compaction_metrics
+    from agentnodes.kernel.agent.compact.core import get_compaction_metrics
 
     metrics = get_compaction_metrics()
     return {
@@ -140,7 +174,7 @@ async def reset_compaction_metrics(
             detail="Confirmation required: pass ?confirm=yes",
         )
 
-    from agentnodes.kernel.agent.compact import reset_compaction_metrics
+    from agentnodes.kernel.agent.compact.core import reset_compaction_metrics
 
     reset_compaction_metrics()
     _record_audit("compaction.metrics.reset", {})
@@ -181,14 +215,26 @@ async def get_session_metrics(
     real answer instead of a 404.
     """
     _verify_admin(x_admin_token)
-    from agentnodes.kernel.agent.event_store import EventStore
-    from agentnodes.kernel.agent.memory_manager import resolve_session_db_path
+    from agentnodes.kernel.session.state.event_store import EventStore
+    from agentnodes.kernel.session.state.memory_manager import resolve_session_db_path
 
-    # health_report() only reads in-process cache/subscriber state, so the
-    # store is discarded immediately -- no connection is left open.
-    health = EventStore(
-        resolve_session_db_path(), flush_to_messages=False,
-    ).health_report()
+    def _collect_health() -> dict[str, Any]:
+        """构造 + 自报 + close 整段放工作线程。
+
+        ``EventStore`` 构造会打开 SQLite 后端、``close()`` 释放它（其 docstring：
+        "Release the SQLite backend handle"）。都是阻塞 I/O；async 端点里直调会
+        卡住事件循环（仓库惯例同 routers/search.py:47 的 ``asyncio.to_thread``）。
+        ``try/finally`` 一并搬进来 —— close 必须与构造在同一线程成对发生。
+        """
+        store = EventStore(
+            resolve_session_db_path(), flush_to_messages=False,
+        )
+        try:
+            return store.health_report()
+        finally:
+            store.close()
+
+    health = await asyncio.to_thread(_collect_health)
     return {"status": "ok", "health": health, "recent": []}
 
 
@@ -210,8 +256,18 @@ async def get_hangs_report(
     _verify_admin(x_admin_token)
     from agentnodes.foundation.observability.hanging_events import HangingEventsStore
 
-    with HangingEventsStore() as store:
-        rep = store.report(hours=hours, limit=limit)
+    def _collect_report() -> dict[str, Any]:
+        """构造 + 聚合查询 + close 整段放工作线程（``with`` 语义整体搬迁）。
+
+        ``HangingEventsStore.__init__`` 直接 ``sqlite3.connect(...)`` 打开 SQLite，
+        ``__exit__`` 再 ``close()`` 释放**同一个**句柄 —— 三段必须在同一线程内
+        成对发生，因此不能拆成多次 ``to_thread``。都是阻塞 I/O；async 端点里直调
+        会卡住事件循环（仓库惯例同 routers/search.py:47 的 ``asyncio.to_thread``）。
+        """
+        with HangingEventsStore() as store:
+            return store.report(hours=hours, limit=limit)
+
+    rep = await asyncio.to_thread(_collect_report)
     return {
         "status": "ok",
         "window_hours": hours,

@@ -27,15 +27,20 @@ import html.parser
 import os
 import re
 import sys
-from collections import defaultdict
 from pathlib import Path
 
+# 仓库根 = 本脚本的上两级（scripts/arch/x.py → 仓库根）
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 PKG = SRC / "agentnodes"
 DIAGRAM = ROOT / "docs" / "architecture-diagram.html"
 
 sys.path.insert(0, str(ROOT / "scripts" / "arch"))
+
+# 簇内计数（L3 子带 / L4 六桶）的归属口径与实测在 cluster_layout —— 与
+# check_cluster_counts.py 共用同一份定义，避免「同步脚本写完的图」与「簇内
+# 门禁期望的图」各写一套而漂移（此前六桶只能靠人手改 HTML）。
+import cluster_layout as cl  # noqa: E402
 
 # Windows 默认控制台是 GBK：任何不可编码字符（✅ 等）会让 print 直接抛
 # UnicodeEncodeError —— 门禁在「全部 [OK]」之后崩掉，退出码 1，看起来像
@@ -45,26 +50,13 @@ if hasattr(sys.stdout, "reconfigure"):
 
 
 def _layer_stats() -> dict[str, dict[str, int]]:
-    """按层统计文件数与行数（AST 实测，口径与门禁一致）。"""
-    import layer_matrix as lm
+    """按层统计文件数与行数（AST 实测，口径与门禁一致）。
 
-    out: dict[str, dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0})
-    pkg_root = SRC
-    for f in PKG.rglob("*.py"):
-        if "__pycache__" in f.parts:
-            continue
-        rel = f.relative_to(pkg_root).with_suffix("")
-        parts = list(rel.parts)
-        if parts and parts[-1] == "__init__":
-            parts = parts[:-1]
-        layer = lm.resolve_layer(".".join(parts))
-        if layer is None:
-            continue
-        out[layer]["files"] += 1
-        out[layer]["lines"] += len(
-            f.read_text(encoding="utf-8", errors="replace").splitlines()
-        )
-    return dict(out)
+    实现沉在 cluster_layout.layer_totals（check_cluster_counts.py 的 --write
+    也用它）—— 层体量只有一把尺子，「六桶之和 == L4 层体量」这条恒等校验
+    才有意义。
+    """
+    return cl.layer_totals(cl.source_lines())
 
 
 def _edges() -> tuple[dict, dict]:
@@ -188,8 +180,6 @@ def check(verbose: bool = True, text: str | None = None) -> tuple[bool, list[str
         ("L2", "L3", "L2→L3"), ("L2", "L4", "L2→L4"), ("L3", "L4", "L3→L4"),
     ]:
         n = edges.get((a, b), 0)
-        marker = f"{label.split('→')[1]}"  # 只比数字出现
-        appears = re.search(rf"{label[2:]}\s*{n}\b", text.replace(" ", ""))
         hit = str(n) in text
         mark = "[OK]" if hit else "[X] "
         if not hit:
@@ -243,7 +233,74 @@ def _edge_file_count(src_layer: str, tgt_layer: str) -> int:
     return len(touched)
 
 
+
+def _dirty_src_files() -> list[str]:
+    """返回 src/ 下有未提交改动的文件列表（空 = 干净）。
+
+    **为什么需要这道护栏**：--write 的实测口径取自**当前工作树**
+    （_layer_stats 走 PKG.rglob、簇内计数走 cluster_layout.source_lines，
+    都是直接扫工作树）。若 src/ 脏着，写进图里的数字就含并行会话
+    **尚未提交**的改动 —— 与「先提交代码、再按提交树口径刷数字」的顺序
+    正好相反：随后只提交图、不提交 src，图就会比提交树多出若干行。
+    上一提交 bd93747a 的 6 行漂移正是这一族（数字在探针仍在树上时同步、
+    提交前探针被移除）。
+
+    判据复用仓内既有模式（scripts/zcode_batch_gate_hook.py）：
+    ``git status --porcelain -- src/`` 输出非空 ⇒ src/ 是脏的。
+
+    读不到 git（不在仓库里 / git 不可用）时**不拦** —— 门禁不该因为环境
+    缺工具而误报；此时按「干净」处理。
+    """
+    return cl.dirty_src_files()
+
+
+def _dirty_refusal_lines(dirty: list[str]) -> list[str]:
+    """src/ 脏时的拒写报告行（说清为什么拒写、该怎么走）。"""
+    return (
+        [f"[X] src/ 有未提交改动（{len(dirty)} 个文件），拒绝回写："]
+        + [f"    · {p}" for p in dirty]
+        + [
+            "",
+            "  写入的数字会包含这些**未提交**的改动，与提交树口径不一致 ——",
+            "  随后只提交图、不提交 src，图就会比提交树多出/少掉若干行。",
+            "→ 先把 src/ 的改动提交（或 stash）后再回写。",
+        ]
+    )
+
+
+def _dirty_hint_lines(dirty: list[str]) -> list[str]:
+    """src/ 脏时的提示行（只读检查模式用）。"""
+    if not dirty:
+        return []
+    return [
+        "",
+        f"[!] src/ 有未提交改动（{len(dirty)} 个文件）—— 上面「实测」含在途改动，"
+        "不等同于提交树的值：",
+    ] + [f"    · {p}" for p in dirty]
+
 def write() -> tuple[bool, list[str]]:
+    """把 AST 实测数字**回写**进架构图。返回 (是否成功, 报告行)。
+
+    这是**受护栏保护的入口**：src/ 脏时直接拒写（一个文件都不写），
+    实际的回写逻辑在 _write_numbers()。
+    """
+    dirty = _dirty_src_files()
+    if dirty:
+        return False, _dirty_refusal_lines(dirty)
+    return _write_numbers()
+
+
+def _rewrite_cluster_counts(
+    text: str, missed: list[str],
+) -> tuple[str, int, int]:
+    """把 L3 子带 / L4 六桶的簇内计数写回图上。返回 (新文本, 桶文件数, 桶行数)。
+
+    归属口径与 check_cluster_counts.py 共用 cluster_layout —— 否则「同步脚本写完
+    的图」与「簇内门禁期望的图」各写一套口径而漂移（此前六桶只能人手改 HTML）。
+    按坐标锚定改写：图上别处也有 "N 文件 M" 形态的注解，只按坐标取才不误伤。
+    """
+    return cl.rewrite_cluster_counts(text, cl.source_lines(), missed)
+def _write_numbers() -> tuple[bool, list[str]]:
     """把 AST 实测数字**回写**进架构图。返回 (是否成功, 报告行)。
 
     设计约束：
@@ -253,6 +310,9 @@ def write() -> tuple[bool, list[str]]:
        宁可不动，也不能写出一张半路坏掉的图。
     3. 任何一条替换**零命中**都报出来 —— 说明图的结构变了（版式改过），
        需要人工核对，而不是静默跳过。
+    4. **src/ 脏则拒写**（先判脏、后落盘，一个文件都不写）—— 实测口径取自
+       当前工作树，src/ 有未提交改动时写进去的数字含在途改动，与提交树口径
+       不一致（见 write() 入口处的护栏）。
     """
     stats = _layer_stats()
     viol, edges = _edges()
@@ -329,7 +389,18 @@ def write() -> tuple[bool, list[str]]:
     sub(r"(＝上行违规（仅 )\d+( 条，棘轮锁定）)",
         rf"\g<1>{v_total}\g<2>", "图例违规数")
 
-    # ── 5. 回写后复核 ──
+    # ── 5. 簇内计数（L3 子带 / L4 六桶）──
+    text, b_files, b_lines = _rewrite_cluster_counts(text, missed)
+
+    # 六桶之和必须等于 L4 层徽标 —— 桶漏算会让图自相矛盾（此前正发生过）。
+    l4 = stats.get("L4", {"files": 0, "lines": 0})
+    if b_files != l4["files"] or b_lines != l4["lines"]:
+        return False, [
+            f"[X] 六桶之和 {b_files} 文件 / {b_lines} 行 ≠ L4 层体量 "
+            f"{l4['files']} 文件 / {l4['lines']} 行 —— 归属口径有漏，已还原原图"
+        ]
+
+    # ── 6. 回写后复核 ──
     ok, check_report = check(text=text)
     if not ok:
         DIAGRAM.write_text(original, encoding="utf-8")
@@ -344,7 +415,7 @@ def write() -> tuple[bool, list[str]]:
     except ValueError:
         shown = DIAGRAM  # 合成仓库测试时图不在仓库内
     report.append(f"[OK] 已回写 {shown}")
-    report.append(f"  层体量：" + " · ".join(
+    report.append("  层体量：" + " · ".join(
         f"{ly} {stats.get(ly, {}).get('files', 0)} 文件/"
         f"{stats.get(ly, {}).get('lines', 0):,} 行" for ly in ("L1", "L2", "L3", "L4")))
     report.append(f"  总计：{total_files} 文件 / {total_lines:,} 行")
@@ -375,6 +446,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
 
     ok, report = check()
+    dirty_lines = _dirty_hint_lines(_dirty_src_files())
+    if dirty_lines:
+        report = report + dirty_lines
     if not ok or not args.quiet:
         print("\n".join(report))
     if ok:

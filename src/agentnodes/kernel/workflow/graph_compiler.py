@@ -35,8 +35,8 @@ from typing import Any, Callable
 
 from agentnodes.kernel.runtimes import END, INTERRUPT_KEY, GraphEngine, GraphInterrupt
 from agentnodes.kernel.swarm.types import AgentResult, AgentStatus
-from .definition import WorkflowDefinition, WorkflowNode, WorkflowSegment
-from .node_types import NodeContext, NodeDispatchError, _retryable_node_error, dispatch_node
+from agentnodes.kernel.workflow.definition import WorkflowDefinition, WorkflowNode, WorkflowSegment
+from agentnodes.kernel.workflow.node_types import NodeContext, NodeDispatchError, _retryable_node_error, dispatch_node
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +293,7 @@ class WorkflowGraphCompiler:
                 # run-level failure. Mirror that.
                 raise GraphInterrupt("node_dispatch_error", {"node": node.id,
                                                               "error": str(exc)}) from exc
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001  节点执行失败转 AgentResult(ERROR)：错误作为值，不连坐其它节点
                 result = AgentResult(agent_id=node.id, status=AgentStatus.ERROR,
                                      error=str(exc))
             run.results[node.id] = result
@@ -486,7 +486,7 @@ class WorkflowGraphCompiler:
     # ── Plan steps (mirror of executor._run_plan_steps) ───────
 
     def _run_plan_steps(self, run: CompiledRunState) -> None:
-        from .dag import topological_layers
+        from agentnodes.kernel.dag import topological_layers
 
         nodes: list[WorkflowNode] = []
         for step in run.plan:
@@ -537,7 +537,7 @@ class WorkflowGraphCompiler:
                     result = self._dispatch_with_retry(node, ctx)
                 except NodeDispatchError:
                     raise
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001  计划步骤执行失败转 AgentResult(ERROR)：错误作为值，其余步骤继续
                     result = AgentResult(agent_id=node_id, status=AgentStatus.ERROR,
                                          error=str(exc))
                 run.results[node_id] = result

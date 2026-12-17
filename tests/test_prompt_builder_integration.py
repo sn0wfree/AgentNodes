@@ -33,7 +33,7 @@ class TestPhase5RemovedLegacyPaths:
     def test_no_load_role_system_prompt_function(self):
         """``from role_factory import _load_role_system_prompt`` must raise."""
         with __import__("pytest").raises(ImportError):
-            from agentnodes.kernel.agent.role_factory import (  # noqa: F401
+            from agentnodes.kernel.agent.factory.role_factory import (  # noqa: F401
                 _load_role_system_prompt,
             )
 
@@ -62,7 +62,9 @@ class TestPhase5CallSitesUseFactory:
         )
 
     def test_service_py_routes_through_factory(self):
-        from agentnodes.interfaces.api.session import service
+        # **2026-11-16 批次 B3**：实现已下沉 kernel/session/service.py；
+        # L1 路径是纯 re-export 垫片（不含实现文本），扫描必须指向实现模块。
+        from agentnodes.kernel.session import service
 
         src = open(service.__file__, encoding="utf-8").read()
         self._assert_routed(src, "service.py")
@@ -73,7 +75,7 @@ class TestPhase5CallSitesUseFactory:
 
         旧实现里 ``session.py`` 通过 ``build_chat_agent_loop`` 走统一 prompt
         工厂；现在它只接 Gateway（``_run_via_gateway``），prompt 装配发生在
-        引擎侧（``kernel/agent/chat_loop.py`` → AgentLoop → 同一 factory）。
+        引擎侧（``kernel/agent/factory/chat_loop.py`` → AgentLoop → 同一 factory）。
         所以这里断言的是**新链路的完整性**，而不是旧的字符串存在。
         """
         from agentnodes.interfaces.cli.tui import session as tui_session
@@ -87,7 +89,7 @@ class TestPhase5CallSitesUseFactory:
         assert "_load_role_system_prompt" not in src
 
     def test_role_factory_routes_through_factory(self):
-        from agentnodes.kernel.agent import role_factory
+        from agentnodes.kernel.agent.factory import role_factory
 
         src = open(role_factory.__file__, encoding="utf-8").read()
         # role_factory routes prompt rendering through the shared
@@ -105,7 +107,7 @@ class TestPhase5BehaviorUnchanged:
 
     def test_chat_prompt_matches_legacy_chat_md(self):
         """PromptBuilderFactory.get('chat') returns chat.md content (with empty context)."""
-        from agentnodes.kernel.agent.prompt_builder import (
+        from agentnodes.kernel.agent.prompt.builder import (
             PromptBuilderFactory,
         )
 
@@ -128,7 +130,7 @@ class TestPhase5BehaviorUnchanged:
         """
         from pathlib import Path
 
-        from agentnodes.kernel.agent.prompt_builder import (
+        from agentnodes.kernel.agent.prompt.builder import (
             PromptBuilderFactory,
         )
 
@@ -151,7 +153,7 @@ class TestPhase5FactoryConsistency:
 
     def test_factory_singleton_per_role(self):
         """Same role returns the same builder instance (no churn)."""
-        from agentnodes.kernel.agent.prompt_builder import (
+        from agentnodes.kernel.agent.prompt.builder import (
             PromptBuilderFactory,
         )
 
@@ -161,7 +163,7 @@ class TestPhase5FactoryConsistency:
 
     def test_register_persists_across_get(self):
         """Custom registered builder survives subsequent ``get`` calls."""
-        from agentnodes.kernel.agent.prompt_builder import (
+        from agentnodes.kernel.agent.prompt.builder import (
             PromptBuilderFactory,
             _NullBuilder,
         )

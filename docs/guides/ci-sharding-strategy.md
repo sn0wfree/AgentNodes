@@ -5,7 +5,9 @@
 
 ## 1. 背景
 
-`tests/` 当前 544 个文件、12,366 个 case，单进程跑一次 ~5–10 分钟。
+`tests/` 当前 **599 个文件、9,804 个 case**（`.pytest_cache/v/cache/nodeids` 口径，含
+llm/e2e/slow 三条车道；实际全量跑 8,992 passed + 185 skipped + 2 xfailed），
+单进程跑一次 **~8 分钟**（2026-12-04 串行实测，见 `docs/design/test-suite-analysis-20261204.md`）。
 GitHub Actions 单 job 上限 6 小时，PR feedback 窗口 30 分钟内必须有结果。
 矩阵策略：**4 分片 × 3 Python = 12 个 unit job**（lint 与 eval-sim 另算）。
 
@@ -34,7 +36,25 @@ wrote .shard-timings.json — 543 files, total 312.4s
   (max 18.7s, median 0.4s)
 ```
 
-写完 commit 到仓库根即可。CI 默认走 `round-robin` 模式（不读 timings）以保证稳定性；本机调试时用 `--mode time-aware` 验证均衡。
+写完 commit 到仓库根即可。**CI 用的就是 `time-aware` 模式**
+（`.github/workflows/tests.yml` 的 `unit` job 里 `--mode time-aware --shard N --shards 4`）——
+早期版本「CI 默认走 round-robin、不读 timings」的说法已失效，那会让成本模型白建。
+
+> **基线必须与执行口径一致**：CI 的每个 shard job 是**串行**跑 pytest 的（没有 `-n`），
+> 所以采集基线也要**串行**跑。并行采到的数字带着 CPU 争用噪声，
+> 会把「重文件」的相对关系量歪。
+
+> **pytest ≥ 9 的坑（2026-12-04 实测并已修）**：`--durations=0` 只表示「不截断条数」，
+> **仍会隐藏 < 5ms 的时长**（输出尾部有 `N durations < 0.005s hidden`）。
+> 于是「一个文件里所有用例都快」⇒ 该文件在基线里**整条消失**⇒ LPT 按默认 1.0s 计。
+> 实测 **217/599 个文件**因此消失。`collect_shard_timings.py` 已补 `--durations-min=0`，
+> 并在采集完打印**覆盖率自检**（`coverage: N/M test files have timing data`）——
+> 重建基线后请**确认这行是 complete**，否则成本模型是残的。
+
+> **2026-12-04（阶段 3 批 2）**：本基线此前严重失真——313 条里 **202 条**指向已删文件
+> （占时间预算 69.1%），另有 288 个文件从未计时。已按上表口径**重建**，
+> 详见 `docs/design/test-suite-analysis-20261204.md` §6。
+
 
 ## 4. CI workflow
 

@@ -11,14 +11,14 @@ AST 只认**代码节点**：形参 / 名字 / 属性 / 关键字实参。
 **分组**：
 
 - **绿组**：迁移后已达成的契约（当前就该成立）
-- **xfail 组**：T11 删除工序的目标态——用 ``strict=True`` 钉住，
-  T11 达成后变 XPASS **强制**移除 marker（R-010：不提交红测试）
+- **T11 目标态组**（原 xfail 组）：2026-11-17 删除工序完成，
+  ``should_run`` / ``LegacyStepAdapter`` / 旧形状分支已从 src 消除，
+  4 条断言转正为常规绿测试（strict=True 的 XPASS 义务履行完毕）
 """
 
 from __future__ import annotations
 
 import ast
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -110,7 +110,7 @@ def test_protocol_py_has_exactly_four_decision_protocols():
 
 def test_call_step_signature_has_no_async_mode():
     """§7 断言 3：``_call_step`` 签名无 ``async_mode``。"""
-    tree = ast.parse((SRC / "loop.py").read_text(encoding="utf-8"))
+    tree = ast.parse((SRC / "loop" / "core.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.AsyncFunctionDef) and node.name == "_call_step":
             args = [a.arg for a in node.args.args + node.args.kwonlyargs]
@@ -122,7 +122,7 @@ def test_call_step_signature_has_no_async_mode():
 def test_call_sites_pass_no_async_mode_kwarg():
     """§7 断言 3（续）：8 个调用点都不再传 ``async_mode=``。"""
     hits = []
-    for p in (SRC / "loop.py", SRC / "loop_engine_adapters.py"):
+    for p in (SRC / "loop" / "core.py", SRC / "loop" / "engine_adapters.py"):
         tree = ast.parse(p.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call)
@@ -158,19 +158,25 @@ def test_all_seven_step_classes_expose_handle():
     assert not missing, f"缺 handle 的 step 类: {missing}"
 
 
-def test_crash_backfill_count_is_four():
-    """§7 断言 7：4 个读 stop 通道的调用点显式回填崩溃信号。
+def test_crash_backfill_count_is_two():
+    """§7 断言 7：读 stop 通道的调用点显式回填崩溃信号。
 
     形状：``stop_reason = <ctx>.stop_reason or "step_<name>"``——
     业务写优先（"error"/"llm_none"），崩溃才落 step_<name>。
+
+    **阶段 2 批 3 起是 2 处（原 4 处）**：legacy 循环体退役时，它自己那 2 处
+    回填随循环体一起消失——**不是漏填**，而是那条路径已不存在。
+    统一引擎侧（``engine_adapters.py``）的 2 处仍在。
     """
     pattern = re.compile(r'stop_reason\s*=\s*\w+\.stop_reason\s+or\s+"step_')
+    per_file = {}
     total = 0
-    for p in (SRC / "loop.py", SRC / "loop_engine_adapters.py"):
+    for p in (SRC / "loop" / "core.py", SRC / "loop" / "engine_adapters.py"):
         hits = pattern.findall(p.read_text(encoding="utf-8"))
-        assert len(hits) == 2, f"{p.name} 回填处应恰 2 处，实际 {len(hits)}"
+        per_file[p.name] = len(hits)
         total += len(hits)
-    assert total == 4, f"回填总数应 4，实际 {total}"
+    assert per_file["engine_adapters.py"] == 2, per_file
+    assert total == 2, f"回填总数应 2，实际 {total}"
 
 
 def test_finished_reason_has_eight_literals():
@@ -197,14 +203,10 @@ def test_step_result_events_still_empty():
 
 
 # ══════════════════════════════════════════════════════════════════
-# xfail 组：T11 删除工序的目标态
+# T11 目标态 —— 2026-11-17 达成（删除工序完成，xfail 转正）
 # ══════════════════════════════════════════════════════════════════
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="T11 删除工序后达成（should_run 零生产调用者 → 随契约删除）",
-)
 def test_should_run_removed_from_src():
     """§7 断言 6：``def should_run`` = 0（T11 达成）。"""
     hits = []
@@ -213,10 +215,6 @@ def test_should_run_removed_from_src():
     assert not hits, f"should_run 残留: {hits}"
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="T11 删除工序后达成（LegacyStepAdapter 无可适配对象）",
-)
 def test_legacy_step_adapter_removed_from_src():
     """§7 断言 8：``LegacyStepAdapter`` = 0（T11 达成）。"""
     r = subprocess.run(
@@ -227,23 +225,15 @@ def test_legacy_step_adapter_removed_from_src():
     assert not r.stdout.strip(), "LegacyStepAdapter 残留"
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="T11 删除工序后达成（旧形状适配器随之退役）",
-)
 def test_step_adapters_has_zero_async_mode_refs():
     """§7 断言 2（续）：``step_adapters.py`` 零 ``async_mode`` 代码引用。"""
-    refs = _async_mode_refs(SRC / "step_adapters.py")
+    refs = _async_mode_refs(SRC / "policy" / "step_adapters.py")
     assert not refs, f"step_adapters 仍有 async_mode 引用: {refs}"
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="T11 删除工序后达成（旧形状分支随之退役）",
-)
 def test_call_step_has_no_legacy_execute_branch():
     """T11：``_call_step`` 的旧形状 ``step.execute(...)`` 分支删除。"""
-    tree = ast.parse((SRC / "loop.py").read_text(encoding="utf-8"))
+    tree = ast.parse((SRC / "loop" / "core.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.AsyncFunctionDef) and node.name == "_call_step":
             calls = [

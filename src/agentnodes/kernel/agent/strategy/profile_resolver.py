@@ -22,16 +22,16 @@ This keeps the unit-test surface small and avoids any implicit
 singleton state.
 
 P1-5 v0.1 scope: helper + integration with ``AgentLoop.__init__``.
-The actual rewrite of ``AgentLoop._run_loop_core`` to drive the
-strategy is L7 (post v0.1).
+The unified engine drives the strategy via ``engine_adapters``
+(L7 landed); the legacy loop is gone (stage 2 batch 3).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from .factory import create_strategy
-from .loop_strategy import LoopConfig, LoopStrategy
+from agentnodes.kernel.agent.strategy.factory import create_strategy
+from agentnodes.kernel.agent.strategy.loop_strategy import LoopConfig, LoopStrategy
 
 __all__ = ["resolve_loop_strategy"]
 

@@ -13,9 +13,11 @@ A2 换成后台消费者常驻）。
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from agentnodes.kernel.gateway.session_lease import SessionExecutionLease
 from agentnodes.kernel.orchestration import EntryPoint, WorkRequest
 from agentnodes.kernel.runtimes.cancel_scope import CancelScope
 from agentnodes.kernel.runtimes.graph_engine import GraphEngine
@@ -23,6 +25,9 @@ from agentnodes.kernel.runtimes.graph_engine import GraphEngine
 logger = logging.getLogger(__name__)
 
 EventSink = Callable[[str, dict], None]
+_event_correlation: ContextVar[str | None] = ContextVar(
+    "gateway_event_correlation", default=None,
+)
 
 
 def _fence_domain(session_key: str) -> str:
@@ -30,8 +35,71 @@ def _fence_domain(session_key: str) -> str:
 
     chat:{X} 与 automation:{X} 必须落到同一个串行域——session=串行域，
     turn 不分类型同一条队。study 侧（scheduler）直接持物理 id，与此对齐。
+
+    第四轮 C6：实现收 ``orchestration.session_keys.physical_session_id``
+    单点（同约定曾以三种拼法散在 controller / entry_point / gateway）。
     """
-    return session_key.split(":", 1)[1] if ":" in session_key else session_key
+    from agentnodes.kernel.orchestration.session_keys import physical_session_id
+
+    return physical_session_id(session_key)
+
+
+def _attach_images(messages: list[dict], images: object) -> list[dict]:
+    """M3-D：把本轮图片挂到当前用户消息上（OpenAI 兼容多模态 content 数组）。
+
+    图片不转成字符串、不进上下文前缀——只替换末条 user 消息的 content。
+    """
+    if not images:
+        return messages
+    if not isinstance(images, list) or not all(
+        isinstance(image, str) for image in images
+    ):
+        raise ValueError("images must be a list of data URLs")
+    from agentnodes.foundation.llm.vision import image_message_content
+
+    messages[-1] = {
+        **messages[-1],
+        "content": image_message_content(messages[-1]["content"], images),
+    }
+    return messages
+
+
+def _assert_image_capability(
+    messages: list[dict], has_images: bool, config: Any,
+) -> None:
+    """M3-D：执行时二次防线——模型必须**确认**支持视觉（fail-closed）。
+
+    当前轮带图，或历史里含图（多模态 content），都要过这一关；不支持
+    → 明确失败（run.failed 可观察），不把图片当纯文本送出。
+    """
+    from agentnodes.foundation.utils.token_utils import content_text_and_image_count
+
+    if not has_images and not any(
+        content_text_and_image_count(message.get("content"))[1]
+        for message in messages
+    ):
+        return
+    from agentnodes.foundation.llm.model_catalog import get_default_catalog
+    from agentnodes.foundation.llm.vision import model_supports_images
+
+    if not model_supports_images(config, get_default_catalog()):
+        raise ValueError("selected model does not have confirmed image support")
+
+
+def _restrict_plan_tools(request: Any, allowed: list[str] | None) -> list[str] | None:
+    """M2-A / G9：plan 模式请求级禁 shell（保持 _execute 复杂度不超标）。
+
+    gateway 注册表是进程级单例（无 per-request 视图），evaluator 的 ASK
+    兜底不足以构成纵深防御。layer 纪律：kernel 不得 import apps 的 policy，
+    复用 kernel 本地只读集合（loop_events._PLAN_READONLY_TOOLS）。
+    """
+    if str(request.payload.get("mode") or "") != "plan":
+        return allowed
+    from agentnodes.kernel.session.loop_events import _PLAN_READONLY_TOOLS
+
+    if allowed is None:
+        return list(_PLAN_READONLY_TOOLS)
+    return [name for name in allowed if name in _PLAN_READONLY_TOOLS]
 
 
 @dataclass(frozen=True)
@@ -64,12 +132,18 @@ class SessionController:
         context_policy: Any | None = None,
         permission_evaluator: Any | None = None,
         permission_gateway: Any | None = None,
+        rule_observer_for_session: Callable[[str], Any] | None = None,
         compact_config: Any | None = None,
         fence: Any | None = None,
         cancel_registry: Any | None = None,
         ticket_sink: Any | None = None,
         capacity: Any | None = None,
         task_signature: str = "",
+        # 顺序④-B2（裁决 2）：会话执行互斥 lease。None = 自建独立实例
+        # （直构测试路径）；生产由 Gateway 注入同一实例——GoalWorkflow
+        # （B3）经同一实例与 chat 互斥。语义见
+        # docs/design/goal-gateway-session-lease-design-20261118.md。
+        lease: Any | None = None,
     ) -> None:
         self._ep = entry_point
         self._client = client
@@ -90,6 +164,7 @@ class SessionController:
         # 无权限检查（测试/脚本路径）。生产 chat 必须注入，否则工具裸跑。
         self._permission_evaluator = permission_evaluator
         self._permission_gateway = permission_gateway
+        self._rule_observer_for_session = rule_observer_for_session
         # B1-c：mid-loop 压缩配置（None = 不压缩）。压缩器在构造引擎时
         # 按当前 session 生成，复用 core/agent/compaction_runtime 的同一
         # 实现（与 AgentLoop 路径语义一致）。
@@ -114,10 +189,20 @@ class SessionController:
         # 所有 harness 解析点零行为变化）。生产由装配根按 role/toolset
         # 计算后注入；测试路径留空。
         self._task_signature = task_signature
+        # B2：会话执行互斥（goal 持有 → chat 工单留 mailbox 本轮不领）。
+        self._lease = lease if lease is not None else SessionExecutionLease()
         self._current_session_id: str = ""  # per-turn, set by _execute
+        self._current_session_key: str = ""
         # **W4**：per-turn 迭代上限覆盖（payload["max_iterations"]，/send 的
         # plan 模式传 1）。None = 用构造值 self._max_iterations。
         self._turn_max_iterations: int | None = None
+        self._turn_model: str | None = None
+        self._turn_system_prompt: str | None = None
+        self._turn_role: str | None = None
+        self._turn_allowed_tools: list[str] | None = None
+        # 阶段 3 批 1：请求级命名工具集（None = 不按角色收窄）
+        self._turn_toolset: str | None = None
+        self._turn_config: Any | None = None
         self._turn_counters: dict[str, int] = {}  # session_id -> 已发 turn 数
 
     # ── 驱动 ─────────────────────────────────────────────
@@ -149,18 +234,59 @@ class SessionController:
                 request = mailbox.poll_due(kinds)
                 if request is None:
                     break
-                token, skipped = self._acquire_capacity(request)
-                if skipped:
-                    # 池满：把工单放回队首，留给下轮。不 break——同 session
-                    # 的后续工单同样起不来，让循环继续会在同一轮内反复
-                    # 摘/放，所以 break 更省。
+                # B2（裁决 2）：会话执行互斥——GoalWorkflow（B3）持有
+                # lease 时，chat 工单**留在 mailbox**（requeue + break，
+                # 同容量闸语义），本轮不领；不拒绝、不丢单。
+                lease_token = self._acquire_execution_lease(request)
+                if lease_token is None:
                     mailbox.requeue_front(request)
                     break
                 try:
-                    results.append(self._execute(request))
+                    cap_token, skipped = self._acquire_capacity(request)
+                    if skipped:
+                        # 池满：把工单放回队首，留给下轮。不 break——同 session
+                        # 的后续工单同样起不来，让循环继续会在同一轮内反复
+                        # 摘/放，所以 break 更省。
+                        mailbox.requeue_front(request)
+                        break
+                    try:
+                        results.append(self._execute(request))
+                    finally:
+                        self._release_capacity(cap_token)
                 finally:
-                    self._release_capacity(token)
+                    self._release_execution_lease(lease_token, request)
         return results
+
+    def _acquire_execution_lease(self, request: Any) -> str | None:
+        """B2（裁决 2）：chat 工单执行前获取会话执行租约。
+
+        GoalWorkflow（B3）在整个 ``start`` 生命周期持有 lease——持有期间
+        chat 工单**留 mailbox 本轮不领**（返回 None），绝不并发改同一
+        session 的状态。返回 ownership token；``None`` = 被 goal 或他人
+        持有，本轮跳过。
+
+        域 = ``_fence_domain(session_key)``（物理 session id），与 fence
+        同域；owner = ``chat:<session_key>``（观测用）。
+        """
+        domain = _fence_domain(request.session_key)
+        token = self._lease.acquire(domain, f"chat:{request.session_key}")
+        if token is None:
+            self._sink("lease.held", {
+                "session_key": request.session_key,
+                "holder": self._lease.holder(domain),
+            })
+        return token
+
+    def _release_execution_lease(self, token: str, request: Any) -> None:
+        """归还执行租约（幂等；不匹配时无操作并记录）。"""
+        released = self._lease.release(
+            _fence_domain(request.session_key), token,
+        )
+        if not released:
+            logger.warning(
+                "execution lease release skipped: token mismatch for %s",
+                request.session_key,
+            )
 
     def _acquire_capacity(self, request: Any) -> tuple[Any, bool]:
         """问容量闸要一个池位。返回 ``(token, skipped)``。
@@ -195,17 +321,95 @@ class SessionController:
             return
         try:
             gate.release(token)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  释放容量失败只 debug：容量是针对本次 turn 的记账，失败不阻断收尾
             logger.debug("capacity release failed", exc_info=True)
 
 
     # ── 单个 turn ────────────────────────────────────────
 
     def _execute(self, request: WorkRequest) -> RunResult:
+        """执行一个 turn：准入 → 认领 → 装配 → 跑引擎 → 终态收尾。
+
+        拆分后本函数只保留**编排**；各段职责见同名的 ``_*`` helper。
+        ``self._turn_*`` 是会话级隐式状态——写入集中在
+        ``_apply_turn_overrides``（仍严格早于 ``_build_engine()``），
+        读取时机与拆分前逐字一致。
+        """
         session_id = self._ep.session_id_for(request.session_key) or ""
         self._turn_counters[session_id] = self._turn_counters.get(session_id, 0) + 1
         turn_id = f"{session_id}#{self._turn_counters[session_id]}"
         run_id = f"{turn_id}:r0"
+        run_meta = self._admit_turn(request, session_id, turn_id, run_id)
+        fence_domain, token, assignment = self._claim_run(
+            request, session_id, turn_id, run_id,
+        )
+        mailbox = None
+        scope = None
+        try:
+            mailbox = self._ep.mailbox_for(request.session_key)
+            self._apply_turn_overrides(request, session_id)
+            correlation_token = _event_correlation.set(run_meta.get("event_correlation_id"))
+            try:
+                engine = self._build_engine()
+            finally:
+                _event_correlation.reset(correlation_token)
+            messages, images = self._prepare_messages(request, session_id)
+            state = self._build_turn_state(
+                request, messages, images, session_id, turn_id, run_id,
+                run_meta, mailbox, fence_domain,
+            )
+            # B1：取消信号——节点边界检查；注册到 registry 供 interrupt/cancel 触发。
+            scope = CancelScope()
+            state["cancel_scope"] = scope
+            if self._cancel_registry is not None:
+                self._cancel_registry[fence_domain] = scope
+            final = engine.run(state)
+            answer = str(final.get("answer", ""))
+        except Exception as exc:  # noqa: BLE001 —— turn 失败不拖垮控制器
+            return self._fail_turn(
+                mailbox, token, assignment, run_id, run_meta, turn_id, exc,
+            )
+        finally:
+            self._release_cancel_scope(scope, fence_domain)
+
+        # B1：被取消 → 不产生 run.answer（无产物），照常释放栅栏，
+        # settled 标 cancelled=True（陈旧答案不落库对中断同样成立）。
+        if scope.cancelled or "interrupt" in final:
+            return self._cancelled_result(
+                mailbox, token, assignment, run_id, run_meta, turn_id, scope,
+            )
+
+        # R1 fence ②：settled 事件本身就是「产物成立」的声明，必须先过
+        # 栅栏（INV-4）。被超越 → 陈旧产物不得落库，也不 release（栅栏
+        # 归超越者持有）。
+        fenced = self._validate_fence(token, assignment, run_id, run_meta, turn_id)
+        if fenced is not None:
+            return fenced
+
+        # R2.1a：答案进事件流（「一切事实经事件流」）。fenced 的 run 在
+        # 上方提前 return，陈旧答案不会出现在事件流里。消费方：
+        # chat 层的进程单例落库观察器据此把 assistant_message 恰一次
+        # 写入会话（批1-S2 · A1+B2：三个 HTTP 落库点已停用）；
+        # 消费者模型下请求线程看不到 RunResult，事件流是答案的唯一通道。
+        # 注意：run_meta["session_id"] 是 EntryPoint 回执 id（UUID），不是
+        # 业务 id——落库观察器用的是 business_session_id（剥 kind 前缀）。
+        return self._complete_turn(
+            request, mailbox, assignment, run_id, run_meta, turn_id, answer,
+        )
+
+    def _admit_turn(
+        self, request: WorkRequest, session_id: str, turn_id: str, run_id: str,
+    ) -> dict[str, Any]:
+        """准入：组装 ``run_meta`` + 发 ``turn.admitted`` / ``run.started``。
+
+        顺序与拆分前逐字一致：run_meta 组装 → turn.admitted → run.started。
+        """
+        run_meta: dict[str, Any] = {"session_id": session_id}
+        for key in ("attempt_id", "assistant_message_id", "event_correlation_id"):
+            value = request.payload.get(key)
+            if isinstance(value, str) and value:
+                run_meta[key] = value
+        run_meta.setdefault("event_correlation_id", f"run:{run_id}")
 
         # B2：session_key 进事件——fold 恢复 EntryPoint._sessions 映射的
         # 唯一来源（增量字段，向后兼容）。
@@ -214,7 +418,21 @@ class SessionController:
             "session_id": session_id,
             "session_key": request.session_key,
         })
-        self._sink("run.started", {"run_id": run_id, "kind": request.kind.value})
+        self._sink("run.started", {
+            "run_id": run_id,
+            "kind": request.kind.value,
+            **run_meta,
+        })
+        return run_meta
+
+    def _claim_run(
+        self, request: WorkRequest, session_id: str, turn_id: str, run_id: str,
+    ) -> tuple[str, Any, Any]:
+        """认领栅栏 + Ticket 准入。返回 ``(fence_domain, token, assignment)``。
+
+        顺序与拆分前逐字一致：fence_domain → claim → ticket admit（持久化
+        失败降级为一条事件，不阻断 turn）。
+        """
         # R1 fence ①：认领即超越（INV-5）。域=物理 session id（R3：chat 与
         # automation 同域互斥）。None = 不设防（直构测试路径）。
         fence_domain = _fence_domain(request.session_key)
@@ -243,9 +461,20 @@ class SessionController:
                 self._sink("ticket.admit_failed", {
                     "run_id": run_id, "error": str(exc),
                 })
+        return fence_domain, token, assignment
+
+    def _apply_turn_overrides(self, request: WorkRequest, session_id: str) -> None:
+        """写入本轮的 ``self._turn_*`` 覆盖状态（会话级隐式契约）。
+
+        这些字段是**会话级可变状态**，由 ``_build_engine`` 读取。写入的
+        **时机与顺序**不得变：必须在 ``_build_engine()`` 之前写完——其中
+        ``self._turn_config = None`` 尤其关键（``_build_engine`` 装配成功
+        时会覆写它）。本方法只做搬运，不改读写次序。
+        """
         # _build_engine keeps its zero-arg contract (tests replace it with
         # a lambda); the current session reaches it via this attribute.
         self._current_session_id = session_id
+        self._current_session_key = request.session_key
         # **W4**：per-turn 迭代上限（/send 的 plan 模式走 payload 显式 1）。
         # None = 用构造值（singleton 已按 LLMConfig.max_iterations 装配）。
         # 与 _current_session_id 同一先例：_build_engine 每轮重建，读它。
@@ -253,7 +482,32 @@ class SessionController:
         self._turn_max_iterations = (
             int(_raw_iter) if isinstance(_raw_iter, (int, float)) else None
         )
-        engine = self._build_engine()
+        self._turn_model = _payload_string(request, "model")
+        self._turn_system_prompt = _payload_string(request, "system_prompt")
+        self._turn_role = _payload_string(request, "role")
+        self._turn_config = None
+        _allowed_tools = request.payload.get("allowed_tools")
+        self._turn_allowed_tools = (
+            [name for name in _allowed_tools if isinstance(name, str)]
+            if isinstance(_allowed_tools, list)
+            else None
+        )
+        # M2-A / G9：plan 模式请求级禁 shell（helper 见模块底部）
+        self._turn_allowed_tools = _restrict_plan_tools(
+            request, self._turn_allowed_tools
+        )
+        # 阶段 3 批 1：请求级**命名工具集**（coder/explorer/…）。
+        # 与 allowed_tools 互斥且白名单优先（loop 侧同一优先级）。
+        self._turn_toolset = _payload_toolset(request)
+
+    def _prepare_messages(
+        self, request: WorkRequest, session_id: str,
+    ) -> tuple[list[dict], Any]:
+        """组装本轮消息（历史 → 当前输入 → 上下文注入 → 图片挂载）。
+
+        返回 ``(messages, images)``——``images`` 供调用方做能力断言；它的
+        读取时机与拆分前一致（在上下文注入**之后**才取）。
+        """
         # P5-1：payload 可携带已格式化历史（旧路径 _convert_messages_to_history 的
         # 输出同构）。顺序：历史在前、当前输入在后——调用方须在 emit 本轮事件
         # **之前**读取历史，否则当前轮会重复注入。
@@ -268,95 +522,185 @@ class SessionController:
         # B1-b：pre-run 上下文（goal/memory）经 ContextHub 注入——与
         # AgentLoop 路径同一契约（块在前、当前输入在后）。
         messages = self._inject_context(messages, session_id)
-        state = {
+        images = request.payload.get("images")
+        messages = _attach_images(messages, images)
+        return messages, images
+
+    def _build_turn_state(
+        self,
+        request: WorkRequest,
+        messages: list[dict],
+        images: Any,
+        session_id: str,
+        turn_id: str,
+        run_id: str,
+        run_meta: dict[str, Any],
+        mailbox: Any,
+        fence_domain: str,
+    ) -> dict[str, Any]:
+        """组装交给引擎的 ``state``（**键序**与拆分前逐字一致）。
+
+        顺序：state 骨架 → 图片能力断言 → payload 增量字段 → steer 通道
+        → fence 域。``cancel_scope`` 由调用方在其后写入——保持
+        ``CancelScope()`` 的创建时机不变。
+        """
+        state: dict[str, Any] = {
             "messages": messages,
             "session_id": session_id,
             "turn_id": turn_id,
             "run_id": run_id,
+            "event_correlation_id": run_meta["event_correlation_id"],
         }
+        _assert_image_capability(
+            messages, bool(images),
+            self._turn_config or getattr(self._client, "config", None),
+        )
+        for key in (
+            "attempt_id", "assistant_message_id", "mode", "thinking",
+        ):
+            value = request.payload.get(key)
+            if value is not None:
+                state[key] = value
         # R2.2：steer 注入通道——执行引擎在安全点 drain（只追加）。
-        mailbox = self._ep.mailbox_for(request.session_key)
         if mailbox is not None:
-            state["steer_inbox"] = mailbox.steer_inbox()
+            state["steer_inbox"] = mailbox.steer_inbox(
+                event_correlation_id=run_meta["event_correlation_id"], run_id=run_id,
+                assistant_message_id=run_meta.get("assistant_message_id", ""),
+            )
         # R3：fence 域随 state 可见（测试引擎按域超越；引擎本身不修改它）。
         state["fence_domain"] = fence_domain
-        # B1：取消信号——节点边界检查；注册到 registry 供 interrupt/cancel 触发。
-        scope = CancelScope()
-        state["cancel_scope"] = scope
-        if self._cancel_registry is not None:
-            self._cancel_registry[fence_domain] = scope
-        try:
-            final = engine.run(state)
-            answer = str(final.get("answer", ""))
-        except Exception as exc:  # noqa: BLE001 —— 引擎崩溃不拖垮控制器
-            if mailbox is not None:
-                mailbox.promote_steer()  # turn 已死：滞留 steer 转正常队
-            if token is not None:
-                # 本 run 已死：释放以免挡住同 session 的下一个 turn。
-                self._fence.release(token)
-            self._sink("run.failed", {"run_id": run_id, "error": str(exc)})
-            self._sink("run.settled", {"run_id": run_id, "ok": False})
-            self._settle_assignment(assignment, run_id, "failed", reason=str(exc))
-            return RunResult(turn_id, run_id, ok=False, error=str(exc))
-        finally:
-            if self._cancel_registry is not None:
-                # 只清自己（被后继 run 覆盖时不误删）
-                if self._cancel_registry.get(fence_domain) is scope:
-                    self._cancel_registry.pop(fence_domain, None)
+        return state
 
-        # B1：被取消 → 不产生 run.answer（无产物），照常释放栅栏，
-        # settled 标 cancelled=True（陈旧答案不落库对中断同样成立）。
-        if scope.cancelled or "interrupt" in final:
-            if token is not None:
-                self._fence.release(token)
-            if mailbox is not None:
-                mailbox.promote_steer()
-            self._sink("run.cancelled", {
+    def _fail_turn(
+        self,
+        mailbox: Any,
+        token: Any,
+        assignment: Any,
+        run_id: str,
+        run_meta: dict[str, Any],
+        turn_id: str,
+        exc: Exception,
+    ) -> RunResult:
+        """错误传播路径：run.failed + run.settled{ok:False} + 释放栅栏。
+
+        事件顺序与清理顺序与拆分前逐字一致（先归队 steer，再 release）。
+        """
+        if mailbox is not None:
+            mailbox.promote_steer()  # turn 已死：滞留 steer 转正常队
+        if token is not None:
+            # 本 run 已死：释放以免挡住同 session 的下一个 turn。
+            self._fence.release(token)
+        self._sink("run.failed", {
+            "run_id": run_id, "error": str(exc), **run_meta,
+        })
+        self._sink("run.settled", {
+            "run_id": run_id, "ok": False, **run_meta,
+        })
+        self._settle_assignment(assignment, run_id, "failed", reason=str(exc))
+        return RunResult(turn_id, run_id, ok=False, error=str(exc))
+
+    def _release_cancel_scope(self, scope: Any, fence_domain: str) -> None:
+        """清理本轮注册的取消信号（只清自己，被后继 run 覆盖时不误删）。"""
+        if scope is not None and self._cancel_registry is not None:
+            # 只清自己（被后继 run 覆盖时不误删）
+            if self._cancel_registry.get(fence_domain) is scope:
+                self._cancel_registry.pop(fence_domain, None)
+
+    def _cancelled_result(
+        self,
+        mailbox: Any,
+        token: Any,
+        assignment: Any,
+        run_id: str,
+        run_meta: dict[str, Any],
+        turn_id: str,
+        scope: Any,
+    ) -> RunResult:
+        """被取消 → 不产生 run.answer（无产物），照常释放栅栏。
+
+        settled 标 cancelled=True（陈旧答案不落库对中断同样成立）。
+        """
+        if token is not None:
+            self._fence.release(token)
+        if mailbox is not None:
+            mailbox.promote_steer()
+        self._sink("run.cancelled", {
+            "run_id": run_id,
+            "reason": scope.reason or "interrupt",
+            **run_meta,
+        })
+        self._sink("run.settled", {
+            "run_id": run_id, "ok": False, "cancelled": True, **run_meta,
+        })
+        self._settle_assignment(
+            assignment, run_id, "waiting",
+            reason=f"cancelled: {scope.reason or 'interrupt'}",
+        )
+        return RunResult(
+            turn_id, run_id, ok=False,
+            error=f"cancelled: {scope.reason or 'interrupt'}",
+        )
+
+    def _validate_fence(
+        self,
+        token: Any,
+        assignment: Any,
+        run_id: str,
+        run_meta: dict[str, Any],
+        turn_id: str,
+    ) -> RunResult | None:
+        """settled 之前的栅栏校验（INV-4）。
+
+        被超越 → 返回 RunResult（陈旧产物不得落库，也**不** release——栅栏
+        归超越者持有）；校验通过 → 释放栅栏并返回 None（调用方继续正常
+        收尾）。
+        """
+        if token is None:
+            return None
+        verdict = self._fence.validate(token)
+        if not verdict.ok:
+            self._sink("run.fenced", {
                 "run_id": run_id,
-                "session_id": session_id,
-                "reason": scope.reason or "interrupt",
+                "reason": verdict.reason,
+                **run_meta,
             })
             self._sink("run.settled", {
-                "run_id": run_id, "ok": False, "cancelled": True,
+                "run_id": run_id, "ok": False, "fenced": True, **run_meta,
             })
             self._settle_assignment(
-                assignment, run_id, "waiting",
-                reason=f"cancelled: {scope.reason or 'interrupt'}",
+                assignment, run_id, "dropped",
+                reason=f"fenced: {verdict.reason}",
             )
             return RunResult(
-                turn_id, run_id, ok=False,
-                error=f"cancelled: {scope.reason or 'interrupt'}",
+                turn_id, run_id, ok=False, error=f"fenced: {verdict.reason}",
             )
+        # R1 fence ③：正常收尾释放（仅 active 可释放，不误伤后继者）。
+        self._fence.release(token)
+        return None
 
-        # R1 fence ②：settled 事件本身就是「产物成立」的声明，必须先过
-        # 栅栏（INV-4）。被超越 → 陈旧产物不得落库，也不 release（栅栏
-        # 归超越者持有）。
-        if token is not None:
-            verdict = self._fence.validate(token)
-            if not verdict.ok:
-                self._sink("run.fenced", {
-                    "run_id": run_id,
-                    "session_id": session_id,
-                    "reason": verdict.reason,
-                })
-                self._sink("run.settled", {
-                    "run_id": run_id, "ok": False, "fenced": True,
-                })
-                self._settle_assignment(
-                    assignment, run_id, "dropped",
-                    reason=f"fenced: {verdict.reason}",
-                )
-                return RunResult(
-                    turn_id, run_id, ok=False, error=f"fenced: {verdict.reason}",
-                )
-            # R1 fence ③：正常收尾释放（仅 active 可释放，不误伤后继者）。
-            self._fence.release(token)
-
+    def _complete_turn(
+        self,
+        request: WorkRequest,
+        mailbox: Any,
+        assignment: Any,
+        run_id: str,
+        run_meta: dict[str, Any],
+        turn_id: str,
+        answer: str,
+    ) -> RunResult:
+        """正常完成路径：run.answer → steer 归队 → run.settled{ok:True}。"""
         # R2.1a：答案进事件流（「一切事实经事件流」）。fenced 的 run 在
         # 上方提前 return，陈旧答案不会出现在事件流里。消费方：
-        # chat bridge 据此发 assistant_message（消费者模型下请求线程
-        # 看不到 RunResult，事件流是答案的唯一通道）。
-        self._sink("run.answer", {"run_id": run_id, "content": answer})
+        # chat 层的进程单例落库观察器据此把 assistant_message 恰一次
+        # 写入会话（批1-S2 · A1+B2：三个 HTTP 落库点已停用）；
+        # 消费者模型下请求线程看不到 RunResult，事件流是答案的唯一通道。
+        # 注意：run_meta["session_id"] 是 EntryPoint 回执 id（UUID），不是
+        # 业务 id——落库观察器用的是 business_session_id（剥 kind 前缀）。
+        self._sink("run.answer", {
+            "run_id": run_id, "content": answer,
+            "business_session_id": _fence_domain(request.session_key),
+            **run_meta,
+        })
 
         # R2.2：turn 收尾——未被安全点消费的 steer 转正常队（不丢消息）。
         if mailbox is not None:
@@ -364,7 +708,12 @@ class SessionController:
 
         self._sink(
             "run.settled",
-            {"run_id": run_id, "ok": True, "answer_chars": len(answer)},
+            {
+                "run_id": run_id,
+                "ok": True,
+                "answer_chars": len(answer),
+                **run_meta,
+            },
         )
         self._settle_assignment(assignment, run_id, "ready")
         return RunResult(turn_id, run_id, ok=True, answer=answer)
@@ -382,8 +731,27 @@ class SessionController:
             self._ticket_sink.settle(
                 assignment=assignment, status=status, reason=reason,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  ticket_sink.settle 失败只 warning：结算失败不改变本次 turn 的结果
             logger.warning("ticket_sink.settle failed for %s: %s", run_id, exc)
+
+    def _resolve_attempt_timeout_s(self) -> float | None:
+        """读 attempt 级超时预算（秒）。
+
+        沿用旧队列路径的同一 env（``AGENTNODES_CHAT_ATTEMPT_TIMEOUT``）：
+        默认 600 秒；**0 = 禁用**（返回 None → loop 跳过 deadline 检查）。
+        旧实现只读取一次模块级常量，这里每次装配读一次——env 变更即时
+        生效（旧实现需重启进程）。
+        """
+        from agentnodes.foundation.config.settings import EnvConfig
+
+        raw = EnvConfig.current().get_int("AGENTNODES_CHAT_ATTEMPT_TIMEOUT")
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 600
+        if value <= 0:
+            return None
+        return float(value)
 
     def _build_engine(self) -> GraphEngine:
         """正式构造路径（不再 monkey-patch）。engine_factory 优先。
@@ -413,14 +781,19 @@ class SessionController:
         if self._engine_factory is not None:
             return self._engine_factory()
 
+        correlation_id = _event_correlation.get()
+        sink = self._sink
+        if correlation_id:
+            def sink(kind: str, data: dict) -> None:
+                self._sink(kind, {**data, "event_correlation_id": correlation_id})
+
         system = self._resolve_system_prompt()
-        engine = GraphEngine(sink=self._sink)
+        engine = GraphEngine(sink=sink)
         if self._registry is not None:
+            import dataclasses
+
             from agentnodes.foundation.llm import LLMConfig
-            from agentnodes.kernel.agent.harness_resolver import (
-                apply_compaction_overrides,
-            )
-            from agentnodes.kernel.agent.loop import AgentLoop
+            from agentnodes.kernel.agent.loop.core import AgentLoop
             from agentnodes.kernel.runtimes.nodes.agent_loop_node import (
                 make_agent_loop_node,
                 make_loop_event_sink,
@@ -430,21 +803,49 @@ class SessionController:
             # client 可能没有 ``.config``（测试脚本替身）——退化最小配置；
             # 真正的请求走注入的 client（下方整体替换 ``loop.client``）。
             config = getattr(self._client, "config", None) or LLMConfig(api_key="")
+            turn_client = self._client
+            if self._turn_model:
+                # R5：per-turn 模型覆盖必须走 ModelHub 解析（2026-11-26 修复）。
+                # 前端传 "provider/model" 复合串；旧实现裸 replace(config.model)
+                # 把复合串整个塞给 LLM API 的 model 字段（非法名），且绕过
+                # provider 校验。现拆分后交 ModelHub——未知 provider 拒绝，
+                # 不静默降级。
+                if not dataclasses.is_dataclass(config):
+                    raise RuntimeError(
+                        "Gateway client does not support per-request model overrides"
+                    )
+                from agentnodes.foundation.llm import model_hub
 
-            # 压缩配置：装配期按 task_signature 应用 harness 覆盖（施工方案
-            # §4.7，与原 ``_build_compactor`` 同一语义）；None 时 AgentLoop
-            # 会回落到 ``config.compact_config``——与 chat_loop 的取值序一致。
-            compact_config = self._compact_config
-            if compact_config is not None:
-                compact_config = apply_compaction_overrides(
-                    compact_config, getattr(self, "_task_signature", "") or "",
+                provider, sep, model = self._turn_model.partition("/")
+                if not sep:
+                    # 纯模型名（无 provider 前缀）：provider 沿用现有配置
+                    provider = None
+                    model = self._turn_model
+                binding = model_hub.resolve(
+                    provider=provider or None, model=model or None,
                 )
+                config = binding.config
+                from agentnodes.foundation.llm.openai_client import OpenAICompatClient
+
+                turn_client = OpenAICompatClient(
+                    config,
+                    transport=getattr(self._client, "_transport", None),
+                )
+            self._turn_config = config
+
+            # 压缩配置：**不再在这里施加基因域覆盖**（3a）——覆盖统一由
+            # AgentLoop 装配期的唯一产出点施加
+            # （kernel/agent/loop/core.py::_effective_compact_config），
+            # 否则 chat 路径与 gateway 路径会拿到两套生效值。
+            # None 时 AgentLoop 回落到 ``config.compact_config``，
+            # 由同一处施加覆盖。
+            compact_config = self._compact_config
 
             # **W3**：流式自适应——调用方要流式但 client 不支持（测试假件
             # 只有 ``chat``）时降级为非流式，而非在 LLM 调用时炸出
             # AttributeError。生产 client（OpenAICompatClient）四件套齐全。
-            _can_stream = hasattr(self._client, "astream") or hasattr(
-                self._client, "stream"
+            _can_stream = hasattr(turn_client, "astream") or hasattr(
+                turn_client, "stream"
             )
 
             loop = AgentLoop(
@@ -453,6 +854,9 @@ class SessionController:
                 workspace=self._workspace,
                 session_id=self._current_session_id or None,
                 system_prompt=system,
+                allowed_tools=self._turn_allowed_tools,
+                # 阶段 3 批 1：请求级命名工具集（白名单优先于它）。
+                toolset=self._turn_toolset,
                 stream_mode=self._stream and _can_stream,
                 # **W4**：per-turn 覆盖优先（plan 模式 = 1），否则构造值
                 # （singleton 按 LLMConfig.max_iterations 装配，默认 50）。
@@ -473,12 +877,22 @@ class SessionController:
                 approval_on_timeout="continue",
                 # ``llm_request`` 大字段剥离（转发 sink 约定）——react 从不
                 # 发它，不剥会把 system_prompt/tools_schema 逐调用落库。
-                on_event=make_loop_event_sink(self._sink),
+                on_event=make_loop_event_sink(sink),
             )
+            self._attach_rule_observer(loop)
+            # R-014 H1：让 loop 能读到本轮注入的 context items（7 段归属用）
+            loop._context_source = self
+            # attempt 级超时（顺序⑤ 缺口①，2026-11-18 裁决 3）：与旧队列
+            # 路径同一 env（``AGENTNODES_CHAT_ATTEMPT_TIMEOUT``，默认 600，
+            # 0 = 禁用）。**从实际执行开始计时**（loop.run/arun 入口），
+            # 不含排队。到点 → 抛 AttemptTimeoutError → 走本控制器的既有
+            # 失败路径（run.failed + run.settled{ok:False} + settle +
+            # fence release）。同步阻塞调用无法强制中断，限制见超时设计。
+            loop._attempt_timeout_s = self._resolve_attempt_timeout_s()
             # client 注入：AgentLoop 构造器自建 client；换成调用方的同一个
             # （生产 = ModelHub 解析实例；测试 = 脚本化假 client）。骨架
             # 引擎要 ``achat``/``astream``——原生四件套直通，否则包兼容壳。
-            loop.client = wrap_async_capable_client(self._client)
+            loop.client = wrap_async_capable_client(turn_client)
             # 权限闸挂载（chat_loop 同型的防御式 setattr）。
             for _attr, _val in (
                 ("_permission_evaluator", self._permission_evaluator),
@@ -501,10 +915,30 @@ class SessionController:
                 "llm",
                 make_llm_node(
                     self._client, system=system,
-                    stream=self._stream, sink=self._sink,
+                    stream=self._stream, sink=sink,
                 ),
             )
         return engine
+
+    def _attach_rule_observer(self, loop: Any) -> None:
+        if self._rule_observer_for_session is None:
+            return
+        try:
+            if not self._current_session_key:
+                raise ValueError("session identity is missing")
+            observer = self._rule_observer_for_session(_fence_domain(self._current_session_key))
+            if observer is None:
+                raise ValueError("observer provider returned None")
+            loop._rule_observer = observer
+        except Exception as exc:  # noqa: BLE001 — observation must not block the turn
+            # 不阻断本轮（观测是旁路），但**必须可定位**：带上真实原因，
+            # 否则症状是「开关开着却一条 rule_check 都没有」（静默失效）。
+            logger.error(
+                "rule observer unavailable (%s): %s",
+                type(exc).__name__,
+                exc,
+                exc_info=True,
+            )
 
     def _model_limits(self) -> tuple[int | None, int | None]:
         """(context_window, max_output) from the client's LLMConfig (B5 R-3).
@@ -515,7 +949,7 @@ class SessionController:
         8_000 fallback: chat was compressing at 8k tokens instead of 80% of
         the model window, while AgentLoop (which reads LLMConfig) was not.
         """
-        cfg = getattr(self._client, "config", None)
+        cfg = self._turn_config or getattr(self._client, "config", None)
         return (
             getattr(cfg, "model_context_tokens", None),
             getattr(cfg, "model_max_output_tokens", None),
@@ -523,8 +957,8 @@ class SessionController:
 
     # **批次 V3-b**：``_build_compactor`` 已删——压缩器由 AgentLoop 内部
     # 构造（``loop_compaction._build_compactor``，同一 ``make_compactor``
-    # 实现），装配期 harness 覆盖在 ``_build_engine`` 里做
-    # （``apply_compaction_overrides``）。
+    # 实现）；装配期 harness 覆盖也移交给 AgentLoop 装配期的唯一产出点
+    # （``loop/core.py::_effective_compact_config``，3a）。
 
     def _resolve_system_prompt(self) -> str | None:
         """Render the system prompt via the shared assembly core.
@@ -539,12 +973,23 @@ class SessionController:
         engaged only for the react path (registry present), where the
         AgentLoop chat path would also have rendered a role prompt.
         """
+        # 显式 prompt 的两个早退分支也要带治理块（装配核到不了这里）。
+        from agentnodes.kernel.agent.prompt.governance import (
+            apply_governance_block,
+        )
+
+        if self._turn_system_prompt is not None:
+            return apply_governance_block(
+                self._turn_system_prompt, workspace=self._workspace
+            )
         if self._system is not None:
-            return self._system
+            return apply_governance_block(
+                self._system, workspace=self._workspace
+            )
         if self._registry is None:
             return None
         try:
-            from agentnodes.kernel.agent.loop_assembly import (
+            from agentnodes.kernel.agent.loop.assembly import (
                 assemble_loop_parts,
             )
 
@@ -553,7 +998,7 @@ class SessionController:
             # - 用 ``get_definitions_for`` 裁剪 tool_set
             # 空 signature 时两者都与改动前逐字节一致。
             assembly = assemble_loop_parts(
-                role=self._role,
+                role=self._turn_role or self._role,
                 registry=self._registry,
                 extra_context=self._extra_context,
                 workspace=self._workspace,
@@ -623,6 +1068,9 @@ class SessionController:
                 })
             if not bundle.items:
                 return messages
+            # R-014 H1：保存本轮注入的 items（kind/content），供
+            # `context.breakdown` 事件按 7 段归属估算（纯元数据，不改文本）。
+            self._last_context_items = list(bundle.items)
             prefix = "\n\n".join(item.content for item in bundle.items)
             return messages[:-1] + [
                 {**last, "content": prefix + "\n\n" + str(last.get("content") or "")},
@@ -630,6 +1078,23 @@ class SessionController:
         except Exception as exc:  # noqa: BLE001 — 上下文失败不阻断 chat
             self._sink("context.inject_failed", {"error": str(exc)})
             return messages
+
+
+def _payload_string(request: WorkRequest, key: str) -> str | None:
+    value = request.payload.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _payload_toolset(request: WorkRequest) -> str | None:
+    """请求级**命名工具集**（阶段 3 批 1）。
+
+    与 ``allowed_tools`` 互斥且**白名单优先**（loop 侧同一优先级）。
+    空串 / 非字符串 ⇒ None（不按角色收窄）。
+    """
+    value = request.payload.get("toolset")
+    if isinstance(value, str) and value.strip():
+        return value.strip().lower()
+    return None
 
 
 def _payload_text(request: WorkRequest) -> str:

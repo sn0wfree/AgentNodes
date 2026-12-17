@@ -11,6 +11,7 @@ import type { ToolCallPart } from '../../stores/chat'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { formatDuration } from '../../utils/time'
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
+import { getToolCallConfig } from './chatUiConfig'
 
 interface ToolCallBlockProps {
   toolCall: ToolCallPart
@@ -25,15 +26,19 @@ interface ToolCallBlockProps {
  * destructive actions at a glance. A future iteration will hook a
  * per-tool confirmation dialog; today the block only *labels* these
  * tools so the chat history makes the action obvious in retrospect.
+ *
+ * P0-3: the authoritative list lives in chat-ui-config.json
+ * (`toolCall.dangerousTools`); this constant is only a code fallback
+ * when the config field is missing/malformed.
  */
-const DANGEROUS_TOOLS = new Set([
+const FALLBACK_DANGEROUS_TOOLS = [
   'write_file',
   'edit',
   'delete_file',
   'run_command',
   'run_backtest',
   'import_data',
-])
+]
 
 // Tool-specific icon mapping
 const TOOL_ICONS: Record<string, typeof Code> = {
@@ -68,10 +73,10 @@ const TOOL_ICONS: Record<string, typeof Code> = {
 }
 
 const STATUS_CONFIG = {
-  pending: { icon: Loader2, color: 'text-slate-400', bg: 'bg-slate-700/30' },
-  running: { icon: Loader2, color: 'text-amber-400', bg: 'bg-amber-500/5' },
-  done: { icon: CheckCircle, color: 'text-emerald-400', bg: 'bg-emerald-500/5' },
-  error: { icon: XCircle, color: 'text-red-400', bg: 'bg-red-500/5' },
+  pending: { icon: Loader2, color: 'text-muted', bg: 'bg-surface' },
+  running: { icon: Loader2, color: 'text-warning-fg', bg: 'bg-warning-fill' },
+  done: { icon: CheckCircle, color: 'text-success-fg', bg: 'bg-success-surface' },
+  error: { icon: XCircle, color: 'text-danger-fg', bg: 'bg-danger-surface' },
 } as const
 
 /** Extract a brief, single-line preview from JSON args. */
@@ -189,6 +194,12 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
   const [expanded, setExpanded] = useState(false)
   const [copied, copy] = useCopyToClipboard()
   const [tickMs, setTickMs] = useState(0)
+  const uiConfig = getToolCallConfig()
+  const dangerousTools = new Set(
+    Array.isArray(uiConfig.dangerousTools) && uiConfig.dangerousTools.length > 0
+      ? uiConfig.dangerousTools
+      : FALLBACK_DANGEROUS_TOOLS,
+  )
 
   useEffect(() => {
     if (toolCall.status !== 'running' || !startTime) return
@@ -223,12 +234,12 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
     <div
       className={`my-1 border-l-2 rounded-r-md overflow-hidden transition-colors duration-300 ${
         toolCall.status === 'running'
-          ? 'border-amber-500/50 bg-amber-500/5'
+          ? 'border-warning/50 bg-warning-fill'
           : toolCall.status === 'error'
-          ? 'border-red-500/40 bg-red-500/5'
+          ? 'border-danger/40 bg-danger-surface'
           : toolCall.status === 'done'
-          ? 'border-emerald-500/30 bg-emerald-500/5'
-          : 'border-slate-700 bg-slate-800/30'
+          ? 'border-success/30 bg-success-surface'
+          : 'border-strong bg-surface-raised/30'
       }`}
     >
       {/* Single-line summary (always visible) */}
@@ -245,7 +256,7 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
         className="group flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-[12px] hover:bg-white/[0.03] transition-colors"
       >
         <ChevronRight
-          className={`h-3 w-3 text-slate-500 transition-transform duration-200 ${
+          className={`h-3 w-3 text-muted transition-transform duration-200 ${
             expanded ? 'rotate-90' : ''
           }`}
         />
@@ -254,64 +265,66 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
             toolCall.status === 'running' ? 'animate-spin' : ''
           }`}
         />
-        <ToolIcon className="h-3.5 w-3.5 text-slate-500" />
-        <span className="font-mono font-medium text-slate-200">
+        <ToolIcon className="h-3.5 w-3.5 text-muted" />
+        <span className="font-mono font-medium text-foreground">
           {toolCall.name}
         </span>
-        {DANGEROUS_TOOLS.has(toolCall.name) && (
+        {uiConfig.visibility.showDangerousBadge && dangerousTools.has(toolCall.name) && (
           <span
             data-testid="dangerous-tool-badge"
-            title="此工具会修改文件系统、运行 shell 命令或触发回测，请留意执行内容。"
-            className="inline-flex items-center gap-1 rounded border border-amber-700/50 bg-amber-900/20 px-1.5 py-0.5 text-[10px] font-normal text-amber-300"
+            title={uiConfig.labels.dangerousTooltip}
+            className="inline-flex items-center gap-1 rounded border border-warning/50 bg-warning-fill px-1.5 py-0.5 text-[10px] font-normal text-warning-fg"
           >
             <AlertTriangle className="h-2.5 w-2.5" />
-            <span>危险</span>
+            <span>{uiConfig.labels.dangerousBadge}</span>
           </span>
         )}
-        {argsPreview && (
-          <span className="text-slate-500 truncate font-mono text-[11px] max-w-[260px]">
+        {uiConfig.visibility.showArgsPreview && argsPreview && (
+          <span className="text-muted truncate font-mono text-[11px] max-w-[260px]">
             {argsPreview}
           </span>
         )}
-        {resultSummary && (
-          <span className="text-emerald-400/70 truncate text-[11px] max-w-[200px]">
+        {uiConfig.visibility.showResultSummary && resultSummary && (
+          <span className="text-success-fg-muted truncate text-[11px] max-w-[200px]">
             → {resultSummary}
           </span>
         )}
-        <span className="ml-auto flex items-center gap-2 text-[10px] text-slate-500">
-          {duration !== null && (
+        <span className="ml-auto flex items-center gap-2 text-[10px] text-muted">
+          {uiConfig.visibility.showDuration && duration !== null && (
             <span className="flex items-center gap-0.5 font-mono">
               <Clock className="h-2.5 w-2.5" />
               {formatDuration(duration)}
             </span>
           )}
-          {toolCall.status === 'error' && onRetry && (
+          {uiConfig.visibility.showRetry && toolCall.status === 'error' && onRetry && (
             <button
               type="button"
               onClick={handleRetry}
-              className="opacity-0 group-hover:opacity-100 transition-opacity text-red-400 hover:text-red-300"
+              className="opacity-0 group-hover:opacity-100 transition-opacity text-danger-fg hover:text-danger"
               title="重试"
             >
               <RefreshCw className="h-3 w-3" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleCopyAll}
-            className="opacity-0 group-hover:opacity-100 transition-opacity hover:text-slate-300"
-            title="复制 args + result"
-          >
-            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-          </button>
+          {uiConfig.visibility.showCopy && (
+            <button
+              type="button"
+              onClick={handleCopyAll}
+              className="opacity-0 group-hover:opacity-100 transition-opacity hover:text-secondary"
+              title="复制 args + result"
+            >
+              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            </button>
+          )}
         </span>
       </div>
 
       {/* Progress steps (when available) */}
       {toolCall.status === 'running' && toolCall.progress && (
-        <div className="border-t border-amber-500/20 px-3 py-1.5 space-y-1">
+        <div className="border-t border-warning/20 px-3 py-1.5 space-y-1">
           {(toolCall.progress as string[]).map((step, idx) => (
-            <div key={idx} className="flex items-center gap-1.5 text-[11px] text-amber-300/80">
-              <span className="h-1 w-1 rounded-full bg-amber-400 animate-pulse" />
+            <div key={idx} className="flex items-center gap-1.5 text-[11px] text-warning-fg/80">
+              <span className="h-1 w-1 rounded-full bg-warning animate-pulse" />
               {step}
             </div>
           ))}
@@ -320,7 +333,7 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
 
       {/* Expanded: markdown-rendered args + result */}
       {expanded && (
-        <div className="border-t border-slate-700/40 px-3 py-2">
+        <div className="border-t border-strong/40 px-3 py-2">
           <MarkdownRenderer
             content={buildMarkdown(toolCall.arguments, toolCall.result)}
           />

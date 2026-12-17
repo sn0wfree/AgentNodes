@@ -53,7 +53,7 @@
   semantic: E
   files:                     # 两文件都断言
     - src/agentnodes/kernel/evolution/skill_memory.py
-    - src/agentnodes/kernel/agent/harness_resolver.py
+    - src/agentnodes/kernel/agent/factory/harness_resolver.py
   allowed_layers: [L3]
   evidence: framework v1.1 §2.2
 
@@ -144,6 +144,28 @@
   evidence: framework v1.1 §2.2（W4 占位条目——评估指纹门禁未建，external 不断言存在）
 
 # ── 组装根 ───────────────────────────────────────────────────────────
+
+- name: 基因位点坐标系
+  semantic: G
+  files:
+    - src/agentnodes/kernel/evolution/locus_registry.py
+    - src/agentnodes/kernel/evolution/gene-locus-manifest-20261206.json  # 非 py：只断言路径存在（随包分发的运行期数据）
+  allowed_layers: [L3]
+  evidence: 基因仪表①（gene-instruments-design-20261206.md §2）
+
+- name: 规则观测绑定
+  semantic: P
+  files:
+    - src/agentnodes/kernel/evolution/rule_check.py
+  allowed_layers: [L3]
+  evidence: 基因仪表②（gene-instruments-design-20261206.md §3）
+
+- name: 归因 join
+  semantic: P
+  files:
+    - src/agentnodes/kernel/evolution/attribution.py
+  allowed_layers: [L3]
+  evidence: 基因仪表③（gene-instruments-design-20261206.md §4）
 
 - name: 循环驱动
   semantic: E

@@ -1,1 +1,1 @@
-{"min_collected": 7178, "errors_expected": 0, "note": "errors_expected=0：5 个 e2e 模块已加 playwright importorskip 守卫（未安装时模块级 skip 而非收集错误，2026-11-10）。方向性锚：collected 只许涨不许跌。"}
+{"min_collected":9469,"errors_expected":0,"note":"errors_expected=0：5 个 e2e 模块已加 playwright importorskip 守卫（未安装时模块级 skip 而非收集错误，2026-11-10）。方向性锚：collected 只许涨不许跌。**2026-12-05 复测并抬锚**：实测收集数 9,469（干净 HEAD + 本批改动，Python 3.12 与 3.13 一致）；旧锚停在 7,178，比现实低 2,291 ⇒ 静默删测试不会被发现。"}

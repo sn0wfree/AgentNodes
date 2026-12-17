@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 DEFAULT_SCORECARD = Path("scorecard.json")
-DEFAULT_BASELINE = Path("evals/nightly-baseline.json")
+DEFAULT_BASELINE = Path("src/agentnodes/evals/nightly-baseline.json")
 
 
 def load(path: Path) -> dict | None:

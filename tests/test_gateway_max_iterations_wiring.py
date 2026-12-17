@@ -21,9 +21,7 @@ from agentnodes.kernel.orchestration import (
     EntryPoint,
     SourceKind,
     WorkKind,
-    WorkRequest,
 )
-
 
 # ── 假件 ─────────────────────────────────────────────────
 
@@ -126,7 +124,7 @@ def test_gateway_resolves_workspace_when_not_given(monkeypatch):
     """不传 workspace → 解析（AGENTNODES_WORKSPACE 优先）。"""
     from agentnodes.kernel.gateway import gateway as gw_mod
 
-    sentinel = tmp_path = __import__("pathlib").Path(r"D:\w4-probe-ws")
+    sentinel = __import__("pathlib").Path(r"D:\w4-probe-ws")
     monkeypatch.setenv("AGENTNODES_WORKSPACE", str(sentinel))
     gw = gw_mod.Gateway(client=object())
     assert gw.controller._workspace == sentinel
@@ -171,6 +169,29 @@ def test_singleton_falls_back_to_50_on_load_failure(monkeypatch):
     try:
         gw = singleton.get_gateway(client=object(), registry=object())
         assert gw.controller._max_iterations == 50
+    finally:
+        singleton.reset_gateway()
+
+
+def test_singleton_rule_observation_is_explicit_opt_in(monkeypatch):
+    from agentnodes.kernel.gateway import singleton
+
+    monkeypatch.delenv("AGENTNODES_RULE_OBSERVATION", raising=False)
+    singleton.reset_gateway()
+    try:
+        gw = singleton.get_gateway(client=object(), registry=object())
+        assert gw.controller._rule_observer_for_session is None
+    finally:
+        singleton.reset_gateway()
+    monkeypatch.setenv("AGENTNODES_RULE_OBSERVATION", "1")
+    try:
+        gw = singleton.get_gateway(client=object(), registry=object())
+        provider = gw.controller._rule_observer_for_session
+        assert provider is not None
+        first = provider("s1")
+        second = provider("s1")
+        assert first is not second
+        assert first.observe("shell", {"command": "git commit -F msg"}, "c1", 1)
     finally:
         singleton.reset_gateway()
 

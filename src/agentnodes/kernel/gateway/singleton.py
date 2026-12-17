@@ -11,7 +11,9 @@ A2 会把这里升级为正式生命周期管理（start/stop、worker 自检、
 from __future__ import annotations
 
 from typing import Any, Callable
-from agentnodes.foundation import settings as _settings
+
+from agentnodes.foundation.config.paths import PathsConfig
+from agentnodes.foundation.config.settings import EnvConfig
 
 _singleton: dict[str, Any] = {}
 
@@ -35,7 +37,7 @@ def _run_wiring_hooks(gw: Any) -> None:
     for hook in tuple(_hooks):
         try:
             hook(gw)
-        except Exception:  # noqa: BLE001 —— 接线失败不得拒启
+        except Exception:  # noqa: BLE001 —— 单条接线 hook 失败只记日志并继续：接线失败不得拒绝网关启动
             import logging
 
             logging.getLogger(__name__).warning(
@@ -69,7 +71,7 @@ def get_gateway(
     """
     gw = _singleton.get("gw")
     if gw is None:
-        from .gateway import Gateway
+        from agentnodes.kernel.gateway.gateway import Gateway
 
         if client is None:
             # R5：ModelHub 是 provider/model 解析的唯一入口（解析序集中 +
@@ -79,11 +81,14 @@ def get_gateway(
 
             try:
                 client = get_client()
-            except Exception as exc:  # noqa: BLE001 —— 解析失败给出可操作错误
+            except Exception as exc:  # noqa: BLE001 —— 渠道解析失败转 RuntimeError 并附已注册 provider 清单：失败要可操作，不静默降级
+                from agentnodes.foundation.llm.provider import _REGISTRY  # noqa: PLC2701
+
                 raise RuntimeError(
                     f"LLM provider/model 解析失败：{exc}。"
-                    "请检查 ~/.quantnodes/llm.json 的 provider 是否为已注册值"
-                    "（deepseek/kimi/minimax/nvidia/openai/qwen/siliconflow）。"
+                    f"请检查 {PathsConfig.current().display_llm_json_path()} "
+                    "的 provider 是否为已注册值"
+                    f"（{'/'.join(sorted(_REGISTRY))}）。"
                 ) from exc
         # P5-1b：默认装配内置工具链（shell 工具需显式 opt-in，见
         # build_default_registry 的注释）。无 workspace 时用只读工具集。
@@ -103,7 +108,7 @@ def get_gateway(
                 registry = None
         if permission_evaluator is None:
             try:
-                from agentnodes.kernel.agent.chat_loop import (
+                from agentnodes.kernel.agent.factory.chat_loop import (
                     build_default_permission_evaluator,
                 )
 
@@ -113,7 +118,7 @@ def get_gateway(
                 pass
         if permission_gateway is None:
             try:
-                from agentnodes.kernel.agent.chat_loop import (
+                from agentnodes.kernel.agent.factory.chat_loop import (
                     build_default_permission_gateway,
                 )
 
@@ -145,6 +150,7 @@ def get_gateway(
             permission_evaluator=permission_evaluator,
             # **W5**：审批通道（ASK 判定需要它）。
             permission_gateway=permission_gateway,
+            rule_observer_for_session=_rule_observer_provider(),
         )
         # 阶段一/二/三：L1 组装根的后置接线（Ticket/Assignment、容量闸、
         # 基因组版本链）。**在 verify_invariants 之前**——自检要看到已接线
@@ -155,12 +161,39 @@ def get_gateway(
     return gw
 
 
+def _rule_observer_provider() -> Callable[[str], Any] | None:
+    if not EnvConfig.current().get_bool("AGENTNODES_RULE_OBSERVATION"):
+        return None
+
+    # 装配期探针：开关是**用户显式打开**的，观察器却造不出来 = 配置错误，
+    # 必须在装配期显式失败（带可操作指引），而不是每轮静默降级——
+    # 静默降级的症状是「开关开着、却一条 rule_check 都不产生」，用户无从察觉。
+    # 先例：同文件里 LLM provider 解析失败同样是 raise RuntimeError 带指引。
+    from agentnodes.kernel.evolution.rule_observer import RuleObserver
+
+    try:
+        RuleObserver()
+    except Exception as exc:  # noqa: BLE001 — 装配期显式失败，附可操作指引
+        raise RuntimeError(
+            "规则观测已启用（AGENTNODES_RULE_OBSERVATION=1）但观察器不可用："
+            f"{exc}。位点清单须随包分发（打包声明须含 kernel/evolution/*.json）；"
+            "或在源码仓运行 python scripts/dev/gene_locus_inventory.py --write 重新生成。"
+        ) from exc
+
+    def create(session_id: str) -> Any:
+        if not session_id:
+            raise ValueError("rule observation requires a session")
+
+        return RuleObserver()
+
+    return create
+
+
 def _resolve_workspace() -> Any:
     """workspace 根（AGENTNODES_WORKSPACE 或 cwd）——与 gateway._resolve_workspace 同源。"""
-    import os
     from pathlib import Path
 
-    env = _settings.get_str("AGENTNODES_WORKSPACE")
+    env = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     return Path(env) if env else Path.cwd()
 
 
@@ -174,7 +207,7 @@ def _resolve_max_iterations() -> int:
         from agentnodes.foundation.llm.config import LLMConfig
 
         return int(LLMConfig.load().max_iterations)
-    except Exception:
+    except Exception:  # noqa: BLE001  配置读取失败退回默认 50 轮，不让网关构造失败
         return 50
 
 
@@ -193,7 +226,7 @@ def _gate_shell_tools(registry: Any) -> None:
     **注册表级**的全局 opt-in（gateway 是进程级单例，没有 per-request
     注册表）。
     """
-    enabled = _settings.get_str(
+    enabled = EnvConfig.current().get_str(
         "AGENTNODES_ALLOW_SHELL_TOOLS"
     ).strip().lower() in ("1", "true", "yes")
     if enabled:
@@ -211,17 +244,14 @@ def _platform_data_dir(workspace: Any) -> Any | None:
     关闭开关：``AGENTNODES_PLATFORM_STORE=0``（测试/排障）。目录创建失败也只
     降级 None——chat 不因数据面不可用而中断。
     """
-    import os
 
-    if _settings.get_str("AGENTNODES_PLATFORM_STORE").strip().lower() in (
+    if EnvConfig.current().get_str("AGENTNODES_PLATFORM_STORE").strip().lower() in (
         "0", "false", "no", "off",
     ):
         return None
     try:
-        from agentnodes.foundation import paths as _paths
-
         data_dir = (
-            workspace / _paths.active_profile().home_dir_name / "platform"
+            workspace / PathsConfig.current().active_profile().home_dir_name / "platform"
         )
         data_dir.mkdir(parents=True, exist_ok=True)
         return data_dir
@@ -240,7 +270,7 @@ def _build_context_hub() -> Any | None:
     任一不可用则整体降级 None（与 registry 降级同款）。
     """
     try:
-        from agentnodes.kernel.agent.context_providers import (
+        from agentnodes.kernel.agent.context.providers import (
             TodoContextProvider,
             build_prerun_provider_for_session,
         )
@@ -264,7 +294,7 @@ def _build_context_policy() -> Any | None:
         from agentnodes.kernel.context.policy import ContextPolicy
 
         return ContextPolicy()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  构造 ContextPolicy 失败返回 None：按无上下文策略运行，不阻断网关
         return None
 
 

@@ -21,27 +21,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..._core_types import StepHandler, StepResult
-from ..loop_context import LoopContext
+from agentnodes.kernel.agent._core_types import StepHandler, StepResult
+from agentnodes.kernel.agent.strategy.loop_context import LoopContext
 
 
 class DefaultCompactionStep(StepHandler):
     """Context compression + per-iteration observability."""
 
-    def __init__(self) -> None:
-        self._loop: Any = None
-
-    def bind_agent_loop(self, agent_loop: Any) -> None:
-        self._loop = agent_loop
-
     @property
     def name(self) -> str:
         return "compaction"
-
-    def should_run(self, ctx: LoopContext) -> bool:
-        # Always run (compaction threshold checked internally).
-        # T11 随 should_run 契约一并删除（零生产调用者）。
-        return True
 
     async def handle(self, input: Any, ctx: LoopContext) -> StepResult:
         loop = self._loop

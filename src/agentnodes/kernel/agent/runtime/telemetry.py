@@ -28,7 +28,7 @@ class Telemetry:
             return
         try:
             self._on_event(event_type, data or {})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  telemetry 回调失败只 debug：观测是旁路，不得影响事件产生
             logger.debug("telemetry emit %s failed: %s", event_type, exc)
 
     def trace(self, entry: dict[str, Any]) -> None:
@@ -36,7 +36,7 @@ class Telemetry:
             return
         try:
             self._trace_writer.write(entry)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  trace 写入失败只 debug：轨迹是旁路，不阻断主流程
             logger.debug("telemetry trace failed: %s", exc)
 
     def trace_and_emit(self, event_type: str, data: dict | None = None) -> None:

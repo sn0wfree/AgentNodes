@@ -22,12 +22,12 @@ import logging
 import time
 from typing import Any, AsyncIterator, Iterable, List, Optional
 
-from agentnodes.interfaces.cli.interactive.main import InteractiveContext
-from agentnodes.interfaces.cli.tui.messages import WriteTranscript
-from agentnodes.interfaces.cli.tui.widgets import TranscriptView
 from agentnodes.foundation.llm.errors import LLMError
 from agentnodes.foundation.llm.openai_client import OpenAICompatClient
 from agentnodes.foundation.llm.parser import StreamChunk
+from agentnodes.interfaces.cli.interactive.main import InteractiveContext
+from agentnodes.interfaces.cli.tui.messages import WriteTranscript
+from agentnodes.interfaces.cli.tui.widgets import TranscriptView
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +116,7 @@ async def stream_chat_to_tui(
         _stop_thinking(app)
         write(f"[red]LLM error after {elapsed:.1f}s:[/red] {exc}")
         return 1
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  流式调用意外失败停指示器、写红字并返回 1：CLI 不抛栈，失败用退出码表达
         elapsed = time.perf_counter() - start
         _stop_thinking(app)
         write(f"[red]unexpected error after {elapsed:.1f}s:[/red] {exc}")
@@ -178,35 +178,35 @@ async def _consume_async_stream(astream, messages, app) -> str:
 def _start_thinking(app: Any) -> None:
     try:
         app.start_thinking()
-    except Exception:
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 回调：回调失败不得中断流式主流程（app 可能尚未挂载组件）
         pass
 
 
 def _stop_thinking(app: Any) -> None:
     try:
         app.stop_thinking()
-    except Exception:
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 stop_thinking 回调：回调失败不得中断流式主流程（组件可能未挂载）
         pass
 
 
 def _start_streaming(app: Any) -> None:
     try:
         app.start_streaming()
-    except Exception:
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 start_streaming 回调：回调失败不得中断流式主流程（组件可能未挂载）
         pass
 
 
 def _update_streaming(app: Any, full_text: str) -> None:
     try:
         app.update_streaming(full_text)
-    except Exception:
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 update_streaming 回调：单次刷新失败不得中断流式主流程
         pass
 
 
 def _end_streaming(app: Any, suffix: str = "") -> None:
     try:
         app.end_streaming(suffix=suffix)
-    except Exception:
+    except Exception:  # noqa: BLE001  流式桥调用 TUI 的 end_streaming 回调：收尾失败不得中断流式主流程
         pass
 
 
@@ -221,11 +221,11 @@ def _make_writer(app: Any):
     def _write(content: Any) -> None:
         try:
             tv = app.query_one(TranscriptView)
-        except Exception:
+        except Exception:  # noqa: BLE001  TranscriptView 未挂载时丢弃该行输出：桥层没有兜底路径
             return
         try:
             tv.post_message(WriteTranscript(content=content))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  WriteTranscript 投递失败只 warning：渲染失败不影响流式文本已收到
             logger.warning("WriteTranscript post failed: %s", exc)
 
     return _write
@@ -257,7 +257,11 @@ async def stream_chat_async(
     client: OpenAICompatClient,
     messages: list[dict[str, Any]],
 ) -> AsyncIterator[StreamChunk]:
-    """Async version of the streaming bridge (used by tests + future HTTP/2 use).
+    """DEPRECATED（2026-11-19，批 2 删除预警）：全仓零调用（三查确认），
+    删除延后一个版本；本版保留、零行为改动。所谓"future HTTP/2 use"
+    并未落地，仅 `stream_chat_to_tui` 仍在用。依据见三前端一核心设计 §2.3。
+
+    Async version of the streaming bridge (used by tests + future HTTP/2 use).
 
     Yields each :class:`StreamChunk` as it arrives so callers can
     decide whether to flush to the transcript immediately or batch.

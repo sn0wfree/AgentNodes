@@ -11,16 +11,16 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from agentnodes.kernel.agent.compact import (
+from agentnodes.foundation.llm.config import LLMConfig
+from agentnodes.kernel.agent.compact.core import (
     CompactConfig,
     _resolve_threshold_tokens,
     compact_messages,
 )
-from agentnodes.kernel.agent.loop import (
+from agentnodes.kernel.agent.loop.core import (
     AgentLoop,
     compaction_persister_registered,
 )
-from agentnodes.foundation.llm.config import LLMConfig
 
 # ── _resolve_threshold_tokens (opencode formula) ────────────
 

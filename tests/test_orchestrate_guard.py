@@ -5,7 +5,7 @@ resolver (``max_continues``). The guard's integration point lives in
 ``api/session/service.py::_run_with_guard``.
 
 **归属变更**：模块原在 ``kernel/workflow/orchestrate_guard.py``，已下沉到
-``kernel/agent/text_guard.py``（切断 langgraph 隐式依赖，见
+``kernel/agent/guards/text_guard.py``（切断 langgraph 隐式依赖，见
 docs/design/langgraph-implicit-dep-fix-20261113.md）。**本文件所有断言
 零改动**——它们钉的是行为契约，与模块位置无关。
 """
@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-from agentnodes.kernel.agent.text_guard import (
+from agentnodes.kernel.agent.guards.text_guard import (
     DEFAULT_MAX_CONTINUES,
     continue_instruction,
     looks_like_question,
@@ -123,7 +123,7 @@ def test_import_does_not_load_heavy_framework_modules() -> None:
     root = Path(__file__).resolve().parents[1]
     code = (
         "import sys\n"
-        "import agentnodes.kernel.agent.text_guard as tg\n"
+        "import agentnodes.kernel.agent.guards.text_guard as tg\n"
         "heavy = [m for m in ('langgraph', 'langchain_core',\n"
         "                     'agentnodes.kernel.swarm',\n"
         "                     'agentnodes.kernel.runtimes') if m in sys.modules]\n"
@@ -140,30 +140,24 @@ def test_import_does_not_load_heavy_framework_modules() -> None:
     assert "OK=True" in r.stdout, "功能失效——looks_like_question 行为变了"
 
 
-def test_legacy_path_import_is_also_light() -> None:
-    """旧路径（``kernel.workflow.orchestrate_guard``）同样零重依赖。
+def test_legacy_path_is_gone() -> None:
+    """旧路径（``kernel.workflow.orchestrate_guard``）**已删除**。
 
-    靠 ``workflow/__init__.py`` 的 PEP 562 懒加载实现——包导入不再有副作用。
+    它曾是纯 re-export 兼容壳（实现早已下沉到 ``kernel/agent/guards/text_guard.py``），
+    2026-12-04 随 R-015 四项核验后删除。**本测试钉住「旧路径不存在」**，
+    而不是「旧路径也能 import」——否则兼容壳会被无意识地重新长回来
+    （而 ``workflow`` 包会拉起 langgraph/langchain 重依赖链）。
+
+    要守的不变式是**行为契约**（``looks_like_question`` / ``max_continues`` /
+    ``continue_instruction``），由本文件其余用例钉住；以及「import 不拉起重依赖」，
+    由 :func:`test_import_does_not_load_heavy_framework_modules` 钉住。
     """
-    import subprocess
-    import sys
-    from pathlib import Path
+    import importlib.util
 
-    root = Path(__file__).resolve().parents[1]
-    code = (
-        "import sys\n"
-        "import agentnodes.kernel.workflow.orchestrate_guard as g\n"
-        "heavy = [m for m in ('langgraph', 'langchain_core',\n"
-        "                     'agentnodes.kernel.swarm',\n"
-        "                     'agentnodes.kernel.runtimes') if m in sys.modules]\n"
-        "print('HEAVY=' + (','.join(heavy) if heavy else ''))\n"
-        "print('OK=' + str(g.looks_like_question('需要我继续吗')))\n"
+    assert importlib.util.find_spec(
+        "agentnodes.kernel.workflow.orchestrate_guard"
+    ) is None, (
+        "旧兼容壳 kernel/workflow/orchestrate_guard.py 已删除 —— "
+        "它只是 text_guard 的 re-export，留着会让人继续从 workflow 包 import "
+        "（那个包会拉起 langgraph/langchain 重依赖链）"
     )
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace",
-                       cwd=str(root), timeout=180)
-    assert r.returncode == 0, r.stderr[-800:]
-    assert "HEAVY=\n" in r.stdout, (
-        f"旧路径仍拉起重依赖: {r.stdout!r}（workflow/__init__ 的 types 懒加载失效）"
-    )
-    assert "OK=True" in r.stdout

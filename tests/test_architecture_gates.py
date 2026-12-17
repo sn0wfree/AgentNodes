@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import ast
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -48,13 +49,17 @@ def _iter_py(root: Path):
         yield path
 
 
-def _imports(path: Path) -> list[tuple[str, int]]:
+@lru_cache(maxsize=None)
+def _imports(path: Path) -> tuple[tuple[str, int], ...]:
     """Return [(absolute dotted module, lineno)] for every import.
 
     相对导入按文件所在包解析为绝对名（AST 的 ImportFrom.node.module 不含
     前导点——``from ..agent import x`` 的 module 是 ``agent``，不解析就会
     静默绕过所有前缀门禁）。``from pkg import name`` 的 name 可能是子模块，
     一并发射 ``pkg.name`` 候选。
+
+    **结果缓存**（阶段 3 批 2）：同一文件会被多条门禁反复解析（平台层、
+    context hub、图形引擎…），缓存后每个文件**只 AST 解析一次**。
     """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     rel = path.relative_to(SRC).parts
@@ -79,7 +84,7 @@ def _imports(path: Path) -> list[tuple[str, int]]:
                 else:
                     mods = [a.name for a in node.names]
             found.extend((m, node.lineno) for m in mods if m)
-    return found
+    return tuple(found)
 
 
 def _matches(module: str, prefix: str) -> bool:
@@ -165,7 +170,7 @@ def test_context_hub_never_imports_producers():
 
     ContextHub 三条硬约束之一（docs/design/context-hub-discussion.md §3）：
     「生产方注册进中枢，中枢从不 import 生产方」——否则它就是下一个
-    上帝对象。生产方适配器住在 kernel/agent/context_providers.py，
+    上帝对象。生产方适配器住在 kernel/agent/context/providers.py，
     方向是 域→平台。（相对导入由 _imports 解析为绝对名后匹配。）
 
     已知豁免（平台→生产方，有意接线，非本门禁管辖）：
@@ -222,9 +227,9 @@ def test_domain_layers_use_the_agent_factory_not_raw_agentloop():
     那样会跳过角色提示装配、工具白名单、预算与权限接线。
 
     允许的构造点：
-      - kernel/agent/role_factory.py  → build_agent_loop（唯一构造点）
-      - kernel/agent/chat_loop.py     → chat 专用，P5-1c 待删
-      - kernel/agent/executor.py      → swarm 专用
+      - kernel/agent/factory/role_factory.py  → build_agent_loop（唯一构造点）
+      - kernel/agent/factory/chat_loop.py     → chat 专用，P5-1c 待删
+      - kernel/agent/plugins/executor.py → swarm 专用
     """
     violations: list[str] = []
     for domain in ("apps/study", "kernel/workflow", "kernel/swarm"):
@@ -277,7 +282,7 @@ def test_agentloop_capability_premise_holds():
 
     见 docs/archive/2026-10/stage-c1-wp-agent-node-design-20261028.md §1.1。
     """
-    loop_tools = (SRC / "kernel" / "agent" / "loop_tools.py").read_text(encoding="utf-8")
+    loop_tools = (SRC / "kernel" / "agent" / "loop" / "tools.py").read_text(encoding="utf-8")
     assert "_TOOL_MAX_RETRIES" in loop_tools, "瞬时工具重试"
     assert "_TOOL_RESULT_HISTORY_MAX" in loop_tools, "30k 工具结果截断"
     assert "check_guards" in loop_tools, "单调 deny guard"

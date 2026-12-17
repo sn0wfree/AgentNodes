@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from agentnodes.kernel.agent.tools import BaseTool, ToolRegistry
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 from agentnodes.kernel.gateway import api_chat_request
 from agentnodes.kernel.gateway.gateway import Gateway
 from agentnodes.kernel.permission import PermissionEvaluator, PermissionGateway
@@ -182,7 +182,7 @@ def test_ask_with_gateway_waits_for_approval():
     gw = _gateway(evaluator=_ask_evaluator(interactive=True), gateway=gateway)
 
     async def _drive():
-        from agentnodes.kernel.agent.loop import AgentLoop
+        from agentnodes.kernel.agent.loop.core import AgentLoop
 
         loop = AgentLoop(
             config=_Cfg(),
@@ -234,7 +234,7 @@ def test_singleton_wires_evaluator_and_gateway():
 def test_both_paths_share_one_gateway_instance():
     """两条路径必须共用**同一个** gateway —— 审批是跨请求交互，
     挂起的 future 按 tool_call_id 查，实例不同就永远对不上。"""
-    from agentnodes.kernel.agent.chat_loop import build_default_permission_gateway
+    from agentnodes.kernel.agent.factory.chat_loop import build_default_permission_gateway
     from agentnodes.kernel.gateway import singleton
 
     singleton.reset_gateway()

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+# 批次 6：业务工具由 apps 注册进 CapabilityRegistry，kernel 侧不 import apps。
+import agentnodes.apps  # noqa: F401,E402
 from agentnodes.kernel.swarm.runtime import AgentStatus
 from agentnodes.kernel.workflow.definition import WorkflowNode
 from agentnodes.kernel.workflow.node_types import (
@@ -16,9 +18,6 @@ from agentnodes.kernel.workflow.node_types import (
     NodeExecutors,
     dispatch_node,
 )
-
-# 批次 6：业务工具由 apps 注册进 CapabilityRegistry，kernel 侧不 import apps。
-import agentnodes.apps  # noqa: F401,E402
 
 
 class FakeLoop:

@@ -30,10 +30,9 @@ from pathlib import Path
 import pytest
 
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.chat_loop import build_default_permission_evaluator
-from agentnodes.kernel.agent.tool_context import build_tool_context
+from agentnodes.kernel.agent.factory.chat_loop import build_default_permission_evaluator
+from agentnodes.kernel.agent.tools.context import build_tool_context
 from agentnodes.kernel.permission import PermissionDeniedError
-
 
 # ── 前提：生产装配形态（R-018：工具名取 registry，evaluator 取生产 builder）──
 

@@ -8,7 +8,7 @@
 2. `api_key: env:VAR` **保持引用不内联**（密钥永不落明文）；
 3. dry-run 不落盘；
 4. 目标已存在且无 `--force` → 拒绝（防误覆盖）；
-5. 生成的 YAML 能被 `_load_bridge_dict` 读回**同样的配置**。
+5. 生成的 YAML 能被 `LLMConfig.load_bridge_dict` 读回**同样的配置**。
 """
 from __future__ import annotations
 
@@ -126,11 +126,11 @@ def test_source_without_llm_section_returns_1(tmp_path):
 
 def test_generated_yaml_roundtrips_through_loader(src_json, tmp_path):
     """生成的 YAML 能被生产加载器读回**同样的配置**。"""
-    from agentnodes.foundation.llm import config as C
+    from agentnodes.foundation.llm.config import LLMConfig
 
     dst = tmp_path / "config.yaml"
     _run(src=str(src_json), dst=str(dst))
-    md = C._load_bridge_dict(dst)
+    md = LLMConfig.load_bridge_dict(dst)
     assert md.get("model") == "test-model"
     assert md.get("provider") == "minimax"
     assert md.get("timeout_s") == 300
@@ -140,12 +140,13 @@ def test_generated_yaml_takes_priority_over_source(src_json, tmp_path, monkeypat
     """真·端到端：生成 config.yaml 后，链会优先选它。"""
     from agentnodes.foundation.llm import config as C
     from agentnodes.foundation.llm import quantnodes_bridge as QB
+    from agentnodes.foundation.llm.config import LLMConfig
 
     dst = tmp_path / "config.yaml"
     _run(src=str(src_json), dst=str(dst))
     monkeypatch.setattr(QB, "CONFIG_PATHS", (dst, src_json))
     monkeypatch.setattr(C, "CONFIG_PATHS", (dst, src_json))
-    assert C._resolve_bridge_path({}) == dst
+    assert LLMConfig.resolve_bridge_path({}) == dst
 
 
 def test_unknown_action_returns_2():

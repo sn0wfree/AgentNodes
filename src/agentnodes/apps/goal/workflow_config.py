@@ -14,14 +14,13 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation import paths as _paths
-
-from .workflow import (
+from agentnodes.apps.goal.workflow import (
     CompletionConfig,
     GoalAgentConfig,
     GoalWorkflowConfig,
     GoalWorkflowGoalConfig,
 )
+from agentnodes.foundation.config.paths import PathsConfig
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +34,9 @@ _PRESETS_DIR = _swarm_presets.PRESETS_DIR  # batch 8: presets moved to L2
 #: ``~/.agentnodes/workflows``（随 ``AN_DATA_PROFILE``）。
 #: ``interfaces/cli/commands/slash_goal.py`` 原先复制了一份同样的路径拼法，
 #: 现在改为 import 本常量——避免改一处漏一处。
-_USER_WORKFLOWS_DIR = _paths.data_subdir("workflows", env_var="AGENTNODES_WORKFLOWS_DIR")
+_USER_WORKFLOWS_DIR = PathsConfig.current().data_subdir(
+    "workflows", env_var="AGENTNODES_WORKFLOWS_DIR"
+)
 
 
 def build_autoresearch_workflow_config(
@@ -52,7 +53,7 @@ def build_autoresearch_workflow_config(
     Single source of truth for the 9-agent preset (previously copy-pasted
     verbatim between ``api/routers/chat.py`` and ``api/routers/study.py``).
     """
-    from .context import default_goal_criteria
+    from agentnodes.apps.goal.context import default_goal_criteria
 
     agent_configs = [
         GoalAgentConfig(id="researcher", prompt_file=".prompts/researcher.md",
@@ -150,7 +151,7 @@ def load_goal_workflow(
         FileNotFoundError: If the YAML file cannot be found.
         ValueError: If the YAML content is invalid.
     """
-    from .workflow import (
+    from agentnodes.apps.goal.workflow import (
         CompletionConfig,
         GoalAgentConfig,
         GoalWorkflowConfig,
@@ -204,7 +205,7 @@ def load_goal_workflow(
     dag = data.get("dag", {})
 
     # Parse branches (optional)
-    from .workflow import BranchConfig
+    from agentnodes.apps.goal.workflow import BranchConfig
     branches = []
     for branch_data in data.get("branches", []):
         branches.append(BranchConfig(
@@ -249,7 +250,7 @@ def list_goal_workflows() -> list[dict[str, str]]:
                     "description": data.get("description", ""),
                     "path": str(yaml_file),
                 })
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  列举内置预设时单个坏 YAML 只 warning，其余预设照常列出
                 logger.warning("Failed to load %s: %s", yaml_file, exc)
 
     # Search user workflows directory
@@ -262,7 +263,7 @@ def list_goal_workflows() -> list[dict[str, str]]:
                     "description": data.get("description", ""),
                     "path": str(yaml_file),
                 })
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  遍历用户工作流目录时单个 YAML 解析失败只 warning，不中断列举，其余预设照常返回
                 logger.warning("Failed to load %s: %s", yaml_file, exc)
 
     return results
@@ -342,7 +343,7 @@ def _validate_config(config: "GoalWorkflowConfig") -> None:
         )
 
     # Validate DAG is acyclic
-    from agentnodes.kernel.workflow.dag import validate_dag
+    from agentnodes.kernel.dag import validate_dag
     validate_dag(config.dag)
 
     # Validate evidence_criterion indices
@@ -401,7 +402,7 @@ def save_goal_workflow(
 
     # Validate DAG before writing
     if validate:
-        from agentnodes.kernel.workflow.dag import validate_dag
+        from agentnodes.kernel.dag import validate_dag
         validate_dag(config.dag)
 
     # Serialize to dict
@@ -461,7 +462,7 @@ def save_goal_workflow(
         # mkstemp-created files are 0600; preserve that (workflow YAMLs
         # can embed nothing secret today, but keep least privilege)
         atomic_write_text(path, yaml_str, mode=0o600)
-    except Exception:
+    except Exception:  # noqa: BLE001  原子写失败先用 .bak 恢复旧内容再原样重抛：写坏的工作流定义不能让调用方以为已保存
         # Restore from backup on failure
         if backup and path.exists():
             bak_path = path.with_suffix(path.suffix + ".bak")

@@ -13,6 +13,7 @@ Tier 0（H3）。Tier 0 的冻结值不参与组装决策，所以修改 Tier 0 
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -35,6 +36,12 @@ class EffectiveHarnessConfig:
     compaction_config: dict[str, Any] = field(default_factory=dict)
     skill_set: frozenset[str] | None = None
     task_signature: str = ""
+    #: 生效基因版本号（H2，2026-12-08）。空串 = 未启用 RSI，或 source 不提供版本。
+    #:
+    #: **不参与 ``is_empty()``**：它只是观测位，不代表有任何生效配置。
+    #: 把它算进 payload 会让「未启用 RSI」的空配置变成非空，
+    #: 直接破坏 G-1 第 4 条的降级语义。
+    version_id: str = ""
 
     def is_empty(self) -> bool:
         return not (
@@ -51,6 +58,25 @@ class Tier1Source(Protocol):
     def tier1_active(self) -> dict[str, Any]:
         """Return ``{component: value}`` for currently effective Tier 1 items."""
         ...
+
+
+def _version_id_of(source: Tier1Source) -> str:
+    """``source`` 当前生效的版本号；取不到就空串（未启用 RSI 时的正常值）。
+
+    **不改 ``Tier1Source`` Protocol**：加必填成员会让所有测试替身失效，
+    也会逼着改在途文件。``GenomeVersionStore`` 已有 ``current_version_id()``
+    （``genome_version.py:155``），鸭子类型取即可。
+
+    取版本失败只影响**观测**，不该影响装配 ⇒ 异常吞掉并返回空串。
+    """
+    getter = getattr(source, "current_version_id", None)
+    if not callable(getter):
+        return ""
+    try:
+        return str(getter() or "")
+    except Exception:  # noqa: BLE001 —— 读 version_id 失败记 debug 返回空串：观测字段缺失不影响装配
+        logger.debug("version_id unavailable", exc_info=True)
+        return ""
 
 
 def _normalise_tool_set(raw: Any) -> frozenset[str] | None:
@@ -107,25 +133,34 @@ def _normalise_tool_set(raw: Any) -> frozenset[str] | None:
         return None
 
 
-def _default_source() -> Tier1Source | None:
-    """进程级默认源：装配根登记的基因组版本链。
+def _default_source(
+    workspace: str | os.PathLike[str] | None = None,
+) -> Tier1Source | None:
+    """装配根登记的基因组版本链（**按 workspace 隔离**）。
 
     ``GenomeVersionStore`` 自带 ``tier1_active()``，直接满足 Protocol。
     kernel 模块缺失或未登记时返回 None（= 未启用 RSI）。
+
+    :param workspace: 读哪个 workspace 的槽；``None`` = 默认槽（无 workspace
+        上下文时的既有行为：单 workspace 进程读得到；多 workspace 进程
+        归属不明时读不到就返回 None——**不串用别的工作区**）。
     """
     try:
         from agentnodes.kernel.orchestration.genome_runtime import (
             get_active_genome,
         )
 
-        return get_active_genome()
-    except Exception:  # noqa: BLE001 —— 拿不到源就退回空配置
+        return get_active_genome(workspace)
+    except Exception:  # noqa: BLE001 —— 取活动 genome 失败记 debug 返回 None：拿不到源就退回空配置
         logger.debug("no active genome runtime", exc_info=True)
         return None
 
 
 def resolve(
-    task_signature: str, *, source: Tier1Source | None = None
+    task_signature: str,
+    *,
+    source: Tier1Source | None = None,
+    workspace: str | os.PathLike[str] | None = None,
 ) -> EffectiveHarnessConfig:
     """返回 ``task_signature`` 对应的生效配置。
 
@@ -133,6 +168,9 @@ def resolve(
     :param source: tier1 提供者；None = **自动取当前进程登记的基因组版本链**
         （``kernel.orchestration.genome_runtime``）。显式传 None 而进程里
         也没登记 → 返回空配置（未启用 RSI 的默认路径）。
+    :param workspace: 读哪个 workspace 的生效配置；``None`` = 默认槽
+        （无 workspace 上下文时按进程默认归属解析）。传了 workspace 就
+        **只**读那个 workspace——读不到就是空配置，不回落到别的 workspace。
 
     **为什么默认源不是"永远空"**：早先实现里 ``source=None`` 直接返回空
     配置，装配根把 ``GenomeVersionStore`` 建出来之后也没人递给 resolver，
@@ -141,7 +179,7 @@ def resolve(
     "没启用就空"，但"启用了"终于能被看见。
     """
     if source is None:
-        source = _default_source()
+        source = _default_source(workspace)
     if source is None:
         return EffectiveHarnessConfig(task_signature=task_signature)
 
@@ -161,7 +199,7 @@ def resolve(
     raw_tools = tier1.get("tool_set")
     tool_set = _normalise_tool_set(raw_tools)
 
-    # skill 组件：Tier 1 提案可以指定一组方法论技能包（.skills/*.md 的名字）。
+    # skill 组件：Tier 1 提案可以指定一组方法论技能包（.skills/<name>/SKILL.md 的技能名）。
     # 与 tool_set 同构——None = 不限制，列表 = 只注入这几个。
     raw_skills = tier1.get("skill")
     skill_set = _normalise_tool_set(raw_skills)
@@ -172,6 +210,7 @@ def resolve(
         compaction_config=dict(tier1.get("compaction") or {}),
         skill_set=skill_set,
         task_signature=task_signature,
+        version_id=_version_id_of(source),
     )
 
 

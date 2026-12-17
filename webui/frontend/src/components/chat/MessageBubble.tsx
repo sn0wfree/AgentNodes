@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
-import { Pencil, Check, X } from 'lucide-react'
+import { Pencil, Check, X, GitFork } from 'lucide-react'
 import type { Message, MessagePart } from '../../stores/chat'
 import type { ChatLayout } from '../../stores/layout'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
 import { useToastStore } from '../../stores/toast'
 import { api } from '../../api/client'
 import { formatTime } from '../../utils/time'
+import { getForkConfig, getUserBubbleConfig } from './chatUiConfig'
+import { forkAt, openForkedSession, prefillDraft } from './forkActions'
 
 interface MessageBubbleProps {
   message: Message
@@ -56,6 +58,11 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const currentSessionId = useChatSessionId()
   const addToast = useToastStore((s) => s.addToast)
+  const config = getUserBubbleConfig()
+
+  const allowEdit = config.visibility.allowEdit
+  const forkConfig = getForkConfig()
+  const allowFork = allowEdit && forkConfig.visibility.allowFork
 
   const startEdit = () => {
     setDraft(textOf(message.parts))
@@ -85,16 +92,76 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
     }
   }
 
+  /** 编辑并分叉：从本条之前分叉到新会话，编辑内容预填为草稿（不自动发送）。 */
+  const submitEditAsFork = async () => {
+    const content = draft.trim()
+    if (!content || !currentSessionId) {
+      setEditing(false)
+      return
+    }
+    setSending(true)
+    try {
+      const result = await forkAt(currentSessionId, message.id, 'before')
+      // 草稿持久化失败必须可见——否则用户以为草稿已预填、实际新会话是空的
+      // （2026-11-29 A0 取证 F4）。
+      const draftSaved = prefillDraft(result.new_session_id, content)
+      await openForkedSession(result.new_session_id)
+      setEditing(false)
+      if (draftSaved) {
+        addToast('success', `${forkConfig.labels.forkedToast}：${result.title}`)
+      } else {
+        addToast('error', `${forkConfig.labels.draftSaveFailed}：${result.title}`)
+      }
+    } catch (err: any) {
+      addToast('error', `分叉失败：${err?.message ?? '未知错误'}`)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  /** 从此分叉（用户消息）：回到这条提问**之前**，新会话打开即用（不预填、不自动发送）。
+   *
+   * 与「编辑并分叉」的区别：边界相同（都是 before），但目的不同——本动作
+   * 只是开一个不含本次提问的干净会话，由用户自己重新输入；「编辑并分叉」
+   * 则把编辑后的内容预填为草稿（2026-11-29 裁决）。
+   */
+  const forkFromHere = async () => {
+    if (!currentSessionId) return
+    setSending(true)
+    try {
+      const result = await forkAt(currentSessionId, message.id, 'before')
+      await openForkedSession(result.new_session_id)
+      addToast('success', `${forkConfig.labels.forkedToast}：${result.title}`)
+    } catch (err: any) {
+      addToast('error', `分叉失败：${err?.message ?? '未知错误'}`)
+    } finally {
+      setSending(false)
+    }
+  }
+
   const editBtn = (
     <button
       onClick={startEdit}
-      className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-700 bg-slate-800/80 text-slate-400 opacity-0 shadow-lg backdrop-blur transition-all hover:text-slate-100 group-hover:opacity-100"
-      title="编辑"
-      aria-label="编辑消息"
+      className="flex h-6 w-6 items-center justify-center rounded-md border border-strong bg-surface-raised/80 text-muted opacity-0 shadow-lg backdrop-blur transition-all hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+      title={config.labels.editLabel}
+      aria-label={config.labels.editLabel}
     >
       <Pencil className="h-3 w-3" />
     </button>
   )
+
+  /** 用户消息的「从此分叉」入口（2026-11-29 裁决：用户消息也需要独立分叉入口）。 */
+  const forkBtn = allowFork ? (
+    <button
+      onClick={() => void forkFromHere()}
+      disabled={sending}
+      className="flex h-6 w-6 items-center justify-center rounded-md border border-strong bg-surface-raised/80 text-muted opacity-0 shadow-lg backdrop-blur transition-all hover:text-foreground focus:opacity-100 group-hover:opacity-100 disabled:opacity-40"
+      title={forkConfig.labels.forkFromHere}
+      aria-label={forkConfig.labels.forkFromHere}
+    >
+      <GitFork className="h-3 w-3" />
+    </button>
+  ) : null
 
   const editingArea = (
     <div className="flex flex-col gap-2">
@@ -103,7 +170,7 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         rows={2}
-        className="w-full resize-none rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-slate-100 outline-none focus:border-primary-500"
+        className="w-full resize-none rounded-lg border border-strong bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary-500"
       />
       <div className="flex items-center gap-1">
         <button
@@ -112,14 +179,25 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
           className="flex items-center gap-1 rounded-md bg-primary-600 px-2 py-1 text-xs text-white transition-colors hover:bg-primary-500 disabled:opacity-40"
         >
           <Check className="h-3 w-3" />
-          重发
+          {config.labels.resendLabel}
         </button>
+        {allowFork && (
+          <button
+            onClick={() => void submitEditAsFork()}
+            disabled={sending || !draft.trim()}
+            className="flex items-center gap-1 rounded-md border border-strong px-2 py-1 text-xs text-muted transition-colors hover:text-foreground disabled:opacity-40"
+            title={forkConfig.labels.editAndFork}
+          >
+            <GitFork className="h-3 w-3" />
+            {forkConfig.labels.editAndFork}
+          </button>
+        )}
         <button
           onClick={() => setEditing(false)}
-          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-slate-700/40"
+          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted transition-colors hover:bg-surface"
         >
           <X className="h-3 w-3" />
-          取消
+          {config.labels.cancelLabel}
         </button>
       </div>
     </div>
@@ -132,19 +210,22 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
     return (
       <div id={`msg-${message.id}`} className="group relative px-4 py-3 transition-all">
         <div className="mb-1 flex items-center gap-2 text-xs">
-          <span className="font-medium text-primary-400">You</span>
-          <span className="text-slate-600">{formatTime(message.created_at)}</span>
+          <span className="font-medium text-primary-400">{config.labels.userLabel}</span>
+          <span className="text-muted">{formatTime(message.created_at)}</span>
         </div>
         {editing ? (
           editingArea
         ) : (
-          <div className="pr-8 text-sm text-slate-200 leading-relaxed">
+          <div className="pr-8 text-sm text-foreground leading-relaxed">
             {parts.map((part, i) => (
               <PartContent key={i} part={part} hideCodeTail={hideCodeTail} />
             ))}
           </div>
         )}
-        <div className="absolute right-2 top-2">{editing ? null : editBtn}</div>
+        <div className="absolute right-2 top-2 flex items-center gap-1">
+          {editing || !allowEdit ? null : forkBtn}
+          {editing || !allowEdit ? null : editBtn}
+        </div>
       </div>
     )
   }
@@ -153,15 +234,18 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
     <div id={`msg-${message.id}`} className="group flex justify-end px-4 py-2 transition-all">
       <div className="relative max-w-[70%]">
         {editing ? (
-          <div className="rounded-2xl border border-slate-700 bg-slate-800/60 p-3">{editingArea}</div>
+          <div className="rounded-2xl border border-strong bg-surface p-3">{editingArea}</div>
         ) : (
-          <div className="rounded-2xl rounded-br-md bg-gradient-to-br from-primary-500 to-accent-400 px-4 py-2.5 text-sm text-white shadow-glow">
+          <div className="user-message-bubble rounded-2xl rounded-br-md px-4 py-2.5 text-sm">
             {parts.map((part, i) => (
               <PartContent key={i} part={part} hideCodeTail={hideCodeTail} />
             ))}
           </div>
         )}
-        <div className="absolute -left-8 top-1.5">{editing ? null : editBtn}</div>
+        <div className="absolute -left-8 top-1.5 flex items-center gap-1">
+          {editing || !allowEdit ? null : forkBtn}
+          {editing || !allowEdit ? null : editBtn}
+        </div>
       </div>
     </div>
   )

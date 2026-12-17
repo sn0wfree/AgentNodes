@@ -18,15 +18,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agentnodes.foundation import paths as _paths
-from agentnodes.foundation import settings as _settings
+from agentnodes.foundation.config.paths import PathsConfig
+from agentnodes.foundation.config.settings import EnvConfig
 
 logger = logging.getLogger(__name__)
 
 #: **2026-11-09 路径统一**：默认落 ``~/.agentnodes/checkpoints``（随
 #: ``AN_DATA_PROFILE`` 变化）。旧的 ``~/.quantnodes-research`` 已硬切换，
 #: 不再读取——需要旧数据请设 ``AN_DATA_PROFILE=quantnodes``。
-_DEFAULT_CHECKPOINT_DIR = _paths.data_subdir("checkpoints")
+_DEFAULT_CHECKPOINT_DIR = PathsConfig.current().data_subdir("checkpoints")
 #: 目录覆盖（规范名）。
 _CHECKPOINT_DIR_ENV_NEW = "AGENTNODES_CHECKPOINTS_DIR"
 #: 目录覆盖（历史名，**仍然生效**——它指向用户数据在哪，见
@@ -51,8 +51,8 @@ class CheckpointStore:
         # **批 E-2 修正**：此前两个分支都读 ``AGENTNODES_CHECKPOINTS_DIR``
         # （改名时把历史名分支也一起改了），历史名分支形同虚设——
         # 老部署的 checkpoint 目录会被静默忽略。
-        new_env = _settings.get_str(_CHECKPOINT_DIR_ENV_NEW).strip()
-        old_env = _settings.get_legacy(_CHECKPOINT_DIR_ENV, "") or ""
+        new_env = EnvConfig.current().get_str(_CHECKPOINT_DIR_ENV_NEW).strip()
+        old_env = EnvConfig.current().get_legacy(_CHECKPOINT_DIR_ENV, "") or ""
         if base_dir is not None:
             self._base_dir = base_dir
         elif new_env:
@@ -144,7 +144,7 @@ class CheckpointStore:
                 "layer_results": json.loads(results_file.read_text(encoding="utf-8")),
                 "meta": json.loads(meta_file.read_text(encoding="utf-8")),
             }
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  读 checkpoint 的 state/layer_results/meta 任一失败（缺文件、坏 JSON、权限）都降级为「无 checkpoint」返回 None，恢复流程继续
             logger.warning("Failed to load checkpoint %s: %s", cp_dir, exc)
             return None
 
@@ -184,7 +184,7 @@ class CheckpointStore:
                 try:
                     meta = json.loads(meta_file.read_text(encoding="utf-8"))
                     results.append(meta)
-                except Exception:
+                except Exception:  # noqa: BLE001  单个 meta.json 损坏只跳过该条，列表其余条目照常返回
                     pass
         return results
 

@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from .registry import (
+from agentnodes.kernel.agent.capability.registry import (
     CapabilityAlreadyRegistered,
     CapabilityFactory,
     CapabilityNotFound,
@@ -85,7 +85,7 @@ def _ensure_registered(registry: CapabilityRegistry, kind: str) -> bool:
         if callable(registrar):
             try:
                 registrar(force=True)
-            except Exception:  # noqa: BLE001 —— 走路径 B 兜底
+            except Exception:  # noqa: BLE001 —— 能力注册器 force 注册失败则静默走路径 B 兜底（按模块 CAPABILITIES 直接登记），不让注册失败挡住取用
                 pass
             if registry.has(kind):
                 return True
@@ -99,7 +99,7 @@ def _ensure_registered(registry: CapabilityRegistry, kind: str) -> bool:
         for k, f in mod.CAPABILITIES.items():
             if k not in registry:
                 registry.register(k, f)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  枚举模块 CAPABILITIES 失败返回 False：能力表异常不向上抛，调用方按未注册处理
         return False
     return registry.has(kind)
 

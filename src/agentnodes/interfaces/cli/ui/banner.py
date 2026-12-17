@@ -12,6 +12,8 @@ from typing import Optional
 from rich.console import Console
 from rich.text import Text
 
+from agentnodes import __version__
+
 # ASCII art for "QuantNodes-Research".
 # Minimalist 4-line design with version/mode/model on line 4.
 # Designed to fit an 80-col terminal; truncation logic in ``print_banner``
@@ -57,7 +59,7 @@ def _build_logo(width: int) -> Text:
 def render_banner(
     *,
     model: str = "unknown",
-    version: str = "0.4.2",
+    version: str = __version__,
     mode: str = "cli",
     width: Optional[int] = None,
     theme: Optional[object] = None,
@@ -107,7 +109,7 @@ def print_banner(
     console: Console,
     *,
     model: str = "unknown",
-    version: str = "0.4.2",
+    version: str = __version__,
     mode: str = "cli",
     width: Optional[int] = None,
 ) -> None:

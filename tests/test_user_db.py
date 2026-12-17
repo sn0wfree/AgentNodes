@@ -173,7 +173,7 @@ def test_get_user_db_singleton_per_workspace(tmp_path: Path) -> None:
     db1 = get_user_db(ws)
     db2 = get_user_db(ws)
     assert db1 is db2
-    assert (ws / "quantnodes_agentnodes_user.db").exists()
+    assert (ws / "agentnodes_user.db").exists()
 
 
 def test_get_user_db_different_workspaces_isolated(tmp_path: Path) -> None:

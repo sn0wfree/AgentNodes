@@ -13,14 +13,13 @@ from typing import Any
 
 import pytest
 
+from agentnodes.foundation.web import fetch as web_fetch
 from agentnodes.kernel.hooks.composite import (
     AgentHook,
     CompositeHook,
     NoOpHook,
 )
 from agentnodes.kernel.hooks.context import AgentHookContext
-from agentnodes.foundation.web import fetch as web_fetch
-
 
 # ── CompositeHook ───────────────────────────────────────────
 

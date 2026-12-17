@@ -12,18 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from agentnodes.kernel.agent.loop import AgentLoop
-from agentnodes.kernel.agent.loop_spec import (
+from agentnodes.kernel.agent.loop.core import AgentLoop
+from agentnodes.kernel.agent.loop.spec import (
+    _LEGACY_MAP,
     BudgetSpec,
-    CapabilitySpec,
-    ContextSpec,
     LoopSpec,
     PermissionSpec,
-    RuntimeSpec,
     ScopeSpec,
-    _LEGACY_MAP,
 )
-
 
 # ── 完整性防线（最重要）─────────────────────────────────────────────
 

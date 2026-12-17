@@ -118,7 +118,7 @@
 | OpenCode Task tool | ✅ | 作为执行方式之一 |
 | AgentLoop (ReAct) | ✅ | 作为执行方式之一 |
 | .prompts/*.md | ✅ | 作为 prompt 基础 |
-| .skills/*.md | ✅ | 作为方法论参考 |
+| .skills/<name>/SKILL.md | ✅ | 作为方法论参考 |
 
 ---
 

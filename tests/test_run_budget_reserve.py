@@ -8,9 +8,9 @@ import pytest
 
 from agentnodes.kernel.agent.strategy.budget import BudgetLimits
 from agentnodes.kernel.runtimes.graph_engine import (
+    INTERRUPT_KEY,
     GraphEngine,
     GraphInterrupt,
-    INTERRUPT_KEY,
 )
 from agentnodes.kernel.runtimes.run_budget import RunBudget
 

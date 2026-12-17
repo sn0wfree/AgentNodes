@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import logging
 
-from ._rate_limit import ExponentialBackoff
+from agentnodes.foundation.web._rate_limit import ExponentialBackoff
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def web_search(
 
     # Try MiniMax first (preferred: official API, structured payload).
     try:
-        from .minimax_search import has_minimax_credentials, minimax_search
+        from agentnodes.foundation.web.minimax_search import has_minimax_credentials, minimax_search
         if has_minimax_credentials():
             payload = minimax_search(query, count=max_results)
             # Chat API key ≠ Coding Plan search key — 400/invalid params
@@ -81,14 +81,22 @@ def web_search(
 
 
 def _duckduckgo_search(query: str, max_results: int) -> str:
-    """DuckDuckGo fallback (kept separate for testability)."""
+    """DuckDuckGo fallback (kept separate for testability).
+
+    2026-12-02：``duckduckgo_search`` 已更名为 ``ddgs``（旧包每次导入都发
+    RuntimeWarning）。新包提供同一个 ``DDGS`` 类（``ddgs.text`` 同签名），
+    直接迁移；旧名保留为回退，两包都未安装时给可操作错误。
+    """
     try:
-        from duckduckgo_search import DDGS
+        from ddgs import DDGS
     except ImportError:
-        return json.dumps({
-            "status": "error",
-            "error": "duckduckgo-search package not installed. Install with: pip install duckduckgo-search",
-        }, ensure_ascii=False)
+        try:
+            from duckduckgo_search import DDGS  # type: ignore[no-redef]
+        except ImportError:
+            return json.dumps({
+                "status": "error",
+                "error": "ddgs package not installed. Install with: pip install ddgs",
+            }, ensure_ascii=False)
 
     try:
         _backoff.wait()
@@ -112,7 +120,7 @@ def _duckduckgo_search(query: str, max_results: int) -> str:
             ],
         }, ensure_ascii=False)
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  搜索任意失败（DDGS 网络、限流、解析）作为 JSON 值返回给 LLM
         logger.warning("web_search failed for %r: %s", query, exc)
         return json.dumps({
             "status": "error",

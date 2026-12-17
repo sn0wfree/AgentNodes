@@ -16,15 +16,15 @@ from pathlib import Path
 
 import pytest
 
+from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools.todo_tools import (
     TodoStore,
     TodoWriteTool,
     _format_todos_snapshot,
     _normalize_todos,
 )
-from agentnodes.kernel.agent.loop import AgentLoop
-from agentnodes.kernel.agent.tools import ToolContext
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
+from agentnodes.kernel.agent.loop.core import AgentLoop
+from agentnodes.kernel.agent.tools.core import ToolContext
 
 
 def todo_resp(todos: list[dict], call_id: str = "todo-1") -> LLMResponse:

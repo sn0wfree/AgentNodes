@@ -15,21 +15,15 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from rich.console import Console
 from rich.panel import Panel
 
-from agentnodes.interfaces.cli.theme import get_console
-from agentnodes.foundation import settings as _settings
-
-
-def _resolve_console(console: Any = None) -> Console:
-    return console or get_console()
+from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.interfaces.cli.commands._shared import _resolve_console
 
 
 def _resolve_workspace() -> Path:
     """Default workspace — overridable via env ``AGENTNODES_WORKSPACE``."""
-    import os
-    ws = _settings.get_str("AGENTNODES_WORKSPACE")
+    ws = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     if ws:
         return Path(ws)
     return Path.cwd()
@@ -107,16 +101,14 @@ def cmd_skill(*, console: Any = None) -> int:
     """
     console = _resolve_console(console)
     try:
-        import agentnodes
-
         from agentnodes.kernel.skills import SkillRegistry
 
+        # M8（批 3c）：统一装载入口——bundled 打底 + workspace 覆盖
+        #（顺序与旧实现等价，路径公式单源到 kernel.skills）。
         registry = SkillRegistry()
-        registry.load_directory(
-            Path(agentnodes.__file__).parent / "templates" / ".skills")
-        registry.load_directory(_resolve_workspace() / ".skills")
+        registry.load_default(_resolve_workspace())
         skills = registry.list_all()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  /skill 任意失败打印错误并返回 1：CLI 命令不抛栈
         console.print(f"[red]/skill failed:[/red] {exc}")
         return 1
 

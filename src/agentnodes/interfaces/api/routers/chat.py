@@ -5,53 +5,168 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import time
 from typing import TYPE_CHECKING, Any, Optional
-
-from agentnodes.foundation import settings as _settings
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-if TYPE_CHECKING:
-    from agentnodes.kernel.permission import PermissionGateway
+from agentnodes.foundation.config.settings import EnvConfig
 
-from ..schemas.chat import (
+if TYPE_CHECKING:
+    pass
+
+from agentnodes.interfaces.api.routers.slash_common import (
+    _handle_clear_command,
+    _handle_compact_command,
+    _handle_help_command,
+)
+from agentnodes.interfaces.api.schemas.chat import (
     CancelRequest,
     ChatAttemptsResponse,
     ChatCancelResponse,
     ChatPersonasResponse,
     ChatQueueResumeResponse,
+    ForkSessionRequest,
+    ForkSessionResponse,
     SendMessageResponse,
 )
-from ..schemas.chat import (
+from agentnodes.interfaces.api.schemas.chat import (
     ChatMessageRequest as ChatMessage,
 )
-from ..session.models import AttemptId, SessionId
-from ..session.service import SessionService
-from .slash_common import (
-    _handle_clear_command,
-    _handle_compact_command,
-    _handle_help_command,
+from agentnodes.kernel.orchestration import QueueMode
+from agentnodes.kernel.orchestration.session_keys import make_session_key
+from agentnodes.kernel.session.models import (
+    Attempt,
+    AttemptId,
+    AttemptStatus,
+    MessageId,
+    SessionId,
 )
+from agentnodes.kernel.session.plan import (
+    apply_approved_plan,
+    consume_approved_plan,
+)
+from agentnodes.kernel.session.service import SessionService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 
+def _reject_unavailable_images(body: ChatMessage) -> None:
+    if body.images:
+        from agentnodes.apps.chat.images import ImageValidationError, validate_images
+
+        try:
+            validate_images(body.images)
+        except ImageValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=422,
+            detail="图片输入尚未接通，请先移除图片再发送。",
+        )
+
+
 def _shell_tools_enabled(mode: str | None = None) -> bool:
     """Whether the ``run_command`` shell tool should be offered to the agent.
 
     2026-11-05：策略本体已下沉到 L2 ``apps/chat/policy.py``——L1 是哑
-    适配器，不该读环境变量做安全决策。这里保留薄壳以兼容既有调用点
-    （``_send_via_gateway`` 与 gateway wiring 都调它）。
+    适配器，不该读环境变量做安全决策。Gateway 组合根对工具注册表
+    应用相同策略；这里保留薄壳以兼容已有调用方。
     """
     from agentnodes.apps.chat.policy import shell_tools_enabled
 
     return shell_tools_enabled(mode)
+
+
+def _gateway_chat_options(body: ChatMessage) -> dict[str, Any]:
+    """Translate legacy API options into Gateway per-turn execution options."""
+    from agentnodes.kernel.session.loop_events import (
+        _plan_mode_allowed_tools,
+        _resolve_loop_prompt,
+        _thinking_instructions,
+    )
+
+    mode = (body.mode or "build").strip().lower()
+    system_prompt, role = _resolve_loop_prompt(None, body.agent_id)
+    thinking = body.thinking or "auto"
+    instructions = _thinking_instructions(thinking)
+    if instructions and system_prompt is not None:
+        system_prompt += instructions
+    return {
+        "mode": mode,
+        "system_prompt": system_prompt,
+        "role": role,
+        "allowed_tools": _plan_mode_allowed_tools(mode),
+        "thinking": thinking,
+        "model": body.model,
+    }
+
+
+def _install_plan_observer(gateway: Any, service: Any, request: Any) -> None:
+    """G13：在 Gateway 的 run.answer 事件上挂 plan 观察器（生产 web 路径）。
+
+    SessionService.send_message 是 legacy 路径；生产 web 的答案由 Gateway
+    消费者线程产出（不经过 SessionService 执行链），所以这里用 gateway sink
+    补上同一状态机入口：plan 模式的计划回答 → observe_plan_answer（登记
+    pending_review + 复用 PermissionGateway 发 plan:<id> 审批）。
+    幂等键由 gateway.ensure_sink 保证；无 ensure_sink 的假网关（单测）直接跳过。
+    """
+    ensure = getattr(gateway, "ensure_sink", None)
+    if not callable(ensure):
+        return
+    try:
+        from agentnodes.interfaces.api.composition import get_permission_gateway
+
+        permission_gateway = get_permission_gateway(request)
+    except Exception:  # noqa: BLE001 — 通道获取失败按无通道（fail-closed）
+        permission_gateway = getattr(service, "permission_gateway", None)
+
+    from agentnodes.kernel.session import plan as plan_mod
+
+    def _on_engine_event(kind: str, data: dict) -> None:
+        if kind != "run.answer":
+            return
+        try:
+            session_id = str(data.get("business_session_id") or "")
+            attempt_id = str(data.get("attempt_id") or "")
+            answer = str(data.get("content") or "")
+            if not session_id or not answer:
+                return
+            store = getattr(service, "store", None)
+            get_attempt = getattr(store, "get_attempt", None)
+            attempt = None
+            if callable(get_attempt) and attempt_id:
+                try:
+                    attempt = get_attempt(session_id, attempt_id)
+                except Exception:  # noqa: BLE001 — 查不到 attempt 当作非 plan
+                    attempt = None
+            mode = str(getattr(attempt, "mode", "build") or "build").strip().lower()
+            if mode != "plan":
+                return
+            message_id = str(
+                data.get("assistant_message_id") or data.get("run_id") or ""
+            )
+            bus = getattr(service, "event_bus", None)
+            emit = getattr(bus, "emit", None)
+            plan_mod.observe_plan_answer(
+                session_id=session_id,
+                message_id=message_id,
+                answer=answer,
+                gateway=permission_gateway,
+                emit=(lambda sid, kind_, payload: emit(sid, kind_, payload))
+                if callable(emit) else None,
+            )
+        except Exception:  # noqa: BLE001 — plan 观察器失败只 warning：观测失败不阻断事件流
+            logger.warning("plan observer failed", exc_info=True)
+
+    try:
+        ensure("plan_observer", lambda: _on_engine_event)
+    except Exception:  # noqa: BLE001 — sink 安装失败按无观察器处理
+        logger.debug("plan observer install failed", exc_info=True)
+
 
 # ── Shared EventStore + SessionService (singleton) ──────────────────────────
 # The EventStore is created per-DB-path inside _get_session_service()
@@ -59,146 +174,65 @@ def _shell_tools_enabled(mode: str | None = None) -> bool:
 # the previous ``_event_store = EventStore()`` was a dead instance that
 # opened an empty ``~/.quantnodes/sessions.db`` and was never emitted
 # to, but it held a file descriptor and confused DB-path unification.
-# See core.agent.memory_manager.resolve_session_db_path for the unified
-# DB path resolution shared by EventStore and web_session.
+# See agentnodes.foundation.storage.session_paths.resolve_session_db_path
+# for the unified DB path resolution shared by EventStore and web_session.
 
 # True process-wide singleton. Recreating the service per request was a
 # real bug: queues/tasks/pause state live on the instance, so cancel,
 # queue_full and FIFO ordering silently broke (two parallel AgentLoops
 # per session). Keyed by db path so tests/workspace switches re-create.
-_session_service_cache: dict[str, SessionService] = {}
+# 第二轮候选 4：缓存单点已搬到 composition._SERVICE_CACHE；此处保留别名
+# 过渡（测试锚仍可 .clear()），下版删除（与 M11b 同款标注）。
+from agentnodes.interfaces.api.composition import _SERVICE_CACHE as _session_service_cache  # noqa: F401
 
 # ── Tier 1 A1: permission gateway ──────────────────────────────────
-# One process-wide PermissionGateway (mirrors SessionService). Wired
-# with an ``on_request`` hook that pushes a ``permission_request``
-# SSE event for every ASK verdict; the front-end answers via
-# ``POST /api/chat/permission/respond`` which calls
-# ``gateway.respond(tool_call_id, ...)``.
-_permission_gateway_cache: dict[str, "PermissionGateway"] = {}
-
-
-def _get_permission_gateway(request: Request | None = None) -> "PermissionGateway | None":
-    """Lazy-init the process-wide gateway.
-
-    The ``on_request`` hook is wired on first use so we can attach the
-    SSE buffer without circular imports.
-    """
-    from agentnodes.kernel.permission import PermissionGateway
-
-    gateway = _permission_gateway_cache.get("default")
-    if gateway is not None:
-        return gateway
-
-    def _push_sse(tool_call_id, decision, args):
-        try:
-            from agentnodes.kernel.events.event_v2 import EventType
-
-            session_id = args.get("__session_id__") or ""
-            if not session_id:
-                # No session scope = no subscriber can see this.
-                # Drop on the floor (and log so operators notice).
-                logger.warning(
-                    "permission request without session_id; dropping",
-                )
-                return
-            # Tool name is implicit from the EventType subscriber;
-            # payload carries call_id + args for the dialog UI.
-            payload = {
-                "tool_call_id": tool_call_id,
-                "tool_name": args.get("__tool_name__", ""),
-                "args": _safe_payload(args),
-                "pattern": decision.pattern,
-                "target": decision.target,
-            }
-            _push_event(session_id, EventType.PERMISSION_REQUEST, payload)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("permission SSE push failed: %s", exc)
-
-    gateway = PermissionGateway(
-        on_request=_push_sse,
-    )
-    _permission_gateway_cache["default"] = gateway
-    return gateway
-
-
-def _safe_payload(args: dict) -> dict:
-    """Drop large fields before SSE-serialising the request."""
-    out = {}
-    for k, v in args.items():
-        if k.startswith("__") and k.endswith("__"):
-            continue  # internal marker
-        s = repr(v)
-        out[k] = s[:200] + "…" if len(s) > 200 else v
-    return out
-
-
-def _push_event(session_id: str, event_type: str, data: Any) -> None:
-    """A2: emit an SSE-visible event through the single EventStore track.
-
-    Replaces the retired ``legacy in-process SSE push``
-    calls. The event store persists it (event_log), feeds live
-    subscribers (``/api/chat/events`` via ``subscribe()``) and — when
-    configured — projects it into messages. Payloads that were already
-    JSON strings on the old track are accepted for a mechanical
-    migration; dicts are preferred.
-
-    Never raises: SSE visibility must not break the request path.
-    """
-    try:
-        payload: Any = data
-        if isinstance(data, str):
-            try:
-                payload = json.loads(data)
-            except (json.JSONDecodeError, TypeError):
-                payload = {"raw": data}
-        if not isinstance(payload, dict):
-            payload = {"value": payload}
-        _get_session_service().event_bus.emit(session_id, event_type, payload)
-    except Exception as exc:  # noqa: BLE001 — best effort by design
-        logger.warning("[SSE] emit %s failed session=%s: %s", event_type, session_id, exc)
+# 第四轮 C3：进程级 PermissionGateway 单例与 SSE 推送 helper 归
+# composition 单一所有（``get_permission_gateway`` / ``_push_event`` /
+# ``_safe_payload``）；此处经模块级 import 保持既有调用面与测试锚
+# （chat_mod._push_event 等）——名字仍是可 patch 的模块全局。
+from agentnodes.interfaces.api.composition import (  # noqa: E402,F401
+    _push_event,
+    _safe_payload,
+)
 
 
 def _get_session_service() -> SessionService:
-    """Return the process-wide singleton SessionService for the DB.
+    """SessionService 取用（过渡 re-export：下版删，改调 composition 单点）。
 
-    The DI container is the single construction point: ``create_app``
-    attaches it and pre-seeds this cache; the lazy fallback here (only
-    reached in tests/scripts without an app) builds a fresh container
-    with the same production wiring:
-
-    1. event_log (persistent source of truth)
-    2. SSE push (via sse_pusher callback → SSEEventBuffer)
-    3. messages + message_parts tables via Projector.flush (flush_to_messages=True)
+    实现已搬到 ``composition.session_service_from``（第二轮候选 4）——缓存
+    单点 + 取用 seam 归 composition root。本名保留供 router/测试锚过渡。
     """
-    from ..container import build_container
-    from .web_session import _get_db_path
+    from agentnodes.interfaces.api.composition import session_service_from
 
-    db_path = str(_get_db_path())
-    service = _session_service_cache.get(db_path)
-    if service is None:
-        container = build_container(db_path=db_path)
-        service = container.session_service
-        _session_service_cache[db_path] = service
-    return service
+    return session_service_from()
 
 
 # ── LLM Config ────────────────────────────────────────────────────────
 
 
 def _build_llm_config():
-    """Build LLMConfig from env/settings. Same logic as TUI's __main__.py."""
-    try:
-        from pathlib import Path
+    """Build LLMConfig. 唯一构造入口是 ``LLMConfig.load()``。
 
-        from dotenv import load_dotenv
-        load_dotenv(Path.home() / ".agentnodes" / ".env", override=True)
-    except Exception:
-        pass
+    **2026-11-16 收敛**：此处原有一层 ``load_dotenv(override=True)``，已删除。理由：
+
+    1. **冗余** —— ``LLMConfig.load()`` 内部的 ``_try_load_dotenv()`` 已经加载
+       cwd/.env 与 ``~/.agentnodes/.env``（config.py:345-370），实测「只调 load()
+       就能拿到 api_key」。
+    2. **有害** —— ``override=True`` 会**覆盖进程里显式 export 的 API key**。
+       实测：进程有值时 override=True 用文件值、override=False 保留用户值。
+       按 R-006「显式 > 文件」的精神，用户显式设置应当赢。
+
+    那层是早年从 TUI 启动代码（``cli/__main__.py``）复制来的 —— CLI 启动场景
+    需要先载入密钥，语义与 web 服务不同。
+
+    保留本函数（而非让调用方各自 ``LLMConfig.load()``）是为了保留这里
+    「load 失败 → 返回 None，不抛异常」的兜底语义。
+    """
     try:
         from agentnodes.foundation.llm.config import LLMConfig
-        cfg = LLMConfig.load()
-        return cfg
-    except Exception as exc:
+
+        return LLMConfig.load()
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to load LLMConfig: %s", exc)
         return None
 
@@ -216,17 +250,17 @@ async def send_async(body: ChatMessage, request: Request):
     Returns message_id + event_id for confirmation.
     Frontend should listen to /events SSE stream for real-time response.
 
-    Uses the unified SessionService (also shared with TUI). New messages
-    are appended to a per-session queue and processed FIFO; if the queue
-    is full (hard limit 10) the API returns 429.
+    Submits a FOLLOWUP work item to the shared Gateway mailbox. New messages
+    are processed FIFO; if 10 items are already pending, the API returns 429.
+    SessionService remains responsible for persisted session and Attempt data.
     """
     logger.info("[SEND] session=%s content_len=%d content_preview=%s",
                 body.session_id, len(body.content), body.content[:50])
 
     # Ownership check: only the session owner may post messages
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), body.session_id, user_id)
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, body.session_id)
+    _reject_unavailable_images(body)
 
     # ── /goal command intercept 已随 apps/goal 移除（2026-11-04 批次 2）──
     # ── /study command intercept 已随 apps/study 移除（2026-11-05 批次 3）──
@@ -240,7 +274,12 @@ async def send_async(body: ChatMessage, request: Request):
     # immediately without invoking the LLM. The TUI does not use this
     # path; equivalent TUI behaviour is `clear_session`. ─────────────
     if body.content.strip() == "/clear":
-        return await _handle_clear_command(body)
+        from agentnodes.interfaces.api.dependencies import get_memory_manager
+
+        return await _handle_clear_command(
+            body,
+            memory_manager=get_memory_manager(request),
+        )
 
     # ── /help command intercept — returns a static cheat-sheet text
     # in a synthetic assistant message so the user sees it in context.
@@ -248,58 +287,134 @@ async def send_async(body: ChatMessage, request: Request):
     if body.content.strip() == "/help":
         return await _handle_help_command(body)
 
-    # Delegate to SessionService — it handles DB persistence, queueing,
-    # AgentLoop execution, history context, and event emission.
     service = _get_session_service()
-    # Chat mode: bounded iteration budget from llm.json (default 50).
-    # Prevents a failing tool loop from growing the prompt unboundedly.
-    from agentnodes.foundation.llm.config import LLMConfig
+    _install_plan_observer(_get_gateway(), service, request)
+
+    # 首次发送自动命名：复用 SessionService 单点（legacy send_message 同款），
+    # emit session_meta_updated → 前端 metaHandlers patch 标题（tab/侧栏同步）。
+    # 哨兵 title=="新会话" 保证仅首条生效；失败只 warning 不阻断发送。
+    service.auto_title_and_emit(body.session_id, body.content)
+
+    # 3a.3b（决策 5）：先验证严格历史，再创建 Attempt/发 attempt.created——
+    # 历史失败时零 Attempt 事件（消除原「先发事件后删行」半提交路径）。
+    from agentnodes.apps.chat import send_turn as usecase
+
     try:
-        _cfg = LLMConfig.load()
-        _max_iter = _cfg.max_iterations
-    except (OSError, ValueError, KeyError):
-        _max_iter = 50
-    # Shell tools are opt-in (AGENTNODES_ALLOW_SHELL_TOOLS=1); plan mode never
-    # exposes them (analysis-only, single iteration).
-    _mode = body.mode or "build"
-    _max_iter_eff = 1 if _mode == "plan" else _max_iter
-    _allow_shell_eff = _shell_tools_enabled(_mode)
-    result = await service.send_message(
-        session_id=body.session_id,
-        content=body.content,
-        max_iterations=_max_iter_eff,
-        allow_shell_tools=_allow_shell_eff,
+        prevalidated_history = usecase.precheck_history(
+            usecase.SendTurnInput(
+                session_id=body.session_id, content=body.content,
+                # M3-D D1：能力解析与执行端一致（body.model 覆盖生效模型）
+                model=body.model,
+            ),
+            usecase.HistoryDeps(
+                load_history=service.load_history,
+                build_llm_config=_build_llm_config,
+            ),
+        )
+    except usecase.HistoryUnavailable as exc:
+        raise HTTPException(status_code=500, detail=exc.detail) from exc
+    except usecase.ImageHistoryUnavailable as exc:
+        raise HTTPException(status_code=422, detail=exc.detail) from exc
+    import uuid
+
+    user_message_id = str(uuid.uuid4())
+    assistant_message_id = str(uuid.uuid4())
+    attempt_id = uuid.uuid4().hex[:12]
+    options = _gateway_chat_options(body)
+    # G13 plan 闭环：已批准计划 → 下一轮转 build，计划正文进 user 前缀。
+    approved_plan = consume_approved_plan(body.session_id)
+    if approved_plan is not None:
+        body_content = apply_approved_plan(approved_plan.plan_text, body.content)
+        options["mode"] = "build"
+        options["allowed_tools"] = None
+    else:
+        body_content = body.content
+    attempt = Attempt(
+        attempt_id=AttemptId(attempt_id),
+        session_id=SessionId(body.session_id),
+        prompt=body_content,
+        message_id=MessageId(assistant_message_id),
+        status=AttemptStatus.PENDING,
         persona=body.agent_id,
-        mode=_mode,
-        model=body.model,
-        thinking=body.thinking,
+        mode=options["mode"],
+        model_override=body.model,
+        thinking=options["thinking"],
+    )
+    service.store.create_attempt(attempt)
+    try:
+        service.event_bus.emit(
+            body.session_id,
+            "attempt.created",
+            {"attempt_id": attempt_id, "prompt": body.content},
+        )
+    except Exception:  # noqa: BLE001 — event-log failure must not block admission
+        logger.warning("send_async: attempt.created persistence failed", exc_info=True)
+
+    admitted = False
+    try:
+        await _send_via_gateway(
+            body.session_id,
+            body_content,
+            queue_mode=QueueMode.FOLLOWUP,
+            max_pending=10,
+            user_message_id=user_message_id,
+            attempt_id=attempt_id,
+            assistant_message_id=assistant_message_id,
+            receipt_only=True,
+            # 重复 A 修复：预检结果透传给 send_turn，跳过二次历史读取。
+            # 只在本请求内刚预检过的结果才传入。
+            prevalidated_history=prevalidated_history,
+            **options,
+        )
+        admitted = True
+    finally:
+        if not admitted:
+            service.store.delete_attempt(attempt_id)
+
+    gateway = _get_gateway()
+    live_state = gateway.attempt_state(body.session_id, attempt_id)
+    persisted_attempt = service.store.get_attempt(body.session_id, attempt_id)
+    status = "queued" if live_state == "queued" or (
+        persisted_attempt is not None
+        and persisted_attempt.status == AttemptStatus.PENDING
+    ) else "processing"
+    mailbox = gateway.entry.mailbox_for(make_session_key("chat", body.session_id))
+    queue_length = mailbox.peek_depth() if mailbox is not None else 0
+    try:
+        service.event_bus.emit(body.session_id, "message_received", {
+            "message_id": user_message_id,
+            "user_message_id": user_message_id,
+            "assistant_message_id": assistant_message_id,
+            "role": "user",
+            "content": body_content,
+            "attempt_id": attempt_id,
+            "status": status,
+            "queue_position": queue_length if status == "queued" else 1,
+            "queue_length": queue_length,
+            "created_at": time.time(),
+        })
+    except Exception:  # noqa: BLE001 — persistence failure must not reject accepted work
+        logger.warning("send_async: message_received persistence failed", exc_info=True)
+    try:
+        service.event_bus.emit(body.session_id, "queue_state", {
+            "session_id": body.session_id,
+            "queue_length": queue_length,
+        })
+    except Exception:  # noqa: BLE001 — queue observability must not reject accepted work
+        logger.warning("send_async: queue_state persistence failed", exc_info=True)
+
+    logger.info(
+        "[SEND] ok session=%s user_msg=%s attempt=%s status=%s",
+        body.session_id, user_message_id, attempt_id, status,
     )
 
-    # Queue-full guard: SessionService returns {"error": "queue_full", ...}
-    # when the session already has _QUEUE_LIMIT items waiting.
-    if result.get("error") == "queue_full":
-        logger.warning("[SEND] queue_full session=%s limit=%d current=%d",
-                       body.session_id, result["limit"], result["current_size"])
-        raise HTTPException(
-            status_code=429,
-            detail={
-                "error": "queue_full",
-                "limit": result["limit"],
-                "current_size": result["current_size"],
-            },
-        )
-
-    logger.info("[SEND] ok session=%s user_msg=%s attempt=%s status=%s",
-                body.session_id, result.get("user_message_id"),
-                result.get("attempt_id"), result.get("status"))
-
     return SendMessageResponse(
-        message_id=result["user_message_id"],
-        user_message_id=result["user_message_id"],
-        assistant_message_id=result["assistant_message_id"],
+        message_id=user_message_id,
+        user_message_id=user_message_id,
+        assistant_message_id=assistant_message_id,
         event_id="",
-        status=result.get("status", "processing"),
-        attempt_id=result.get("attempt_id"),
+        status=status,
+        attempt_id=attempt_id,
     )
 
 
@@ -310,27 +425,51 @@ async def cancel_attempt(body: CancelRequest, request: Request):
     If attempt_id is provided, cancels that specific attempt.
     Otherwise, cancels any active attempt for the session.
 
-    After cancellation the per-session queue is **paused** (queue_paused
+    After cancellation the Gateway mailbox is **paused** (queue_paused
     SSE event). Use ``POST /chat/queue/resume`` to continue processing.
     """
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), body.session_id, user_id)
-    service = _get_session_service()
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, body.session_id)
+    gateway = _get_gateway()
 
-    # Prefer the session-scoped cancel (cancels the per-attempt task; the
-    # consumer loop catches CancelledError and pauses the queue).
-    if body.attempt_id:
-        ok = service.cancel(AttemptId(body.attempt_id))
+    # M2-B：先清掉该会话挂在审批握手上的待批请求——否则 run 已取消，
+    # 审批 future 仍会挂到 300s 超时（用户已不在那个对话框里）。
+    # L1 组合两个 kernel 服务，层向合规（kernel 之间不互相 import）。
+    try:
+        from agentnodes.interfaces.api.composition import get_permission_gateway
+
+        cancelled_pending = get_permission_gateway(request).cancel_pending(
+            body.session_id
+        )
+    except Exception as exc:  # noqa: BLE001 — 清理失败不阻断取消
+        logger.warning("cancel: pending approval cleanup failed: %s", exc)
+        cancelled_pending = 0
+
+    if body.attempt_id and (
+        gateway.attempt_state(body.session_id, body.attempt_id) == "running"
+    ):
+        ok = gateway.cancel_session(body.session_id)
         if ok:
-            return {"status": "cancelled", "attempt_id": body.attempt_id}
+            return {
+                "status": "cancelled",
+                "session_id": body.session_id,
+                "attempt_id": body.attempt_id,
+                "cancelled_pending": cancelled_pending,
+            }
 
-    # Fallback: cancel by session_id only
-    ok = service.cancel_session(SessionId(body.session_id))
+    ok = gateway.cancel_session(body.session_id)
     if ok:
-        return {"status": "cancelled", "session_id": body.session_id}
+        return {
+            "status": "cancelled",
+            "session_id": body.session_id,
+            "cancelled_pending": cancelled_pending,
+        }
 
-    return {"status": "no_active_attempt", "session_id": body.session_id}
+    return {
+        "status": "no_active_attempt",
+        "session_id": body.session_id,
+        "cancelled_pending": cancelled_pending,
+    }
 
 
 class QueueResumeRequest(BaseModel):
@@ -339,17 +478,62 @@ class QueueResumeRequest(BaseModel):
 
 @router.post("/queue/resume", response_model=ChatQueueResumeResponse)
 async def queue_resume(body: QueueResumeRequest, request: Request):
-    """Resume a paused per-session queue after an explicit cancel.
+    """Resume a paused Gateway mailbox after an explicit cancel.
 
     Returns ``{"ok": true, "session_id": ...}`` if the queue was paused
     and is now resumed; ``{"ok": false}`` if no paused queue exists.
     """
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), body.session_id, user_id)
-    service = _get_session_service()
-    ok = service.resume_queue(body.session_id)
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, body.session_id)
+    ok = _get_gateway().resume_session(body.session_id)
     return {"ok": ok, "session_id": body.session_id}
+
+
+@router.post("/session/{session_id}/fork", response_model=ForkSessionResponse)
+async def fork_session(session_id: str, body: ForkSessionRequest, request: Request):
+    """分叉会话：复制事件前缀到新会话，源会话保持完整不动（B1）。
+
+    语义见 GLOSSARY「分叉 / 回合导航」。重试本回合 / 编辑并分叉由
+    前端在新会话上继续编排（本端点不触发 LLM）。运行中会话 409
+    （D3：防止前端对生成中的回合做重试式分叉；快照本身由
+    ``copy_prefix`` 锁内保证）。
+
+    方案 B（2026-11-29）：忙碌检查收拢进 service（gateway 透传，检查与
+    复制同层）；两段式 + ``recover_stale_forks`` 惰性自愈见
+    ``fork-atomicity-plan-b-20261129.md``。
+    """
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, session_id)
+
+    service = _get_session_service()
+    gateway = _get_gateway()
+
+    # [B1] 忙碌检查构造为 callable 注入 service（L1 可 import apps；kernel
+    # 不行）。检查在 service 内、紧贴复制执行，消除原「router 检查 →
+    # service 复制」两步之间的竞态窗口。
+    from agentnodes.apps.chat.attempts_query import query_live_attempts
+
+    def _busy_check() -> None:
+        live = query_live_attempts(session_id, store=service.store, gateway=gateway)
+        if any(a.get("status") in ("running", "queued") for a in live):
+            raise RuntimeError("会话正在运行，请先停止后再分叉")
+
+    try:
+        result = service.fork_session(
+            session_id,
+            at_message_id=body.at_message_id,
+            boundary=body.boundary,
+            at_seq=body.at_seq,
+            busy_check=_busy_check,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        # InMemory 后端（降级模式）无法承载可分叉会话；[B1] 忙碌拒绝
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ForkSessionResponse(**result)
 
 
 # ── 阶段 3a：新入口路径（灰度） ──────────────────────────────
@@ -367,185 +551,122 @@ def _get_gateway():
     return get_gateway(stream=True)
 
 
+def _persist_rule_check(event_bus, session_id: str, data: dict):
+    from agentnodes.kernel.events.event_v2 import EventType
+    from agentnodes.kernel.evolution.rule_observer import rule_check_hit_cap
+
+    data = dict(data)
+    behavior = data.pop("_observed_behavior", None)
+    evidence = data.get("evidence")
+    if not isinstance(behavior, dict) or not isinstance(evidence, dict):
+        raise ValueError("rule check requires an observed behavior")
+    call_id = behavior.get("call_id")
+    iteration = behavior.get("iter")
+    if (
+        not isinstance(call_id, str) or not call_id
+        or call_id != evidence.get("call_id")
+        or behavior.get("tool") != "shell"
+        or not isinstance(iteration, int) or isinstance(iteration, bool)
+        or iteration != evidence.get("iter")
+    ):
+        raise ValueError("rule check behavior does not match its evidence")
+    limit = rule_check_hit_cap(data.get("anchor_id"), data.get("rule_id"))
+    event = event_bus.emit_limited(
+        session_id, EventType.RULE_CHECK, data, group_field="anchor_id", limit=limit,
+        preceding_event=(EventType.RULE_BEHAVIOR, {
+            "call_id": call_id, "tool": "shell", "iter": iteration,
+        }),
+    )
+    if event is None:
+        logger.warning("rule check session cap reached: %s", data["anchor_id"])
+    return event
+
+
 async def _send_via_gateway(
-    session_id: str, content: str, *, wait: bool = False, mode: str | None = None,
+    session_id: str,
+    content: str,
+    *,
+    wait: bool = False,
+    mode: str | None = None,
+    queue_mode: QueueMode | None = None,
+    max_pending: int | None = None,
+    user_message_id: str | None = None,
+    attempt_id: str | None = None,
+    assistant_message_id: str | None = None,
+    model: str | None = None,
+    system_prompt: str | None = None,
+    role: str | None = None,
+    allowed_tools: list[str] | None = None,
+    thinking: str | None = None,
+    receipt_only: bool = False,
+    prevalidated_history: list[dict] | None = None,
 ) -> dict:
-    """新路径：WorkRequest → EntryPoint → 准入 → 引擎 → 事件流。
+    """L1 薄适配（3a.3b）：构造 apps.send_turn 的输入/依赖，调用用例，
+    并把应用层错误映射为既有 HTTP status/detail。
 
-    P5-1：补齐历史注入与持久化，**照抄旧路径的两条机制**（不改选型）：
-    - 读历史 → ``SessionStore.get_messages`` + ``_convert_messages_to_history``
-    - 写消息 → ``event_bus.emit`` → projector（``flush_to_messages=True``）
+    签名保留为过渡面（3a.0 基线冻结的 17 处 monkeypatch 锚继续生效）；
+    3a.4 再逐项关闭。RunResult/事件 wire 由 apps 用例保证逐字不变。
 
-    P5-1b：流式与工具链——
-    - Gateway 装配 tool registry（shell 工具按 ``_shell_tools_enabled`` 门禁）
-    - 引擎事件经 ``install_sink`` 转发为前端词表（text_delta / tool_call / …）
-    - 末尾补发 ``agent_done``
+    DEPRECATED（2026-11-19，3a.4 裁决）：本 wrapper 是 send-turn 下沉的
+    过渡面，生产调用已全部迁至 apps/chat.send_turn。**下一版本删除**
+    （与批 2 死代码同批次协调）；本版本只标注、不改行为。测试锚按
+    R-016 出口网逐项迁移，迁移完成前保留此面。
 
-    R2.1c（E1=C）：消费者在跑且未要求 wait → **receipt 路径**——submit 后
-    立即返回 ``{accepted, message_id, session_id}``，答案经 ``run.answer``
-    事件由 persist 桥落库并补 agent_done；请求线程不再驱动执行。
-    同步路径（消费者未跑 = 测试/直构；或 ``wait=true``）保持现契约：
-    阻塞至 turn 完成、响应携带 reply。wait=true 只是**等待**，执行仍是
-    消费者的事（无消费者时回落请求内驱动）。
-
-    **W4**：``mode="plan"`` → payload 带 ``max_iterations=1``（与
-    /send_async 的 chat.py:265 同一语义：分析单轮、不进循环）。
-    build 模式不传 → 用 singleton 按 LLMConfig.max_iterations 装配的值。
-
-    顺序关键：**先读历史、再 emit 本轮事件**——否则当前轮会被重复注入。
+    2026-12-04（D1）：同批删掉的两处 DEPRECATED 区块（router 的
+    ``_install_answer_persister`` / ``_install_chat_event_bridge``）已删除。
+    本 wrapper **不在 D1 范围内**——``send_async`` / ``send_sync`` 仍直接
+    调用它，故保留；等这两个入口改走 apps/chat.send_turn 后再删。
     """
-    import time as _time
-    import uuid as _uuid
-
-    from agentnodes.kernel.gateway import api_chat_request
-    from agentnodes.kernel.orchestration import WorkKind
+    from agentnodes.apps.chat import send_turn as usecase
 
     service = _get_session_service()
-
-    # ── ① 读历史（与旧路径同一函数、同一参数）──────────────────
-    history: list[dict] = []
-    try:
-        cfg = _build_llm_config()
-        keep_all = bool(
-            cfg and cfg.compact_config
-            and cfg.compact_config.keep_all_compactions_in_history
-        )
-        stored = service.store.get_messages(session_id, limit=100)
-        history = service._convert_messages_to_history(
-            stored, keep_all_compactions=keep_all,
-        )
-    except Exception as exc:  # noqa: BLE001 —— 历史缺失不阻断对话
-        logger.warning("send_via_gateway: history load failed: %s", exc)
-
-    # ── ② 提交（历史随 payload 进入引擎）───────────────────────
     gw = _get_gateway()
-    user_mid = str(_uuid.uuid4())
-    assistant_mid_holder: dict[str, str] = {}
-
-    # **W3**：桥在 submit **之前**安装——work.enqueued 会在 submit 内唤醒
-    # 消费者，晚装可能错过 run.started（占位 seed 与 message_id 注入全落
-    # 空）。receipt 路径（persist=True）带 seed_user：run.started 时补推
-    # assistant 占位 seed；sync/wait 路径不带（保持「失败不落任何行」的
-    # 既有不变量）。
-    turn_persist = gw.consumer_running() and not wait
-    _unsub = _install_chat_event_bridge(
-        gw, session_id, assistant_mid_holder,
-        service=service, persist=turn_persist,
-        seed_user=(
-            {
-                "message_id": user_mid,
-                "user_message_id": user_mid,
-                "role": "user",
-                "content": content,
-                "created_at": _time.time(),
-            }
-            if turn_persist
-            else None
-        ),
+    inp = usecase.SendTurnInput(
+        session_id=session_id, content=content, wait=wait, mode=mode,
+        queue_mode=queue_mode, max_pending=max_pending,
+        user_message_id=user_message_id, attempt_id=attempt_id,
+        assistant_message_id=assistant_message_id, model=model,
+        system_prompt=system_prompt, role=role, allowed_tools=allowed_tools,
+        thinking=thinking, receipt_only=receipt_only,
+        prevalidated_history=prevalidated_history,
     )
-
-    turn_max_iter = 1 if (mode or "").strip().lower() == "plan" else None
-    receipt = gw.entry.submit(
-        api_chat_request(
-            session_id, content, history=history,
-            max_iterations=turn_max_iter,
-        )
+    deps = usecase.SendTurnDeps(
+        gateway=gw,
+        # C2：命名 port——组合根绑定 kernel 公开面（attempt 状态机归 kernel）
+        load_history=service.load_history,
+        update_attempt_status=service.update_attempt_status,
+        # 延迟取 event_bus.emit：严格历史失败路径在 send_turn 内先预检，
+        # 不触达 emit——fake service 可无 event_bus（与旧实现一致）。
+        emit=lambda sid, kind, data: service.event_bus.emit(sid, kind, data),
+        emit_rule_check=lambda sid, data: _persist_rule_check(service.event_bus, sid, data),
+        publish_sse=_push_sse,
+        build_llm_config=_build_llm_config, wait_timeout=_chat_wait_timeout,
     )
-    if not receipt.accepted:
-        # 未受理：桥立即撤（无 turn 可挂）
-        _unsub()
-        raise HTTPException(
-            status_code=400,
-            detail={"error": "entry_rejected", "reason": str(receipt.reason)},
-        )
-
-    # ── ②-b receipt 路径（R2.1c，E1=C）────────────────────────
-    # 消费者在跑且未要求 wait：用户消息此刻落库，答案经 run.answer 由
-    # persist 桥落库并补 agent_done；HTTP 立即返回两态回执。
-    # **注意**：这里 return 不注销桥——turn 交给消费者异步执行，run.answer
-    # 的落库与 seed/流式转发都靠它；桥在收尾事件时自注销（R7）。
-    if turn_persist:
-        try:
-            service.event_bus.emit(session_id, "message_received", {
-                "message_id": user_mid,
-                "user_message_id": user_mid,
-                "role": "user",
-                "content": content,
-                "created_at": _time.time(),
-            })
-        except Exception as exc:  # noqa: BLE001 —— 落库失败不阻断受理
-            logger.warning("send_via_gateway: user persist failed: %s", exc)
-        return {
-            "accepted": True,
-            "message_id": user_mid,
-            "session_id": receipt.session_id or session_id,
-        }
-
-    # ── ③ 执行（同步路径：kind 过滤；wait=true 时只等不驱动）────
-    try:
-        if gw.consumer_running() and wait:
-            run = await asyncio.get_running_loop().run_in_executor(
-                None,
-                lambda: gw.wait_turn(
-                    receipt.session_id or session_id,
-                    timeout=_chat_wait_timeout(),
-                ),
-            )
-            if run is None:
-                raise HTTPException(
-                    status_code=504,
-                    detail={"error": "wait_timeout",
-                            "hint": "turn 未在时限内完成；请改用 SSE 订阅"},
-                )
-        else:
-            runs = await asyncio.get_running_loop().run_in_executor(
-                None, lambda: gw.run_once({WorkKind.CHAT}),
-            )
-            if not runs:
-                raise HTTPException(status_code=504, detail="no run executed")
-            run = runs[-1]
-    finally:
-        # R7：兜底注销（bridge 在收尾事件时已自注销，这里幂等）
-        _unsub()
-    if not run.ok:
-        _push_sse("error", {"message_id": run.run_id, "error": run.error or ""}, session_id)
-        _push_sse("agent_done", {"message_id": run.run_id, "status": "error"}, session_id)
-        raise HTTPException(
-            status_code=502,
-            detail={"error": "run_failed", "reason": run.error or ""},
-        )
-
-    # ── ④ 成功后只发事件 → projector 落库（与旧路径同源）─────────
-    # 不调 persist_message：旧路径注释明确「not via direct store.append_message()」，
-    # 且两路同写会撞 UNIQUE 或产生重复行（已实测）。
-    assistant_mid = run.run_id  # 新路径无 attempt，用 run_id 作消息标识
-    try:
-        service.event_bus.emit(session_id, "message_received", {
-            "message_id": user_mid,
-            "user_message_id": user_mid,
-            "assistant_message_id": assistant_mid,
-            "role": "user",
-            "content": content,
-            "created_at": _time.time(),
-        })
-        service.event_bus.emit(session_id, "assistant_message", {
-            "message_id": assistant_mid,
-            "role": "assistant",
-            "content": run.answer,
-            "created_at": _time.time(),
-        })
-    except Exception as exc:  # noqa: BLE001 —— 落库失败不吞掉回答
-        logger.warning("send_via_gateway: persist via event failed: %s", exc)
-
-    # ── ⑤ 收尾事件 ─────────────────────────────────────────
-    _push_sse("agent_done", {"message_id": assistant_mid, "status": "completed"}, session_id)
-
-    return {
-        "message_id": assistant_mid,
-        "attempt_id": run.run_id,
-        "reply": run.answer,
-        "status": "completed",
+    error_map = {
+        usecase.HistoryUnavailable: 500,
+        usecase.ImageHistoryUnavailable: 422,
+        usecase.QueueFull: 429,
+        usecase.EntryRejected: 400,
+        usecase.WaitTimeout: 504,
+        usecase.NoRunExecuted: 504,
+        usecase.MissingRunTerminal: 502,
+        usecase.MissingRunId: 502,
+        usecase.RequestSummarized: 502,
+        usecase.RunFailed: 502,
     }
+    try:
+        result = await usecase.send_turn(inp, deps)
+    except Exception as exc:  # noqa: BLE001  按 error_map 做 isinstance 分派映射 HTTP status，未命中原样 raise（不是吞错）
+        status = None
+        for etype, code in error_map.items():
+            if isinstance(exc, etype):
+                status = code
+                break
+        if status is None:
+            raise
+        detail = exc.detail if isinstance(exc, usecase.SendTurnError) else str(exc)
+        raise HTTPException(status_code=status, detail=detail) from exc
+    return result.as_dict()
 
 
 def _push_sse(kind: str, data: dict, session_id: str) -> None:
@@ -558,157 +679,11 @@ def _push_sse(kind: str, data: dict, session_id: str) -> None:
 
 def _chat_wait_timeout() -> float:
     """wait=true 的等待上限（秒）。turn 可能很长，默认 300s。"""
-    raw = _settings.get_str("AGENTNODES_CHAT_WAIT_TIMEOUT").strip()
+    raw = EnvConfig.current().get_str("AGENTNODES_CHAT_WAIT_TIMEOUT").strip()
     try:
         return float(raw) if raw else 300.0
     except ValueError:
         return 300.0
-
-
-def _install_chat_event_bridge(
-    gw: Any, session_id: str, message_id_holder: dict[str, str],
-    *, service: Any = None, persist: bool = False,
-    seed_user: dict | None = None,
-) -> Any:
-    """把引擎的平台事件翻译成前端词表并推 SSE（P5-1b）。
-
-    引擎事件（node.started / text_delta / tool.started）是平台观测语义；
-    前端需要 tool_call / tool_result / text_delta 等产品语义。翻译层放这里，
-    不改引擎。
-
-    R2.1c：``persist=True``（receipt 路径）时，桥还承担收尾——
-    ``run.answer`` → assistant_message 落库 + agent_done；
-    ``run.failed`` / ``run.settled{fenced}`` → error + agent_done。
-    消费者线程里没有人替请求做这些（请求早已返回 receipt）。
-
-    R7：返回注销函数。**收尾事件后自动注销**——否则旧 bridge 闭包会
-    一直存活，用旧 message_id 推送重复 SSE（同一 session 第二次请求时
-    出现重复文本），且 sink 链随请求数线性增长。调用方也应在 finally
-    里兜底注销。
-    """
-    mapping = {
-        # **V3-c**:react 词表映射已随 react.py 删除——唯一执行引擎是
-        # AgentLoop,词表直通。
-        "tool_call": "tool_call",
-        "tool_result": "tool_result",
-    }
-    state: dict[str, Any] = {"unsubscribe": None, "closed": False}
-
-    def _close() -> None:
-        if state["closed"]:
-            return
-        state["closed"] = True
-        unsub = state.get("unsubscribe")
-        if callable(unsub):
-            try:
-                unsub()
-            except Exception:  # noqa: BLE001
-                logger.debug("bridge unsubscribe failed", exc_info=True)
-
-    def bridge(kind: str, data: dict) -> None:
-        try:
-            _bridge_body(kind, data)
-        finally:
-            # 收尾事件 → 本 turn 结束 → 注销，防累积/重复推送
-            if kind in ("run.answer", "run.failed"):
-                _close()
-            elif kind == "run.settled" and (
-                data.get("fenced") or not data.get("ok", True)
-            ):
-                _close()
-
-    def _bridge_body(kind: str, data: dict) -> None:
-        # **批次 V3-b**：run_id 就是 assistant message id（run.answer 落库
-        # 时用它作 message_id）。在 run.started 就把 holder 置上——此后的
-        # 流式事件（text_delta / thinking_delta / tool_call）经 setdefault 拿到
-        # message_id，前端按 text_id/think_id 路由的 handlers 才能落件。
-        # 此前 holder 到 run.answer 才置，整个流式阶段的 chunk 全部无主。
-        if kind == "run.started" and not message_id_holder.get("id"):
-            mid = str(data.get("run_id") or "")
-            if mid:
-                message_id_holder["id"] = mid
-                # **W3**：占位 seed——前端 `messageReceived` 只有在事件带
-                # `assistant_message_id` 时才创建 assistant 占位消息（而
-                # 提交时 run_id 尚不存在，receipt 的 emit 带不了），缺了
-                # 它 `updateMessage` 对不存在的消息是 no-op，流式 chunk
-                # 全部落空。这里以完整 message_received 形状补推（含
-                # user_mid）：projector 首事件胜出（真实 user 事件已在
-                # 途，同 id 去重，零副作用）；前端幂等覆盖 user + 新建
-                # assistant 占位并进入流式态。
-                if seed_user is not None:
-                    try:
-                        _push_sse("message_received", {
-                            **seed_user,
-                            "assistant_message_id": mid,
-                            "status": "processing",
-                        }, session_id)
-                    except Exception:  # noqa: BLE001 —— seed 失败不阻断
-                        logger.debug("assistant seed push failed", exc_info=True)
-        if persist:
-            if kind == "run.answer":
-                mid = str(data.get("run_id") or "")
-                message_id_holder["id"] = mid
-                if service is not None:
-                    try:
-                        service.event_bus.emit(session_id, "assistant_message", {
-                            "message_id": mid,
-                            "role": "assistant",
-                            "content": str(data.get("content") or ""),
-                            "created_at": time.time(),
-                        })
-                    except Exception:  # noqa: BLE001 —— 落库失败不吞 SSE
-                        logger.warning(
-                            "bridge: assistant persist failed", exc_info=True)
-                _push_sse("agent_done", {
-                    "message_id": mid, "status": "completed",
-                }, session_id)
-                return
-            if kind == "run.failed" or (
-                kind == "run.settled" and data.get("fenced")
-            ):
-                mid = str(data.get("run_id") or "")
-                reason = str(data.get("error") or data.get("reason") or "")
-                _push_sse("error", {
-                    "message_id": mid, "error": reason,
-                }, session_id)
-                _push_sse("agent_done", {
-                    "message_id": mid, "status": "error",
-                }, session_id)
-                return
-
-        out_kind = mapping.get(kind)
-        if out_kind is None:
-            # 流式词表直通。AgentLoop 的 3-step 协议（text.started →
-            # text_delta{text_id} → text.ended）与 thinking 协议
-            # （thinking_start/delta/done/end）前端 handlers 全都注册；
-            # stream.failed 由 llm 单发节点（nodes/llm.py）继续发出。
-            if kind in (
-                "text_delta", "thinking_delta", "thinking_done", "stream.failed",
-                "text.started", "text.ended",
-                "thinking_start", "thinking_end",
-            ):
-                out_kind = kind
-            else:
-                return
-        payload = dict(data)
-        mid = message_id_holder.get("id")
-        if mid:
-            payload.setdefault("message_id", mid)
-        # bridge 在引擎执行线程内被调用：SSE 故障绝不能中断对话
-        try:
-            _push_sse(out_kind, payload, session_id)
-        except Exception:  # noqa: BLE001
-            logger.debug("sse bridge push failed: %s", out_kind, exc_info=True)
-
-    # R7：注册到集合（不再链式累积），把注销函数交给 bridge 自用。
-    # 优先 add_sink；鸭子类型替身只有 install_sink 时退回（返回 None，
-    # 自注销退化为 no-op——测试路径无泄漏）。
-    adder = getattr(gw, "add_sink", None)
-    if callable(adder):
-        state["unsubscribe"] = adder(bridge)
-    else:
-        gw.install_sink(bridge)
-    return _close
 
 
 @router.post("/send")
@@ -724,17 +699,27 @@ async def send_sync(body: ChatMessage, request: Request):
     旧的 SessionService 直连分支已删除（`QNODES_NEW_ENTRY` 回退开关退役）。
     """
     # Ownership check: only the session owner may post messages
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), body.session_id, user_id)
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, body.session_id)
+    _reject_unavailable_images(body)
 
     # R2.1c（E1=C）：?wait=true 保留同步 reply 语义（外部脚本用户）；
     # 默认 receipt 型——submit 即回，答案走 SSE。
     wait = (request.query_params.get("wait") or "").strip().lower() in (
         "1", "true", "yes",
     )
+    service = _get_session_service()
+    _install_plan_observer(_get_gateway(), service, request)
+    gateway_options = _gateway_chat_options(body)
+    approved_plan = consume_approved_plan(body.session_id)
+    if approved_plan is not None:
+        body_content = apply_approved_plan(approved_plan.plan_text, body.content)
+        gateway_options["mode"] = "build"
+        gateway_options["allowed_tools"] = None
+    else:
+        body_content = body.content
     return await _send_via_gateway(
-        body.session_id, body.content, wait=wait, mode=body.mode,
+        body.session_id, body_content, wait=wait, **gateway_options,
     )
 
 
@@ -749,26 +734,24 @@ async def chat_events(
     """SSE event stream for a session."""
     from fastapi import HTTPException as _HTTPExc
 
-    from .web_session import _fetch_session_owned, _get_db, _get_db_path
-    user_id = getattr(request.state, "user_id", "anonymous")
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    from agentnodes.kernel.session.db import _get_db_path
     try:
-        _fetch_session_owned(_get_db(), session_id, user_id)
+        enforce_session_owned(request, session_id)
     except _HTTPExc as exc:
         # Auto-recreate bare study_id session on 404 so SSE works
         # even after the session row was deleted or never created.
         if exc.status_code == 404 and session_id.startswith("study_"):
             try:
-                from agentnodes.interfaces.api.session.web_session_db import (
-                    ensure_session_row,
-                )
+                from agentnodes.kernel.session.db import ensure_session_row
 
                 ensure_session_row(
                     _get_db_path(), session_id,
                     f"Study: {session_id}",
                 )
-                _fetch_session_owned(_get_db(), session_id, user_id)
-            except Exception:
-                raise exc from exc
+                enforce_session_owned(request, session_id)
+            except Exception as inner:  # noqa: BLE001  404 自动重建失败时抛外层 404 并把内层挂成 cause（不吞内层原因）
+                raise exc from inner
         else:
             raise
     resolved_last_event_id = last_event_id or last_event_id_query or ""
@@ -794,7 +777,7 @@ async def list_active_attempts(
     session_id: str = Query(...),
     request: Request = None,
 ):
-    """Non-terminal attempts for a session (reload recovery).
+    """Live and recent failed Attempts for a session (reload recovery).
 
     The frontend calls this after loading messages to rebuild its
     streaming/queued state: a page reload loses ``streamingMessageId``
@@ -805,26 +788,41 @@ async def list_active_attempts(
     Returns ``{"attempts": [...]}`` with each entry:
     ``{attempt_id, message_id, status: "running"|"queued", prompt,
     created_at}`` — oldest first. Zombie rows (server restart) are
-    filtered out by in-memory guards inside SessionService.
+    filtered by the Gateway's live mailbox/run state.
     """
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), session_id, user_id)
-    service = _get_session_service()
-    return {"attempts": service.list_active_attempts(session_id)}
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, session_id)
+    # 顺序④（裁决 4）：存储记录 × Gateway 实时状态的拼接归 apps/chat
+    # 查询用例；router 只做鉴权、取组合根句柄与返回。
+    from agentnodes.apps.chat.attempts_query import query_live_attempts
+
+    return {
+        "attempts": query_live_attempts(
+            session_id,
+            store=_get_session_service().store,
+            gateway=_get_gateway(),
+        )
+    }
 
 
 @router.get("/session/{session_id}/available_actions")
 async def chat_available_actions(session_id: str, request: Request):
     """C3: actions the current session state permits (drives the UI's buttons)."""
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), session_id, user_id)
-    service = _get_session_service()
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    from agentnodes.kernel.session.service import available_actions
+
+    enforce_session_owned(request, session_id)
+    state = _get_gateway().chat_session_state(session_id)
+    # 动作矩阵收在 kernel.session.service.available_actions 单点
+    # （第三轮复审候选 S3）——含 goal lease 抑制 send（B2 裁决 2）。
+    actions = available_actions(
+        active=state["active"], pending=state["pending"],
+        paused=state["paused"], lease_holder=state.get("lease_holder"),
+    )
     return {
         "status": "ok",
         "session_id": session_id,
-        "actions": service.get_available_actions(session_id),
+        "actions": actions,
     }
 
 
@@ -842,10 +840,9 @@ async def chat_export(
     from fastapi.responses import PlainTextResponse
 
     from agentnodes.apps.chat.export import render
-    from .web_session import _fetch_session_owned, _get_db
+    from agentnodes.interfaces.api.authz import enforce_session_owned
 
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), session_id, user_id)
+    enforce_session_owned(request, session_id)
     service = _get_session_service()
     messages = service.store.get_messages(session_id, limit=10000)
 
@@ -874,11 +871,10 @@ async def get_session_trace(
     full LLM trajectory (system_prompt, tool schemas); previously ANY
     caller could read ANY session's trace. 404/403 per _fetch_session_owned.
     """
-    from agentnodes.kernel.agent.trace import TraceWriter
-    from ..session.trace_projection import TraceProjection
-    from .web_session import _fetch_session_owned, _get_db
-    user_id = getattr(request.state, "user_id", "anonymous")
-    _fetch_session_owned(_get_db(), session_id, user_id)
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    from agentnodes.kernel.agent.telemetry.trace import TraceWriter
+    from agentnodes.kernel.session.trace_projection import TraceProjection
+    enforce_session_owned(request, session_id)
 
     type_filter = set(types.split(",")) if types else None
 
@@ -895,7 +891,7 @@ async def get_session_trace(
                 "total": len(events),
                 "source": "event_log",
             }
-    except Exception:
+    except Exception:  # noqa: BLE001  主投影失败降级到 trace 文件读取：两条数据源互为兜底
         logger.exception("TraceProjection failed for session %s", session_id)
 
     # Fallback: legacy trace.jsonl (backward compat for pre-A2 sessions).
@@ -918,7 +914,7 @@ async def get_session_trace(
             "total": len(records),
             "source": "trace.jsonl",
         }
-    except Exception:
+    except Exception:  # noqa: BLE001  trace 文件读取失败作为值返回（error 字段），不抛给前端
         logger.exception("Failed to read trace for session %s", session_id)
         return {"events": [], "session_id": session_id, "error": "failed to read trace"}
 
@@ -934,11 +930,17 @@ async def list_personas(request: Request = None):
     2026-11-05：展示元数据（中文名 / 一句话说明）已下沉到
     ``apps/chat/personas.py``；角色清单本身仍来自 L3 的
     ``PromptBuilderFactory``——L1 只做拼接。
-    """
-    from agentnodes.apps.chat.personas import list_for
-    from agentnodes.kernel.agent.prompt_builder import PromptBuilderFactory
 
-    return {"personas": list_for(PromptBuilderFactory.list_roles())}
+    2026-11-24（F1）：改用 ``list_public``——只返回**面向用户**的角色
+    且顺序固定。此前直接返回 ``list_roles()`` 会把插件内部执行角色
+    （planner / evaluator / study_reviewer / study_collector）以裸 id 混入
+    下拉、把固定绑定的 ``workflow_orchestrator`` 也暴露出来，且 registry 的
+    ``set()`` 合并顺序导致每次启动顺序不同。
+    """
+    from agentnodes.apps.chat.personas import list_public
+    from agentnodes.kernel.agent.prompt.builder import PromptBuilderFactory
+
+    return {"personas": list_public(PromptBuilderFactory.list_roles())}
 
 
 async def _event_generator_v2(
@@ -952,9 +954,7 @@ async def _event_generator_v2(
     superset of the old ring buffer (persistent across restarts, not
     limited to 5 minutes / 10k events).
 
-    ``last_id`` accepts both forms the frontend may echo back: the legacy
-    ``evt_<n>`` string (ignored — EventSource just replays what the event
-    store has) and the EventV2 UUID (used for Last-Event-ID recovery).
+    Unknown cursors fall back to replay, with a warning from EventStore.
     """
     logger.info("[SSE] generator (v2) started session=%s", session_id)
     yield ": connected\n\n"
@@ -968,7 +968,6 @@ async def _event_generator_v2(
     # test_sse_e2e 首次完整运行暴露（docs/known-bug-sse-send-deadlock）。
     store = _get_session_service().event_bus
     event_count = 0
-    emitted_id = ""
     try:
         # P0 修复之二（2026-10-31）：心跳改为**时间制**——SSE 保活语义
         # 要求「15s 无活动必须发心跳」。超时逻辑在 subscribe 内部的
@@ -976,22 +975,15 @@ async def _event_generator_v2(
         # 端点层对 __anext__ 套 wait_for 会杀死整条流。
         async for event in store.subscribe(
             session_id, keepalive_after=_SSE_HEARTBEAT_INTERVAL_S,
+            last_event_id=last_id,
+            replay_sentinel=True,  # 2026-11-29：回放边界哨兵，前端据此抑制历史 error toast
         ):
             if event is None:  # keepalive tick → 心跳 comment 帧
                 event_count += 1
                 yield _heartbeat_sse(event_count)
                 continue
 
-            # Last-Event-ID recovery: skip everything up to and including
-            # the id the client already saw.
-            if last_id and event.id != last_id and not emitted_id:
-                continue
-            if last_id and event.id == last_id:
-                emitted_id = last_id
-                continue
-
             yield _format_event_v2(event)
-            emitted_id = event.id
             event_count += 1
     except asyncio.CancelledError:
         logger.info("[SSE] client disconnected session=%s events=%d",
@@ -1027,15 +1019,20 @@ def _format_event_v2(event) -> str:
     return "\n".join(lines) + "\n\n"
 
 def _heartbeat_sse(count: int) -> str:
-    """SSE comment-line keep-alive (opencode style).
+    """SSE keep-alive as a NAMED ``heartbeat`` event.
 
-    Pure comment lines are ignored by the browser's EventSource
-    (no onerror, no onmessage) but they keep the TCP connection alive
-    and re-arm the browser's 3-minute idle timeout. See
-    opencode packages/server/src/handlers/event.ts:37 for the
-    reference implementation.
+    History: this used to be a pure comment line (opencode style) —
+    comments keep the TCP connection alive but are **invisible to
+    JavaScript** (no event is dispatched), so the frontend had no
+    liveness signal at all and the status pill stayed 「已连接」 after
+    the backend died behind a proxy that kept the TCP half open
+    (P0-5 finding). A named event dispatches to the frontend's
+    ``addEventListener('heartbeat')`` liveness watcher while still
+    bypassing the event-type switch (``heartbeat`` is not in
+    EVENT_TYPES). Reference: opencode
+    packages/server/src/handlers/event.ts:37 for the keep-alive intent.
     """
-    return ": heartbeat\n\n"
+    return 'event: heartbeat\ndata: {"seq": %d}\n\n' % count
 
 
 # P0 修复之二：时间制心跳间隔（秒）。与 test_sse_e2e 的 15s 等待、

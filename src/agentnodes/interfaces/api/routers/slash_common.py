@@ -24,9 +24,12 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
 from agentnodes.interfaces.api.schemas.chat import (
     ChatMessageRequest as ChatMessage,
+)
+from agentnodes.interfaces.api.schemas.chat import (
     SendMessageResponse,
 )
 
@@ -121,7 +124,7 @@ async def _handle_compact_command(body: ChatMessage) -> SendMessageResponse:
                 response_text += f"\n\n{summary}"
         else:
             response_text = "ℹ️ 上下文无需压缩，当前 token 使用量在阈值以下。"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  slash 命令失败转成回复文本返回前端（压缩失败提示），不抛 500
         logger.exception("compact_history failed")
         response_text = f"❌ 压缩失败: {exc}"
 
@@ -141,7 +144,10 @@ async def _handle_compact_command(body: ChatMessage) -> SendMessageResponse:
 # ── /clear ──────────────────────────────────────────────────────────
 
 
-async def _handle_clear_command(body: ChatMessage) -> SendMessageResponse:
+async def _handle_clear_command(
+    body: ChatMessage,
+    memory_manager: Any,
+) -> SendMessageResponse:
     """Handle ``/clear`` — drop the LLM-visible history for this session.
 
     Implementation: calls ``MemoryManager.clear`` which truncates the
@@ -153,13 +159,9 @@ async def _handle_clear_command(body: ChatMessage) -> SendMessageResponse:
     ``/compact``.
     """
     try:
-        from agentnodes.kernel.agent.memory_manager import (
-            get_default_memory_manager,
-        )
-        mm = get_default_memory_manager()
-        await mm.clear(body.session_id)
+        await memory_manager.clear(body.session_id)
         response_text = "✅ 已清空当前会话的上下文。历史消息保留可见。"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  clear 命令失败转成回复文本返回前端（清空失败提示），不抛 500
         logger.exception("clear failed")
         response_text = f"❌ 清空失败: {exc}"
 

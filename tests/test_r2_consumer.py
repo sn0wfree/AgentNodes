@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import sqlite3
-import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,7 +24,6 @@ from agentnodes.kernel.orchestration import (
     WorkKind,
     WorkRequest,
 )
-
 
 # ── 假件 ─────────────────────────────────────────────────
 
@@ -110,7 +108,6 @@ def test_run_answer_absent_when_fenced():
 
 
 def test_consumer_drives_submitted_turn():
-    from agentnodes.kernel.gateway import Gateway
 
     gw = Gateway(client=FakeClient())
     assert not gw.consumer_running()
@@ -127,7 +124,6 @@ def test_consumer_drives_submitted_turn():
 
 
 def test_start_consumer_is_idempotent():
-    from agentnodes.kernel.gateway import Gateway
 
     gw = Gateway(client=FakeClient())
     gw.start_consumer()
@@ -140,7 +136,6 @@ def test_start_consumer_is_idempotent():
 
 
 def test_wait_turn_unknown_session_times_out():
-    from agentnodes.kernel.gateway import Gateway
 
     gw = Gateway(client=FakeClient())
     assert gw.wait_turn("chat:never", timeout=0.05) is None
@@ -149,8 +144,12 @@ def test_wait_turn_unknown_session_times_out():
 # ── C. persist 桥 ────────────────────────────────────────
 
 
-def test_bridge_persist_mode_emits_assistant_message():
-    from agentnodes.interfaces.api.routers.chat import _install_chat_event_bridge
+def test_bridge_persist_mode_does_not_emit_assistant_message():
+    """批1-S2（A1+B2）：persist 桥只负责 agent_done 收尾 SSE 与 holder
+    注入；assistant_message 落库收归进程单例观察器
+    （``_install_answer_persister``，run.answer 触发、run_id 去重）——
+    STEER 被吸收时跟随桥与所有者桥不会重复落库。"""
+    from bridge_anchor import install_bridge
 
     class FakeEventBus:
         def __init__(self) -> None:
@@ -173,8 +172,8 @@ def test_bridge_persist_mode_emits_assistant_message():
     service = FakeService()
     gw = FakeGW()
     holder: dict[str, str] = {}
-    _install_chat_event_bridge(
-        gw, "sess-9", holder, service=service, persist=True,
+    install_bridge(
+        gw, "sess-9", holder, persist=True, emit=service.event_bus.emit,
     )
     bridge = gw.sinks[-1]
     bridge("text_delta", {"text": "你"})
@@ -183,14 +182,12 @@ def test_bridge_persist_mode_emits_assistant_message():
 
     kinds = [(k, d) for sid, k, d in service.event_bus.emitted]
     assistant = [d for k, d in kinds if k == "assistant_message"]
-    assert len(assistant) == 1
-    assert assistant[0]["content"] == "你好"
-    assert assistant[0]["message_id"] == "t1:r0"
+    assert assistant == [], "桥不再落库——assistant_message 归单例观察器"
     assert holder["id"] == "t1:r0"
 
 
 def test_bridge_persist_mode_reports_failure():
-    from agentnodes.interfaces.api.routers import chat as chat_mod
+    from bridge_anchor import install_bridge
 
     class FakeGW:
         def install_sink(self, sink):
@@ -199,15 +196,12 @@ def test_bridge_persist_mode_reports_failure():
     pushed: list[tuple[str, dict]] = []
     gw = FakeGW()
     holder: dict[str, str] = {}
-    import unittest.mock as mock
-
-    # 拦截 _push_sse 观察（不走真实 SSE 缓冲）
-    with mock.patch.object(chat_mod, "_push_sse",
-                           lambda kind, data, sid: pushed.append((kind, data))):
-        chat_mod._install_chat_event_bridge(
-            gw, "sess-x", holder, service=None, persist=True,
-        )
-        gw.sink("run.failed", {"run_id": "t2:r0", "error": "boom"})
+    # 直接注入 publish_sse 观察（不走真实 SSE 缓冲）
+    install_bridge(
+        gw, "sess-x", holder, persist=True,
+        publish_sse=lambda kind, data, sid: pushed.append((kind, data)),
+    )
+    gw.sink("run.failed", {"run_id": "t2:r0", "error": "boom"})
 
     kinds = [k for k, _ in pushed]
     assert "error" in kinds and "agent_done" in kinds
@@ -260,9 +254,9 @@ def _wait_for_rows(db_path: Path, want: int, timeout: float = 8.0) -> list[sqlit
 def test_receipt_contract_and_async_persistence(tmp_path, monkeypatch):
     db_path = tmp_path / "r2.db"
     monkeypatch.setenv("AGENTNODES_WORKSPACE", str(tmp_path))
-    
+
     import agentnodes.interfaces.api.routers.web_session as ws
-    import agentnodes.interfaces.api.session.web_session_db as wsdb
+    import agentnodes.kernel.session.db as wsdb  # B2: patch 实现模块，不是垫片
 
     monkeypatch.setattr(ws, "_get_db_path", lambda: db_path)
     monkeypatch.setattr(wsdb, "_get_db_path", lambda: db_path)
@@ -315,9 +309,9 @@ def test_sync_fallback_when_no_consumer(tmp_path, monkeypatch):
     """消费者未跑（现有测试/部署形态）→ 同步契约逐字节保留（等价门）。"""
     db_path = tmp_path / "r2b.db"
     monkeypatch.setenv("AGENTNODES_WORKSPACE", str(tmp_path))
-    
+
     import agentnodes.interfaces.api.routers.web_session as ws
-    import agentnodes.interfaces.api.session.web_session_db as wsdb
+    import agentnodes.kernel.session.db as wsdb  # B2: patch 实现模块，不是垫片
 
     monkeypatch.setattr(ws, "_get_db_path", lambda: db_path)
     monkeypatch.setattr(wsdb, "_get_db_path", lambda: db_path)

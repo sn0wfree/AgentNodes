@@ -5,6 +5,293 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Added（2026-12-14 · 阶段 4 批次③：G7 变更集审阅与回退 · R-04 事件桥方法化）
+
+分支 `feat/stage4-changeset-review`（隔离工作树 `.worktrees/stage4-r03`，从批次② tip
+`3b397c0b` 切出）。**未推送、未并入主分支、未与另两条批次分支合并**。
+
+- **逐文件审阅闸**：多文件 patch（≥2 文件且有审批网关）落盘前先等逐文件裁决；
+  闸门接在 `BaseTool.apre_execute`（异步前钩子，只在 `ainvoke` 路径），复用
+  `PermissionGateway` 的 future + SSE，网关键 `changeset:<set_id>`，超时即拒绝。
+- **逐文件裁决**：`POST /api/chat/changeset/{set_id}/respond`，载荷
+  `decisions: [{path, action}]`；被拒文件不落盘，其余作为一组原子落盘，任一写失败
+  整体回滚到零落盘。
+- **变更集回退**：`POST /api/chat/changeset/{set_id}/revert` 按 `backup_version_id`
+  对齐版本链回退、`after_hash` 判冲突（除非 `force`）；逐文件独立；回退本身再登记
+  一个 `source=restore` 的变更集。
+- **事件与投影**：`change_set`（落盘前）/ `change_set_decided`（终态）投影成
+  `message_part`，part id 即 `set_id`，就地更新 ⇒ 重放幂等。
+- **前端**：`ChangeSetBlock`（待审阅时逐文件批准/拒绝 + 一次提交；终态只读 + 回退
+  入口），接在 `AssistantMessage` 的 part 渲染链上。
+
+### ⚠ 行为变更 1 · `restore_file` 进入 `coder` / `general` 两个 toolset
+
+该工具早已注册却不在任何 toolset，角色化 agent 事实上不可达。加入后角色化 agent
+的工具面变化（内置工具表仍是 21 个，不新增工具）。
+
+### ⚠ 行为变更 2 · 多文件 patch 必须先过逐文件审阅
+
+≥2 文件且存在审批网关时，patch 落盘前阻塞等待逐文件裁决；没有审阅通道的同步调用
+（`execute` 直调）一律 fail-closed 报错，不再静默全量落盘。
+
+### R-04 · 事件桥方法化
+
+`apps/chat/send_turn.py` 的 10 个 `_bridge_*` 模块级函数收进 `_BridgeCtx` 实例方法；
+`_event_bridge` 仍是模块级装配函数，签名不变。
+
+## Fixed（2026-12-14 · 阶段 4 批次③ 复核返工）
+
+复核方在 Python 3.13 口径下复跑不绿、且指出三处缺陷。逐项修法与取舍：
+
+- **全量 pytest 不绿的根因在测试侧**：`tests/test_changeset_api.py` 的每个用例都
+  `POST /api/chat/session`，而 conftest 的 session 级 autouse 把所有 `create_app()`
+  指向同一个共享会话库 ⇒ 库里堆出十几条会话，同批其它用例（CLI TUI 探针）读到
+  「有历史会话」就 push `ResumeOrNewModal` 并撞上其 Textual 8 导入缺陷。修法是给
+  该模块的 fixture 钉 `AGENTNODES_SESSION_DB`（解析序优先于 workspace），把会话库
+  隔离进 tmp —— 回归由本批新测试造数据引入，隔离是根因修复且零产品行为变更。
+- **通用权限模态可绕过逐文件审阅**（安全）：`gate.approved_paths` 原把「无逐文件
+  裁决 + ALLOW」折算成全批准，而任何 `permission_request` 都会弹通用对话框、它的
+  「允许一次」不带逐文件裁决 ⇒ 点一下就批准整批。现改为无裁决即空集（fail-closed）
+  零落盘，并让前端忽略 `changeset:` 前缀的审批事件（逐文件裁决只走 `ChangeSetBlock`）。
+- **删除型变更集回退不了**：`revert` 对「文件缺失」一律判 `file_missing` 冲突，而
+  `op="delete"` 落盘后文件本就该消失 ⇒ 非 `force` 回退恒被拒。现按操作语义区分：
+  `delete` 型的缺失是期望态（回退 = 写回内容），`update` 型的缺失仍需 `force`；
+  写回记录按「文件原不存在」记 `op="add"`（UI 不再把新建显示成 update）。
+- 另外把 `tests/test_edit_patch_tool.py` 的 toolset 反向断言补上 `orchestrator`
+  （此前 6 个非目标 toolset 只断言了 5 个）。
+
+### ⚠ 行为变更 3 · 逐文件审阅只能从变更集 UI 作出
+
+通用 `PermissionRequestDialog` 对 `changeset:` 键不再弹窗，其 ALLOW 也不再被折算成
+逐文件批准——要批准必须走变更集 UI（`POST /api/chat/changeset/{id}/respond`）送逐文件
+裁决。单文件 patch 仍只走既有权限闸，行为不变。
+
+## Added（2026-12-13 · 阶段 3 四分支合流：MCP client · LLM 回退链 · ConfigHub facade · 缺陷收尾批）
+
+本批把 4 条从 `e5154089` 切出的分支合到集成分支 `integration/20261213-stage3-merge`
+（隔离工作树 `.worktrees/m3`）。**未推送、未并入主分支**——主分支仍停在 `e5154089`。
+这条分支将成为后续工作树的基线，因此合流后行为同时满足四条分支各自的测试。
+
+| 分支 | 提交数 | 带来了什么 |
+|---|---:|---|
+| `feat/auto-20261213-mcp-client` | 3 | 外部 MCP server 接入（client 侧）——见下方「外部 MCP server 接入」条目 |
+| `feat/auto-20261213-fallback-chain` | 4 | LLM provider 失败回退链：`fallback_chain` 解析（上限 3）、失败自动换下一家、可观测 |
+| `feat/auto-20261213-s6-config-hub` | 3 | 组合式 `ConfigHub` facade（三层配置体系 S6）：五域组合，llm / compact **不缓存** |
+| `feat/auto-20261213-defect-tail` | 5 | 缺陷收尾批 4 项：调度 store 退出时显式关闭、isolation worker 非法 JSON 不退出、用户库规范名、llm timeout 小数不再截断 |
+
+### ⚠ 行为变更 1 · llm.json 的 `timeout` 不再被截断为整数
+
+桥接层原先用 `coerce_int` 读 `timeout`，`timeout: 0.5` 会被写成 `timeout_s = 0`（0 秒超时 = 立刻超时）。
+现改走 `coerce_float`：**小数按原值保留**；非法 / 边界值（非数字、bool、≤0、NaN/inf）记 warning 后
+**保留默认值**，不再静默截断。`max_retries` / `max_tokens` 等真整数字段仍走 `coerce_int`，语义不变。
+
+### ⚠ 行为变更 2 · 回退链是**新能力**，默认路径逐字不变
+
+`fallback_chain` 为空元组时，客户端走改造前的原路径，行为逐字不变；只有显式配置回退链才启用换家。
+
+### 合流冲突与三处行为交汇
+
+11 处内容冲突 + 4 处自动合并需核对，逐处清单（文件 / 两侧意图 / 合并取舍）见
+[docs/design/release-notes-20261213-stage3-integration.md](docs/design/release-notes-20261213-stage3-integration.md)。
+三处行为交汇——回退链解析 × timeout 小数保留、非法 JSON 不退出 × `include_mcp=False`、
+MCP 配置域 × ConfigHub facade 并存且**两侧都不 re-export**——均有测试佐证。
+
+## Added（2026-12-13 · 外部 MCP server 接入 —— AgentNodes 作为 MCP **client**）
+
+AgentNodes 此前只能**被** MCP 调用（`agentnodes mcp serve`，server 侧）；任何外部能力
+都得改写成内置工具或插件、每次都要动内核。现在 AgentNodes 也能作为 **MCP client**
+连接外部 MCP server，把它们的工具在**运行期**接进 agent 的可用工具表。
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| MCP 协议与传输（client 侧） | `foundation/mcp/{protocol,transport,client}.py` | stdio（子进程管道，换行分隔 JSON-RPC）+ streamable HTTP（JSON 与 SSE 两种响应形态）；**零第三方依赖** |
+| 外部 server 配置域 | `foundation/config/mcp.py` | `MCPConfig`：`~/.agentnodes/mcp.yaml`（用户级，默认生效）+ `<workspace>/.agentnodes/mcp.yaml`（工作区级，**默认不生效**——仓库不能替你启动进程） |
+| 运行期动态注册桥 | `kernel/agent/tools/mcp_bridge.py` | 把远端工具包成 `BaseTool` 并注册进 `ToolRegistry`；同一 server 声明按指纹**进程级复用连接** |
+| 自检命令 | `agentnodes mcp servers` | 列出已配置的外部 server 及其工具（输出名即注册名） |
+
+外部工具的注册名是 **`<server>_<tool>`**，**直接进入既有权限层**（未新增权限机制）：
+新接入的外部工具**默认需审批**（ASK）；用户可在 `~/.agentnodes/permissions.yaml` 里按
+`demo_echo`（单工具）或 `demo_*`（整 server）放行 / 拒绝；**deny 命中时调用被拒，
+且根本不会打到远端**。内置工具表与内置工具数量**不变**（内置工具是刻意收敛的），
+外部工具是运行期动态追加。
+
+⚠ **信任边界**：外部 MCP server 是**用户自己引入的可执行程序或远程服务**——框架**不做**
+沙箱隔离、代码审计、来源判断，也不限制 server 内部行为；框架唯一提供的是「能不能调这个
+工具」这一层判定。**安全责任在用户侧**。配置示例与完整说明见
+[docs/guides/mcp-client.md](docs/guides/mcp-client.md) 与
+[examples/mcp_servers.example.yaml](examples/mcp_servers.example.yaml)。
+
+## Added（2026-12-13 · 四分支合流：缺陷修复 · 模型接入补齐 · Tier 0 真闸 · 审批不阻塞）
+
+本批把 4 条已完成分支经集成分支 `integration/20261213-four-branch-merge` 快进并入主分支
+`refactor/session-lifecycle-kernel`（主分支 tip `ca9005c4`，**未推送**）。逐条分支的贡献：
+
+| 分支 | 提交数 | 带来了什么 |
+|---|---|---|
+| `feature/defect-sweep-integration` | 14 | 阶段 0 + 阶段 1 缺陷修复批：D-04 ~ D-09 调度器/存储/API 六项缺陷 + 4 项额外修复 + 1 项既有 flaky 修复 |
+| `feat/auto-20261212-6b2a474c` | 8 | 模型接入补齐：Anthropic 原生 Messages API、本地 Ollama / LM Studio 免 key 端点、OpenRouter |
+| `feat/auto-20261213-a797e4ed` | 3 | Tier 0 真闸：治理 locus 一律不可提案（提案入口 + 验证闸双道拦截） |
+| `feat/auto-20261213-3657c0d9` | 3 | 审批等待不阻塞事件循环 |
+
+合流拓扑、冲突解决、体量数字回写与验收结果见存档：
+[docs/design/release-notes-20261213-four-branch-integration.md](docs/design/release-notes-20261213-four-branch-integration.md)。
+
+### ⚠ 行为变更 1 · cron 星期字段改标准 cron 口径（0=周日）—— 旧配置必须迁移
+
+`schedule` 的 5 字段 cron 表达式，第 5 字段（星期）此前按 `datetime.weekday()` 解读
+（**0=周一 … 6=周日**），与标准 cron 正好相反——按标准 cron 写 `0 2 * * 0`（周日）实际会在**周一**跑。
+现统一为**标准 cron 口径**（**0=周日 … 6=周六**，并接受 `7` 作为周日的别名）。
+
+**迁移**：已创建的定时任务若第 5 字段写了具体数字，按 **新 = (旧 + 1) % 7** 换算后重写
+（第 5 字段写 `*` 的不受影响）；区间同理——旧 `1-5`（周二至周六）→ 新 `2-6`、旧 `0`（周一）→ 新 `1`。
+**注意旧 `1-5` 与新 `1-5` 数字相同但含义不同**（旧=周二至周六，新=周一至周五）——必须换算，不能照抄。
+
+逐值换算表与改动位置、回归测试见下方条目
+「Changed（2026-12-12 · 定时任务 cron 的星期字段改为标准 cron 口径）」（此处不重复记录）。
+
+### ⚠ 行为变更 2 · 治理 locus 一律不可提案（提案入口 + 验证闸双道拦截）
+
+仓库里有两套身份体系，此前**互不相通**：权限口径（`budget` / `stop_policy` / `state_machine` /
+`methodology` / `prompt` / `skill` / `tool_set` / `compaction`）与身份口径（`L0-P01..L0-P10` +
+`R-001..R-020` + 2 个结构块 `L0-S01` / `L0-S02`）。此前「locus 全属稳定层」只是一句纸面保证——
+manifest 里的 `tier` 标签全仓只被当字符串传递、零决策消费，locus ID 也从来不是提案靶面。
+
+现在**治理 locus 一律不是提案靶面**，提它们一律被拒：
+
+| 道 | 位置 | 行为 |
+|---|---|---|
+| **第一道闸** | `GenomeProposal` 构造时（`genome_proposals.py`） | 违规在最靠近源头处暴露，抛 `TierViolation` |
+| **第二道闸** | `validation_gate.py` | 野生对象（如从 DB 反序列化）也被拦住，与 Tier 0 二次拒绝同位 |
+
+**判定源**是新增的 `src/agentnodes/kernel/evolution/locus_targets.py` 映射表（**32 条位点逐条有归属、
+无孤儿**，**不读 manifest 的 `tier` 字段**——那是标签，不是真相）；当前 32 条**全部为 `frozen`**
+（治理文本本身，其内容域与 Tier 1 四组件逐条对照无一条交集）。保留 Tier 1 组件名这个取值域，
+是为了让「闸可开」成为**结构性质**而不是硬编码——映射表放行一条，提案就进 gate（反向注入用例钉住这条）。
+
+详见 [docs/design/tier0-locus-gate-20261213.md](docs/design/tier0-locus-gate-20261213.md)。
+
+### 新增能力
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| **Anthropic 原生 Messages API** | `provider/_anthropic_protocol.py` + `provider/anthropic.py` | `/v1/messages`、`x-api-key` + `anthropic-version`、顶层 `system`、`tools[].input_schema`、`content[]` blocks、事件型 SSE 五处均与 OpenAI 不同，框架内部统一归一化成 OpenAI 形状 |
+| **本地 OpenAI 兼容端点（免 key）** | `provider/ollama.py`、`provider/lmstudio.py`、`provider/_local_openai.py` | 默认端点 `http://localhost:11434/v1`（Ollama）/ `http://localhost:1234/v1`（LM Studio）——**端点必须带 `/v1`** |
+| **OpenRouter 注册** | `provider/openrouter.py` | 3 个 Anthropic 模型预设 + 1 个 LM Studio 模型预设 |
+| **审批等待不阻塞事件循环** | `kernel/agent/loop/core.py` | `_check_no_progress` 改 `async def`；审批等待从 `threading.Event.wait`（默认 1800s **同步阻塞事件循环线程**）改为 asyncio 原语 + `call_soon_threadsafe` 跨线程唤醒，并以 `_approval_lock` 防丢信号 |
+
+**审批不阻塞**的修复前 / 修复后：修复前，API 进程一旦触发 no-progress 审批，同进程其它请求全部停摆
+最长 30 分钟（聊天、其它 session 的 loop、审批接口自身都在同一事件循环上）；修复后，等待期间事件循环
+继续推进，**超时语义、`user_rejected` / `approval_timeout_rejected` 口径、事件序列均不变**。
+
+**配套修正**：onboard 预设与实现不一致（anthropic / ollama / lmstudio）已对齐；`llm --list` 如实显示免 key
+（本地端点不再被误报为缺 key）；用户文档 [docs/guides/llm-provider-setup.md](docs/guides/llm-provider-setup.md)
+新增 §4.1（Anthropic）与 §4.2（本地端点）。
+
+**回归测试**：`tests/test_cron_parser.py`、`tests/test_provider_anthropic.py`、
+`tests/test_provider_local_endpoints.py`、`tests/test_onboard_provider_consistency.py`、
+`tests/test_tier0_locus_gate.py`、`tests/test_loop_approval_nonblocking.py`。
+
+### 已知限制
+
+- **多模态图片块未接入**：Anthropic `content[]` 里的图片块目前被丢弃。
+- **Anthropic `thinking` 参数未接入**：扩展思考相关参数暂不支持。
+
+## Changed（2026-12-12 · 定时任务 cron 的星期字段改为标准 cron 口径）
+
+**行为变更（需迁移既有配置）**：`schedule` 的 5 字段 cron 表达式，第 5 字段（星期）
+此前按 `datetime.weekday()` 解读（**0=周一 … 6=周日**），与标准 cron 正好相反 ——
+按标准 cron 写 `0 2 * * 0`（周日）实际会在**周一**跑。现在统一为标准 cron：
+**0=周日 … 6=周六**，并接受 `7` 作为周日的别名。
+
+**迁移**：已创建的定时任务若第 5 字段用了具体数字，请按 `新 = (旧 + 1) % 7` 换算后
+重写（第 5 字段写 `*` 的不受影响）。
+
+| 旧值（ISO：0=周一） | 对应星期 | 新值（标准：0=周日） |
+|---|---|---|
+| 0 | 周一 | 1 |
+| 1 | 周二 | 2 |
+| 2 | 周三 | 3 |
+| 3 | 周四 | 4 |
+| 4 | 周五 | 5 |
+| 5 | 周六 | 6 |
+| 6 | 周日 | 0 |
+
+区间同理换算：旧 `1-5`（周二至周六）→ 新 `2-6`；旧 `0`（周一）→ 新 `1`。
+注意旧 `1-5` 与新 `1-5` **数字相同但含义不同**（旧=周二至周六，新=周一至周五），
+必须换算而不是照抄。
+
+## Added（2026-11-28 · 会话分叉与回合导航）
+
+**新会话分叉 + 三个消息级动作**——把事件溯源里预留但未启用的分叉能力接上产品面。
+语义见 [GLOSSARY.md](GLOSSARY.md)「分叉 / 回合导航」，方案与实施修订见
+[docs/design/session-fork-turn-navigation-plan-20261128.md](docs/design/session-fork-turn-navigation-plan-20261128.md)。
+
+| 入口 | 行为 |
+|---|---|
+| **重试本回合**（助手消息） | 复制本回合用户消息之前的前缀到新会话，在新会话自动重发原内容 |
+| **编辑并分叉**（用户消息） | 复制到该消息之前，新会话预填草稿（不自动发送） |
+| **从此分叉**（任意消息） | 复制含该回合的前缀到新会话，打开即用 |
+| `POST /api/chat/session/{id}/fork` | 边界定位（`at_message_id`+`boundary` / `at_seq`）；409 运行中、404 未知、400 非法边界 |
+| `session fork <id>`（CLI） | `--at-message` / `--at-seq` / `--boundary` |
+
+**内核**：`SessionService.fork_session` + `resolve_fork_boundary`（事件级边界解析）、
+`EventStore.remap_compact_markers`（compact marker 的 `compacted_until_seq` 仿射重映射）、
+`SessionStore.materialize_projection`（fork 后 messages 物化表重建）、
+migration v7 `sessions.fork_meta_json`（血缘：`forked_from` / `forked_at_seq` / `boundary_message_id`）。
+标题自动编号 `原标题 · 分叉N`；源会话保持完整不动，运行态（attempts/队列/SSE 订阅）不复制。
+
+**WebUI**：`chat-ui-config.json` 新增 `fork` 配置段（`allowFork` 开关 + 文案，JSON 缺段自动回退代码内默认）、
+`forkActions.ts`（分叉 API / 草稿预填 / 开新标签）、`fork.created` SSE 三处接线。
+
+**验证**：后端全量 8317 通过、前端全量 1607 通过、新增 39 例（内核 16 + 契约 7 + CLI 6 + 前端 10）、
+tsc 与 ruff 干净、分层门禁上行违规 0。
+
+### ⚠ 留痕：后端实现的 commit 归属分散（非本次批量改动引起）
+
+本次实施期间，仓库有**并行的 ruff 存量清理执行流**在同分支推进
+（`8f8cb699` 方案 + `19607e4c` 批1 + `9a5c897b` 批2+3），其提交使用全量暂存，
+把当时**尚未提交的本任务后端改动一并卷入**。因此后端内核代码**不在**本条目的
+配套提交里，归属如下：
+
+| 后端改动 | 所在 commit |
+|---|---|
+| `kernel/session/service.py`（`fork_session` + `resolve_fork_boundary`，199 行） | `9a5c897b` |
+| `kernel/session/state/event_store.py`（`remap_compact_markers`） | `9a5c897b` |
+| `kernel/session/store.py`（`materialize_projection`） | `9a5c897b` |
+| `interfaces/api/routers/chat.py` + `schemas/chat.py`（fork 端点与契约） | `9a5c897b` |
+| `interfaces/cli/__init__.py` + `commands/session.py`（`session fork` 子命令） | `9a5c897b` |
+| `kernel/session/db.py`（migration v7 `fork_meta_json`） | `19607e4c` |
+| `foundation/storage/platform_store.py`（`update_event_data` 原语） | `19607e4c` |
+
+配套提交：`14115f67`（WebUI 三消息动作 + 配置段 + SSE 接线 + 39 例测试 + GLOSSARY 词条）、
+`07593d14`（对比分析与实施规划文档）。
+
+**未做历史改写**：并行执行流仍在同分支工作，改写他人提交的风险高于收益；
+功能完整性由 `14115f67` 的 commit message 交叉指明。按维护者裁决，如需把后端部分
+拆成独立提交，应在并行执行流结束后另行处理（交互式 rebase），本次不做。
+
+## Deprecated（2026-11-19 公告 · 删除需另行审批）
+
+旧聊天队列 API（`SessionService` 的 9 个出口）进入弃用期。src 生产调用已全 0；
+Gateway 对应入口均已落地（`api_chat_request` / `cancel_session` /
+`resume_session` / `wait_turn` / `chat_session_state` / `attempts_query`）。
+`send_message` 按裁决 1 为兼容 API，弃用期内行为不变（含默认参数与 policy
+注入面）。
+
+**弃用出口**：`send_message` / `cancel` / `cancel_session` / `resume_queue` /
+`wait_for_attempt` / `is_session_processing` / `mark_session_processing` /
+`list_active_attempts` / `get_available_actions`，以及重导出链
+`_CHAT_ATTEMPT_TIMEOUT`（`kernel.session` / `interfaces.api.session.service`）。
+
+**期限**：至少一个完整正式版本周期（维护者裁决）；删除仍需**单独审批**，
+本公告不构成删除授权。旧队列与 3a.4 DEPRECATED 面可协同但**独立提交**；
+`seq_generator` 单独批次。
+
+**迁移**：逐出口对照与代码示例见
+[docs/guides/legacy-chat-api-migration.md](docs/guides/legacy-chat-api-migration.md)；
+语义差异（wait_turn 代际语义 / STEER 单次通知 / 超时能力四级）与仓库外
+消费者自查方法同见该指南。
+
 ## [0.8.0] — 2026-11-05
 
 ### 架构 — 全层上行违规归零

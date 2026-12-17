@@ -11,14 +11,14 @@ interface ChartBlockProps {
   chart: ChartPart
 }
 
-const COLORS = ['#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#06b6d4', '#ec4899', '#f97316', '#14b8a6']
+const COLORS = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'var(--viz-5)', 'var(--viz-6)', 'var(--viz-7)', 'var(--viz-8)']
 
 export function ChartRenderer({ chart }: { chart: ChartPart }) {
   const { chart_type, data } = chart
 
   if (!data || data.length === 0) {
     return (
-      <div className="flex h-48 items-center justify-center text-xs text-slate-500">
+      <div className="flex h-48 items-center justify-center text-xs text-muted">
         无数据
       </div>
     )
@@ -35,13 +35,13 @@ export function ChartRenderer({ chart }: { chart: ChartPart }) {
       return (
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: '#94a3b8' }} />
-            <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--viz-grid)" />
+            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
+            <YAxis tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <Tooltip
               contentStyle={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             />
-            <Bar dataKey={yKey} fill="#3b82f6" radius={[4, 4, 0, 0]} />
+            <Bar dataKey={yKey} fill="var(--viz-1)" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       )
@@ -49,13 +49,13 @@ export function ChartRenderer({ chart }: { chart: ChartPart }) {
       return (
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: '#94a3b8' }} />
-            <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--viz-grid)" />
+            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
+            <YAxis tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <Tooltip
               contentStyle={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             />
-            <Line type="monotone" dataKey={yKey} stroke="#3b82f6" strokeWidth={2} dot={false} />
+            <Line type="monotone" dataKey={yKey} stroke="var(--viz-1)" strokeWidth={2} dot={false} />
           </LineChart>
         </ResponsiveContainer>
       )
@@ -86,19 +86,19 @@ export function ChartRenderer({ chart }: { chart: ChartPart }) {
       return (
         <ResponsiveContainer width="100%" height={220}>
           <ScatterChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: '#94a3b8' }} />
-            <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--viz-grid)" />
+            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
+            <YAxis tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <Tooltip
               contentStyle={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             />
-            <Scatter dataKey={yKey} fill="#8b5cf6" />
+            <Scatter dataKey={yKey} fill="var(--viz-3)" />
           </ScatterChart>
         </ResponsiveContainer>
       )
     default:
       return (
-        <div className="flex h-48 items-center justify-center text-xs text-slate-500">
+        <div className="flex h-48 items-center justify-center text-xs text-muted">
           不支持的图表类型: {chart_type}
         </div>
       )
@@ -109,22 +109,22 @@ export function ChartBlock({ chart }: ChartBlockProps) {
   const [expanded, setExpanded] = useState(true)
 
   return (
-    <div className="my-2 rounded-lg border border-slate-700/50 overflow-hidden">
+    <div className="my-2 rounded-lg border border-subtle overflow-hidden">
       {/* Header */}
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-2 bg-slate-800/50 px-3 py-2 text-left text-xs hover:bg-slate-800/80 transition-colors"
+        className="flex w-full items-center gap-2 bg-surface px-3 py-2 text-left text-xs hover:bg-surface-raised/80 transition-colors"
       >
         {expanded ? (
-          <ChevronDown className="h-3 w-3 text-slate-500" />
+          <ChevronDown className="h-3 w-3 text-muted" />
         ) : (
-          <ChevronRight className="h-3 w-3 text-slate-500" />
+          <ChevronRight className="h-3 w-3 text-muted" />
         )}
         <BarChart3 className="h-3.5 w-3.5 text-primary-400" />
-        <span className="text-slate-300">
+        <span className="text-secondary">
           {chart.title || `${chart.chart_type} 图表`}
         </span>
-        <span className="text-[10px] text-slate-600 ml-auto">
+        <span className="text-[10px] text-muted ml-auto">
           {chart.data.length} 数据点
         </span>
       </button>

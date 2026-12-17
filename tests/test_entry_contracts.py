@@ -194,7 +194,6 @@ def test_queued_items_are_not_executing_runs():
 
 
 def test_boundary_methods_are_synchronous():
-    ep = EntryPoint()
     import inspect
 
     assert not inspect.iscoroutinefunction(EntryPoint.submit)

@@ -10,6 +10,25 @@ import json
 from typing import Any
 
 CHARS_PER_TOKEN = 3.0
+IMAGE_TOKENS_ESTIMATE = 256
+
+
+def content_text_and_image_count(content: Any) -> tuple[str, int]:
+    """Extract text and image count without treating data URLs as text."""
+    if isinstance(content, str):
+        return content, 0
+    if not isinstance(content, list):
+        return "", 0
+    text = []
+    image_count = 0
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") == "text" and isinstance(part.get("text"), str):
+            text.append(part["text"])
+        elif part.get("type") == "image_url":
+            image_count += 1
+    return "".join(text), image_count
 
 
 def estimate_tokens(
@@ -31,17 +50,18 @@ def estimate_tokens(
         Estimated token count (at least 1).
     """
     total_chars = 0
+    total_images = 0
     for msg in messages:
-        content = msg.get("content") or ""
-        if isinstance(content, str):
-            total_chars += len(content)
+        text, images = content_text_and_image_count(msg.get("content"))
+        total_chars += len(text)
+        total_images += images
         for tc in msg.get("tool_calls") or []:
             if isinstance(tc, dict):
                 fn = tc.get("function") or {}
                 total_chars += len(json.dumps(fn.get("arguments", "")))
         if msg.get("role") == "tool":
             total_chars += 100  # overhead for role
-    return max(1, int(total_chars / chars_per_token))
+    return max(1, int(total_chars / chars_per_token) + total_images * IMAGE_TOKENS_ESTIMATE)
 
 
 def estimate_tokens_text(text: str, chars_per_token: float = CHARS_PER_TOKEN) -> int:

@@ -2,7 +2,7 @@
 """会话库路径解析（L4）—— 单一事实源。
 
 **为什么在 L4**：路径解析是「文件放哪」的技术决策，与会话语义无关。
-放在 ``kernel/agent/memory_manager`` 里会让所有想读这条路径的模块
+放在 ``kernel/session/state/memory_manager`` 里会让所有想读这条路径的模块
 （EventStore、web_session、CLI）都依赖会话模块，制造不必要的耦合。
 
 **唯一事实源原则（保留原 docstring 的核心告诫）**：历史上
@@ -11,11 +11,10 @@
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from agentnodes.foundation.paths import active_profile, session_db_filename
-from agentnodes.foundation import settings as _settings
+from agentnodes.foundation.config.paths import PathsConfig
+from agentnodes.foundation.config.settings import EnvConfig
 
 #: 统一会话库文件名（点号前缀 → 文件管理器里隐藏）。
 #: 放在工作区目录，EventStore / web_session / SessionStore 读写同一个文件。
@@ -24,12 +23,15 @@ from agentnodes.foundation import settings as _settings
 #: 现在随 profile 变化——默认 ``.agentnodes_session.db``；
 #: ``AN_DATA_PROFILE=quantnodes`` 时回到历史名（供 quantnodes 集成）。
 #: 保留模块级常量是为了不打断既有 ``from ... import SESSION_DB_FILENAME``
-#: 的调用方；**新代码请用** :func:`session_db_filename` **或**
+#: 的调用方；**新代码请用** ``PathsConfig.current().session_db_filename()`` **或**
 #: :func:`resolve_session_db_path`（后者已按 profile 解析）。
-SESSION_DB_FILENAME = session_db_filename()
+SESSION_DB_FILENAME = PathsConfig.current().session_db_filename()
 
 #: 向后兼容别名（遗留代码可能引用 DEFAULT_DB_PATH）。
-DEFAULT_DB_PATH = Path.home() / active_profile().home_dir_name / SESSION_DB_FILENAME
+DEFAULT_DB_PATH = (
+    Path.home() / PathsConfig.current().active_profile().home_dir_name
+    / SESSION_DB_FILENAME
+)
 
 
 def resolve_session_db_path() -> Path:
@@ -52,16 +54,16 @@ def resolve_session_db_path() -> Path:
     且不会在 import 期因 env 未设而固化默认值。
     """
     # 1. Explicit override
-    env_explicit = _settings.get_str("AGENTNODES_SESSION_DB")
+    env_explicit = EnvConfig.current().get_str("AGENTNODES_SESSION_DB")
     if env_explicit:
         p = Path(env_explicit)
         p.parent.mkdir(parents=True, exist_ok=True)
         return p
 
-    filename = session_db_filename()
+    filename = PathsConfig.current().session_db_filename()
 
     # 2/3. Workspace-relative (AGENTNODES_WORKSPACE or cwd)
-    workspace_env = _settings.get_str("AGENTNODES_WORKSPACE")
+    workspace_env = EnvConfig.current().get_str("AGENTNODES_WORKSPACE")
     workspace = Path(workspace_env) if workspace_env else Path.cwd()
     p = (workspace / filename).resolve()
     p.parent.mkdir(parents=True, exist_ok=True)

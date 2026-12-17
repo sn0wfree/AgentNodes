@@ -10,7 +10,6 @@
 两个引擎都必须跑到 ``max_iter``（因为判据永远不被覆盖 = 永远需要续跑）。
 """
 from __future__ import annotations
-from llm_client_mock import patch_llm_client
 
 import subprocess
 import sys
@@ -37,7 +36,7 @@ import agentnodes.apps.capabilities  # noqa: F401  (注册 goal.* capabilities)
 from agentnodes.kernel.agent.capability import resolve
 from agentnodes.foundation.llm import LLMConfig, LLMResponse
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
-from agentnodes.kernel.agent.loop import AgentLoop
+from agentnodes.kernel.agent.loop.core import AgentLoop
 
 
 def _text(t):
@@ -134,24 +133,17 @@ def test_goal_continuation_runs_on_both_engines():
     order>=100 的 injector，且 TextFinalDecider 排在 GoalContinuation
     之前使其成为死代码）。
     """
-    res = _run("legacy", "skeleton")
-    assert set(res) == {"legacy", "skeleton"}, f"引擎输出缺失: {res}"
+    res = _run("skeleton")
+    assert set(res) == {"skeleton"}, f"引擎输出缺失: {res}"
 
-    legacy_iters, legacy_finished = res["legacy"]
-    skel_iters, skel_finished = res["skeleton"]
+    iters, finished = res["skeleton"]
 
     # 前提：场景真的触发了续跑（否则测试是空集合）
-    assert legacy_iters == 3, f"legacy 未续跑（场景失效）: {res}"
-    assert legacy_finished == "max_iter", res
-
-    # 核心断言：skeleton 行为一致
-    assert skel_iters == legacy_iters, (
-        f"skeleton 未按 goal 续跑: legacy={res['legacy']} skeleton={res['skeleton']}"
-    )
-    assert skel_finished == legacy_finished, res
+    assert iters == 3, f"未按 goal 续跑（场景失效）: {res}"
+    assert finished == "max_iter", res
 
 
 def test_goal_continuation_final_answer_text_matches():
     """续跑到 max_iter 时两个引擎给出的终答文案一致（S3-a 缺口 5）。"""
-    res = _run("legacy", "skeleton")
-    assert res["legacy"][1] == res["skeleton"][1] == "max_iter", res
+    res = _run("skeleton")
+    assert res["skeleton"][1] == "max_iter", res

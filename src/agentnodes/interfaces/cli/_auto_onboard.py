@@ -2,10 +2,10 @@
 
 Mirrors ``vibe-trading/cli/main.py:268 _maybe_run_onboarding``. Provides:
 
-* :data:`_QUANTNODES_LLM_JSON_PATH` — canonical LLM config location
-  (``~/.quantnodes/llm.json``). The wizard writes here.
-* :data:`_QUANTNODES_DOTENV_PATH` — canonical token store
-  (``~/.quantnodes/.env``). Tokens (LLM_API_KEY, TUSHARE_TOKEN) live here.
+* canonical LLM config location — the active profile's ``llm.json``
+  (default ``~/.agentnodes/llm.json``). The wizard writes here.
+* canonical token store — the active profile's ``.env``
+  (default ``~/.agentnodes/.env``). Tokens (LLM_API_KEY, TUSHARE_TOKEN) live here.
 * :data:`_PROJECT_DOTENV_PATH` — package install dir fallback
   (``<pkg_root>/.env``).
 * :data:`_CWD_DOTENV_PATH` — current working directory fallback.
@@ -27,12 +27,11 @@ Public API:
 
 from __future__ import annotations
 
-import agentnodes  # noqa: F401  (路径锚点)
-
 import shutil
 import sys
 from pathlib import Path
 
+import agentnodes  # noqa: F401  (路径锚点)
 from agentnodes.interfaces.cli.onboard import (
     _QUANTNODES_DOTENV_PATH,
     _QUANTNODES_LLM_JSON_PATH,
@@ -114,9 +113,12 @@ def _maybe_run_onboarding(console) -> bool:
         return False
 
     try:
-        from dotenv import load_dotenv
-        load_dotenv(_QUANTNODES_DOTENV_PATH, override=True)
-    except Exception:
+        # M9-4（批 3c）：dotenv 加载单点 reload_user_dotenv（override=True
+        # 语义=向导写盘后立即让密钥可见，见其 docstring）。
+        from agentnodes.interfaces.cli.commands.llm import reload_user_dotenv
+
+        reload_user_dotenv()
+    except Exception:  # noqa: BLE001  dotenv 重载可选：失败用已有环境变量继续，不阻断自动引导
         pass
     return True
 

@@ -2,6 +2,7 @@
 
 **流水线**（任一步 deny 即终止）::
 
+    0. 提权词位扫描（执行面工具；独立层，plan §8.4 加严）
     1. hard_deny 双匹配（独立层，不可覆盖，P1 修复）
     2. 规则匹配：last-match-wins（用户 YAML / 模式预设）
        —— **在 R0 之前**：旧实现 R0 快路径让 read 的用户规则成为死代码
@@ -21,11 +22,16 @@ from __future__ import annotations
 import fnmatch
 import logging
 import os
-from typing import Any, Callable
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable
 
-from .schema import (
+from agentnodes.foundation.errors import StrategyResearchError
+from agentnodes.foundation.patch.grammar import iter_patch_paths
+from agentnodes.kernel.permission.schema import (
     DEFAULT_HARD_DENY,
     MODE_PRESETS,
+    PRIVILEGE_ESCALATION_REASON,
+    PRIVILEGE_ESCALATION_WORDS,
     HardDenyRule,
     Permission,
     PermissionAction,
@@ -38,14 +44,15 @@ logger = logging.getLogger(__name__)
 
 #: registry 真实工具名 -> 枚举规范名（缺陷 2，2026-11-11）。
 #: 事实源：``build_default_registry()`` 的工具名 vs ``Permission`` 枚举值。
-#: 目前只有 web_fetch 一处分歧；新增工具时**两边名字必须对齐**，
+#: 名称不一致的工具须登记别名；新增工具时**两边名字必须对齐**，
 #: 分歧就登记到这里（R-018：安全判定必须认真实调用形态）。
 _TOOL_ALIASES: dict[str, str] = {
     "webfetch": Permission.WEB_FETCH.value,
+    "restore_file": Permission.EDIT.value,
 }
 
 
-class PermissionDeniedError(Exception):
+class PermissionDeniedError(StrategyResearchError):
     """Raised when the evaluator returns ``action == DENY`` or the
     user picked ``reject`` (one-shot or permanent).
 
@@ -98,12 +105,456 @@ DEFAULT_RULES: list[PermissionRule] = list(
 
 
 def _is_auto_allowed(tool_name: str) -> bool:
-    """R0 tools (pure read / list) never trigger a prompt."""
+    """R0 tools (pure read / list / search) never trigger a prompt.
+
+    M3-A：``grep`` 为新增内容搜索（纯只读）——进 R0 与 plan 只读集。
+    """
     return tool_name in {
         Permission.READ_FILE.value,
         Permission.LIST_FILES.value,
         Permission.LIST_HISTORY.value,
+        "grep",
+        "budget",  # G8（阶段6批④）：纯只读上下文预算自查，不弹审批
     }
+
+
+# ── 提权词位扫描（阶段二加严 · plan §8.4）──────────────────────────────
+#
+# hard_deny 的提权规则是**首词前缀式**（schema._PRIVILEGE_FAST_PATH）且走
+# fnmatch（大小写敏感）⇒ 提权词不在首词位（env sudo / bash -c 'sudo' /
+# $(printf sudo)）或大小写不同（SUDO）时**漏**（L2 下 shell = ALLOW ⇒
+# 直接执行）。这一层在 _match_hard_deny **之前**补齐，命中即 hard deny。
+#
+# 扫描范围（主策硬规格）：
+# ① **命令词位**：按分隔符切段，每段取首词；
+# ② **包装器解包**：env / command / nohup / ... 之后继续取下一个词；
+# ③ **嵌套命令串**：shell 的 -c 载荷递归判定；命令替换内容**全 token 扫**；
+# ④ **载荷型包装器**（plan §8.10）：eval / find -exec / ssh / watch 的载荷里
+#    的提权词**不在命令词位置** ⇒ 显式取载荷再递归判定。
+#
+# **普通引号参数不扫** ⇒ "echo \"sudo is not installed\"" 仍放行。
+# 已知代价：命令替换内容里的提权词也拦（"$(echo sudo)" 被拒）——fail-closed。
+
+#: 执行面工具：只有这两个工具的 target 是「命令串」（见 _extract_target）。
+_COMMAND_SURFACE_TOOLS = frozenset(
+    {
+        Permission.RUN_COMMAND.value,
+        Permission.RUN_BG_COMMAND.value,
+    }
+)
+
+#: 包装器：解包后**继续**取下一个词当命令词位。
+_COMMAND_WRAPPERS = frozenset(
+    {
+        "command",
+        "env",
+        "ionice",
+        "nice",
+        "nohup",
+        "setsid",
+        "stdbuf",
+        "sudoedit",
+        "time",
+        "timeout",
+        "xargs",
+    }
+)
+
+#: 交互式 shell：-c 载荷要递归判定。
+_COMMAND_SHELLS = frozenset(
+    {
+        "ash",
+        "bash",
+        "csh",
+        "dash",
+        "ksh",
+        "sh",
+        "tcsh",
+        "zsh",
+    }
+)
+
+#: 载荷型包装器（plan §8.10）：命令词位命中后，载荷里的提权词**不在命令词
+#: 位置** ⇒ 必须显式取载荷再递归判定。四类只在「载荷起点」不同：
+#:   eval <载荷>            —— 下一 token 即载荷（引号在 _read_token 已去）；
+#:   find ... -exec <cmd>   —— -exec/-execdir 之后的整段（到分号之前）；
+#:   ssh <host> <cmd>       —— 主机名之后的远端命令（主机名不是命令词）；
+#:   watch [opts] <cmd>     —— 跳过选项**及其值**后的被监控命令。
+_PAYLOAD_WRAPPERS = frozenset(
+    {
+        "eval",
+        "find",
+        "ssh",
+        "watch",
+    }
+)
+
+#: ssh 的「带值选项」：选项与它的值要成对跳过（否则 -p 22 里的 22 会被当成主机名）。
+_SSH_VALUE_OPTIONS = frozenset(
+    {
+        "-b",
+        "-c",
+        "-D",
+        "-e",
+        "-E",
+        "-F",
+        "-I",
+        "-i",
+        "-J",
+        "-L",
+        "-l",
+        "-m",
+        "-O",
+        "-o",
+        "-p",
+        "-Q",
+        "-R",
+        "-S",
+        "-w",
+        "-W",
+    }
+)
+
+#: watch 的「带值选项」：目前只有间隔秒数（-n / --interval）。
+_WATCH_VALUE_OPTIONS = frozenset({"-n", "--interval"})
+
+#: token 分隔符（空白）——shell 里空白分隔的是**参数**，不是命令。
+_TOKEN_BREAK_CHARS = " \t\r\n\f\v"
+
+#: 命令段分隔符（; & | ( )）——只有这些才切分「命令」段。
+#: $( ) 由命令替换分支先吃掉（见 _read_token）。
+_SEGMENT_BREAK_CHARS = ";|&()"
+
+#: 递归判定深度上限（-c 载荷套 -c 载荷），防病态输入打爆栈。
+_MAX_SCAN_DEPTH = 4
+
+
+@dataclass(frozen=True)
+class _CmdToken:
+    """命令串里的一个 token。
+
+    text: 去引号后的字面文本（命令替换保留 "$(...)" 占位形态）。
+    substitutions: token 内嵌的命令替换内容（单引号内不收——单引号不展开）。
+    """
+
+    text: str
+    substitutions: tuple[str, ...] = ()
+
+
+def _read_balanced(text: str, i: int) -> tuple[str, int]:
+    """读 $( ... ) 的内容（括号配平、引号内字面）；返回 (内容, 结束位置)。"""
+    n = len(text)
+    depth = 1
+    buf: list[str] = []
+    while i < n:
+        ch = text[i]
+        if ch in "'\"":
+            j = text.find(ch, i + 1)
+            if j < 0:
+                buf.append(text[i:])
+                return "".join(buf), n
+            buf.append(text[i : j + 1])
+            i = j + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return "".join(buf), i + 1
+        buf.append(ch)
+        i += 1
+    return "".join(buf), n
+
+
+def _read_backtick(text: str, i: int) -> tuple[str, int]:
+    """读反引号内容；返回 (内容, 结束位置)。"""
+    j = text.find("`", i)
+    if j < 0:
+        return text[i:], len(text)
+    return text[i:j], j + 1
+
+
+def _read_double_quoted(text: str, i: int) -> tuple[str, list[str], int]:
+    """读双引号内容（转义 + 命令替换）；返回 (内容, 替换内容列表, 结束位置)。"""
+    n = len(text)
+    buf: list[str] = []
+    subs: list[str] = []
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            return "".join(buf), subs, i + 1
+        if ch == "\\" and i + 1 < n:
+            buf.append(text[i + 1])
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            content, i = _read_balanced(text, i + 2)
+            buf.append("$(" + content + ")")
+            subs.append(content)
+            continue
+        if ch == "`":
+            content, i = _read_backtick(text, i + 1)
+            buf.append("`" + content + "`")
+            subs.append(content)
+            continue
+        buf.append(ch)
+        i += 1
+    return "".join(buf), subs, n
+
+
+def _read_token(text: str, i: int) -> tuple[_CmdToken, int]:
+    """从 text[i:] 读一个 token（引号 / 命令替换 / 反引号 / 转义）。"""
+    n = len(text)
+    buf: list[str] = []
+    subs: list[str] = []
+    while i < n:
+        ch = text[i]
+        if ch in _TOKEN_BREAK_CHARS:
+            break
+        if ch == "'":
+            j = text.find("'", i + 1)
+            if j < 0:
+                buf.append(text[i + 1 :])
+                i = n
+                break
+            # 单引号内是字面量（shell 不展开）⇒ 内容不递归判定
+            buf.append(text[i + 1 : j])
+            i = j + 1
+            continue
+        if ch == '"':
+            content, inner, i = _read_double_quoted(text, i + 1)
+            buf.append(content)
+            subs.extend(inner)
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            content, i = _read_balanced(text, i + 2)
+            buf.append("$(" + content + ")")
+            subs.append(content)
+            continue
+        if ch == "`":
+            content, i = _read_backtick(text, i + 1)
+            buf.append("`" + content + "`")
+            subs.append(content)
+            continue
+        if ch == "\\" and i + 1 < n:
+            buf.append(text[i + 1])
+            i += 2
+            continue
+        buf.append(ch)
+        i += 1
+    return _CmdToken(text="".join(buf), substitutions=tuple(subs)), i
+
+
+def _split_command_segments(command: str) -> list[list[_CmdToken]]:
+    """把命令串切成「命令段」：分隔符 = 空白 ; & | ( )（引号内不算）。"""
+    segments: list[list[_CmdToken]] = []
+    current: list[_CmdToken] = []
+    i = 0
+    n = len(command)
+    while i < n:
+        if command[i] in _SEGMENT_BREAK_CHARS:
+            if current:
+                segments.append(current)
+                current = []
+            i += 1
+            continue
+        if command[i] in _TOKEN_BREAK_CHARS:
+            i += 1
+            continue
+        token, i = _read_token(command, i)
+        current.append(token)
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _command_base(text: str) -> str:
+    """取 basename（兼容 / 与 \\）："/usr/bin/sudo" → "sudo"。"""
+    cleaned = text.strip().replace("\\", "/").rstrip("/")
+    return cleaned.rsplit("/", 1)[-1]
+
+
+def _privilege_word_of(text: str) -> str | None:
+    """token 是否是提权词：精确相等 + 大小写不敏感 + basename 比较。"""
+    name = _command_base(text).lower()
+    return name if name in PRIVILEGE_ESCALATION_WORDS else None
+
+
+def _is_env_assignment(text: str) -> bool:
+    """token 是不是 env 赋值（NAME=value）。"""
+    name, sep, _ = text.partition("=")
+    return bool(sep) and name.isidentifier()
+
+
+def _is_skippable_after_wrapper(text: str) -> bool:
+    """包装器之后可跳过的 token：选项（-x / --long）、env 赋值、数值。"""
+    stripped = text.strip()
+    if not stripped:
+        return True
+    if stripped.startswith("-"):
+        return True
+    if _is_env_assignment(stripped):
+        return True
+    return stripped[0].isdigit()
+
+
+def _next_command_index(tokens: list[_CmdToken], start: int) -> int | None:
+    """包装器解包后，下一个「命令词位」的 token 下标。"""
+    for idx in range(start, len(tokens)):
+        if _is_skippable_after_wrapper(tokens[idx].text):
+            continue
+        return idx
+    return None
+
+
+def _shell_c_payload(tokens: list[_CmdToken], start: int) -> str | None:
+    """shell 的 -c 载荷（bash -c '...' / bash -lc '...'）；没有则 None。"""
+    for idx in range(start, len(tokens)):
+        text = tokens[idx].text
+        if text.startswith("--"):
+            continue
+        if text.startswith("-") and "c" in text[1:]:
+            if idx + 1 < len(tokens):
+                return tokens[idx + 1].text
+            return None
+    return None
+
+
+def _eval_payload(tokens: list[_CmdToken], start: int) -> str | None:
+    """eval <载荷>：下一个 token 即载荷（引号在 _read_token 已去）。"""
+    if start >= len(tokens):
+        return None
+    return tokens[start].text
+
+
+def _find_exec_payload(tokens: list[_CmdToken], start: int) -> str | None:
+    """find ... -exec <cmd> ... ：-exec/-execdir 之后的整段。
+
+    find 的 -exec 命令以 ';'（或 '+'）结尾，而 ';' 是**命令段分隔符**
+    （_SEGMENT_BREAK_CHARS）⇒ 同一段天然就是「-exec 到分号之前」⇒ 不切碎。
+    '{}' 占位符不是提权词（_privilege_word_of 返回 None）⇒ 忽略即可。
+    """
+    for pos in range(start, len(tokens)):
+        if tokens[pos].text in ("-exec", "-execdir"):
+            payload = tokens[pos + 1 :]
+            if not payload:
+                return None
+            return " ".join(t.text for t in payload)
+    return None
+
+
+def _ssh_remote_command(tokens: list[_CmdToken], start: int) -> str | None:
+    """ssh [选项] <host> <远端命令>：主机名之后的全部 token。
+
+    选项带值时要成对跳过（-p 22）⇒ 否则 22 会被当成主机名。
+    主机名本身不是命令词 ⇒ 不参与判定。
+    """
+    idx = start
+    total = len(tokens)
+    while idx < total and tokens[idx].text.startswith("-") and tokens[idx].text != "-":
+        idx += 1
+        if tokens[idx - 1].text in _SSH_VALUE_OPTIONS and idx < total:
+            idx += 1
+    if idx >= total:
+        return None
+    idx += 1  # 跳过主机名：主机名不是命令词
+    if idx >= total:
+        return None
+    return " ".join(t.text for t in tokens[idx:])
+
+
+def _watch_monitored_command(tokens: list[_CmdToken], start: int) -> str | None:
+    """watch [选项] <被监控命令>：跳过选项**及其值**（-n 1）后的命令。"""
+    idx = start
+    total = len(tokens)
+    while idx < total and tokens[idx].text.startswith("-") and tokens[idx].text != "-":
+        idx += 1
+        if tokens[idx - 1].text in _WATCH_VALUE_OPTIONS and idx < total:
+            idx += 1
+    if idx >= total:
+        return None
+    return " ".join(t.text for t in tokens[idx:])
+
+
+def _payload_after_wrapper(tokens: list[_CmdToken], idx: int) -> str | None:
+    """载荷型包装器的载荷子串；没有载荷返回 None。
+
+    idx 是**命令词位**上包装器 token 的下标 ⇒ 只有命令词位上的 eval /
+    find / ssh / watch 才算包装器（`echo eval` 里的 eval 是参数 ⇒ 不算）。
+    """
+    base = _command_base(tokens[idx].text).lower()
+    if base == "eval":
+        return _eval_payload(tokens, idx + 1)
+    if base == "find":
+        return _find_exec_payload(tokens, idx + 1)
+    if base == "ssh":
+        return _ssh_remote_command(tokens, idx + 1)
+    if base == "watch":
+        return _watch_monitored_command(tokens, idx + 1)
+    return None
+
+
+def _scan_all_tokens(text: str) -> str | None:
+    """扫**全部** token（命令替换内容用：替换结果是文本，会落到命令词位）。"""
+    for segment in _split_command_segments(text):
+        for token in segment:
+            hit = _privilege_word_of(token.text)
+            if hit:
+                return hit
+            for sub in token.substitutions:
+                hit = _scan_all_tokens(sub)
+                if hit:
+                    return hit
+    return None
+
+
+def _scan_segment(tokens: list[_CmdToken], depth: int) -> str | None:
+    """扫描一段的「命令词位」（含包装器解包 + -c 载荷递归）。"""
+    idx = 0
+    total = len(tokens)
+    while idx < total:
+        token = tokens[idx]
+        hit = _privilege_word_of(token.text)
+        if hit:
+            return hit
+        base = _command_base(token.text).lower()
+        if base in _COMMAND_WRAPPERS:
+            nxt = _next_command_index(tokens, idx + 1)
+            if nxt is None:
+                return None
+            idx = nxt
+            continue
+        if base in _COMMAND_SHELLS:
+            payload = _shell_c_payload(tokens, idx + 1)
+            if payload is not None and depth < _MAX_SCAN_DEPTH:
+                hit = _scan_privilege_word(payload, depth + 1)
+                if hit:
+                    return hit
+        if base in _PAYLOAD_WRAPPERS:
+            payload = _payload_after_wrapper(tokens, idx)
+            if payload is not None and depth < _MAX_SCAN_DEPTH:
+                hit = _scan_privilege_word(payload, depth + 1)
+                if hit:
+                    return hit
+        return None
+    return None
+
+
+def _scan_privilege_word(command: str, depth: int = 0) -> str | None:
+    """扫描命令串里的提权词位；命中返回提权词，否则 None。"""
+    segments = _split_command_segments(command)
+    for segment in segments:
+        for token in segment:
+            for sub in token.substitutions:
+                hit = _scan_all_tokens(sub)
+                if hit:
+                    return hit
+    for segment in segments:
+        hit = _scan_segment(segment, depth)
+        if hit:
+            return hit
+    return None
 
 
 class PermissionEvaluator:
@@ -168,6 +619,11 @@ class PermissionEvaluator:
 
         ``args`` may be empty when the caller only knows the tool
         name (e.g. UI preflight before a user submits).
+
+        **多文件 patch（G3 / Q2 拍板）**：``edit`` 带 ``patch`` 时按**逐文件**判定，
+        调用级闸门取聚合结论——hard deny 或全部 deny → DENY；部分 deny 或任何
+        ask → ASK（一次审批请求带全部文件）；全部 allow → ALLOW。逐文件裁决放
+        在 ``decision.per_file``（审阅闸与工具落盘过滤都用它）。
         """
         # registry 真实工具名 -> 枚举规范名（2026-11-11，缺陷 2）：
         # Permission.WEB_FETCH.value 是 "web_fetch"，registry 里的真实名字
@@ -175,7 +631,102 @@ class PermissionEvaluator:
         # 枚举里只有这一个拼法分歧（WEB_SEARCH = "websearch" 恰好一致）。
         tool_name = _TOOL_ALIASES.get(tool_name, tool_name)
         args = args or {}
-        target = self._extract_target(tool_name, args)
+        paths = self._extract_patch_paths(tool_name, args)
+        if paths:
+            decision = self._evaluate_many(tool_name, paths)
+        else:
+            decision = self._decide(
+                tool_name, self._extract_target(tool_name, args)
+            )
+        self._audit(decision, tool_name, decision.target)
+        return decision
+
+    def evaluate_paths(
+        self,
+        tool_name: str,
+        paths: Iterable[str],
+        *,
+        audit: bool = True,
+    ) -> dict[str, PermissionDecision]:
+        """**逐文件**权限判定入口（Q2 拍板：不能只给一个多路径 target）。
+
+        同一工具名 + 单文件 target，各自走完整流水线；返回 ``{path: decision}``
+        （保持入参顺序）。审阅闸用它生成「一次请求带全部文件、逐文件批准/
+        拒绝」的裁决面；``edit`` 工具用它把规则 deny 的文件挡在落盘集之外。
+        """
+        name = _TOOL_ALIASES.get(tool_name, tool_name)
+        out: dict[str, PermissionDecision] = {}
+        for path in paths:
+            decision = self._decide(name, path)
+            if audit:
+                self._audit(decision, name, path)
+            out[path] = decision
+        return out
+
+    def _evaluate_many(
+        self, tool_name: str, paths: list[str]
+    ) -> PermissionDecision:
+        """多文件聚合：hard deny / 全 deny → DENY；部分 deny 或 ask → ASK。
+
+        hard deny 是**不可覆盖**层（凭据、自我授权）⇒ 整批拒绝、不弹审批；
+        规则 deny 允许「该文件不落盘、其余照做」（工具按 ``per_file`` 过滤）。
+        """
+        per_file = {path: self._decide(tool_name, path) for path in paths}
+        hard = next(
+            (
+                d
+                for d in per_file.values()
+                if d.action == PermissionAction.DENY
+                and bool(getattr(d, "hard", False))
+            ),
+            None,
+        )
+        if hard is not None:
+            decision = PermissionDecision(
+                action=PermissionAction.DENY, rule=hard.rule, target=hard.target
+            )
+            decision.hard = True  # type: ignore[attr-defined]
+            decision.reason = getattr(hard, "reason", "")  # type: ignore[attr-defined]
+            decision.per_file = per_file
+            return decision
+        actions = {decision.action for decision in per_file.values()}
+        if actions == {PermissionAction.DENY}:
+            first = next(iter(per_file.values()))
+            decision = PermissionDecision(
+                action=PermissionAction.DENY, rule=first.rule, target=first.target
+            )
+            decision.per_file = per_file
+            return decision
+        if PermissionAction.DENY in actions or PermissionAction.ASK in actions:
+            decision = PermissionDecision(
+                action=PermissionAction.ASK, rule=None, target=", ".join(paths)
+            )
+            decision.per_file = per_file
+            return decision
+        decision = PermissionDecision(
+            action=PermissionAction.ALLOW, rule=None, target=", ".join(paths)
+        )
+        decision.per_file = per_file
+        return decision
+
+    def _decide(self, tool_name: str, target: str) -> PermissionDecision:
+        """单 target 的完整流水线（第 1'–5 步；**不含审计**）。"""
+
+        # 1'. 提权词位扫描（阶段二加严，plan §8.4）：**在 hard_deny 之前**。
+        #      hard_deny 的提权规则是首词前缀式 ⇒ 提权词不在首词位 /
+        #      大小写不同 / 路径形态时漏（L2 下 shell = ALLOW ⇒ 直接执行）。
+        #      这一层独立于规则表：任何 hard_deny 配置都关不掉它（fail-closed）。
+        if tool_name in _COMMAND_SURFACE_TOOLS:
+            word = _scan_privilege_word(target)
+            if word is not None:
+                decision = PermissionDecision(
+                    action=PermissionAction.DENY,
+                    rule=None,
+                    target=target,
+                )
+                decision.hard = True  # type: ignore[attr-defined]
+                decision.reason = PRIVILEGE_ESCALATION_REASON  # type: ignore[attr-defined]
+                return decision
 
         # 1. hard_deny（P1 修复）：独立层，先于一切规则，不可覆盖。
         #    对 target 与规范化 target 双匹配（P2）。
@@ -188,7 +739,6 @@ class PermissionEvaluator:
             )
             decision.hard = True          # type: ignore[attr-defined]
             decision.reason = hit.reason  # type: ignore[attr-defined]
-            self._audit(decision, tool_name, target)
             return decision
 
         # 2. 规则匹配（last-match-wins，用户规则 / 模式预设）。
@@ -227,7 +777,6 @@ class PermissionEvaluator:
                 target=target,
             )
 
-        self._audit(decision, tool_name, target)
         return decision
 
     # ── hard deny / 审计 ───────────────────────────────────────
@@ -265,7 +814,7 @@ class PermissionEvaluator:
                 "hard": bool(getattr(decision, "hard", False)),
                 "reason": getattr(decision, "reason", "") or "",
             })
-        except Exception:  # noqa: BLE001 —— 审计失败不影响判定
+        except Exception:  # noqa: BLE001 —— 决策审计回调失败只 warning：审计失败不影响判定结果
             logger.warning("permission audit callback failed", exc_info=True)
 
     # ── Helpers ────────────────────────────────────────────────
@@ -294,6 +843,26 @@ class PermissionEvaluator:
             if raw_hit and _glob_match(rule.pattern, norm_cand):
                 out.append(rule)
         return out
+
+    @staticmethod
+    def _extract_patch_paths(tool_name: str, args: dict[str, Any]) -> list[str]:
+        """``edit`` 带 ``patch`` 时抽出**全部**目标路径（Q2：逐文件判定）。
+
+        patch 是 freeform 文本，单个 ``args["path"]`` 取不到多文件；不抽出来
+        就等于「按路径的 deny / hard_deny 规则对 patch 整片失效」（R2 / R-018）。
+        用宽松扫描（不校验语法）：语法错的 patch 也先按它声明的路径判权限，
+        真正落盘前工具会再报语法错（零写入）。
+        """
+        if tool_name != Permission.EDIT.value:
+            return []
+        patch = args.get("patch")
+        if not isinstance(patch, str) or not patch.strip():
+            return []
+        paths: list[str] = []
+        for _kind, path in iter_patch_paths(patch):
+            if path and path not in paths:
+                paths.append(path)
+        return paths
 
     @staticmethod
     def _extract_target(tool_name: str, args: dict[str, Any]) -> str:

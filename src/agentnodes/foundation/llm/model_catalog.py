@@ -6,6 +6,14 @@ Layers (in order):
                 refreshed from models.dev (jsdelivr → raw github)
   L3 Default  — _default_fallback.json for unknown providers/models
 
+**L1 先于 L2（2026-12-02 裁决，既有问题 E5）**：bundled TOML 是「按渠道策展、
+含实测记录」的元数据；models.dev 的渠道条目常常是占位（description/
+release_date 为空、能力位全 false）。若让缓存先命中，能力会被误判成
+「不支持」——实测 minimax/MiniMax-M3.1-Flash 的渠道占位条目就与仓库自带
+的实测 TOML（modalities 含 image、tool_call/reasoning 为 true）冲突。
+磁盘缓存仍服务**没有策展数据**的模型。详见
+``docs/design/preexisting-issues-fix-20261202.md`` §2.4。
+
 Public API:
     ModelCatalog  - singleton-style class with get_info / refresh_async
     get_model_info(provider, model) - module-level convenience
@@ -29,7 +37,8 @@ from typing import Any, Literal
 
 import httpx
 
-from agentnodes.foundation import paths as _paths
+from agentnodes.foundation.config.paths import PathsConfig
+from agentnodes.foundation.storage.sqlite import now_iso
 
 if sys.version_info >= (3, 11):
     import tomllib  # type: ignore[import-not-found]
@@ -91,11 +100,11 @@ def _user_cache_dir() -> Path:
     缓存可再生，所以硬切换——旧的 ``~/.quantnodes/model_catalog.json``
     不再读取，下次会重新拉取。
     """
-    override = _settings.get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
+    override = EnvConfig.current().get_str("AGENTNODES_MODEL_CATALOG_DIR").strip()
     if override:
         return Path(override).expanduser()
     home = Path(os.environ.get("HOME", str(Path.home())))
-    return home / _paths.active_profile().home_dir_name
+    return home / PathsConfig.current().active_profile().home_dir_name
 
 
 def _user_cache_file() -> Path:
@@ -115,8 +124,8 @@ _REQUEST_TIMEOUT = 5.0
 # also knows adapters added later, e.g. nvidia). This dict mirrors it
 # so `from .model_catalog import MODELS_DEV_ID` keeps working; keep it
 # as a sync alias rather than a second hand-maintained copy.
-from .provider import MODELS_DEV_ID  # noqa: F401  (re-export, see below)
-from agentnodes.foundation import settings as _settings
+from agentnodes.foundation.config.settings import EnvConfig
+from agentnodes.foundation.llm.provider import MODELS_DEV_ID  # noqa: F401  (re-export, see below)
 
 MODELS_DEV_ID: dict[str, str] = dict(MODELS_DEV_ID)
 
@@ -285,7 +294,33 @@ def _from_user_config(
         model=model,
         models_dev_id=dev_id,
         source="fetched",  # treat as authoritative
-        fetched_at=_now_iso(),
+        fetched_at=now_iso(),
+    )
+
+
+def user_config_targets(user_config: Any, provider: str, model: str) -> bool:
+    """``user_config`` 里的能力声明是否针对 ``(provider, model)``。
+
+    **用户声明只对它声明时针对的那个模型生效**（与
+    ``docs/design/model-info-refresh-user-config-scope-20261208.md`` 同一判据）。
+
+    判据 = 目录键相同：``models_dev_id(user_config.provider) /
+    user_config.model`` == ``models_dev_id(provider) / model``——``user_config``
+    的 provider/model 是**声明侧**的那一对，不是刷新目标。
+
+    - 同一对 ⇒ 声明适用（用户声明照旧生效）；
+    - 不同对 ⇒ 不适用（声明是给别的模型写的，套上去等于写错模型）；
+    - 拿不到声明侧 ⇒ 不适用（无从判断就不套）。
+    """
+    if user_config is None:
+        return False
+    declared_provider = str(getattr(user_config, "provider", "") or "")
+    declared_model = str(getattr(user_config, "model", "") or "")
+    if not declared_provider or not declared_model:
+        return False
+    return (
+        f"{models_dev_id(declared_provider)}/{declared_model}"
+        == f"{models_dev_id(provider)}/{model}"
     )
 
 
@@ -372,10 +407,6 @@ def _write_cache(cache: dict[str, Any]) -> None:
         logger.warning("Failed to write model catalog cache: %s", exc)
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _is_cache_fresh(entry: dict[str, Any]) -> bool:
     """Check if a cache entry is within TTL."""
     fetched_at = entry.get("fetched_at")
@@ -426,14 +457,19 @@ class ModelCatalog:
         *,
         user_config: Any | None = None,
     ) -> ModelInfo:
-        """Return ModelInfo using user_config → cache → bundled → fallback.
+        """Return ModelInfo using user_config → bundled → cache → fallback.
 
-        Resolution order:
+        Resolution order (2026-12-02 变更，见既有问题 E5）：
           1. user_config (LLMConfig with model_context_tokens set)
           2. In-memory cache
-          3. Disk cache (fresh or stale — both serve as "have cached data")
-          4. Bundled TOML in core/llm/data/providers/<id>/<model>.toml
+          3. **Bundled TOML** in foundation/llm/data/providers/<id>/<model>.toml
+          4. Disk cache (fresh or stale — both serve as "have cached data")
           5. Default fallback (_default_fallback.json)
+
+        为什么 bundled 在磁盘缓存之前：bundled 是我们**按渠道策展、含实测**
+        的元数据；models.dev 的渠道条目往往更粗（占位条目：description/
+        release_date 空、能力位全 false）。缓存先命中就会把策展数据压掉，
+        能力判定随之出错。缓存仍服务没有策展数据的模型。
 
         Always returns successfully. Latency is bounded by the disk
         read at <1ms.
@@ -453,19 +489,19 @@ class ModelCatalog:
         if cache_key in self._memory_cache:
             return self._memory_cache[cache_key]
 
-        # 3. Disk cache (any entry, fresh or stale)
+        # 3. Bundled data — 策展元数据优先于远端缓存（2026-12-02 裁决）
+        bundled_info = self._lookup_bundled(provider, model, dev_id)
+        if bundled_info is not None:
+            self._memory_cache[cache_key] = bundled_info
+            return bundled_info
+
+        # 4. Disk cache (any entry, fresh or stale)
         cache = _read_cache()
         entry = cache.get(cache_key)
         if entry:
             info = self._entry_to_model_info(entry, source_override="cached")
             self._memory_cache[cache_key] = info
             return info
-
-        # 4. Bundled data
-        bundled_info = self._lookup_bundled(provider, model, dev_id)
-        if bundled_info is not None:
-            self._memory_cache[cache_key] = bundled_info
-            return bundled_info
 
         # 5. Generic fallback
         info = _fallback_to_model_info(
@@ -517,10 +553,12 @@ class ModelCatalog:
                     model=model,
                     models_dev_id=dev_id,
                     source="fetched",
-                    fetched_at=_now_iso(),
+                    fetched_at=now_iso(),
                 )
-                # Merge user_config overrides on top of fetched
-                if user_config is not None and getattr(
+                # Merge user_config overrides on top of fetched —— **只对声明侧
+                # 那个模型生效**。刷的是别的模型时套用，等于把 A 的窗口写成 B
+                # 的，还会随下面的落盘长期留在磁盘缓存里。
+                if user_config_targets(user_config, provider, model) and getattr(
                     user_config, "model_context_tokens", None
                 ) is not None:
                     final = _merge_user_on_fetched(
@@ -738,6 +776,7 @@ __all__ = [
     "ModelCatalog",
     "MODELS_DEV_ID",
     "models_dev_id",
+    "user_config_targets",
     "get_model_info",
     "refresh_model_info",
     "get_default_catalog",

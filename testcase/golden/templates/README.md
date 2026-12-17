@@ -68,7 +68,7 @@
 | 6 提交 | Main Agent | verdict | keep → git commit; discard → 仅记录 |
 
 Subagent JSON schema 详情 → `.prompts/{orchestrator,data_quality,researcher,factor_analyst,strategist,portfolio_construction,risk_controller,attribution_analyst,anti_overfit_analyst,backtest_diagnostics}.md`
-算子语法 / 风控阈值 / 抗过拟合 → `.skills/*.md` (按文件名取用)
+算子语法 / 风控阈值 / 抗过拟合 → `.skills/<name>/SKILL.md` (按技能名取用)
 
 ### 通信协议
 

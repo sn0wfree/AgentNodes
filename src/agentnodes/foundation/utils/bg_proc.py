@@ -25,10 +25,13 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Sequence
-from agentnodes.foundation import settings as _settings
 
-DEFAULT_STALL_TIMEOUT = float(
-    _settings.get_str("AGENTNODES_BACKTEST_STALL_TIMEOUT")
+from agentnodes.foundation.config.settings import EnvConfig
+
+# 2026-12-12（缺陷 C）：用 get_float —— 非法值回落**声明默认值**（300.0）；
+# 原先的 float(get_str(...)) 会在 import 期抛 ValueError，让整个进程起不来。
+DEFAULT_STALL_TIMEOUT = EnvConfig.current().get_float(
+    "AGENTNODES_BACKTEST_STALL_TIMEOUT", 300.0
 )
 
 

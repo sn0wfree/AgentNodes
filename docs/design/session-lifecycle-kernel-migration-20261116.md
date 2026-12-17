@@ -66,12 +66,58 @@
 
 ### 1.3 硬约束（本方案必须绕过的四道坎）
 
+> ⚠️ **2026-11-16 修正**：本节初版曾写「`kernel/agent/*` 已反向依赖 `interfaces/api/session`」——
+> **该判断错误**。那几处命中（`chat_loop.py:7`、`memory_manager.py:112`、`event_store.py:45`）
+> 全是**注释里的文字**，不是 import。`event_store.py:62` 的注释本身写着
+> 「lazy import 接口层的 Projector —— 那是 L3→L1 上行违规」，说明**代码有意避免了它**。
+> AST 复核结论：**kernel 层对 `interfaces.api.session` 的真实 import = 0 处**，
+> 门禁 `L3→L1 = 0` 印证。
+> ⇒ **迁移难度显著低于初版估计** —— 没有已成型的循环要打断。
+
 | # | 约束 | 实测 | 处置 |
 |---|---|---|---|
-| **K1** | **`store.py:120` 反向依赖 routers** | `from ..routers.web_session import _get_db, _row_to_message` | 迁入 kernel 后这条必须改 —— L3 不能 import L1。`_get_db` / `_row_to_message` 随 `web_session_db.py` 一起下沉（§3.2）|
-| **K2** | **`kernel/agent/*` 已反向依赖 `interfaces/api/session`** | `chat_loop.py:7`、`memory_manager.py:112,517`、`event_store.py:45,62,221,252` | 迁入后 `kernel/agent` 改为 import `kernel/session` —— **同层自由**，K1–R-001 允许（§3.3）|
-| **K3** | **`text_guard` / `event_v2` 反向依赖 session** | Q3 实测两项命中 | 同 K2：迁入后同层引用，无循环 |
+| **K1** | **`service.py` / `store.py` 反向依赖 routers** | `service.py:99,176` → `routers.web_session`（`_get_db` / `auto_title_session`）；`store.py:120` → `routers.web_session`（`_get_db` / `_row_to_message`）。**`service.py` 的 `routers.chat` 两处已随 LLM 收敛批消除**（`56bce1b0`），剩余 **4 处**，全部指向 `routers.web_session` | 迁入 kernel 后必须改 —— L3 不能 import L1。`_get_db` / `_row_to_message` 随 `web_session_db.py` 一起下沉到 `kernel/session/db.py`（§3.2、§3.3 B3）|
+| **K2** | **L3 → L1 是门禁禁止的方向** | `layer_matrix.ORDER = [L1,L2,L3,L4]`，`L3→L1` 判违规 | ⇒ **`kernel/session` 不能反向 import L1**。「双入口同源」只能**反向做**：实现下沉到 kernel，L1 留 re-export 垫片（L1→L3 合法）。见 §3.1 修订 |
+| **K3** | **待迁文件对 kernel 内部的依赖共 17 处** | `service.py`→`kernel.agent.{compact,event_store,chat_loop,text_guard}`（8）· `history_convert`→`compact`（2）· `projector`/`projection_handlers`→`events.event_v2`（3）· `trace_projection`→`event_store`+`event_v2`（2）· `web_session_db`→`memory_manager`（1）· `loop_events`→`prompt_builder`（1）| **全部 L3→L3，迁入后仍合法** ✅ 不构成障碍 |
 | **K4** | **SQLite 连接管理的 WinError-32 flake 家族** | `web_session_db.py:7`「must close explicitly」· `store.py:57-60`「Historically this returned a raw sqlite3.connect handle」· `projection_store.py:5`「close() is explicit」 | 连接生命周期代码**必须随文件一起搬**，不得重写（§3.4）|
+
+> **2026-11-16 状态更新**（LLM 配置收敛批 `56bce1b0` 之后）：
+>
+> - ✅ **R1（`_build_llm_config` 归属）已解** —— 收敛批把 `service.py` 的 2 处
+>   `from ..routers.chat import _build_llm_config` 改为直接 `LLMConfig.load()`，
+>   `service.py` 对 `routers` 的反向依赖由 **4 处减到 2 处**（只余 `routers.web_session`）。
+> - ✅ **R2（`_invalidate_projection` 依赖 FastAPI Request）不存在** ——
+>   实测全仓只有 `routers/web_session.py` 自身定义并调用它（web 的 DELETE 端点内部用），
+>   **没有任何待迁文件 import 它**。方案 §6 缺口 4/5 的原估计偏保守。
+> - ⇒ **剩余反向依赖只有 4 处**（`service.py` 2 + `store.py` 2），全部指向
+>   `routers.web_session` 的 `_get_db` / `auto_title_session` / `_row_to_message`。
+
+### 1.3.1 零依赖文件（批次 A 的实际范围）
+
+AST 筛选：**无任何项目内 import**（只依赖 stdlib）的文件有 4 个 —— 它们可以**零改写**先下沉：
+
+| 文件 | 行 | 依赖 | 说明 |
+|---|---:|---|---|
+| `models.py` | 226 | 仅 stdlib（dataclasses/datetime/enum/typing/uuid）| 会话数据模型（Session/Message/Attempt）|
+| `projection_models.py` | 206 | 仅 stdlib | 投影数据模型（ProjectedSession/…）|
+| `part_accumulate.py` | 129 | 仅 stdlib | assistant part 累积 |
+| `web_session_state.py` | 31 | 仅 stdlib | 前端状态 shaping |
+
+> 这 4 个是「协议/数据」层 —— **会话领域的词汇表**。把它们先放进 kernel，
+> 后续批次搬「行为」（service/store/projector）时词汇表已在正确位置。
+
+### 1.3.2 真实 import 依赖全景（AST 判定，修正后）
+
+| 方向 | 真实 import |
+|---|---|
+| 谁 import `interfaces.api.session` | **仅 2 处**（都在 L1 内）：`interfaces/api/routers/admin_users.py:212`、`interfaces/api/routers/chat.py:761` → `...session.web_session_db` |
+| 谁 import `kernel.session` | **10 处**（全在 L1）：`mcp/server.py:350,358` · `cli/commands/session.py:25,51,87,107` · `cli/commands/slash_session.py:56,87` · `cli/tui/app.py:229,260` |
+| 待迁文件 → interfaces | **5 处**（K1）|
+| 待迁文件 → kernel 内部 | **17 处**（K3，全 L3→L3）|
+
+> ⇒ **L1 是唯一需要「改调用点」的层**，且只有 2 处 import 需要改。
+> CLI/MCP/TUI 那 10 处 import 指向的是 `kernel.session.unified`（已经是 L3）——
+> **它们不需要改 import 路径**，只需在批次 D 改「直查 DB」为「走服务层」。
 
 ### 1.4 四通道的依赖形状
 
@@ -96,29 +142,46 @@
 
 ## §3 迁移设计
 
-### 3.1 目标形态
+### 3.1 目标形态（**双入口的方向已修正**）
+
+> **修正（2026-11-16）**：初版写「`kernel/session/__init__.py` 从 L1 旧路径转发」——
+> **不可行**：`kernel`(L3) import `interfaces`(L1) 是门禁禁止的上行方向（K2）。
+> **正确做法是反过来**：实现先下沉到 kernel，**L1 留 re-export 垫片**
+> （L1→L3 是合法方向）。这样：
+> - 老调用点 `from agentnodes.interfaces.api.session.models import Attempt` **完全不改**（垫片转发）
+> - 新调用点 `from agentnodes.kernel.session.models import Attempt` 也能用
+> - **两者返回同一个类对象**（垫片是 re-export，不是复制）
 
 ```
-kernel/session/                        L3 · 会话领域内核（新增 owner）
-├── models.py              ← interfaces/api/session/models.py
-├── store.py               ← interfaces/api/session/store.py       （消除 K1）
-├── db.py                  ← interfaces/api/session/web_session_db.py
-├── service.py             ← interfaces/api/session/service.py
-├── projector.py           ← interfaces/api/session/projector.py
-├── projection_models.py   ← interfaces/api/session/projection_models.py
-├── projection_handlers.py ← interfaces/api/session/projection_handlers.py
-├── projection_store.py    ← interfaces/api/session/projection_store.py
-├── history_convert.py     ← interfaces/api/session/history_convert.py
-├── loop_events.py         ← interfaces/api/session/loop_events.py
-├── part_accumulate.py     ← interfaces/api/session/part_accumulate.py
-├── trace_projection.py    ← interfaces/api/session/trace_projection.py
-├── backfill_event_log.py  ← interfaces/api/session/backfill_event_log.py
-├── web_state.py           ← interfaces/api/session/web_session_state.py
-└── reader.py              ← kernel/session/unified.py（改写：走 store，不再直连 DB）
+kernel/session/                        L3 · 会话领域内核（owner）
+├── models.py              ← interfaces/api/session/models.py            [批次 A]
+├── projection_models.py   ← interfaces/api/session/projection_models.py [批次 A]
+├── part_accumulate.py     ← interfaces/api/session/part_accumulate.py  [批次 A]
+├── db.py                  ← interfaces/api/session/web_session_db.py   [批次 B]
+├── store.py               ← interfaces/api/session/store.py           [批次 B]
+├── service.py             ← interfaces/api/session/service.py         [批次 B]
+├── projector.py           ← interfaces/api/session/projector.py       [批次 B]
+├── projection_handlers.py ← interfaces/api/session/projection_handlers.py [批次 B]
+├── projection_store.py    ← interfaces/api/session/projection_store.py [批次 B]
+├── history_convert.py     ← interfaces/api/session/history_convert.py  [批次 B]
+├── loop_events.py         ← interfaces/api/session/loop_events.py      [批次 B]
+├── trace_projection.py    ← interfaces/api/session/trace_projection.py [批次 B]
+├── backfill_event_log.py  ← interfaces/api/session/backfill_event_log.py [批次 B]
+├── reader.py              ← kernel/session/unified.py（改写：走 store，不再直连 DB）[批次 D]
+└── web_state.py           ← interfaces/api/session/web_session_state.py [留在 L1，见下]
 
-interfaces/api/session/                L1 · 薄适配层（只剩 HTTP 形状）
-└── api_models.py          ← 新增：HTTP 请求/响应 DTO
+interfaces/api/session/                L1 · 薄适配层
+├── __init__.py            ← 新增：统一 re-export 面
+├── models.py              ← 垫片：re-export kernel.session.models      [批次 A]
+├── projection_models.py   ← 垫片：re-export kernel.session.projection_models [批次 A]
+├── part_accumulate.py     ← 垫片：re-export kernel.session.part_accumulate [批次 A]
+├── api_models.py          ← 新增：HTTP DTO（批次 A）
+└── web_session_state.py   ← 留在 L1（前端形状，L2 语义不适用）—— **不下沉**
 ```
+
+> **`web_session_state.py` 留在 L1**：31 行 `_shape_agents_for_frontend`，是**前端 DTO shaping**，
+> 下沉到 kernel 会让 L3 知道前端形状（方向反了）。初版目标树把它放进 kernel 是错的，
+> 已修正（§6 缺口 1）。
 
 ### 3.2 三个改名/改写的理由
 
@@ -168,14 +231,33 @@ interfaces/api/session/                L1 · 薄适配层（只剩 HTTP 形状�
 > | `test_delete_session_keeps_session_row` | `tests/test_memory_dataplane_hotfix.py:98`（**语义相反**：这里断言「删消息但留会话行」）|
 > | `test_delete_session_clears_messages` | `tests/test_memory_manager_comprehensive.py:178` |
 >
-> ⇒ **E1 批次不能直接改软删** —— 会撞上至少 3 处断言，且其中两处**期望的语义互不相同**
-> （`test_session_list_helper` 期望整行删、`test_memory_dataplane_hotfix` 期望留行）。
-> **E1 的正确做法**：
-> 1. 先把这 3 处断言**读清楚各自在测什么**（三个不同的 `delete_session`：unified 门面 / memory_manager / dataplane）；
-> 2. 若它们测的是**不同对象**（不是同一个 delete_session），则 CLI 的硬删改软删只影响其中一处 → 改那处断言 + 补一条「CLI 删除后仍可 GET」的断言；
-> 3. 若它们测的是**同一个函数的不同预期**，说明当前语义本身就不一致 —— 这正是 D2 的证据，**先统一语义再迁**。
+> ✅ **人工判断完成（2026-11-16，E 批前置）**：**4 处断言锁的是 3 个不同函数，
+> 相互零矛盾**——
 >
-> **这一步必须人工判断，不能机械改。** E1 批次在 §6 缺口 3 关闭前不得动手。
+> | 函数 | 测试 | 语义 | 判定 |
+> |---|---|---|---|
+> | `reader.delete_session`（CLI/MCP/TUI 门面）| list_helper ×2 | 硬删（行+消息）| **唯一要改的**——E1 把它改为软删 |
+> | `SQLiteStore.delete_session`（memory_manager 后端）| dataplane_hotfix ×2 | 清消息**保锚行** | **不动**——这是 `/clear` 的路径（D7 修复：锚行是 FK 锚，删行会让 /clear 后投影 flush 撞 FK），与「删除会话」是两回事 |
+> | `InMemoryStore.delete_session`（降级后端）| comprehensive:178 | 清 messages | **不动**——降级后端没有 sessions 行概念 |
+>
+> ⇒ §3.5 列的两种可能性属于第一种：「测的是不同对象」。**真正的语义分歧只有一个**
+> ——web `DELETE /{id}` 软删 vs CLI `session delete` 硬删（这正是 D2 债本身）。
+> E1 可以动手。
+
+### E1 的对齐目标（web 侧现状，实测）
+
+| 操作 | web 现状 | reader（CLI/MCP/TUI）现状 | E1 后 |
+|---|---|---|---|
+| 删除 | `UPDATE archived=1`（保消息+event_log，投影/SSE 继续可用）| `DELETE` 行+消息 | 同 web：`archived=1` |
+| list | `AND archived=0`（`include_archived` 开关）| 无 archived 过滤 | `WHERE archived=0` |
+| search | `AND s.archived=0`（L582，JOIN 过滤）| messages LIKE 无过滤 | JOIN sessions 过滤 archived |
+| GET 单会话 / 消息 | 不过滤（删后仍可读）| 不过滤 | 不变 |
+| `/clear`（memory_manager）| 保锚行清消息（D7）| — | 不动 |
+
+> 测试改写：`test_delete_session_removes_row_and_messages` →
+> `test_delete_session_archives_row`（archived=1 / get_session 仍返回 /
+> get_messages 仍可读 / list 不含）；`test_delete_missing_session_returns_false`
+> 保留；新增 list 过滤与 search 过滤断言。E2（`--purge` 真硬删）另行。
 
 ---
 
@@ -184,35 +266,212 @@ interfaces/api/session/                L1 · 薄适配层（只剩 HTTP 形状�
 > **R-020**：删除类动作排最后；主体与删除分两个 commit。
 > **R-015**：删任何接线对象前须满足四项（规范已定 / 接线完成 / 完整测试 / 审计能力）。
 
-### 批次 A · 协议先行（不动行为）
+### 批次 A · 协议先行（零依赖文件下沉 + 双入口同源）
+
+> **A 批范围已按实测收窄**：只下沉 **4 个零项目内依赖的文件**（§1.3.1），它们是会话领域的
+> **词汇表**（数据模型 / part 累积），不含任何行为。这样 A 批能做**真正的双入口**：
+> 实现下沉到 kernel，**L1 留 re-export 垫片**（L1→L3 合法，K2），老调用点零改动。
 
 | 步 | 动作 | 验收判据 |
 |---|---|---|
-| A1 | 新建 `kernel/session/` 骨架 + `__init__.py` 导出面（**空的 re-export**，从旧路径转发）| `from agentnodes.kernel.session import SessionService` 与旧路径 `from agentnodes.interfaces.api.session.service import SessionService` **返回同一个类对象**（`is` 相等）|
-| A2 | 新增 `interfaces/api/session/api_models.py`（HTTP DTO）| 纯新增，无行为变化 |
+| A1 | `git mv` 4 个零依赖文件 → `kernel/session/`（保留历史）| `git log --follow` 仍能追到原文件 |
+| A2 | L1 原路径放**垫片**（re-export，不是复制）| `from agentnodes.interfaces.api.session.models import Attempt` 与 `from agentnodes.kernel.session.models import Attempt` **是同一个对象**（`is` 相等）|
+| A3 | `kernel/session/__init__.py` 扩展导出面 | `from agentnodes.kernel.session import Attempt` 可用 |
+| A4 | 新增 `interfaces/api/session/__init__.py` 统一 re-export 面 | 从统一面能取到全部会话公开名 |
+| A5 | 新增 `interfaces/api/session/api_models.py`（HTTP DTO）| 纯新增，无行为变化 |
+| A6 | 加「双入口同源」契约测试 | 老路径与新路径的**类对象身份一致**（逐个符号断言）|
 
-**A 批不改任何调用点** —— 只建立「新旧路径同源」的双入口，让后续批次可以逐个切换。
+**A 批不做**：不碰 `service.py` / `store.py` / `projector.py`（有依赖，B 批再说）。
 
-### 批次 B · 主体迁移（`git mv` + import 改写）
+> **垫片的形态**：只写 `from ... import *` 会丢 `__all__` 控制 —— 应显式列出符号，
+> 或用 `from ... import X as X` 逐个转出（保留 `__module__` 与类型检查器可见性）。
+
+---
+
+### 批次 B · 主体迁移 —— 按**依赖簇**拆成三个子批
+
+> **2026-11-16 重排**：原计划「一次搬 14 个文件」不可行，实测发现三个硬约束：
+>
+> 1. **包内相对 import 形成一个簇**：`service → store → projector → {projection_store,
+>    projection_handlers}`、`loop_events → service`、`service → {history_convert}`。
+>    搬任何文件都会让留在 L1 的消费方 `from .X import` 断链 —— **除非**给 L1 留垫片
+>    （A 批已验证该模式可行）。相对簇根是 `service`（1,471 行），它是最后搬的。
+> 2. **`web_session_db.py` 导入 `fastapi`**（L19 + L622/L624 两处 `HTTPException`）——
+>    而 **kernel / foundation 对 fastapi 的导入是 0 个文件**（实测）。
+>    直接搬 = 内核首次引入 web 框架。**必须先重构**，见 B2 前置。
+> 3. 6 个叶子的消费方共 **27 处**（含 18 处在 tests/），全部靠 L1 垫片保持零改动。
+
+#### B1 · 叶子下沉（5 文件 / 2,001 行 · 同 A 模式）
+
+**搬**：`history_convert.py`(358) · `projection_handlers.py`(791) · `projection_store.py`(354) ·
+`trace_projection.py`(126) · `backfill_event_log.py`(372) —— 5 个**无出向相对依赖**的叶子。
+
+**不搬**：`web_session_db.py`（fastapi，见 B2）· `web_session_state.py`（前端 DTO，留 L1，§3.2）·
+`{service, store, projector, loop_events}`（相对依赖簇，见 B3）。
 
 | 步 | 动作 | 验收判据 |
 |---|---|---|
-| B1 | `git mv` 14 个文件到 `kernel/session/`（保留历史）| `git log --follow` 仍能追到原文件 |
-| B2 | 改写所有 import：`agentnodes.interfaces.api.session.*` → `agentnodes.kernel.session.*` | `grep -rn "interfaces.api.session" src/` **零命中**（除 adapters 内有意保留）|
-| B3 | 消除 K1：`store.py` 改 import `.db` | `check_dangling_imports.py --layers` 上行违规仍 **0** |
-| B4 | `kernel/agent/*` 改 import 新路径（K2/K3）| 全量 pytest 0 failed |
-| B5 | 同步 `scripts/arch/layer_matrix.py`（`kernel/session` 已是 L3，**无需登记** —— `agentnodes.kernel` 兜底）| 门禁绿 |
+| B1.1 | `git mv` 5 个文件到 `kernel/session/` | `git log --follow` 仍能追到原文件 |
+| B1.2 | 每个文件在 L1 放 **re-export 垫片**（显式列符号，同 A）| 27 处消费方**零改动**；`from ...session.X import Y` 与 `from ...kernel.session.X import Y` 是同一对象 |
+| B1.3 | 扩展 `tests/test_session_kernel_migration.py` 的 `SUNK_MODULES` | 契约测试覆盖 5 个新模块（`is` 相等 + `__module__` 指向 kernel）|
+| B1.4 | 这 5 个文件搬到 kernel 后，它们的 `from .projection_models import` 等**解析到 kernel/session 的真身**（A 批已迁）| 无需改写 —— 同包相对引用自动对齐 |
 
-**B 批是风险最高的一批**：一次搬 5,774 行。建议 B1–B3 一个 commit，B4–B5 一个。
+> **B1 与 A 的关键差异**：A 搬的是「被消费方」，B1 搬的是「消费者」。
+> A 搬完后 L1 的相对 import 指向垫片（L1→L3 合法）；B1 搬完后**它们的相对 import
+> 指向 kernel 内的真身** —— 同样合法，因为 `projection_models` 等已在 kernel。
+
+#### B2 · `web_session_db` → `kernel/session/db.py`（**已拍板 2b**）
+
+> **2026-11-16 拍板：选项 2b**（用户确认）。
+
+**决策依据（实测）**：`web_session_db.py` 770 行里只有 **3 行**与 fastapi 相关：
+
+| 行 | 内容 |
+|---|---|
+| L19 | `from fastapi import HTTPException` |
+| L622 | `raise HTTPException(status_code=404, detail="Session not found")` |
+| L624 | `raise HTTPException(status_code=403, detail="Forbidden")` |
+
+这三行全部在 `_fetch_session_owned`（L615-625，**11 行**）内 —— 其余 **15 个函数 / 759 行零框架依赖**。
+
+**为什么选 2b 而不是 2a**：`_fetch_session_owned` 做的是**HTTP 鉴权语义**
+（404/403 状态码 + IDOR 保护），不是会话存储。把它上移到路由层比在 kernel 里
+发明一套领域错误 + 在 L1 catch 更短、更对位。2a 要新建两个异常类 + 改 5 个错误处理
+分支，收益只是「错误类型更抽象」，而它本来就不该在存储层。
+
+**零调用点改动的证据**：`_fetch_session_owned` 全仓 15 处跨文件引用**全部**写成
+`from .web_session import _fetch_session_owned`（chat / goal / permission / schedule /
+workflow 五个路由），web_session.py 自身的 5 处调用在同一文件内。**没有任何地方**
+从 `session.web_session_db` 直接 import 它 ⇒ 上移后调用点全部不变。
+
+| 步 | 动作 | 验收判据 |
+|---|---|---|
+| B2.1 | `_fetch_session_owned`（11 行）移入 `routers/web_session.py`；该文件补 `import sqlite3` | `test_iteration_budget_wiring.py:76` 对 `routers.web_session._fetch_session_owned` 的 patch 仍生效 |
+| B2.2 | `git mv web_session_db.py → kernel/session/db.py`（改名 `db`，理由见 §3.2）；删 `from fastapi import HTTPException` | kernel 侧 fastapi 导入数仍为 **0**（新增断言）|
+| B2.3 | L1 原路径 `web_session_db.py` 改为 **re-export 垫片**（17 个符号，**不含** `_fetch_session_owned`）| 29 处老 import 零改动；`is` 相等 |
+| B2.4 | 契约测试加 `RENAMED = {"db": "web_session_db"}`（kernel 名与垫片名不同）| `test_shim_reexports_same_objects["db"]` 绿 |
+| B2.5 | **8 个测试文件的 patch 点改指向实现模块**（见下方「隐患」）| 全量 pytest 绿 |
+
+> **为什么垫片不转出 `_fetch_session_owned`**：它已住在 `routers/web_session.py`，
+> 垫片若要转出就得 `session/web_session_db.py → routers/web_session.py`，
+> 而后者正 import 前者 —— **循环 import**。它也不再属于「DB 层」的导出面。
+
+**⚠️ 隐患（B2 的真实成本，不是搬文件）**：8 个测试文件用
+`monkeypatch.setattr(_wsdb, "_get_db_path", lambda: db_path)` 重定向 DB 路径
+（`test_backfill_message_parts` / `test_chat_send_sync_run_traversal` /
+`test_chat_slash_commands` / `test_compact_unpack` / `test_message_parts_dual_write` /
+`test_message_parts_read_path` / `test_trace_ownership` / `test_event_log_schema`）。
+
+垫片是 **re-export**：对垫片属性赋值**只在该模块上新建一个名字**，不会改变
+kernel 模块的全局名 —— 而 `_get_db()` 是在 kernel 模块里解析 `_get_db_path` 的。
+⇒ 这些 patch 会**静默失效**（测试仍绿，但写进了真实用户库）。
+修法：这 8 个文件的 `_wsdb` 改指 `agentnodes.kernel.session.db`（各 1 行）。
+`test_message_parts_read_path.py:26-31` 的注释已经预告了这件事。
+
+**顺带修正一处死代码**：`tests/conftest.py:357-359` 的 thread-local 连接清理块
+当前**从未生效** —— 它 `getattr(_ws_mod, "_db_thread_local", None)`，而 router
+的 re-export 清单里从来没包含 `_db_thread_local`（恒为 `None`）。B2 顺势让它指向
+`kernel.session.db._db_thread_local`。这不是顺手重构：K4 明令连接必须显式关闭，
+清理失效正是 WinError-32 flake 的来源。
+
+**不搬**：`schema_port` 注册逻辑保留（`kernel/session/db.py` import 时注册
+`_ensure_schema`）。B2 后 L3 已可直接 import 它，端口退化为可选层 —— 但移除端口是
+F 批的事，本批不动（`test_memory_manager_comprehensive.py:221` 还依赖它）。
+
+#### B3 · 相对依赖簇（4 文件 / 2,414 行 · 必须整簇一起搬）
+
+> **2026-11-16 B2 后复测更新**：`_get_db` / `_row_to_message` 已就位
+> `kernel/session/db.py`，K1 的消除条件成熟。簇实际行数 2,414（service 1,471 +
+> store 353 + projector 312 + loop_events 278）。
+
+**簇成员**：`service.py`(1,471) · `store.py`(353) · `projector.py`(312) · `loop_events.py`(278)
+
+```
+service ──→ store ──→ projector ──→ {projection_store, projection_handlers}  (B1 → kernel)
+   │                   │
+   ├→ loop_events       └→ .projection_models  (A → kernel)
+   ├→ history_convert  (B1 → kernel)
+   └→ part_accumulate  (A → kernel)
+
+loop_events ──(TYPE_CHECKING)──→ service   ← 运行时无环（L11-13 在 if TYPE_CHECKING）
+```
+
+| 步 | 动作 | 验收判据 |
+|---|---|---|
+| B3.1 | `git mv` 4 文件（**同 commit**，缺一即断链）| `git log --follow` |
+| B3.2 | L1 垫片（4 个）+ `auto_title_session` 在 router 留 re-export | container / dependencies / chat + ~40 测试文件的 import **零改动** |
+| B3.3 | **消除 K1（3 处）**：`service.py:99` 与 `store.py:120` 的 `_get_db` / `_row_to_message` 改 `from .db import`；`auto_title_session`（28 行）随簇下沉 `kernel/session/service.py` | L1 簇文件对 `routers.web_session` 的 import = **0**；`grep routers src/agentnodes/kernel/session/` = 0 |
+| B3.4 | 契约测试覆盖 4 个新模块 | `is` 相等 + `__module__` 指向 kernel |
+
+**`auto_title_session` 的归属（B2 后实测）**：定义在 router（L175-202）但
+**router 自身零调用**——唯一生产调用方是 `service.py:176`（send_message 首条
+用户消息自动起标题），3 处测试从 router import。它是**会话域逻辑**（不是 HTTP
+形状），随簇下沉。router 留一行 re-export（L1→L3 合法），测试零改动。
+
+**patch/reload 点清单（B2 教训的 B3 版）**：
+
+| 点 | 性质 | 处置 |
+|---|---|---|
+| `test_iteration_budget_wiring.py:125` | `patch.object(SessionService, "_run_test_script")` —— **类级** patch | 无需改：垫片 re-export 同一个类对象，patch 类属性直达真身 |
+| `test_phase2_data_integrity.py:275` | `patch.object(SessionService, "_convert_messages_to_history")` —— 同上 | 无需改 |
+| `test_chat_timeout.py:39-44` | `importlib.reload(svc_mod)` + 读模块级 `_CHAT_ATTEMPT_TIMEOUT` —— **模块级 reload** | **必须改**指 `kernel.session.service`：reload 垫片只会重跑垫片的 import 语句（从 sys.modules 取已加载的 kernel 模块，不重执行顶层），env 驱动的常量不会重新解析 |
+
+**垫片符号清单**（顶层定义 + service 尾部的 W-split re-export）：
+
+| 模块 | 顶层定义 | 另需转出（文件内 re-export，AST 推导不含 import，须显式列）|
+|---|---|---|
+| service | `SessionService`, `_QUEUE_LIMIT`, `_CHAT_ATTEMPT_TIMEOUT`, `_friendly_error_text`, `_utc_now_iso`, `logger` | `MAX_HISTORY_CHARS` + history_convert 9 名 + part_accumulate 7 名（L1420-1440）|
+| store | `SessionStore`, `_row_to_attempt`, `_utc_now_iso`, `logger` | — |
+| projector | `Projector`, `logger` | — |
+| loop_events | `_build_attempt_metrics`, `_LoopEventForwarder`, `_bootstrap_workspace`, `_PLAN_READONLY_TOOLS`, `_plan_mode_allowed_tools`, `_thinking_instructions`, `_resolve_loop_prompt`, `logger` | — |
+
+> **K4 提醒**：store 的连接生命周期（`store.py:57-60` 注释所述 raw-handle 历史）
+> 逐字搬运，不重写。
+
+**⚠️ B3 实施中触发的名词门禁清理（预期外的真问题，非顺手修）**：
+`loop_events.py` 下沉 kernel 后，`_PLAN_READONLY_TOOLS` 首次进入
+`check_kernel_nouns` 扫描范围 —— 7 处业务名词命中（factor_* ×5 / quintile /
+drawdown），batch_gate 转 RED。运行时核对（`build_default_registry()`，
+18 工具）证明清单 24 名中 **14 个是死名**（永不注册：strategy 研究时代的
+display 工具 9 个 + 通用残名 5 个）。allowlist 死名对可见工具集零效果
+（过滤取注册表交集），删除**行为中性**；该 frozenset 本有同款清理惯例
+（L226 旧注释：goal 工具已随批次 2 移除）。已删 14 死名，留 10 活名；
+`test_plan_build_mode` 23 用例全绿。这是文件易位**暴露**的问题，
+不是迁移引入的问题。
+
+---
 
 ### 批次 C · 通道切换（四通道逐一）
 
+> **2026-11-16 B3 后修订**：原 C2/C3/C4 的前提已消解。方案成文时
+> `service/store/projector` 还在 L1，「CLI/TUI/MCP 改走服务层」意味着改通道代码；
+> B3 之后实现已全在 kernel，而 CLI/TUI/MCP 调用的 `kernel.session.unified`
+> **本来就是 L3**——依赖方向已合法。「不再直查 DB」的实质工作收缩为：
+> **D1（reader 内部改走共享连接）+ §3.2 改名（unified → reader）**，
+> 四通道调用点零改动。修订后的 C 批 = C1（web import 翻转）+ 改名；
+> D1 保持独立 commit（K4 敏感）。
+
 | 步 | 动作 | 验收判据 |
 |---|---|---|
-| C1 | **web**：路由/容器/依赖改 import 新路径，**调用点不变** | `tests/test_api_*.py` 全绿 |
-| C2 | **CLI**：`commands/session.py` + `slash_session.py` 改走服务层（不再用 `reader.py` 直查 DB）| CLI 会话测试全绿；**输出形状不变**（回归断言）|
-| C3 | **TUI**：`cli/tui/app.py` 改走服务层 | TUI 测试全绿 |
-| C4 | **MCP**：`mcp/server.py` 改走服务层（注意它是**函数内 import**）| MCP 测试全绿 |
+| C1 | **web**：container / dependencies / chat / admin_users 的 import 从垫片翻到 kernel 真身，**调用点不变** | `tests/test_api_*.py` 全绿；垫片只剩测试兼容职责 |
+| C2' | **改名**：`kernel/session/unified.py` → `reader.py`（§3.2：unified 无信息量）；CLI/TUI/MCP/tests 的 10 处 import 同步 | 全量绿；`grep "session.unified" src/` = 0 |
+| ~~C2~C4~~ | ~~CLI/TUI/MCP 改走服务层~~ | 被 D1 + C2' 取代（通道已指向 kernel）|
+
+**D1 的 db_path 参数约束（实施前必读）**：`unified.*` 五函数接受显式
+`db_path`，tests 大量传 tmp 路径。`db._get_db()` 按解析路径缓存连接，
+**无法**尊显式路径 ⇒ D1 不能把函数体无脑换成 `_get_db()`。
+
+> **2026-11-16 D1 实施记录**：采用 `_get_db_at(path)`——把 `_get_db` 的
+> 连接体拆为按显式路径取缓存的 `_get_db_at(db_path)`，`_get_db()` 变为
+> 「解析路径 + 委托」的薄壳（**解析必须留在模块全局名上**，tests 靠
+> monkeypatch `_get_db_path` 重定向）。reader 五函数改走 `_get_db_at`，
+> 两个不变式：
+> 1. `exists()` 前置守卫保留在取连接**之前**——否则 `_ensure_schema`
+>    会把「查询不存在的库」变成「创建空库文件」（`test_missing_db_returns_empty`
+>    钉住）；
+> 2. 共享连接**不再 close**——句柄由 db 层线程缓存持有，tests 由 conftest
+>    `_close_session_services`（B2 复活的那段）统一回收。
+> 契约测试当场抓到 `_get_db_at` 未进垫片（防漂移网正常工作），已补。
 
 **每步一个 commit**，任一步红就回滚那一步。
 
@@ -232,12 +491,28 @@ interfaces/api/session/                L1 · 薄适配层（只剩 HTTP 形状�
 
 ### 批次 F · 收尾
 
+> **2026-11-17 F 批决策（实施前落定）**：
+
+**F1 修订：垫片保留**。原目标「`interfaces/api/session/` ≤ 2 文件」基于
+「垫片可删」的假设；实测垫片仍被 **42 个测试文件 / 113 处 import** 依赖——
+删除 = 一次 42 文件的机械改写，零架构收益（垫片已是纯 re-export，
+L1 不再持有任何实现）。修订后目标：**目录保持 14 文件（13 垫片 +
+`web_session_state.py` 前端 DTO），文档定位为「测试兼容层」**；
+垫片删除降级为独立后续项（应与「测试 import 现代化」同批做，一次付清）。
+
+**端口移除评估（结论：两个都保留）**：
+
+| 端口 | 评估 | 结论 |
+|---|---|---|
+| `foundation/storage/schema_port` | B2 后 DDL 已在 L3，方向问题消失 | **保留**——① `test_memory_manager_comprehensive.py:221` 显式走端口注册；② 纯内核场景（未装配 db.py）靠退化 DDL 兜底；③ 移除需连带改测试，R-015 四项不满足 |
+| `kernel/agent/projection_port` | B3 后 Projector 已同层 | **保留**——其 docstring 已预答：端口解决的是**所有权**（组合根构造）不是方向；同层也不该让 EventStore 偷偷 new 带状态的协作者 |
+
 | 步 | 动作 | 验收判据 |
 |---|---|---|
-| F1 | `interfaces/api/session/` 只剩 `api_models.py`（+ 若 `web_state.py` 留此）| 目录 ≤ 2 文件 |
-| F2 | 架构图回写（层体量变了：L1 减 5774 行、L3 增）| `sync_architecture_diagram.py --write` 后 `test_architecture_diagram_matches_code` 绿 |
-| F3 | 能力集 C8 的「实现者」更新（`foundation/storage` → 加 `kernel/session`）| 架构图 tooltip 与 md §4.2 一致 |
-| F4 | 更新 `framework-and-principles-v1.2.md` §4 与架构图 D1/D2 状态 | 文档与代码一致 |
+| F2 | 架构图回写（每批已随做）| `test_architecture_diagram_matches_code` 绿 |
+| F3 | 能力集 C8 实现者更新：md §4.2 行 + 架构图 `CAPS.C8.providers` 加 `kernel/session`；L4 storage 的 tierWhy 注明降为「SQLite 后端」 | tooltip 与 md 一致 |
+| F4 | 架构图 `DEBTS.D1/D2` 状态回写（已处置）+ `SESSION_LIFECYCLE` 八阶段 owner 表全量更新（B/C/E 后 owner 全变）| HTML 与代码一致 |
+| F5 | `projection_port` docstring 的「实现在 L1」更新为 kernel | 文档与代码一致 |
 
 ---
 
@@ -262,12 +537,16 @@ interfaces/api/session/                L1 · 薄适配层（只剩 HTTP 形状�
 |---|---|---|
 | 1 | **§3.1 目标树把 `web_state.py` 放进了 kernel，但 §3.2 又说它该留在 L1** —— 自相矛盾 | 实施时以 §3.2 为准：**留在 L1**。§3.1 目标树需相应修正 |
 | 2 | **`kernel/session/` 已存在**（`unified.py` + `__init__.py`）| 迁移时 `unified.py` → `reader.py` 是改名，`__init__.py` 需合并导出面 |
-| 3 | ~~未核查 `tests/` 里对硬删/软删的断言~~ **已核查（§3.5）**：3 处断言，且**期望语义互不相同** | **E1 批次阻塞**，需人工判断三个 `delete_session` 各自在测什么 |
+| 3 | ~~未核查 `tests/` 里对硬删/软删的断言~~ **已核查（§3.5）**：4 处断言锁 **3 个不同函数**（reader 门面 / SQLiteStore=/clear 路径 / InMemoryStore 降级后端），**相互零矛盾**；唯一语义分歧 = web 软删 vs CLI 硬删 | ✅ **关闭（2026-11-16）**。E1 解除阻塞，方案见 §3.5「E1 的对齐目标」 |
 | 4 | **未评估 `interfaces/api/session/web_session_db.py` 的 FTS 索引迁移** | 该文件有 `_ensure_fts_table` / `_add_column` / `_run_schema_migrations`（370+ 行）—— 搬文件不搬 schema，理论上安全，但需在 B 批后核对 FTS 表仍工作 |
 | 5 | ~~未量化四个通道的回归测试覆盖~~ **已核查**：web 52 文件 / CLI 27 / TUI 39 / MCP 18 —— **四通道全覆盖充分** | C 批每步都有对应测试，无需先补 |
 | 6 | **`kernel/session/unified.py` 被 2 个测试文件直接 import**（`test_session_list_helper.py` 9 处 / `test_memory_dataplane_hotfix.py`）| D1 批次改 `reader.py` 实现后，这 2 个测试文件的 import 路径也要改（`unified` → `reader`）|
-| 7 | **FTS 表由 `web_session_db.py` 独家维护**（`_ensure_fts_table` / `_add_column`）| 迁到 kernel 后由 `kernel/session/db.py` 维护 —— 需确认没有 L1 侧的代码直接调它（`grep -rn "ensure_fts\|_ensure_schema" src/`）|
-
+| 7 | **FTS 表由 `web_session_db.py` 独家维护**
+| 8 | **R1（`_build_llm_config` 归属）已解** —— LLM 收敛批 `56bce1b0` 消除了 `service.py` 对 `routers.chat` 的 2 处依赖 | ✅ 关闭。`service.py` 对 routers 的反向依赖 4 → 2 处 |
+| 9 | **R2（`_invalidate_projection` 依赖 FastAPI Request）不存在** | ✅ 关闭（方案原估计偏保守）。实测只有 `routers/web_session.py` 自身用它，无待迁文件引用 |
+| 10 | **`web_session_db.py` 导入 `fastapi`（L19 + L622/L624 两处 `HTTPException`）**，而 kernel/foundation 对 fastapi 导入数 = **0** | ✅ **已关闭（2026-11-16）** —— 拍板 **2b**：11 行 `_fetch_session_owned` 上移 `routers/web_session.py`，其余 759 行下沉 `kernel/session/db.py`。详见 §4-B2 |
+| 11 | **8 个测试文件用 `monkeypatch.setattr(_wsdb, "_get_db_path", ...)` patch 实现模块全局名** —— 改垫片后这些 patch 静默失效（re-export 不回写源模块），测试仍绿但写进真实库 | B2.5 一并改指向 `kernel.session.db`（8 文件各 1 行）。见 §4-B2「隐患」 |
+| 12 | **`tests/conftest.py:357-359` 的 thread-local 清理恒不生效** —— `getattr(_ws_mod, "_db_thread_local", None)` 恒 `None`，因为 router 的 re-export 清单从未包含它 | B2 顺势指向 `kernel.session.db._db_thread_local`。K4 明令连接显式关闭，失效的清理是 WinError-32 flake 来源 |
 ---
 
 ## §7 验收判据总表（什么会从红变绿 / 从绿变红）

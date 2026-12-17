@@ -8,11 +8,12 @@ import {
   thinkingDone,
   thinkingEnd,
 } from './textHandlers'
-import { toolCall, toolResult, toolProgress, assistantMessage, fileEdit, table, chart, image, html } from './messageHandlers'
+import { toolCall, toolResult, toolProgress, assistantMessage, fileEdit, table, chart, image, html, changeSet } from './messageHandlers'
 import { messageReceived, attemptStarted, queuePaused, queueState } from './queueHandlers'
 import {
   sessionTotalTokens,
   llmUsage,
+  contextBreakdown,
   compact,
   compactCount,
   agentDone,
@@ -22,6 +23,7 @@ import { agentStatus, agentLoop, dagUpdate, progress } from './agentHandlers'
 import {
   goalUpdated,
   sessionMetaUpdated,
+  forkCreated,
 } from './metaHandlers'
 import { useStudyStore } from '../../stores/study'
 import {
@@ -104,6 +106,11 @@ export const HANDLERS: Partial<Record<SSEEventType, SSEHandler>> = {
   // when emission lands, the assistant message will pick up the
   // part automatically.
   file_edit: fileEdit,
+  // G7: 变更集审阅。change_set 是落盘前的 pending 快照，
+  // change_set_decided 是终态——两者同一个 handler（part 键 = set_id，
+  // 就地更新），与后端投影共用一条更新路径。
+  change_set: changeSet,
+  change_set_decided: changeSet,
   table,
   chart,
   image,
@@ -114,6 +121,7 @@ export const HANDLERS: Partial<Record<SSEEventType, SSEHandler>> = {
   queue_state: queueState,
   session_total_tokens: sessionTotalTokens,
   llm_usage: llmUsage,
+  'context.breakdown': contextBreakdown,
   compact,
   compact_count: compactCount,
   agent_done: agentDone,
@@ -224,4 +232,6 @@ export const HANDLERS: Partial<Record<SSEEventType, SSEHandler>> = {
   // Tier 1 A1: permission gate handshake (backend -> frontend).
   permission_request: permissionRequest,
   permission_result: permissionResult,
+  // Fork / turn navigation（2026-11-28 分叉实施；源会话侧提示）
+  'fork.created': forkCreated,
 }

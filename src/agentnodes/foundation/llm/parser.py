@@ -18,7 +18,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from .errors import LLMMalformedResponseError
+from agentnodes.foundation.llm.errors import LLMMalformedResponseError
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,7 @@ class ProcessedMessage:
 def _resolve_adapter(adapter: Any) -> Any:
     """Return the adapter, falling back to FallbackAdapter when None."""
     if adapter is None:
-        from .provider import get_provider
+        from agentnodes.foundation.llm.provider import get_provider
 
         return get_provider(None)
     return adapter
@@ -251,7 +251,7 @@ def parse_tool_arguments(
     Returns:
         Parsed dict. Returns {} if all layers fail.
     """
-    from agentnodes.foundation.structured_output import get_parser
+    from agentnodes.foundation.llm.structured_output import get_parser
 
     result = get_parser().parse(raw_args, schema)
     return result.data or {}
@@ -294,7 +294,28 @@ def parse_stream_chunk(raw_line: str, adapter: Any = None) -> StreamChunk | None
         logger.warning("malformed SSE payload: %r", payload_str[:80])
         return None
 
-    return _chunk_from_dict(payload, adapter)
+    # 非 OpenAI 兼容协议（Anthropic）：把流式事件归一化成 OpenAI chunk
+    # 形状；返回 None 表示该事件不含可翻译的内容。
+    normalized = _normalize_stream_payload(payload, adapter)
+    if normalized is None:
+        return None
+
+    return _chunk_from_dict(normalized, adapter)
+
+
+def _normalize_stream_payload(
+    payload: dict[str, Any], adapter: Any
+) -> dict[str, Any] | None:
+    """adapter 的流式事件归一化钩子（默认原样返回）。
+
+    OpenAI 兼容协议的事件本身就是 OpenAI chunk 形状；Anthropic 的
+    ``content_block_delta`` 之类事件由 adapter 翻译。
+    """
+    hook = getattr(adapter, "normalize_stream_payload", None)
+    if not callable(hook):
+        return payload
+    result = hook(payload)
+    return result if isinstance(result, dict) else None
 
 
 def _chunk_from_dict(

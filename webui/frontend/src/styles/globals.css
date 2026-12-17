@@ -2,76 +2,407 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── Geist Variable (self-hosted, SIL OFL 1.1) ── */
-@font-face {
-  font-family: 'Geist Variable';
-  src: url('/fonts/geist-latin-wght-normal-BgDaEnEv.woff2') format('woff2-variations');
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Geist Variable';
-  src: url('/fonts/geist-latin-ext-wght-normal-DC-KSUi6.woff2') format('woff2-variations');
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Geist Variable';
-  src: url('/fonts/geist-cyrillic-wght-normal-BEAKL7Jp.woff2') format('woff2-variations');
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Geist Variable';
-  src: url('/fonts/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2') format('woff2-variations');
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Geist Variable';
-  src: url('/fonts/geist-vietnamese-wght-normal-6IgcOCM7.woff2') format('woff2-variations');
-  font-weight: 100 900;
-  font-display: swap;
-}
-
 /* ── Design tokens · dark (default) ── */
 :root,
 [data-theme='dark'] {
-  --background: #0a0a0f;
-  --foreground: #e8e8ed;
-  --card: #14141a;
-  --card-foreground: #e8e8ed;
-  --popover: #1a1a22;
-  --popover-foreground: #e8e8ed;
-  --primary: #8b5cf6;
-  --primary-foreground: #ffffff;
-  --secondary: #1e1e26;
-  --secondary-foreground: #c9c9d0;
-  --muted: #1e1e26;
-  --muted-foreground: #8b8b96;
-  --accent: #a78bfa;
-  --accent-foreground: #ffffff;
-  --destructive: #ef4444;
-  --border: #2a2a35;
-  --input: #2a2a35;
-  --ring: #8b5cf6;
-  --sidebar: #0e0e14;
-  --sidebar-foreground: #e8e8ed;
-  --sidebar-border: #2a2a35;
-  --success: #10b981;
-  --warning: #f59e0b;
-  --gradient-primary: linear-gradient(135deg, #8b5cf6 0%, #a78bfa 100%);
-  --gradient-aurora: linear-gradient(135deg, rgba(139, 92, 246, 0.18) 0%, rgba(167, 139, 250, 0.12) 25%, rgba(245, 158, 11, 0.1) 60%, rgba(251, 191, 36, 0.08) 100%);
-  --gradient-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 100%);
-  --gradient-user-bubble: linear-gradient(135deg, rgba(139, 92, 246, 0.12) 0%, rgba(167, 139, 250, 0.08) 100%);
-  --gradient-input-ring: conic-gradient(from 0deg, #8b5cf6 0%, #a78bfa 25%, #f59e0b 50%, #a78bfa 75%, #8b5cf6 100%);
+  --background: #262626;
+  --foreground: #e5e5e5;
+  --card: rgba(255,255,255,0.045);
+  --popover: rgba(255,255,255,0.045);
+  --surface: rgba(255,255,255,0.045); /* .glass 背景——缺失会让弹层完全透明 */
+  --surface-raised: rgba(255,255,255,0.07); /* 浮起表面（原 bg-slate-800/700 用途） */
+  --surface-solid: #0f172a; /* 浮窗实底（覆盖 .glass 半透明，保证文字可读；theme.json 可调） */
+  --primary: #ffffff;
+  /* primary 数字阶梯（配色统一阶段 1）：185 处 primary-NNN 引用的兼容基座。
+     dark = 原 sky 色板（视觉零回归）；light 主题可按需加深（见 light 块）。 */
+  --primary-50: #f0f9ff;
+  --primary-100: #e0f2fe;
+  --primary-200: #bae6fd;
+  --primary-300: #7dd3fc;
+  --primary-400: #38bdf8;
+  --primary-500: #0ea5e9;
+  --primary-600: #0284c7;
+  --primary-700: #0369a1;
+  --primary-800: #075985;
+  --primary-900: #0c4a6e;
+  --primary-950: #082f49;
+  --ua-action: #f3f4f6;
+  --ua-action-foreground: #111827;
+  --ua-action-hover: #d1d5db;
+  --muted: rgba(255,255,255,0.07);
+  --muted-foreground: #a3a3a3;
+  --text-secondary: #cbd5e1; /* 次级文字（原 text-slate-300/200 用途） */
+  --accent: #38bdf8;
+  /* accent 数字阶梯（§9 复评修复）：chat-ui-config.json 以 var(--accent-400)
+     形式拼装头像渐变，此前该变量不存在 → 整条 background 声明失效、
+     头像透明。值与 Tailwind accent 阶梯（= sky 阶梯）保持一致。 */
+  --accent-50: #f0f9ff; --accent-100: #e0f2fe; --accent-200: #bae6fd; --accent-300: #7dd3fc;
+  --accent-400: #38bdf8; --accent-500: #0ea5e9; --accent-600: #0284c7; --accent-700: #0369a1;
+  --accent-800: #075985; --accent-900: #0c4a6e; --accent-950: #082f49;
+  --border: rgba(255,255,255,0.11);
+  --border-strong: rgba(255,255,255,0.18); /* 强边框（原 border-slate-700 用途） */
+  --border-subtle: rgba(255,255,255,0.06); /* 弱边框（原 border-slate-800/50 用途） */
+  --input: rgba(255,255,255,0.11);
+  --sidebar: #1b1b1b;
   --shadow-soft: 0 2px 12px -4px rgba(0, 0, 0, 0.3);
   --shadow-elevated: 0 8px 32px -8px rgba(0, 0, 0, 0.6);
-  --shadow-glow: 0 0 24px -4px var(--primary);
+  --shadow-composer-soft: 0 0 #0000; /* composer 卡片：暗色无投影（ZCode 同款） */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --radius: 0.625rem;
+  /* 状态色（示意 9 token 组）*/
+  --success: #4ade80;  --success-fg: #4ade80;  --success-surface: rgba(74,222,128,0.10);
+  /* warning 9-token 组（B-2）*/
+  --warning: #facc15;
+  --warning-fill: rgba(250,204,21,0.10);
+  --warning-fill-hover: rgba(250,204,21,0.16);
+  --warning-fill-pressed: rgba(250,204,21,0.22);
+  --warning-fill-bright: rgba(250,204,21,0.28);
+  --warning-foreground: #facc15;
+  --warning-foreground-hover: #fde047;
+  --warning-foreground-bright: #fef08a;
+  --warning-quaternary: rgba(250,204,21,0.06);
+  --danger: #f87171;   --danger-fg: #f87171;   --danger-surface: rgba(248,113,113,0.10);
+  /* 语义色扩展（语义色统一 C1）：fg-muted 次级文字 + thinking/info 组。
+     仅声明、零视觉变化；组件在 C2/C3 才从硬编码色阶切到这些令牌。 */
+  --success-fg-muted: rgba(74,222,128,0.7);
+  --danger-fg-muted: rgba(248,113,113,0.7);
+  --thinking: #c4b5fd; --thinking-fg: #c4b5fd;
+  --thinking-surface: rgba(139,92,246,0.10); --thinking-fg-muted: rgba(167,139,250,0.6);
+  --info: #38bdf8; --info-fg: #38bdf8;
+  --info-surface: rgba(56,189,248,0.10); --info-fg-muted: rgba(56,189,248,0.7);
+  /* viz 系列色（C 批：图表系列色，豁免单强调，单点定义）*/
+  --viz-1: #3b82f6;  --viz-2: #10b981;  --viz-3: #8b5cf6;  --viz-4: #f59e0b;
+  --viz-5: #06b6d4;  --viz-6: #ec4899;  --viz-7: #f97316;  --viz-8: #14b8a6;
+  /* §9 批 3：Tailwind sky/blue/accent 色阶 RGB 通道（theme.json 可调；rgb(var(--x) / <alpha-value>) 原生支持 /NN 修饰符） */
+  --sky-50-rgb: 240 249 255;
+  --sky-100-rgb: 224 242 254;
+  --sky-200-rgb: 186 230 253;
+  --sky-300-rgb: 125 211 252;
+  --sky-400-rgb: 56 189 248;
+  --sky-500-rgb: 14 165 233;
+  --sky-600-rgb: 2 132 199;
+  --sky-700-rgb: 3 105 161;
+  --sky-800-rgb: 7 89 133;
+  --sky-900-rgb: 12 74 110;
+  --sky-950-rgb: 8 47 73;
+  --blue-50-rgb: 239 246 255;
+  --blue-100-rgb: 219 234 254;
+  --blue-200-rgb: 191 219 254;
+  --blue-300-rgb: 147 197 253;
+  --blue-400-rgb: 96 165 250;
+  --blue-500-rgb: 59 130 246;
+  --blue-600-rgb: 37 99 235;
+  --blue-700-rgb: 29 78 216;
+  --blue-800-rgb: 30 64 175;
+  --blue-900-rgb: 30 58 138;
+  --blue-950-rgb: 23 37 84;
+  --accent-rgb: var(--sky-400-rgb); /* accent DEFAULT = sky-400 */
+  /* emerald 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --emerald-50-rgb: 236 253 245;
+  --emerald-100-rgb: 209 250 229;
+  --emerald-200-rgb: 167 243 208;
+  --emerald-300-rgb: 110 231 183;
+  --emerald-400-rgb: 52 211 153;
+  --emerald-500-rgb: 16 185 129;
+  --emerald-600-rgb: 5 150 105;
+  --emerald-700-rgb: 4 120 87;
+  --emerald-800-rgb: 6 95 70;
+  --emerald-900-rgb: 6 78 59;
+  --emerald-950-rgb: 2 44 34;
+  /* red 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --red-50-rgb: 254 242 242;
+  --red-100-rgb: 254 226 226;
+  --red-200-rgb: 254 202 202;
+  --red-300-rgb: 252 165 165;
+  --red-400-rgb: 248 113 113;
+  --red-500-rgb: 239 68 68;
+  --red-600-rgb: 220 38 38;
+  --red-700-rgb: 185 28 28;
+  --red-800-rgb: 153 27 27;
+  --red-900-rgb: 127 29 29;
+  --red-950-rgb: 69 10 10;
+  /* rose 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --rose-50-rgb: 255 241 242;
+  --rose-100-rgb: 255 228 230;
+  --rose-200-rgb: 254 205 211;
+  --rose-300-rgb: 253 164 175;
+  --rose-400-rgb: 251 113 133;
+  --rose-500-rgb: 244 63 94;
+  --rose-600-rgb: 225 29 72;
+  --rose-700-rgb: 190 18 60;
+  --rose-800-rgb: 159 18 57;
+  --rose-900-rgb: 136 19 55;
+  --rose-950-rgb: 76 5 25;
+  /* violet 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --violet-50-rgb: 245 243 255;
+  --violet-100-rgb: 237 233 254;
+  --violet-200-rgb: 221 214 254;
+  --violet-300-rgb: 196 181 253;
+  --violet-400-rgb: 167 139 250;
+  --violet-500-rgb: 139 92 246;
+  --violet-600-rgb: 124 58 237;
+  --violet-700-rgb: 109 40 217;
+  --violet-800-rgb: 91 33 182;
+  --violet-900-rgb: 76 29 149;
+  --violet-950-rgb: 46 16 101;
+  /* purple 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --purple-50-rgb: 250 245 255;
+  --purple-100-rgb: 243 232 255;
+  --purple-200-rgb: 233 213 255;
+  --purple-300-rgb: 216 180 254;
+  --purple-400-rgb: 192 132 252;
+  --purple-500-rgb: 168 85 247;
+  --purple-600-rgb: 147 51 234;
+  --purple-700-rgb: 126 34 206;
+  --purple-800-rgb: 107 33 168;
+  --purple-900-rgb: 88 28 135;
+  --purple-950-rgb: 59 7 100;
+  /* amber 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --amber-50-rgb: 255 251 235;
+  --amber-100-rgb: 254 243 199;
+  --amber-200-rgb: 253 230 138;
+  --amber-300-rgb: 252 211 77;
+  --amber-400-rgb: 251 191 36;
+  --amber-500-rgb: 245 158 11;
+  --amber-600-rgb: 217 119 6;
+  --amber-700-rgb: 180 83 9;
+  --amber-800-rgb: 146 64 14;
+  --amber-900-rgb: 120 53 15;
+  --amber-950-rgb: 69 26 3;
+  /* orange 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --orange-50-rgb: 255 247 237;
+  --orange-100-rgb: 255 237 213;
+  --orange-200-rgb: 254 215 170;
+  --orange-300-rgb: 253 186 116;
+  --orange-400-rgb: 251 146 60;
+  --orange-500-rgb: 249 115 22;
+  --orange-600-rgb: 234 88 12;
+  --orange-700-rgb: 194 65 12;
+  --orange-800-rgb: 154 52 18;
+  --orange-900-rgb: 124 45 18;
+  --orange-950-rgb: 67 20 7;
+  /* yellow 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --yellow-50-rgb: 254 252 232;
+  --yellow-100-rgb: 254 249 195;
+  --yellow-200-rgb: 254 240 138;
+  --yellow-300-rgb: 253 224 71;
+  --yellow-400-rgb: 250 204 21;
+  --yellow-500-rgb: 234 179 8;
+  --yellow-600-rgb: 202 138 4;
+  --yellow-700-rgb: 161 98 7;
+  --yellow-800-rgb: 133 77 14;
+  --yellow-900-rgb: 113 63 18;
+  --yellow-950-rgb: 66 32 6;
+  /* lime 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --lime-50-rgb: 247 254 231;
+  --lime-100-rgb: 236 252 203;
+  --lime-200-rgb: 217 249 157;
+  --lime-300-rgb: 190 242 100;
+  --lime-400-rgb: 163 230 53;
+  --lime-500-rgb: 132 204 22;
+  --lime-600-rgb: 101 163 13;
+  --lime-700-rgb: 77 124 15;
+  --lime-800-rgb: 63 98 18;
+  --lime-900-rgb: 54 83 20;
+  --lime-950-rgb: 26 46 5;
+  /* green 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --green-50-rgb: 240 253 244;
+  --green-100-rgb: 220 252 231;
+  --green-200-rgb: 187 247 208;
+  --green-300-rgb: 134 239 172;
+  --green-400-rgb: 74 222 128;
+  --green-500-rgb: 34 197 94;
+  --green-600-rgb: 22 163 74;
+  --green-700-rgb: 21 128 61;
+  --green-800-rgb: 22 101 52;
+  --green-900-rgb: 20 83 45;
+  --green-950-rgb: 5 46 22;
+  /* teal 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --teal-50-rgb: 240 253 250;
+  --teal-100-rgb: 204 251 241;
+  --teal-200-rgb: 153 246 228;
+  --teal-300-rgb: 94 234 212;
+  --teal-400-rgb: 45 212 191;
+  --teal-500-rgb: 20 184 166;
+  --teal-600-rgb: 13 148 136;
+  --teal-700-rgb: 15 118 110;
+  --teal-800-rgb: 17 94 89;
+  --teal-900-rgb: 19 78 74;
+  --teal-950-rgb: 4 47 46;
+  /* cyan 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --cyan-50-rgb: 236 254 255;
+  --cyan-100-rgb: 207 250 254;
+  --cyan-200-rgb: 165 243 252;
+  --cyan-300-rgb: 103 232 249;
+  --cyan-400-rgb: 34 211 238;
+  --cyan-500-rgb: 6 182 212;
+  --cyan-600-rgb: 8 145 178;
+  --cyan-700-rgb: 14 116 144;
+  --cyan-800-rgb: 21 94 117;
+  --cyan-900-rgb: 22 78 99;
+  --cyan-950-rgb: 8 51 68;
+  /* sky 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --sky-50-rgb: 240 249 255;
+  --sky-100-rgb: 224 242 254;
+  --sky-200-rgb: 186 230 253;
+  --sky-300-rgb: 125 211 252;
+  --sky-400-rgb: 56 189 248;
+  --sky-500-rgb: 14 165 233;
+  --sky-600-rgb: 2 132 199;
+  --sky-700-rgb: 3 105 161;
+  --sky-800-rgb: 7 89 133;
+  --sky-900-rgb: 12 74 110;
+  --sky-950-rgb: 8 47 73;
+  /* indigo 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --indigo-50-rgb: 238 242 255;
+  --indigo-100-rgb: 224 231 255;
+  --indigo-200-rgb: 199 210 254;
+  --indigo-300-rgb: 165 180 252;
+  --indigo-400-rgb: 129 140 248;
+  --indigo-500-rgb: 99 102 241;
+  --indigo-600-rgb: 79 70 229;
+  --indigo-700-rgb: 67 56 202;
+  --indigo-800-rgb: 55 48 163;
+  --indigo-900-rgb: 49 46 129;
+  --indigo-950-rgb: 30 27 75;
+  /* fuchsia 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --fuchsia-50-rgb: 253 244 255;
+  --fuchsia-100-rgb: 250 232 255;
+  --fuchsia-200-rgb: 245 208 254;
+  --fuchsia-300-rgb: 240 171 252;
+  --fuchsia-400-rgb: 232 121 249;
+  --fuchsia-500-rgb: 217 70 239;
+  --fuchsia-600-rgb: 192 38 211;
+  --fuchsia-700-rgb: 162 28 175;
+  --fuchsia-800-rgb: 134 25 143;
+  --fuchsia-900-rgb: 112 26 117;
+  --fuchsia-950-rgb: 74 4 78;
+  /* pink 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --pink-50-rgb: 253 242 248;
+  --pink-100-rgb: 252 231 243;
+  --pink-200-rgb: 251 207 232;
+  --pink-300-rgb: 249 168 212;
+  --pink-400-rgb: 244 114 182;
+  --pink-500-rgb: 236 72 153;
+  --pink-600-rgb: 219 39 119;
+  --pink-700-rgb: 190 24 93;
+  --pink-800-rgb: 157 23 77;
+  --pink-900-rgb: 131 24 67;
+  --pink-950-rgb: 80 7 36;
+
+
+  /* §9 批 4：viz chrome + agent/node 身份色（dark 原值，theme.json 可调） */
+  --viz-grid: #334155; --viz-axis: #94a3b8; --viz-axis-line: #1e293b;
+  --viz-tooltip-bg: #0f172a; --viz-tooltip-border: #334155; --viz-tooltip-label: #94a3b8;
+  --viz-baseline: #334155; --viz-series-fallback: #64748b;
+  --agent-1: #3b82f6; --agent-2: #10b981; --agent-3: #8b5cf6; --agent-4: #f59e0b; --agent-5: #06b6d4;
+  --agent-1-soft: rgba(59,130,246,0.4); --agent-2-soft: rgba(16,185,129,0.4);
+  --wf-node-1: #38bdf8; --wf-node-2: #a78bfa; --wf-node-3: #34d399;
+  --wf-node-4: #fbbf24; --wf-node-5: #f472b6; --wf-node-6: #fb923c;
+  --wf-node-1-rgb: 56 189 248;
+  --wf-node-1-soft: rgba(56,189,248,0.13); --wf-node-2-soft: rgba(167,139,250,0.13);
+  --glow-stream-color: 99 102 241; --code-bg: #282c34;
+
+  /* §9 批 2：React Flow / 徽章 / 卡片 chrome（dark 原值） */
+  --focus-ring: #3b82f6;
+  --shadow-sm-color: rgba(0, 0, 0, 0.25);
+  --rf-control-shadow: rgba(0, 0, 0, 0.35);
+  --rf-control-border: rgba(51, 65, 85, 0.6);
+  --rf-button-bg: rgba(15, 23, 42, 0.85);
+  --rf-button-border: rgba(51, 65, 85, 0.5);
+  --rf-button-fg: #94a3b8;
+  --rf-button-hover-bg: rgba(30, 41, 59, 0.95);
+  --rf-button-hover-fg: #e2e8f0;
+  --rf-minimap-border: rgba(51, 65, 85, 0.5);
+  --rf-handle-border: #0f172a;
+  --rf-handle-ring: rgba(100, 116, 139, 0.4);
+  --badge-builtin-bg: rgba(56, 189, 248, 0.16); --badge-builtin-fg: #38bdf8;
+  --badge-user-bg: rgba(16, 185, 129, 0.16); --badge-user-fg: #34d399;
+  --badge-running-bg: rgba(56, 189, 248, 0.16); --badge-running-fg: #7dd3fc;
+  --badge-completed-bg: rgba(16, 185, 129, 0.16); --badge-completed-fg: #34d399;
+  --badge-failed-bg: rgba(239, 68, 68, 0.16); --badge-failed-fg: #f87171;
+  --badge-neutral-bg: rgba(100, 116, 139, 0.16); --badge-neutral-fg: #94a3b8;
+  --dark-mode-card-bg: var(--card); --dark-mode-card-border: var(--border);
+  --dark-mode-card-hover-bg: var(--surface-raised); --dark-mode-card-hover-border: var(--border-strong);
+  --wf-card-title-fg: var(--foreground); --wf-card-sub-fg: var(--muted-foreground);
+  --wf-card-plus-fg: var(--muted-foreground); --wf-minimap-bg: transparent;
+  --wf-minimap-mask: rgba(0, 0, 0, 0.7); /* MiniMap 遮罩（§9 配置化，原值 1:1） */
+  /* §9 批 7：语义槽（角色+族）。theme.json 的 roles 改这里，组件零改动。 */
+  /* success / emerald */
+  --success-emerald-50-rgb: var(--emerald-50-rgb); --success-emerald-100-rgb: var(--emerald-100-rgb); --success-emerald-200-rgb: var(--emerald-200-rgb);
+  --success-emerald-300-rgb: var(--emerald-300-rgb); --success-emerald-400-rgb: var(--emerald-400-rgb); --success-emerald-500-rgb: var(--emerald-500-rgb);
+  --success-emerald-600-rgb: var(--emerald-600-rgb); --success-emerald-700-rgb: var(--emerald-700-rgb); --success-emerald-800-rgb: var(--emerald-800-rgb);
+  --success-emerald-900-rgb: var(--emerald-900-rgb); --success-emerald-950-rgb: var(--emerald-950-rgb);
+  /* success / green */
+  --success-green-50-rgb: var(--green-50-rgb); --success-green-100-rgb: var(--green-100-rgb); --success-green-200-rgb: var(--green-200-rgb);
+  --success-green-300-rgb: var(--green-300-rgb); --success-green-400-rgb: var(--green-400-rgb); --success-green-500-rgb: var(--green-500-rgb);
+  --success-green-600-rgb: var(--green-600-rgb); --success-green-700-rgb: var(--green-700-rgb); --success-green-800-rgb: var(--green-800-rgb);
+  --success-green-900-rgb: var(--green-900-rgb); --success-green-950-rgb: var(--green-950-rgb);
+  /* danger / rose */
+  --danger-rose-50-rgb: var(--rose-50-rgb); --danger-rose-100-rgb: var(--rose-100-rgb); --danger-rose-200-rgb: var(--rose-200-rgb);
+  --danger-rose-300-rgb: var(--rose-300-rgb); --danger-rose-400-rgb: var(--rose-400-rgb); --danger-rose-500-rgb: var(--rose-500-rgb);
+  --danger-rose-600-rgb: var(--rose-600-rgb); --danger-rose-700-rgb: var(--rose-700-rgb); --danger-rose-800-rgb: var(--rose-800-rgb);
+  --danger-rose-900-rgb: var(--rose-900-rgb); --danger-rose-950-rgb: var(--rose-950-rgb);
+  /* danger / red */
+  --danger-red-50-rgb: var(--red-50-rgb); --danger-red-100-rgb: var(--red-100-rgb); --danger-red-200-rgb: var(--red-200-rgb);
+  --danger-red-300-rgb: var(--red-300-rgb); --danger-red-400-rgb: var(--red-400-rgb); --danger-red-500-rgb: var(--red-500-rgb);
+  --danger-red-600-rgb: var(--red-600-rgb); --danger-red-700-rgb: var(--red-700-rgb); --danger-red-800-rgb: var(--red-800-rgb);
+  --danger-red-900-rgb: var(--red-900-rgb); --danger-red-950-rgb: var(--red-950-rgb);
+  /* danger / pink */
+  --danger-pink-50-rgb: var(--pink-50-rgb); --danger-pink-100-rgb: var(--pink-100-rgb); --danger-pink-200-rgb: var(--pink-200-rgb);
+  --danger-pink-300-rgb: var(--pink-300-rgb); --danger-pink-400-rgb: var(--pink-400-rgb); --danger-pink-500-rgb: var(--pink-500-rgb);
+  --danger-pink-600-rgb: var(--pink-600-rgb); --danger-pink-700-rgb: var(--pink-700-rgb); --danger-pink-800-rgb: var(--pink-800-rgb);
+  --danger-pink-900-rgb: var(--pink-900-rgb); --danger-pink-950-rgb: var(--pink-950-rgb);
+  /* info / sky */
+  --info-sky-50-rgb: var(--sky-50-rgb); --info-sky-100-rgb: var(--sky-100-rgb); --info-sky-200-rgb: var(--sky-200-rgb);
+  --info-sky-300-rgb: var(--sky-300-rgb); --info-sky-400-rgb: var(--sky-400-rgb); --info-sky-500-rgb: var(--sky-500-rgb);
+  --info-sky-600-rgb: var(--sky-600-rgb); --info-sky-700-rgb: var(--sky-700-rgb); --info-sky-800-rgb: var(--sky-800-rgb);
+  --info-sky-900-rgb: var(--sky-900-rgb); --info-sky-950-rgb: var(--sky-950-rgb);
+  /* info / cyan */
+  --info-cyan-50-rgb: var(--cyan-50-rgb); --info-cyan-100-rgb: var(--cyan-100-rgb); --info-cyan-200-rgb: var(--cyan-200-rgb);
+  --info-cyan-300-rgb: var(--cyan-300-rgb); --info-cyan-400-rgb: var(--cyan-400-rgb); --info-cyan-500-rgb: var(--cyan-500-rgb);
+  --info-cyan-600-rgb: var(--cyan-600-rgb); --info-cyan-700-rgb: var(--cyan-700-rgb); --info-cyan-800-rgb: var(--cyan-800-rgb);
+  --info-cyan-900-rgb: var(--cyan-900-rgb); --info-cyan-950-rgb: var(--cyan-950-rgb);
+  /* info / teal */
+  --info-teal-50-rgb: var(--teal-50-rgb); --info-teal-100-rgb: var(--teal-100-rgb); --info-teal-200-rgb: var(--teal-200-rgb);
+  --info-teal-300-rgb: var(--teal-300-rgb); --info-teal-400-rgb: var(--teal-400-rgb); --info-teal-500-rgb: var(--teal-500-rgb);
+  --info-teal-600-rgb: var(--teal-600-rgb); --info-teal-700-rgb: var(--teal-700-rgb); --info-teal-800-rgb: var(--teal-800-rgb);
+  --info-teal-900-rgb: var(--teal-900-rgb); --info-teal-950-rgb: var(--teal-950-rgb);
+  /* thinking / indigo */
+  --thinking-indigo-50-rgb: var(--indigo-50-rgb); --thinking-indigo-100-rgb: var(--indigo-100-rgb); --thinking-indigo-200-rgb: var(--indigo-200-rgb);
+  --thinking-indigo-300-rgb: var(--indigo-300-rgb); --thinking-indigo-400-rgb: var(--indigo-400-rgb); --thinking-indigo-500-rgb: var(--indigo-500-rgb);
+  --thinking-indigo-600-rgb: var(--indigo-600-rgb); --thinking-indigo-700-rgb: var(--indigo-700-rgb); --thinking-indigo-800-rgb: var(--indigo-800-rgb);
+  --thinking-indigo-900-rgb: var(--indigo-900-rgb); --thinking-indigo-950-rgb: var(--indigo-950-rgb);
+  /* thinking / violet */
+  --thinking-violet-50-rgb: var(--violet-50-rgb); --thinking-violet-100-rgb: var(--violet-100-rgb); --thinking-violet-200-rgb: var(--violet-200-rgb);
+  --thinking-violet-300-rgb: var(--violet-300-rgb); --thinking-violet-400-rgb: var(--violet-400-rgb); --thinking-violet-500-rgb: var(--violet-500-rgb);
+  --thinking-violet-600-rgb: var(--violet-600-rgb); --thinking-violet-700-rgb: var(--violet-700-rgb); --thinking-violet-800-rgb: var(--violet-800-rgb);
+  --thinking-violet-900-rgb: var(--violet-900-rgb); --thinking-violet-950-rgb: var(--violet-950-rgb);
+  /* thinking / purple */
+  --thinking-purple-50-rgb: var(--purple-50-rgb); --thinking-purple-100-rgb: var(--purple-100-rgb); --thinking-purple-200-rgb: var(--purple-200-rgb);
+  --thinking-purple-300-rgb: var(--purple-300-rgb); --thinking-purple-400-rgb: var(--purple-400-rgb); --thinking-purple-500-rgb: var(--purple-500-rgb);
+  --thinking-purple-600-rgb: var(--purple-600-rgb); --thinking-purple-700-rgb: var(--purple-700-rgb); --thinking-purple-800-rgb: var(--purple-800-rgb);
+  --thinking-purple-900-rgb: var(--purple-900-rgb); --thinking-purple-950-rgb: var(--purple-950-rgb);
+  /* thinking / fuchsia */
+  --thinking-fuchsia-50-rgb: var(--fuchsia-50-rgb); --thinking-fuchsia-100-rgb: var(--fuchsia-100-rgb); --thinking-fuchsia-200-rgb: var(--fuchsia-200-rgb);
+  --thinking-fuchsia-300-rgb: var(--fuchsia-300-rgb); --thinking-fuchsia-400-rgb: var(--fuchsia-400-rgb); --thinking-fuchsia-500-rgb: var(--fuchsia-500-rgb);
+  --thinking-fuchsia-600-rgb: var(--fuchsia-600-rgb); --thinking-fuchsia-700-rgb: var(--fuchsia-700-rgb); --thinking-fuchsia-800-rgb: var(--fuchsia-800-rgb);
+  --thinking-fuchsia-900-rgb: var(--fuchsia-900-rgb); --thinking-fuchsia-950-rgb: var(--fuchsia-950-rgb);
+  /* warning / orange */
+  --warning-orange-50-rgb: var(--orange-50-rgb); --warning-orange-100-rgb: var(--orange-100-rgb); --warning-orange-200-rgb: var(--orange-200-rgb);
+  --warning-orange-300-rgb: var(--orange-300-rgb); --warning-orange-400-rgb: var(--orange-400-rgb); --warning-orange-500-rgb: var(--orange-500-rgb);
+  --warning-orange-600-rgb: var(--orange-600-rgb); --warning-orange-700-rgb: var(--orange-700-rgb); --warning-orange-800-rgb: var(--orange-800-rgb);
+  --warning-orange-900-rgb: var(--orange-900-rgb); --warning-orange-950-rgb: var(--orange-950-rgb);
+  /* warning / amber */
+  --warning-amber-50-rgb: var(--amber-50-rgb); --warning-amber-100-rgb: var(--amber-100-rgb); --warning-amber-200-rgb: var(--amber-200-rgb);
+  --warning-amber-300-rgb: var(--amber-300-rgb); --warning-amber-400-rgb: var(--amber-400-rgb); --warning-amber-500-rgb: var(--amber-500-rgb);
+  --warning-amber-600-rgb: var(--amber-600-rgb); --warning-amber-700-rgb: var(--amber-700-rgb); --warning-amber-800-rgb: var(--amber-800-rgb);
+  --warning-amber-900-rgb: var(--amber-900-rgb); --warning-amber-950-rgb: var(--amber-950-rgb);
+  /* warning / yellow */
+  --warning-yellow-50-rgb: var(--yellow-50-rgb); --warning-yellow-100-rgb: var(--yellow-100-rgb); --warning-yellow-200-rgb: var(--yellow-200-rgb);
+  --warning-yellow-300-rgb: var(--yellow-300-rgb); --warning-yellow-400-rgb: var(--yellow-400-rgb); --warning-yellow-500-rgb: var(--yellow-500-rgb);
+  --warning-yellow-600-rgb: var(--yellow-600-rgb); --warning-yellow-700-rgb: var(--yellow-700-rgb); --warning-yellow-800-rgb: var(--yellow-800-rgb);
+  --warning-yellow-900-rgb: var(--yellow-900-rgb); --warning-yellow-950-rgb: var(--yellow-950-rgb);
   color-scheme: dark;
   color: var(--foreground);
   background-color: var(--background);
@@ -79,44 +410,455 @@
 
 /* ── Design tokens · light (warm paper, primary flips to orange) ── */
 [data-theme='light'] {
-  --background: #fafaf7;
-  --foreground: #1a1a1a;
+  /* §9 批 4：viz chrome + agent/node 身份色（light 原值，theme.json 可调） */
+  --viz-grid: #e3e3db; --viz-axis: #64748b; --viz-axis-line: #e3e3db;
+  --viz-tooltip-bg: #ffffff; --viz-tooltip-border: #e3e3db; --viz-tooltip-label: #475569;
+  --viz-baseline: #cbd5e1; --viz-series-fallback: #94a3b8;
+  --agent-1: #2563eb; --agent-2: #047857; --agent-3: #6d28d9; --agent-4: #b45309; --agent-5: #0e7490;
+  --agent-1-soft: rgba(37,99,235,0.4); --agent-2-soft: rgba(4,120,87,0.4);
+  --wf-node-1: #0369a1; --wf-node-2: #6d28d9; --wf-node-3: #047857;
+  --wf-node-4: #b45309; --wf-node-5: #be185d; --wf-node-6: #c2410c;
+  --wf-node-1-rgb: 3 105 161;
+  --wf-node-1-soft: rgba(3,105,161,0.13); --wf-node-2-soft: rgba(109,40,217,0.13);
+  --glow-stream-color: 99 102 241; --code-bg: #282c34;
+  --background: #fafafa;
+  --foreground: #404040;
   --card: #ffffff;
-  --card-foreground: #1a1a1a;
   --popover: #ffffff;
-  --popover-foreground: #1a1a1a;
-  --primary: #ea580c;
-  --primary-foreground: #ffffff;
-  --secondary: #f5f5f0;
-  --secondary-foreground: #334155;
-  --muted: #f0f0eb;
-  --muted-foreground: #6b6b6b;
-  --accent: #fed7aa;
-  --accent-foreground: #1a1a1a;
-  --destructive: #dc2626;
-  --border: #e5e5e0;
-  --input: #e5e5e0;
-  --ring: #ea580c;
-  --sidebar: #f5f5f0;
-  --sidebar-foreground: #1a1a1a;
-  --sidebar-border: #e5e5e0;
-  --success: #10b981;
-  --warning: #d97706;
-  --gradient-primary: linear-gradient(135deg, #ea580c 0%, #f97316 100%);
-  --gradient-aurora: linear-gradient(135deg, rgba(234, 88, 12, 0.1) 0%, rgba(249, 115, 22, 0.08) 50%, rgba(245, 158, 11, 0.08) 100%);
-  --gradient-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.4) 100%);
-  --gradient-user-bubble: linear-gradient(135deg, rgba(234, 88, 12, 0.08) 0%, rgba(249, 115, 22, 0.04) 100%);
-  --gradient-input-ring: conic-gradient(from 0deg, #ea580c 0%, #f97316 25%, #fbbf24 50%, #f97316 75%, #ea580c 100%);
+  --surface: #ffffff; /* .glass 背景 */
+  --surface-raised: #f5f5f4; /* 浮起表面（浅色暖纸系） */
+  --surface-solid: #ffffff; /* 浮窗实底（浅色主题白底） */
+  --primary: #171717;
+  /* light 阶梯：阶段 1 与 dark 同值（视觉零回归）；阶段 3 配置外置时可整体加深 */
+  --primary-50: #f0f9ff;
+  --primary-100: #e0f2fe;
+  --primary-200: #bae6fd;
+  --primary-300: #7dd3fc;
+  --primary-400: #38bdf8;
+  --primary-500: #0ea5e9;
+  --primary-600: #0284c7;
+  --primary-700: #0369a1;
+  --primary-800: #075985;
+  --primary-900: #0c4a6e;
+  --primary-950: #082f49;
+  --ua-action: #171717;
+  --ua-action-foreground: #ffffff;
+  --ua-action-hover: #404040;
+  --muted: rgba(23,23,23,0.04);
+  --muted-foreground: #737373;
+  --text-secondary: #525252; /* 次级文字（原 text-slate-300/200 用途） */
+  --accent: #0ea5e9;
+  /* accent 数字阶梯（§9 复评修复）：同 dark 块，值与 Tailwind accent 阶梯一致 */
+  --accent-50: #f0f9ff; --accent-100: #e0f2fe; --accent-200: #bae6fd; --accent-300: #7dd3fc;
+  --accent-400: #38bdf8; --accent-500: #0ea5e9; --accent-600: #0284c7; --accent-700: #0369a1;
+  --accent-800: #075985; --accent-900: #0c4a6e; --accent-950: #082f49;
+  --border: rgba(23,23,23,0.10);
+  --border-strong: rgba(23,23,23,0.20); /* 强边框 */
+  --border-subtle: rgba(23,23,23,0.05); /* 弱边框 */
+  --input: rgba(23,23,23,0.10);
+  --sidebar: #e9e9e7;
   --shadow-soft: 0 2px 12px -4px rgba(0, 0, 0, 0.08);
   --shadow-elevated: 0 8px 32px -8px rgba(0, 0, 0, 0.14);
-  --shadow-glow: 0 0 24px -4px var(--primary);
+  --shadow-composer-soft: 0 1px 3px rgba(0, 0, 0, 0.05), 0 6px 18px rgba(0, 0, 0, 0.05); /* composer 柔投影（ZCode 亮色同款） */
+  /* 状态色（示意 9 token 组）*/
+  --success: #16a34a;  --success-fg: #15803d;  --success-surface: rgba(22,163,74,0.09);
+  /* warning 9-token 组（B-2）*/
+  --warning: #ca8a04;
+  --warning-fill: rgba(202,138,4,0.10);
+  --warning-fill-hover: rgba(202,138,4,0.16);
+  --warning-fill-pressed: rgba(202,138,4,0.22);
+  --warning-fill-bright: rgba(202,138,4,0.28);
+  --warning-foreground: #a16207;
+  --warning-foreground-hover: #854d0e;
+  --warning-foreground-bright: #713f12;
+  --warning-quaternary: rgba(202,138,4,0.06);
+  --danger: #dc2626;   --danger-fg: #b91c1c;  --danger-surface: rgba(220,38,38,0.08);
+  /* 语义色扩展（C1）：light 用加深色阶，fg ≥4.5:1（对比度审查 P0） */
+  --success-fg-muted: #15803d;
+  --danger-fg-muted: #b91c1c;
+  --thinking: #6d28d9; --thinking-fg: #5b21b6;
+  --thinking-surface: rgba(109,40,217,0.08); --thinking-fg-muted: #6d28d9;
+  --info: #0369a1; --info-fg: #075985;
+  --info-surface: rgba(3,105,161,0.08); --info-fg-muted: #0369a1;
+  /* viz 系列色（light 加深保证对比度）*/
+  --viz-1: #2563eb;  --viz-2: #047857;  --viz-3: #6d28d9;  --viz-4: #b45309;
+  --viz-5: #0e7490;  --viz-6: #be185d;  --viz-7: #c2410c;  --viz-8: #0f766e;
+  /* §9 批 3：Tailwind sky/blue/accent 色阶 RGB 通道（theme.json 可调；rgb(var(--x) / <alpha-value>) 原生支持 /NN 修饰符） */
+  --sky-50-rgb: 240 249 255;
+  --sky-100-rgb: 224 242 254;
+  --sky-200-rgb: 186 230 253;
+  --sky-300-rgb: 125 211 252;
+  --sky-400-rgb: 56 189 248;
+  --sky-500-rgb: 14 165 233;
+  --sky-600-rgb: 2 132 199;
+  --sky-700-rgb: 3 105 161;
+  --sky-800-rgb: 7 89 133;
+  --sky-900-rgb: 12 74 110;
+  --sky-950-rgb: 8 47 73;
+  --blue-50-rgb: 239 246 255;
+  --blue-100-rgb: 219 234 254;
+  --blue-200-rgb: 191 219 254;
+  --blue-300-rgb: 147 197 253;
+  --blue-400-rgb: 96 165 250;
+  --blue-500-rgb: 59 130 246;
+  --blue-600-rgb: 37 99 235;
+  --blue-700-rgb: 29 78 216;
+  --blue-800-rgb: 30 64 175;
+  --blue-900-rgb: 30 58 138;
+  --blue-950-rgb: 23 37 84;
+  --accent-rgb: var(--sky-400-rgb); /* accent DEFAULT = sky-400 */
+  /* emerald 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --emerald-50-rgb: 236 253 245;
+  --emerald-100-rgb: 209 250 229;
+  --emerald-200-rgb: 167 243 208;
+  --emerald-300-rgb: 110 231 183;
+  --emerald-400-rgb: 52 211 153;
+  --emerald-500-rgb: 16 185 129;
+  --emerald-600-rgb: 5 150 105;
+  --emerald-700-rgb: 4 120 87;
+  --emerald-800-rgb: 6 95 70;
+  --emerald-900-rgb: 6 78 59;
+  --emerald-950-rgb: 2 44 34;
+  /* red 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --red-50-rgb: 254 242 242;
+  --red-100-rgb: 254 226 226;
+  --red-200-rgb: 254 202 202;
+  --red-300-rgb: 252 165 165;
+  --red-400-rgb: 248 113 113;
+  --red-500-rgb: 239 68 68;
+  --red-600-rgb: 220 38 38;
+  --red-700-rgb: 185 28 28;
+  --red-800-rgb: 153 27 27;
+  --red-900-rgb: 127 29 29;
+  --red-950-rgb: 69 10 10;
+  /* rose 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --rose-50-rgb: 255 241 242;
+  --rose-100-rgb: 255 228 230;
+  --rose-200-rgb: 254 205 211;
+  --rose-300-rgb: 253 164 175;
+  --rose-400-rgb: 251 113 133;
+  --rose-500-rgb: 244 63 94;
+  --rose-600-rgb: 225 29 72;
+  --rose-700-rgb: 190 18 60;
+  --rose-800-rgb: 159 18 57;
+  --rose-900-rgb: 136 19 55;
+  --rose-950-rgb: 76 5 25;
+  /* violet 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --violet-50-rgb: 245 243 255;
+  --violet-100-rgb: 237 233 254;
+  --violet-200-rgb: 221 214 254;
+  --violet-300-rgb: 196 181 253;
+  --violet-400-rgb: 167 139 250;
+  --violet-500-rgb: 139 92 246;
+  --violet-600-rgb: 124 58 237;
+  --violet-700-rgb: 109 40 217;
+  --violet-800-rgb: 91 33 182;
+  --violet-900-rgb: 76 29 149;
+  --violet-950-rgb: 46 16 101;
+  /* purple 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --purple-50-rgb: 250 245 255;
+  --purple-100-rgb: 243 232 255;
+  --purple-200-rgb: 233 213 255;
+  --purple-300-rgb: 216 180 254;
+  --purple-400-rgb: 192 132 252;
+  --purple-500-rgb: 168 85 247;
+  --purple-600-rgb: 147 51 234;
+  --purple-700-rgb: 126 34 206;
+  --purple-800-rgb: 107 33 168;
+  --purple-900-rgb: 88 28 135;
+  --purple-950-rgb: 59 7 100;
+  /* amber 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --amber-50-rgb: 255 251 235;
+  --amber-100-rgb: 254 243 199;
+  --amber-200-rgb: 253 230 138;
+  --amber-300-rgb: 252 211 77;
+  --amber-400-rgb: 251 191 36;
+  --amber-500-rgb: 245 158 11;
+  --amber-600-rgb: 217 119 6;
+  --amber-700-rgb: 180 83 9;
+  --amber-800-rgb: 146 64 14;
+  --amber-900-rgb: 120 53 15;
+  --amber-950-rgb: 69 26 3;
+  /* orange 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --orange-50-rgb: 255 247 237;
+  --orange-100-rgb: 255 237 213;
+  --orange-200-rgb: 254 215 170;
+  --orange-300-rgb: 253 186 116;
+  --orange-400-rgb: 251 146 60;
+  --orange-500-rgb: 249 115 22;
+  --orange-600-rgb: 234 88 12;
+  --orange-700-rgb: 194 65 12;
+  --orange-800-rgb: 154 52 18;
+  --orange-900-rgb: 124 45 18;
+  --orange-950-rgb: 67 20 7;
+  /* yellow 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --yellow-50-rgb: 254 252 232;
+  --yellow-100-rgb: 254 249 195;
+  --yellow-200-rgb: 254 240 138;
+  --yellow-300-rgb: 253 224 71;
+  --yellow-400-rgb: 250 204 21;
+  --yellow-500-rgb: 234 179 8;
+  --yellow-600-rgb: 202 138 4;
+  --yellow-700-rgb: 161 98 7;
+  --yellow-800-rgb: 133 77 14;
+  --yellow-900-rgb: 113 63 18;
+  --yellow-950-rgb: 66 32 6;
+  /* lime 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --lime-50-rgb: 247 254 231;
+  --lime-100-rgb: 236 252 203;
+  --lime-200-rgb: 217 249 157;
+  --lime-300-rgb: 190 242 100;
+  --lime-400-rgb: 163 230 53;
+  --lime-500-rgb: 132 204 22;
+  --lime-600-rgb: 101 163 13;
+  --lime-700-rgb: 77 124 15;
+  --lime-800-rgb: 63 98 18;
+  --lime-900-rgb: 54 83 20;
+  --lime-950-rgb: 26 46 5;
+  /* green 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --green-50-rgb: 240 253 244;
+  --green-100-rgb: 220 252 231;
+  --green-200-rgb: 187 247 208;
+  --green-300-rgb: 134 239 172;
+  --green-400-rgb: 74 222 128;
+  --green-500-rgb: 34 197 94;
+  --green-600-rgb: 22 163 74;
+  --green-700-rgb: 21 128 61;
+  --green-800-rgb: 22 101 52;
+  --green-900-rgb: 20 83 45;
+  --green-950-rgb: 5 46 22;
+  /* teal 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --teal-50-rgb: 240 253 250;
+  --teal-100-rgb: 204 251 241;
+  --teal-200-rgb: 153 246 228;
+  --teal-300-rgb: 94 234 212;
+  --teal-400-rgb: 45 212 191;
+  --teal-500-rgb: 20 184 166;
+  --teal-600-rgb: 13 148 136;
+  --teal-700-rgb: 15 118 110;
+  --teal-800-rgb: 17 94 89;
+  --teal-900-rgb: 19 78 74;
+  --teal-950-rgb: 4 47 46;
+  /* cyan 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --cyan-50-rgb: 236 254 255;
+  --cyan-100-rgb: 207 250 254;
+  --cyan-200-rgb: 165 243 252;
+  --cyan-300-rgb: 103 232 249;
+  --cyan-400-rgb: 34 211 238;
+  --cyan-500-rgb: 6 182 212;
+  --cyan-600-rgb: 8 145 178;
+  --cyan-700-rgb: 14 116 144;
+  --cyan-800-rgb: 21 94 117;
+  --cyan-900-rgb: 22 78 99;
+  --cyan-950-rgb: 8 51 68;
+  /* sky 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --sky-50-rgb: 240 249 255;
+  --sky-100-rgb: 224 242 254;
+  --sky-200-rgb: 186 230 253;
+  --sky-300-rgb: 125 211 252;
+  --sky-400-rgb: 56 189 248;
+  --sky-500-rgb: 14 165 233;
+  --sky-600-rgb: 2 132 199;
+  --sky-700-rgb: 3 105 161;
+  --sky-800-rgb: 7 89 133;
+  --sky-900-rgb: 12 74 110;
+  --sky-950-rgb: 8 47 73;
+  /* indigo 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --indigo-50-rgb: 238 242 255;
+  --indigo-100-rgb: 224 231 255;
+  --indigo-200-rgb: 199 210 254;
+  --indigo-300-rgb: 165 180 252;
+  --indigo-400-rgb: 129 140 248;
+  --indigo-500-rgb: 99 102 241;
+  --indigo-600-rgb: 79 70 229;
+  --indigo-700-rgb: 67 56 202;
+  --indigo-800-rgb: 55 48 163;
+  --indigo-900-rgb: 49 46 129;
+  --indigo-950-rgb: 30 27 75;
+  /* fuchsia 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --fuchsia-50-rgb: 253 244 255;
+  --fuchsia-100-rgb: 250 232 255;
+  --fuchsia-200-rgb: 245 208 254;
+  --fuchsia-300-rgb: 240 171 252;
+  --fuchsia-400-rgb: 232 121 249;
+  --fuchsia-500-rgb: 217 70 239;
+  --fuchsia-600-rgb: 192 38 211;
+  --fuchsia-700-rgb: 162 28 175;
+  --fuchsia-800-rgb: 134 25 143;
+  --fuchsia-900-rgb: 112 26 117;
+  --fuchsia-950-rgb: 74 4 78;
+  /* pink 通道（Tailwind 默认色板原值，theme.json 可调） */
+  --pink-50-rgb: 253 242 248;
+  --pink-100-rgb: 252 231 243;
+  --pink-200-rgb: 251 207 232;
+  --pink-300-rgb: 249 168 212;
+  --pink-400-rgb: 244 114 182;
+  --pink-500-rgb: 236 72 153;
+  --pink-600-rgb: 219 39 119;
+  --pink-700-rgb: 190 24 93;
+  --pink-800-rgb: 157 23 77;
+  --pink-900-rgb: 131 24 67;
+  --pink-950-rgb: 80 7 36;
+
+  /* §9 批 2：React Flow / 徽章 / 卡片 chrome（light 原值） */
+  --rf-control-shadow: rgba(0, 0, 0, 0.08);
+  --rf-control-border: rgba(212, 212, 204, 0.9);
+  --rf-button-bg: #ffffff;
+  --rf-button-border: #e5e5e0;
+  --rf-button-fg: #475569;
+  --rf-button-hover-bg: #f5f5f0;
+  --rf-button-hover-fg: #1a1a1a;
+  --rf-minimap-border: rgba(212, 212, 204, 0.9);
+  --rf-minimap-bg: #ffffff;
+  --rf-handle-border: #ffffff;
+  --rf-handle-ring: rgba(148, 163, 184, 0.5);
+  --badge-builtin-bg: #ede9fe; --badge-builtin-fg: #6d28d9;
+  --badge-user-bg: #d1fae5; --badge-user-fg: #047857;
+  --badge-running-bg: #e0f2fe; --badge-running-fg: #0369a1;
+  --badge-completed-bg: #d1fae5; --badge-completed-fg: #047857;
+  --badge-failed-bg: #fee2e2; --badge-failed-fg: #b91c1c;
+  --badge-neutral-bg: #eef1f5; --badge-neutral-fg: #475569;
+  --dark-mode-card-bg: #ffffff; --dark-mode-card-border: rgba(212, 212, 204, 0.9);
+  --dark-mode-card-hover-bg: #f5f5f0; --dark-mode-card-hover-border: rgba(163, 163, 155, 0.9);
+  --wf-card-title-fg: #1a1a1a; --wf-card-sub-fg: #64748b;
+  --wf-card-plus-fg: #94a3b8; --wf-minimap-bg: #ffffff;
+  --wf-minimap-mask: rgba(0, 0, 0, 0.7); /* MiniMap 遮罩（§9 配置化，原值 1:1） */
+  /* §9 批 7：语义槽（角色+族）。theme.json 的 roles 改这里，组件零改动。 */
+  /* success / emerald */
+  --success-emerald-50-rgb: var(--emerald-50-rgb); --success-emerald-100-rgb: var(--emerald-100-rgb); --success-emerald-200-rgb: var(--emerald-200-rgb);
+  --success-emerald-300-rgb: var(--emerald-300-rgb); --success-emerald-400-rgb: var(--emerald-400-rgb); --success-emerald-500-rgb: var(--emerald-500-rgb);
+  --success-emerald-600-rgb: var(--emerald-600-rgb); --success-emerald-700-rgb: var(--emerald-700-rgb); --success-emerald-800-rgb: var(--emerald-800-rgb);
+  --success-emerald-900-rgb: var(--emerald-900-rgb); --success-emerald-950-rgb: var(--emerald-950-rgb);
+  /* success / green */
+  --success-green-50-rgb: var(--green-50-rgb); --success-green-100-rgb: var(--green-100-rgb); --success-green-200-rgb: var(--green-200-rgb);
+  --success-green-300-rgb: var(--green-300-rgb); --success-green-400-rgb: var(--green-400-rgb); --success-green-500-rgb: var(--green-500-rgb);
+  --success-green-600-rgb: var(--green-600-rgb); --success-green-700-rgb: var(--green-700-rgb); --success-green-800-rgb: var(--green-800-rgb);
+  --success-green-900-rgb: var(--green-900-rgb); --success-green-950-rgb: var(--green-950-rgb);
+  /* danger / rose */
+  --danger-rose-50-rgb: var(--rose-50-rgb); --danger-rose-100-rgb: var(--rose-100-rgb); --danger-rose-200-rgb: var(--rose-200-rgb);
+  --danger-rose-300-rgb: var(--rose-300-rgb); --danger-rose-400-rgb: var(--rose-400-rgb); --danger-rose-500-rgb: var(--rose-500-rgb);
+  --danger-rose-600-rgb: var(--rose-600-rgb); --danger-rose-700-rgb: var(--rose-700-rgb); --danger-rose-800-rgb: var(--rose-800-rgb);
+  --danger-rose-900-rgb: var(--rose-900-rgb); --danger-rose-950-rgb: var(--rose-950-rgb);
+  /* danger / red */
+  --danger-red-50-rgb: var(--red-50-rgb); --danger-red-100-rgb: var(--red-100-rgb); --danger-red-200-rgb: var(--red-200-rgb);
+  --danger-red-300-rgb: var(--red-300-rgb); --danger-red-400-rgb: var(--red-400-rgb); --danger-red-500-rgb: var(--red-500-rgb);
+  --danger-red-600-rgb: var(--red-600-rgb); --danger-red-700-rgb: var(--red-700-rgb); --danger-red-800-rgb: var(--red-800-rgb);
+  --danger-red-900-rgb: var(--red-900-rgb); --danger-red-950-rgb: var(--red-950-rgb);
+  /* danger / pink */
+  --danger-pink-50-rgb: var(--pink-50-rgb); --danger-pink-100-rgb: var(--pink-100-rgb); --danger-pink-200-rgb: var(--pink-200-rgb);
+  --danger-pink-300-rgb: var(--pink-300-rgb); --danger-pink-400-rgb: var(--pink-400-rgb); --danger-pink-500-rgb: var(--pink-500-rgb);
+  --danger-pink-600-rgb: var(--pink-600-rgb); --danger-pink-700-rgb: var(--pink-700-rgb); --danger-pink-800-rgb: var(--pink-800-rgb);
+  --danger-pink-900-rgb: var(--pink-900-rgb); --danger-pink-950-rgb: var(--pink-950-rgb);
+  /* info / sky */
+  --info-sky-50-rgb: var(--sky-50-rgb); --info-sky-100-rgb: var(--sky-100-rgb); --info-sky-200-rgb: var(--sky-200-rgb);
+  --info-sky-300-rgb: var(--sky-300-rgb); --info-sky-400-rgb: var(--sky-400-rgb); --info-sky-500-rgb: var(--sky-500-rgb);
+  --info-sky-600-rgb: var(--sky-600-rgb); --info-sky-700-rgb: var(--sky-700-rgb); --info-sky-800-rgb: var(--sky-800-rgb);
+  --info-sky-900-rgb: var(--sky-900-rgb); --info-sky-950-rgb: var(--sky-950-rgb);
+  /* info / cyan */
+  --info-cyan-50-rgb: var(--cyan-50-rgb); --info-cyan-100-rgb: var(--cyan-100-rgb); --info-cyan-200-rgb: var(--cyan-200-rgb);
+  --info-cyan-300-rgb: var(--cyan-300-rgb); --info-cyan-400-rgb: var(--cyan-400-rgb); --info-cyan-500-rgb: var(--cyan-500-rgb);
+  --info-cyan-600-rgb: var(--cyan-600-rgb); --info-cyan-700-rgb: var(--cyan-700-rgb); --info-cyan-800-rgb: var(--cyan-800-rgb);
+  --info-cyan-900-rgb: var(--cyan-900-rgb); --info-cyan-950-rgb: var(--cyan-950-rgb);
+  /* info / teal */
+  --info-teal-50-rgb: var(--teal-50-rgb); --info-teal-100-rgb: var(--teal-100-rgb); --info-teal-200-rgb: var(--teal-200-rgb);
+  --info-teal-300-rgb: var(--teal-300-rgb); --info-teal-400-rgb: var(--teal-400-rgb); --info-teal-500-rgb: var(--teal-500-rgb);
+  --info-teal-600-rgb: var(--teal-600-rgb); --info-teal-700-rgb: var(--teal-700-rgb); --info-teal-800-rgb: var(--teal-800-rgb);
+  --info-teal-900-rgb: var(--teal-900-rgb); --info-teal-950-rgb: var(--teal-950-rgb);
+  /* thinking / indigo */
+  --thinking-indigo-50-rgb: var(--indigo-50-rgb); --thinking-indigo-100-rgb: var(--indigo-100-rgb); --thinking-indigo-200-rgb: var(--indigo-200-rgb);
+  --thinking-indigo-300-rgb: var(--indigo-300-rgb); --thinking-indigo-400-rgb: var(--indigo-400-rgb); --thinking-indigo-500-rgb: var(--indigo-500-rgb);
+  --thinking-indigo-600-rgb: var(--indigo-600-rgb); --thinking-indigo-700-rgb: var(--indigo-700-rgb); --thinking-indigo-800-rgb: var(--indigo-800-rgb);
+  --thinking-indigo-900-rgb: var(--indigo-900-rgb); --thinking-indigo-950-rgb: var(--indigo-950-rgb);
+  /* thinking / violet */
+  --thinking-violet-50-rgb: var(--violet-50-rgb); --thinking-violet-100-rgb: var(--violet-100-rgb); --thinking-violet-200-rgb: var(--violet-200-rgb);
+  --thinking-violet-300-rgb: var(--violet-300-rgb); --thinking-violet-400-rgb: var(--violet-400-rgb); --thinking-violet-500-rgb: var(--violet-500-rgb);
+  --thinking-violet-600-rgb: var(--violet-600-rgb); --thinking-violet-700-rgb: var(--violet-700-rgb); --thinking-violet-800-rgb: var(--violet-800-rgb);
+  --thinking-violet-900-rgb: var(--violet-900-rgb); --thinking-violet-950-rgb: var(--violet-950-rgb);
+  /* thinking / purple */
+  --thinking-purple-50-rgb: var(--purple-50-rgb); --thinking-purple-100-rgb: var(--purple-100-rgb); --thinking-purple-200-rgb: var(--purple-200-rgb);
+  --thinking-purple-300-rgb: var(--purple-300-rgb); --thinking-purple-400-rgb: var(--purple-400-rgb); --thinking-purple-500-rgb: var(--purple-500-rgb);
+  --thinking-purple-600-rgb: var(--purple-600-rgb); --thinking-purple-700-rgb: var(--purple-700-rgb); --thinking-purple-800-rgb: var(--purple-800-rgb);
+  --thinking-purple-900-rgb: var(--purple-900-rgb); --thinking-purple-950-rgb: var(--purple-950-rgb);
+  /* thinking / fuchsia */
+  --thinking-fuchsia-50-rgb: var(--fuchsia-50-rgb); --thinking-fuchsia-100-rgb: var(--fuchsia-100-rgb); --thinking-fuchsia-200-rgb: var(--fuchsia-200-rgb);
+  --thinking-fuchsia-300-rgb: var(--fuchsia-300-rgb); --thinking-fuchsia-400-rgb: var(--fuchsia-400-rgb); --thinking-fuchsia-500-rgb: var(--fuchsia-500-rgb);
+  --thinking-fuchsia-600-rgb: var(--fuchsia-600-rgb); --thinking-fuchsia-700-rgb: var(--fuchsia-700-rgb); --thinking-fuchsia-800-rgb: var(--fuchsia-800-rgb);
+  --thinking-fuchsia-900-rgb: var(--fuchsia-900-rgb); --thinking-fuchsia-950-rgb: var(--fuchsia-950-rgb);
+  /* warning / orange */
+  --warning-orange-50-rgb: var(--orange-50-rgb); --warning-orange-100-rgb: var(--orange-100-rgb); --warning-orange-200-rgb: var(--orange-200-rgb);
+  --warning-orange-300-rgb: var(--orange-300-rgb); --warning-orange-400-rgb: var(--orange-400-rgb); --warning-orange-500-rgb: var(--orange-500-rgb);
+  --warning-orange-600-rgb: var(--orange-600-rgb); --warning-orange-700-rgb: var(--orange-700-rgb); --warning-orange-800-rgb: var(--orange-800-rgb);
+  --warning-orange-900-rgb: var(--orange-900-rgb); --warning-orange-950-rgb: var(--orange-950-rgb);
+  /* warning / amber */
+  --warning-amber-50-rgb: var(--amber-50-rgb); --warning-amber-100-rgb: var(--amber-100-rgb); --warning-amber-200-rgb: var(--amber-200-rgb);
+  --warning-amber-300-rgb: var(--amber-300-rgb); --warning-amber-400-rgb: var(--amber-400-rgb); --warning-amber-500-rgb: var(--amber-500-rgb);
+  --warning-amber-600-rgb: var(--amber-600-rgb); --warning-amber-700-rgb: var(--amber-700-rgb); --warning-amber-800-rgb: var(--amber-800-rgb);
+  --warning-amber-900-rgb: var(--amber-900-rgb); --warning-amber-950-rgb: var(--amber-950-rgb);
+  /* warning / yellow */
+  --warning-yellow-50-rgb: var(--yellow-50-rgb); --warning-yellow-100-rgb: var(--yellow-100-rgb); --warning-yellow-200-rgb: var(--yellow-200-rgb);
+  --warning-yellow-300-rgb: var(--yellow-300-rgb); --warning-yellow-400-rgb: var(--yellow-400-rgb); --warning-yellow-500-rgb: var(--yellow-500-rgb);
+  --warning-yellow-600-rgb: var(--yellow-600-rgb); --warning-yellow-700-rgb: var(--yellow-700-rgb); --warning-yellow-800-rgb: var(--yellow-800-rgb);
+  --warning-yellow-900-rgb: var(--yellow-900-rgb); --warning-yellow-950-rgb: var(--yellow-950-rgb);
   color-scheme: light;
   color: var(--foreground);
   background-color: var(--background);
 }
 
+/* ── L1 primitives · scales & alpha（A 骨架：只声明不消费，零视觉变化）──
+   值取自现网 110 行 rgba/color-mix 字面量；B 转向批才把消费点指向这些变量。 */
+:root, [data-theme='dark'] {
+  /* alpha 表（现值）*/
+  --alpha-shadow-soft: 30%;
+  --alpha-shadow-elevated: 60%;
+  --alpha-bubble-user: 18%;
+  --alpha-border-subtle: 60%;
+  --alpha-border-strong: 80%;
+  --alpha-text-secondary: 92%;
+  --alpha-text-tertiary: 78%;
+  --alpha-scrim: 25%;
+  --alpha-grid-line: 6%;
+  --alpha-glow: 15%;
+  --alpha-shimmer: 12%;
+  --alpha-selection: 30%;
+  --alpha-specular-hint: 50%;
+  /* specular 族占位（值不动）*/
+  --spec-1: #ffffff1f;
+  --spec-2: #ffffff08;
+  --spec-3: #ffffff05;
+  --spec-4: #ffffff03;
+  /* 间距刻度（1px→80px，4px 基数 + 0.25 细分）*/
+  --space-0-25: 1px;   --space-0-5: 2px;   --space-0-75: 3px;  --space-1: 4px;
+  --space-1-25: 5px;   --space-1-5: 6px;   --space-1-75: 7px;  --space-2: 8px;
+  --space-2-25: 9px;   --space-2-5: 10px;  --space-2-75: 11px; --space-3: 12px;
+  --space-3-25: 13px;  --space-3-5: 14px;  --space-3-75: 15px; --space-4: 16px;
+  --space-4-5: 18px;   --space-5: 20px;    --space-5-5: 22px;  --space-6: 24px;
+  --space-7: 28px;     --space-8: 32px;    --space-9: 36px;    --space-10: 40px;
+  --space-11: 44px;    --space-12: 48px;   --space-14: 56px;   --space-15: 60px;
+  --space-16: 64px;    --space-18: 72px;   --space-20: 80px;
+  /* 圆角刻度 */
+  --radius-none: 0;    --radius-xs: 2px;   --radius-sm: 4px;   --radius-base: 6px;
+  --radius-lg: 8px;    --radius-xl: 12px;  --radius-2xl: 14px; --radius-3xl: 16px;
+  --radius-4xl: 18px;  --radius-full: 9999px;
+  /* 字号 / 行高 / 控件高刻度 */
+  --font-size-xs: 11px; --font-size-sm: 12px; --font-size-base: 13px;
+  --font-size-lg: 14px; --font-size-transcript: 15px;
+  --line-height-xs: 14px; --line-height-sm: 16px; --line-height-base: 18px;
+  --line-height-lg: 22px; --line-height-transcript: 24px;
+  --control-h-sm: 20px; --control-h-md: 24px; --control-h-lg: 28px; --control-h-xl: 32px;
+}
+
+[data-theme='light'] {
+  /* alpha 表（现值，与 dark 不同的项单列）*/
+  --alpha-bubble-user: 100%;
+  --alpha-shadow-soft: 8%;
+  --alpha-shadow-elevated: 14%;
+  --alpha-scrim: 6%;
+  --alpha-specular-hint: 35%;
+  /* specular 族与刻度两主题同值，继承 dark 定义，不重复声明 */
+}
+
 html {
-  font-family: 'Geist Variable', 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   line-height: 1.5;
   font-weight: 400;
   font-synthesis: none;
@@ -163,17 +905,12 @@ pre,
 
 /* ── 玻璃拟态 ── */
 .glass {
-  background: var(--gradient-glass);
+  background: var(--surface);
   backdrop-filter: blur(16px) saturate(150%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
-.glass-strong {
-  background: var(--card);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-}
+
 .glass-elevated {
   background: var(--popover);
   backdrop-filter: blur(24px) saturate(160%);
@@ -185,31 +922,13 @@ pre,
 /* ── 阴影 ── */
 .shadow-soft { box-shadow: var(--shadow-soft); }
 .shadow-elevated { box-shadow: var(--shadow-elevated); }
-.shadow-glow { box-shadow: var(--shadow-glow); }
-.hover-shadow-glow:hover { box-shadow: var(--shadow-glow); }
-.glow {
-  box-shadow: 0 0 20px color-mix(in srgb, var(--primary) 15%, transparent);
-}
+
+
 
 /* ── conic 渐变 focus ring (mask-composite: exclude) ── */
-.glow-border { position: relative; }
-.glow-border::before {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  background: var(--gradient-input-ring);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.2s var(--ease-smooth);
-  pointer-events: none;
-  z-index: 1;
-}
-.glow-border:focus-within::before { opacity: 1; }
+
+
+
 
 /* ── 状态圆点 ── */
 .status-dot {
@@ -221,11 +940,7 @@ pre,
 }
 
 /* ── shimmer 骨架扫光 ── */
-.shimmer {
-  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--primary) 12%, transparent) 50%, transparent 100%);
-  background-size: 200% 100%;
-  animation: shimmer 2.4s linear infinite;
-}
+
 @keyframes shimmer { to { background-position: -200% 0; } }
 
 /* ── 消息进入 (spring overshoot) ── */
@@ -274,49 +989,36 @@ pre,
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
 /* ── 全局氛围层 (AppShell 挂载) ── */
-.aurora-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.aurora-backdrop .grid-layer {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--primary) 6%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--primary) 6%, transparent) 1px, transparent 1px);
-  background-size: 56px 56px;
-  -webkit-mask-image: radial-gradient(80% 60% at 50% 30%, #000 30%, transparent 80%);
-  mask-image: radial-gradient(80% 60% at 50% 30%, #000 30%, transparent 80%);
-}
-.aurora-backdrop .aurora-layer {
-  position: absolute;
-  inset: 0;
-  background: var(--gradient-aurora);
-}
-.aurora-backdrop .vignette-layer {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(100% 70% at 50% 0, transparent, transparent 40%, color-mix(in srgb, #000 25%, transparent));
-}
-[data-theme='light'] .aurora-backdrop .vignette-layer {
-  background: radial-gradient(100% 70% at 50% 0, transparent, transparent 40%, color-mix(in srgb, #000 6%, transparent));
-}
-.aurora-backdrop .grain-layer {
-  position: absolute;
-  inset: 0;
-  opacity: 0.025;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 /* ── 语义背景/文字工具类 ── */
 .bg-app { background-color: var(--background); }
 .bg-surface { background-color: var(--card); }
 .bg-side { background-color: var(--sidebar); }
 .text-muted-fg { color: var(--muted-foreground); }
+
+.user-message-bubble {
+  color: var(--foreground);
+  background-color: color-mix(in srgb, var(--foreground) 7%, var(--background));
+}
+
+.ua-primary-action {
+  color: var(--ua-action-foreground);
+  background-color: var(--ua-action);
+}
+.ua-primary-action:hover:not(:disabled) {
+  background-color: var(--ua-action-hover);
+}
+.ua-primary-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ── 全局键盘焦点环（§3.2：focus visible；键盘 Tab 时可见，鼠标点击不触发）──
+   P0-5 实机矩阵发现 Tab 落到 tabIndex 卡片时 outline:none —— 统一在此兜底。
+   !important：压过 Tailwind 的 focus:outline-none / outline-none 工具类。 */
+:focus-visible {
+  outline: 2px solid var(--focus-ring) !important;
+  outline-offset: 1px;
+}
 
 /* ── Reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
@@ -409,28 +1111,40 @@ pre,
 /* Primary backgrounds → violet/orange gradient CTA */
 .bg-primary-500,
 .bg-primary-600 {
-  background-image: var(--gradient-primary);
+  background-color: var(--accent);
 }
 .hover\:bg-primary-600:hover,
 .hover\:bg-primary-500:hover,
 .hover\:bg-primary-700:hover {
-  background-image: var(--gradient-primary);
+  background-color: var(--accent);
   filter: brightness(1.1);
-  box-shadow: var(--shadow-glow);
 }
 .focus\:bg-primary-600:focus,
 .focus\:bg-primary-500:focus {
-  background-image: var(--gradient-primary);
+  background-color: var(--accent);
 }
 .active\:bg-primary-700:active {
-  background-image: var(--gradient-primary);
+  background-color: var(--accent);
   filter: brightness(0.95);
 }
 
 /* Shadow ladder */
-.shadow-sm { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.shadow-sm { box-shadow: 0 1px 3px var(--shadow-sm-color); }
 .shadow-md { box-shadow: var(--shadow-soft); }
 .shadow-lg { box-shadow: var(--shadow-elevated); }
+
+/* §9 视觉对齐 ZCode：composer 柔和投影（亮色可见，暗色无阴影——ZCode 同款分工）。
+   值在 --shadow-composer-soft 双主题声明，theme.json 可调。 */
+.shadow-composer { box-shadow: var(--shadow-composer-soft); }
+
+/* §9 视觉对齐 ZCode：squircle（超椭圆圆角）渐进增强——
+   支持的浏览器上输入胶囊更饱满；不支持时回退 rounded-2xl(18px)。 */
+@supports (corner-shape: squircle) {
+  .composer-shell {
+    corner-shape: squircle;
+    border-radius: 24px;
+  }
+}
 
 /* Text selection in brand color */
 ::selection {
@@ -478,23 +1192,23 @@ pre,
 .react-flow__controls {
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(51, 65, 85, 0.6);
+  box-shadow: 0 4px 14px var(--rf-control-shadow);
+  border: 1px solid var(--rf-control-border);
 }
 .react-flow__controls button {
-  background: rgba(15, 23, 42, 0.85);
-  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
-  color: #94a3b8;
+  background: var(--rf-button-bg);
+  border-bottom: 1px solid var(--rf-button-border);
+  color: var(--rf-button-fg);
 }
 .react-flow__controls button:hover {
-  background: rgba(30, 41, 59, 0.95);
-  color: #e2e8f0;
+  background: var(--rf-button-hover-bg);
+  color: var(--rf-button-hover-fg);
 }
 .react-flow__minimap {
   border-radius: 12px;
   overflow: hidden;
-  border: 1px solid rgba(51, 65, 85, 0.5);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--rf-minimap-border);
+  box-shadow: 0 4px 14px var(--rf-control-shadow);
 }
 .react-flow__edge-path {
   transition: stroke 160ms ease, stroke-width 160ms ease;
@@ -503,8 +1217,8 @@ pre,
   width: 9px !important;
   height: 9px !important;
   border-radius: 3px !important;
-  border: 2px solid #0f172a !important;
-  box-shadow: 0 0 0 1px rgba(100, 116, 139, 0.4);
+  border: 2px solid var(--rf-handle-border) !important;
+  box-shadow: 0 0 0 1px var(--rf-handle-ring);
   transition: box-shadow 160ms ease, background 160ms ease;
 }
 .react-flow__handle:hover {
@@ -549,58 +1263,58 @@ pre,
 .wf-input::placeholder { color: var(--muted-foreground); }
 
 /* Status / source badges (theme-aware) */
-.badge-builtin { background: rgba(167, 139, 250, 0.16); color: #a78bfa; }
-[data-theme='light'] .badge-builtin { background: #ede9fe; color: #6d28d9; }
-.badge-user { background: rgba(16, 185, 129, 0.16); color: #34d399; }
-[data-theme='light'] .badge-user { background: #d1fae5; color: #047857; }
-.badge-running { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
-[data-theme='light'] .badge-running { background: #e0f2fe; color: #0369a1; }
-.badge-awaiting { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
-[data-theme='light'] .badge-awaiting { background: #fef3c7; color: #b45309; }
-.badge-completed { background: rgba(16, 185, 129, 0.16); color: #34d399; }
-[data-theme='light'] .badge-completed { background: #d1fae5; color: #047857; }
-.badge-failed { background: rgba(239, 68, 68, 0.16); color: #f87171; }
-[data-theme='light'] .badge-failed { background: #fee2e2; color: #b91c1c; }
-.badge-neutral { background: rgba(100, 116, 139, 0.16); color: #94a3b8; }
-[data-theme='light'] .badge-neutral { background: #eef1f5; color: #475569; }
+.badge-builtin { background: var(--badge-builtin-bg); color: var(--badge-builtin-fg); }
+[data-theme='light'] .badge-builtin { background: var(--badge-builtin-bg); color: var(--badge-builtin-fg); }
+.badge-user { background: var(--badge-user-bg); color: var(--badge-user-fg); }
+[data-theme='light'] .badge-user { background: var(--badge-user-bg); color: var(--badge-user-fg); }
+.badge-running { background: var(--badge-running-bg); color: var(--badge-running-fg); }
+[data-theme='light'] .badge-running { background: var(--badge-running-bg); color: var(--badge-running-fg); }
+.badge-awaiting { background: var(--warning-fill); color: var(--warning-fg); }
+[data-theme='light'] .badge-awaiting { background: var(--warning-fill); color: var(--warning-fg); }
+.badge-completed { background: var(--badge-completed-bg); color: var(--badge-completed-fg); }
+[data-theme='light'] .badge-completed { background: var(--badge-completed-bg); color: var(--badge-completed-fg); }
+.badge-failed { background: var(--badge-failed-bg); color: var(--badge-failed-fg); }
+[data-theme='light'] .badge-failed { background: var(--badge-failed-bg); color: var(--badge-failed-fg); }
+.badge-neutral { background: var(--badge-neutral-bg); color: var(--badge-neutral-fg); }
+[data-theme='light'] .badge-neutral { background: var(--badge-neutral-bg); color: var(--badge-neutral-fg); }
 
 
 /* Light-theme React Flow chrome */
 [data-theme='light'] .react-flow__controls {
-  border-color: rgba(212, 212, 204, 0.9);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  border-color: var(--rf-control-border);
+  box-shadow: 0 4px 14px var(--rf-control-shadow);
 }
 [data-theme='light'] .react-flow__controls button {
-  background: #ffffff;
-  border-bottom-color: #e5e5e0;
-  color: #475569;
+  background: var(--rf-button-bg);
+  border-bottom-color: var(--rf-button-border);
+  color: var(--rf-button-fg);
 }
 [data-theme='light'] .react-flow__controls button:hover {
-  background: #f5f5f0;
-  color: #1a1a1a;
+  background: var(--rf-button-hover-bg);
+  color: var(--rf-button-hover-fg);
 }
 [data-theme='light'] .react-flow__minimap {
-  background: #ffffff;
-  border-color: rgba(212, 212, 204, 0.9);
+  background: var(--rf-minimap-bg);
+  border-color: var(--rf-minimap-border);
 }
 [data-theme='light'] .react-flow__handle {
-  border-color: #ffffff;
-  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.5);
+  border-color: var(--rf-handle-border);
+  box-shadow: 0 0 0 1px var(--rf-handle-ring);
 }
 
 /* Light-theme palette cards (dark defaults are hard-coded in JSX) */
 [data-theme='light'] .dark-mode-card {
-  background: #ffffff;
-  border-color: rgba(212, 212, 204, 0.9);
+  background: var(--dark-mode-card-bg);
+  border-color: var(--dark-mode-card-border);
 }
 [data-theme='light'] .dark-mode-card:hover {
-  background: #f5f5f0;
-  border-color: rgba(163, 163, 155, 0.9);
+  background: var(--dark-mode-card-hover-bg);
+  border-color: var(--dark-mode-card-hover-border);
 }
-[data-theme='light'] .wf-card-title { color: #1a1a1a; }
-[data-theme='light'] .wf-card-sub { color: #64748b; }
-[data-theme='light'] .wf-card-plus { color: #94a3b8; }
-[data-theme='light'] .wf-minimap { background: #ffffff; }
+[data-theme='light'] .wf-card-title { color: var(--wf-card-title-fg); }
+[data-theme='light'] .wf-card-sub { color: var(--wf-card-sub-fg); }
+[data-theme='light'] .wf-card-plus { color: var(--wf-card-plus-fg); }
+[data-theme='light'] .wf-minimap { background: var(--wf-minimap-bg); }
 
 /* ── DAG node card tokens (single source of truth, both themes) ── */
 :root,

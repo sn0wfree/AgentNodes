@@ -120,7 +120,7 @@ def minimax_search(query: str, count: int = 5) -> str:
         body_excerpt = ""
         try:
             body_excerpt = exc.read().decode("utf-8", errors="replace")[:500]
-        except Exception:
+        except Exception:  # noqa: BLE001  读错误响应体摘要失败只丢诊断信息，主错误路径照常上抛
             pass
         logger.warning(
             "minimax_search HTTP %d for %r: %s",

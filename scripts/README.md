@@ -33,6 +33,7 @@
 | `layer_matrix.py` | 层归属表 + 判定原语（**唯一事实源**） | `test_layer_matrix` 与 `--layers` 共用，防止两份表漂移 |
 | `sync_architecture_diagram.py` | 架构图数字与 AST 实测是否一致 | 图上的层体量/边数是实测来的；**曾出现图写 46 违规、实际 0 且过时 6 版** |
 | `score_layer_attribution.py` | **评分器**：可疑归层模块排序（恒退出 0） | 领域标识符须用 AST 提取——词频会把 `strategy`（loop 策略 vs 量化策略）混为一谈，v1 误报率过半 |
+| `check_skills_format.py` | 内置技能包是否符合 skills 开放标准（`<name>/SKILL.md`、name==目录名、description 必填、可选字段类型） | 规则与 `kernel/skills/loader.py::check_skill_package` **同源**——检查器不重写一份，避免两处漂移。暂不接 `batch_gate`（等价拦截在 `tests/test_skills_format.py`） |
 
 ### 悬空导入门禁的两种 import 形态（2026-11-05 补）
 
@@ -69,6 +70,10 @@ python scripts/arch/check_dangling_imports.py --layers   # 附层方向矩阵
 python scripts/arch/check_path_literals.py
 python scripts/arch/sync_architecture_diagram.py         # 架构图是否过时
 python scripts/arch/sync_architecture_diagram.py --write # 把实测数字回写进图
+python scripts/arch/check_skills_format.py          # 内置技能包是否符合 skills 开放标准
+python scripts/arch/check_skills_format.py --selftest  # 校验器自检
+python scripts/arch/check_cluster_counts.py         # 架构图簇内计数是否漂移（L3 条带 / L4 六桶）
+python scripts/arch/check_cluster_counts.py --write # 把实测簇内计数回写进图
 python scripts/arch/score_layer_attribution.py           # 可疑归层模块排序（评分器，非门禁）
 python -m graphify extract . --code-only --no-cluster --out tmp/graphify2   # 先抽图
 python scripts/arch/graph_layer_audit.py tmp/graphify2/graphify-out/graph.json
@@ -87,6 +92,13 @@ python scripts/arch/graph_layer_audit.py tmp/graphify2/graphify-out/graph.json
   报告会点名让人核对，而不是静默跳过。
 - **幂等**：写两次不产生差异（`tests/test_scripts_arch.py::
   test_architecture_diagram_write_is_idempotent` 断言）。
+- **src/ 脏则拒写**（前置条件）：实测口径取自**当前工作树**，若 `src/` 有未提交
+  改动，写进图里的数字会含在途改动，与提交树口径不一致 —— 随后只提交图、
+  不提交 src，图就会比提交树多出/少掉若干行（`bd93747a` 那次 6 行漂移同族）。
+  此时 `--write` 直接拒写（一个文件都不写）并点名脏文件；先把 `src/` 的改动
+  提交（或 stash）后再回写。
+  只读检查模式不受影响：仍照常报告偏差（那是事实），仅在末尾多一行提示
+  「`src/` 有未提交改动，实测含在途改动」。
 
 流程从「量实测 → 手改图 → 验证」变成：
 
@@ -94,6 +106,88 @@ python scripts/arch/graph_layer_audit.py tmp/graphify2/graphify-out/graph.json
 python scripts/arch/sync_architecture_diagram.py --write   # 回写
 python scripts/arch/sync_architecture_diagram.py            # 复核（应全 [OK]）
 ```
+
+### `--write`：框架文档体量数字自动回写（2026-12-09 落地）
+
+「每批源码改完，框架 md + 框架 html 里的体量数字要跟着改」这条规则此前
+**只有检查没有回写** —— 仓内没有任何写回工具，能改这两个文件的脚本在
+gitignore 的 `tmp/` 下（不在版本控制内，且多数带硬编码旧数字，误跑会静默
+写坏文档）。数字因此只能人手改，而人改的数字没有口径保证：上一提交
+`bd93747a` 就是「在探针代码仍在树上时」同步的数字，提交前移除探针 ⇒
+tip 上文档比提交树多 6 行。
+
+现在 `check_framework_numbers.py --write` 把实测值直接写回：
+
+- **只改数字，不动版式与文案结构**。每条替换都用带上下文的正则锚定
+  （md 层体量表行 / md 合计行 / HTML 5 个 `data-fw` 锚点分别锚定），
+  避免误伤页面上历史对照表里的同形态数字。
+- **数字格式沿用该处原有写法**（带不带千分位逗号）—— 只换数字，不顺手统一格式。
+- **写前写后各复核一次**：用**与检查模式完全相同**的口径判定新文本与
+  落盘内容，不过就**还原原文件**并报错。宁可不动，也不能写坏文件。
+- **零命中即报**：任何一条替换没命中，说明文档结构变了（版式改过），
+  报告点名让人核对，而不是静默跳过。
+- **幂等**：写两次不产生差异。
+- **保留换行风格**：以字节为单位读写，CRLF 原样保留，不产生整文件行尾 diff。
+- **src/ 脏则拒写**（前置条件）：实测口径取自**当前工作树**，若 `src/` 有未提交
+  改动，写进去的数字会含在途改动，与提交树口径不一致 —— 随后只提交文档、
+  不提交 src，文档就会比提交树多出/少掉若干行（`bd93747a` 那次 6 行漂移同族）。
+  此时 `--write` 直接拒写（一个文件都不写）并点名脏文件；先把 `src/` 的改动
+  提交（或 stash）后再回写。
+  只读检查模式不受影响：仍照常报告偏差（那是事实），仅在末尾多一行提示
+  「`src/` 有未提交改动，实测列含在途改动」。
+
+流程从「量实测 → 手改文档 → 验证」变成：
+
+```bash
+python scripts/arch/check_framework_numbers.py --write   # 回写
+python scripts/arch/check_framework_numbers.py           # 复核（应全 [OK]）
+```
+
+默认（不带 `--write`）仍是**只读检查**，不改任何文档。
+
+### `--write`：簇内计数自动回写（2026-12-10 落地 · 规划 S2 / 存卡 `c6460a22`）
+
+「层体量 / 跨层边数」有 `sync_architecture_diagram.py --write` 管，但**层内簇的
+计数**（L3 三条子带的标题与 13 个子框、L4 六个桶、L4 层徽标）此前**只有检查、
+没有回写** —— 数字漂了只能人手改 `docs/architecture-diagram.html`，改坏了也没有
+第二道关卡。
+
+现在 `check_cluster_counts.py --write` 把实测值直接写回：
+
+- **只改数字**：按坐标锚定（`<text x=".." y="..">`）只换行内的计数片段 ——
+  swarm 那种「层循环退役 → 编译到 GraphEngine · 6 文件 1,563」的前置说明原样保留。
+- **写前写后各复核一次**：用**与检查模式完全相同**的口径判定新文本与落盘内容，
+  任一次不过就**还原原图**（宁可不动，也不能写出一张半路坏掉的图）。
+- **零命中即报**：任何一条替换没命中（版式改过）都列出来，不会静默跳过。
+- **保留换行风格**：以字节为单位读写，原图的 CRLF / LF 原样保留，不产生整文件行尾 diff。
+- **src/ 脏则拒写**：实测口径取自当前工作树，src/ 有未提交改动时写进去的数字含
+  在途改动 ⇒ 拒写（一个文件都不动），并点名脏文件。
+
+```bash
+python scripts/arch/check_cluster_counts.py --write   # 回写
+python scripts/arch/check_cluster_counts.py           # 复核（应全 [OK]）
+```
+
+写回口径与 `sync_architecture_diagram.py` 共用 `scripts/arch/cluster_layout.py`
+（簇归属与写回实现同一份）—— 两个写入口不会把图改出两种形态。
+
+### `--strict`：默认 warn，严格失败（2026-12-10 · 规划 S1 / 存卡 `6720fb25`）
+
+体量数字门禁有两种口径：
+
+| 口径 | 行为 | 谁用 |
+|---|---|---|
+| 默认（无 `--strict`） | 数字漂了**照常打印偏差**，退出码 **0** | 并行窗口：别的会话正在改 `src/`，行数必然漂，此时硬失败会把整条流水线卡死 |
+| `--strict` | 数字漂了打印偏差**并退出码 1** | 提交前自检、`scripts\batch_gate.cmd` 第 9 步、CI `architecture-gates` job |
+
+**门禁与 CI 都显式传 `--strict`**，所以门禁判定与本开关落地前完全一致；只有「裸跑」默认从硬失败变成 warn。
+
+```bash
+python scripts/arch/check_framework_numbers.py           # 默认 warn：有偏差也返回 0
+python scripts/arch/check_framework_numbers.py --strict  # 严格：有偏差返回 1
+```
+
+注意：**文档缺失 / 解析不出层体量表**属「门禁跑不起来」，不是「偏差」——两种口径都返回 1。
 
 ### ⚠ 架构图更新规则（用户要求，2026-11-04）
 
@@ -159,6 +253,69 @@ python scripts/arch/sync_architecture_diagram.py            # 复核（应全 [O
 |---|---|
 | `clear_pyc.py` | 清 __pycache__（搬迁后陈旧字节码会掩盖真实错误——陷阱③） |
 | `diff_pytest_failures.py` | 两份全量日志失败集差分（差分验证制度固化版） |
+| `codebase_stats.py` | 代码体量盘点（层体量 / 子包分解 / 大文件榜 / 测试与文档规模），**非门禁** |
+| `tool_surface_budget.py` | 工具面上下文预算盘点（工具 schema 占多少 tokens / 装载形态对照 / 快照对比），**非门禁** |
+| `inspect_package.py` | 装包产物普查：构建一份 wheel 并报告它里面到底有什么（条目分布 + 与源码树的两个方向差集：漏打包候选 / 幽灵条目），**非门禁** |
+| `remap_doc_refs.py` | doc 引用重锚：代码移动后给出 docs 里 file:line 引用该改成的新行号（复用 doc-refs 门禁的判定逻辑），**非门禁** |
+| `build_package.py` | 构建入口：清陈旧产物 → 构建 sdist → **从 sdist 构建 wheel**（结构性免疫陈旧 `build/` 残留）→ 复核产物无幽灵条目 |
+| `reuse_probe.py` | 代码复用 / class 化候选的只读测量（层体量 / 重复组 / class 化候选 / file:line 核对），配 `docs/design/code-reuse-and-class-refactoring-survey-20261209.md`；**接受仓库根路径入参**，可在固定 commit 的干净树上复现同一组数字，**非门禁** |
+
+### `codebase_stats.py` — 口径钉死的体量盘点
+
+**为什么需要它**：体量数字在这仓被反复引用（README / 架构图 / 框架文档 / 评审结论），
+但历史上**没有统一的量法**——同一天的同一棵树能算出三个数（PowerShell 的
+`Measure-Object -Line` 不计空行；`readlines()` 与 `splitlines()` 对 `\x85`/`\u2028`
+的切分不同）。2026-12-04 一次梳理就撞上了：手工统计 474 文件 / 100,306 行，
+门禁实测 473 文件 / 101,431 行，差 1,125 行——差的不是代码，是**口径**。
+
+本工具把口径钉成**架构门禁那一套**，并把「层外文件」显式列出来（差额落点）：
+
+| 维度 | 口径来源 |
+|---|---|
+| 层归属 | `scripts/arch/layer_matrix.py::resolve_layer`（唯一事实源，本工具不存第二份层表） |
+| 行数 | `read_text(encoding="utf-8", errors="replace").splitlines()`（与 `check_framework_numbers._layer_totals` 一致） |
+| 文件范围 | `src/**/*.py`，跳过 `__pycache__` |
+
+```bash
+python scripts/dev/codebase_stats.py                  # 全量报告（人读）
+python scripts/dev/codebase_stats.py --section layers # 只看层体量（layers/packages/files/tests/frontend/all）
+python scripts/dev/codebase_stats.py --json           # 机器可读（UTF-8 JSON）
+python scripts/dev/codebase_stats.py --top 25         # 大文件榜条数
+python scripts/dev/codebase_stats.py --root <仓库根>  # 量别的 checkout
+```
+
+**它是盘点器不是裁判**：永远退出 0（用法错误 2），不进 pytest 门禁；结论要人看。
+「漂了没有」的判定用 `scripts/arch/sync_architecture_diagram.py`。
+
+**口径漂了就红**：`tests/test_codebase_stats.py` 把工具的层体量与门禁的
+`_layer_totals()` **逐项比对**（两套独立实现相等才算没漂），并断言
+「已登记层 + 层外文件 == src 下全部 .py」（不许有文件在统计里丢失）。
+
+### `tool_surface_budget.py` — 工具面上下文预算盘点
+
+**为什么需要它**：工具 schema 每次请求都进上下文，是上下文预算里最大且最容易失控的
+一块。阶段 3 的退出条件要求「同场景 token 降幅有**实测数字**」——本工具就是产这个
+数字的东西。
+
+口径与纪律与 `codebase_stats.py` 同源：token 一律用**仓库自己的**估算器
+（`foundation.utils.token_utils.estimate_tokens_text`），不引入第二套算法；
+工具面 = `ToolRegistry.get_definitions()` 的 JSON（provider 收到的形态）。
+
+```bash
+python scripts/dev/tool_surface_budget.py                    # 基线（工具数 / 字符 / tokens / 最贵工具）
+python scripts/dev/tool_surface_budget.py --shapes           # 三种装载形态的 token 对照
+python scripts/dev/tool_surface_budget.py --signature X      # 某 task_signature 的裁剪面
+python scripts/dev/tool_surface_budget.py --save base.json   # 存快照
+python scripts/dev/tool_surface_budget.py --compare base.json # 与快照做差（token 降幅）
+python scripts/dev/tool_surface_budget.py --json             # 机器可读
+```
+
+2026-12-04 基线：默认注册面 **21 个工具 / 每请求 2,449 tokens**；阶段装载形态
+979 / 1,470（40% / 60%）、工具卡+检索 691（28.2%）。数字与诚实边界见
+[基线快照](../docs/design/tool-surface-baseline-20261204.md)。
+
+**它是盘点器不是裁判**：永远退出 0（用法错误 2）。「降幅有没有」靠快照对比
+（`--save` / `--compare`），不靠退出码。
 
 ## 历史
 
@@ -167,4 +324,45 @@ python scripts/arch/sync_architecture_diagram.py            # 复核（应全 [O
 退出码对齐目录契约。迁移期间的 20+ 个一次性 fix_*.py 补丁未固化。
 
 ## batch_gate.cmd
-`scripts\batch_gate.cmd`: 默认跑 5 个必需步骤（collect 锚 / 悬空导入+层向 / 路径字面量 / capability requires / 语义归位），第 6 步 graphify 需 `--graph`（extract + graph_layer_audit），`--update-anchor` 回写 `tests/baselines/collect_anchor.json`。双解释器是环境现实：Python313 有 pytest 无 playwright（5 个 e2e 收集失败属基线，故只判数字不判 pytest 退出码），Python312 跑 `arch/` 门禁。
+`scripts\batch_gate.cmd`: 默认跑 **18 个编号必跑步骤**（collect 锚 / 悬空导入+层向 / 路径字面量 / capability requires / 语义归位 / 工具引用 / kernel 名词 / env 访问 / 框架文档数字 / 日志装配 / 相对 import / kernel SCC / token 卫生 / 文档链接 / 位点清单漂移 / 架构簇计数 / 文档 `file:line` 引用漂移 / OpenAPI 快照漂移），外加 1 个可选步（graphify 符号审计，需 `--graph`：extract + `graph_layer_audit.py`）与 1 个 coverage 锚点判定。逐步清单与失败含义见 `.rules/rules.md` §2.2；`.cmd` 里 18 个编号步骤的 echo 分母统一为 `/18`，`[opt]` graphify 与 `[cov]` coverage 两段在编号之外、不参与计数。
+
+coverage 锚点判定读最近一次 coverage 日志与基线比对：**未达 90% 目标是已知缺口，不判失败**；跌破基线 = 回归，硬失败。没有日志时 SKIP，需重跑用 `scripts\cov_gate.py --run`（约 3–5 分钟）。
+
+`scripts\arch\check_doc_code_refs.py`: 扫 `docs/**/*.md` 里的 `file:line` 引用，判**文件不存在 / 行号越界 / 符号漂移**三类漂移。既存漂移记在 `tests/baselines/doc_code_refs.json`（与 `collect_anchor.json` 同款方向性锚），**门禁只拦新增漂移**；基线缺失或损坏时检查失败，不自动建立基线。`--write-baseline` 显式重写基线，须先审查既存漂移。跳过 `docs/archive/` 与 `docs/design/adr/`（历史事实）。同一检查与架构簇计数检查也在 CI 的 `architecture-gates` 中运行。
+
+`--update-anchor` 回写 `tests/baselines/collect_anchor.json`，只在**有意**增减测试数时用（锚点是「收集数只许涨不许跌」的方向性闸）。双解释器是环境现实：Python313 有 pytest 无 playwright（e2e 模块已加 `importorskip` 守卫，缺 playwright 时降级为模块级 skip，收集错误数为 0，故只判数字不判 pytest 退出码），Python312 跑 `arch/` 门禁。
+
+### lint 覆盖范围（2026-12-09 起）
+
+CI 的 Ruff 步骤跑 `ruff check src scripts/arch` —— **`scripts/arch/` 是门禁本体**
+（判定仓库结构是否合规的那 20 个脚本），此前只 lint `src/`，门禁脚本自身零覆盖：
+未用 import、import 顺序错乱、复杂度超限都不会让 CI 响。`scripts/` 下其它目录
+暂不纳入（要先单独清掉那批既存违规，是另一件事）。
+
+**本地也跑**：batch_gate.cmd 第 **19** 步（`[19/19] ruff lint (src + scripts/arch)`）
+用 `%PROBE_PI% -m ruff check src scripts/arch`，范围与 CI 的 lint job **完全一致**
+——否则本地说绿、CI 说红就失去意义。此前本地 18 步里**没有任何 lint 步骤**：lint
+违规要推到 CI 才红，而 rules.md §2.4 把 batch_gate ALL GREEN 列为提交前提。
+注：本地 PROBE_PI 的 ruff 版本可能与 CI 不同（CI 装 pyproject 的 `ruff>=0.4`），
+规则集若有差异**以 CI 为准**；本地这一步是快速反馈。
+
+lint 违规时该步判 `[X]` 并让 batch_gate 整体 FAIL（与其它步骤同型）。
+
+### openapi 快照与「前端是否已构建」无关（2026-12-09 起）
+
+`scripts/export_openapi.py --check`（batch_gate 第 18 步 / CI 的 OpenAPI snapshot
+drift 步）比对 committed `webui/frontend/openapi.json` 与实时导出的 API 面。
+**两者必须与前端有没有构建无关**，否则门禁在「只装了包、没构建前端」的 CI 上必红。
+
+根因：`src/agentnodes/interfaces/api/app.py` 的根路由有**两个**注册点，对同一路径
+`/` 的 schema 参与性必须一致 ——
+- 有前端（`webui/static` 存在）⇒ SPA 分支 `_mount_static_files` 内的
+  `@app.get("/", include_in_schema=False)`；
+- 无前端 ⇒ else 分支的根路由，此前是裸的 `@app.get("/")` ⇒ `/` **进** schema。
+
+⇒ 无前端时导出的 paths 比 committed 快照多一条 `/`，门禁判红（实测 76 vs 77）。
+现在 else 分支也是 `include_in_schema=False`，两种环境导出结果完全一致，
+committed 快照**无需重生成**。
+回归钉在 `tests/test_scripts_arch.py::
+test_openapi_export_is_independent_of_frontend_build`（显式用临时 static_dir
+指两个分支，不依赖本机有没有前端产物）。

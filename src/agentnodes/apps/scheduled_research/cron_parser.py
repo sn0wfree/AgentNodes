@@ -1,8 +1,12 @@
 """Cron parser — 5-field cron expression parser.
 
-Supports: min(0-59) hour(0-23) dom(1-31) month(1-12) dow(0-6)
+Supports: min(0-59) hour(0-23) dom(1-31) month(1-12) dow(0-7)
 Operators: * (any), */n (every n), bare numbers
 DOM/Month/DOW are AND semantics.
+
+**dow 口径 = 标准 cron**（0=周日 … 6=周六，7 是周日的别名）。
+2026-12-12（D-07）：此前 dow 与 ``datetime.weekday()``（0=周一）直接比对，
+于是 0 实际匹配周一 —— 与标准 cron 相反。迁移换算见 CHANGELOG.md。
 """
 
 from __future__ import annotations
@@ -42,8 +46,22 @@ def parse_cron(expr: str) -> CronFields:
         hours=_parse_field(parts[1], 0, 23),
         days_of_month=_parse_field(parts[2], 1, 31),
         months=_parse_field(parts[3], 1, 12),
-        days_of_week=_parse_field(parts[4], 0, 6),
+        days_of_week=_parse_dow(parts[4]),
     )
+
+
+def _parse_dow(field_str: str) -> set[int]:
+    """解析 dow 字段为**标准 cron 口径**的星期集合（0=周日 … 6=周六）。
+
+    2026-12-12（D-07）：此前 dow 直接用 ``_parse_field(..., 0, 6)`` 解析，再与
+    ``datetime.weekday()``（0=周一）直接比对 —— 于是 dow 的 0 实际匹配**周一**，
+    与标准 cron（0=周日）正好相反。改为标准口径；``7`` 作为周日的别名归一到 0。
+
+    **迁移**：旧口径下已配置的 dow 数字需整体换算 —— 旧 d → 新 (d + 1) % 7
+    （旧 0=周一 → 新 1=周一；旧 6=周日 → 新 0=周日）。详见 CHANGELOG.md。
+    """
+    values = _parse_field(field_str, 0, 7)
+    return {0 if v == 7 else v for v in values}
 
 
 def _parse_field(field_str: str, min_val: int, max_val: int) -> set[int]:
@@ -96,12 +114,14 @@ def next_cron_trigger(expr: str, after: float | None = None) -> float:
 
     # Search forward (max 366 days to handle yearly patterns)
     for _ in range(366 * 24 * 60):
+        # datetime.weekday(): 0=周一 … 6=周日；标准 cron dow: 0=周日 … 6=周六
+        cron_dow = (t.weekday() + 1) % 7
         if (
             t.minute in fields.minutes
             and t.hour in fields.hours
             and t.day in fields.days_of_month
             and t.month in fields.months
-            and t.weekday() in fields.days_of_week  # Monday=0, Sunday=6
+            and cron_dow in fields.days_of_week
         ):
             return t.timestamp()
         t += timedelta(minutes=1)

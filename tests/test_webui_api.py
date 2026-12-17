@@ -3,6 +3,8 @@
 import sqlite3
 import time
 import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,28 +91,24 @@ class TestWebSession:
 
 
 class TestChatAPI:
-    def _stub_send(self, status="processing"):
-        """Stub the session service so send_async never starts a real
-        AgentLoop background task (which would block TestClient close)."""
-        from unittest.mock import MagicMock, patch
-
-        svc = MagicMock()
-        async def _send(*args, **kwargs):
-            return {
-                "message_id": "m1",
-                "user_message_id": "um1",
-                "assistant_message_id": "am1",
-                "event_id": "e1",
-                "status": status,
-            }
-        svc.send_message = _send
-        return patch("agentnodes.interfaces.api.routers.chat._get_session_service",
-                     return_value=svc)
-
     def test_send_async(self, client):
         # Session must exist before sending (ownership check)
         sid = client.post("/api/chat/session", json={"title": "S"}).json()["id"]
-        with self._stub_send():
+        import agentnodes.interfaces.api.routers.chat as chat_router
+
+        submit = AsyncMock(return_value={"accepted": True})
+        gateway = SimpleNamespace(
+            attempt_state=Mock(return_value="queued"),
+            entry=SimpleNamespace(
+                mailbox_for=Mock(
+                    return_value=SimpleNamespace(peek_depth=Mock(return_value=1)),
+                ),
+            ),
+        )
+        with (
+            patch.object(chat_router, "_send_via_gateway", submit),
+            patch.object(chat_router, "_get_gateway", return_value=gateway),
+        ):
             res = client.post("/api/chat/send_async", json={
                 "session_id": sid,
                 "content": "Hello",
@@ -119,7 +117,8 @@ class TestChatAPI:
         data = res.json()
         assert "message_id" in data
         assert "event_id" in data
-        assert data["status"] == "processing"
+        assert data["status"] == "queued"
+        submit.assert_awaited_once()
 
 class TestSessionMessages:
     def test_create_session_with_new_fields(self, client):
@@ -332,6 +331,31 @@ class TestAutoTitle:
         sid = res.json()["id"]
         new_title = auto_title_session(sid, "any content")
         assert new_title is None
+
+    def test_send_async_wires_auto_title_without_blocking(self, client):
+        """send_async 调 auto_title_and_emit；Gateway 失败时仍返回非 500。"""
+        from agentnodes.interfaces.api.routers import chat as chat_router
+
+        res = client.post("/api/chat/session", json={"title": "新会话"})
+        sid = res.json()["id"]
+        calls = []
+
+        def fake_auto(session_id, content):
+            calls.append((session_id, content))
+
+        orig = chat_router._get_session_service
+        svc = orig()
+        svc.auto_title_and_emit = fake_auto
+        chat_router._get_session_service = lambda: svc
+        try:
+            # Gateway 未就绪时 send_async 可能返回 503/500 —— 只验证标题 seam 已调用
+            client.post("/api/chat/send_async", json={
+                "session_id": sid, "content": "帮我设计一个 alpha 策略",
+            })
+        finally:
+            chat_router._get_session_service = orig
+
+        assert calls == [(sid, "帮我设计一个 alpha 策略")]
 
     def test_auto_title_truncates_long(self, client):
         from agentnodes.interfaces.api.routers.web_session import auto_title_session

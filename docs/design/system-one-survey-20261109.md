@@ -90,7 +90,7 @@ SLA 承诺都必须回到 README 与 model card，不能用文章数字。
 （`provider/__init__.py:32` 的 7 个）都是「OpenAI payload 塑形器」，
 `model_hub.py:54` 对未注册 provider **显式拒绝而非降级**。因此 Kev
 **不能**作为 `provider` 值塞进现有 `llm.json`，也**不能**复用
-`OpenAICompatClient`（`openai_client.py:257`）。它必须是一条独立客户端家族。
+`OpenAICompatClient`（`openai_client.py:290`）。它必须是一条独立客户端家族。
 
 ---
 
@@ -178,7 +178,7 @@ frozen dataclass 赋值，**会抛 `FrozenInstanceError`**。任何 per-call
 | 同一输入跑两条路径 | **仅测试里**（`tests/test_engine_parity.py` 顺序跑两个引擎比 dict；`tests/test_skeleton_equivalence.py` 子进程比 JSON） |
 | 可复用的比较器 | **无**——都是内联 assert |
 | 记录分歧 | **无** |
-| 可回放的决策日志 | 有：`event_log` append-only + `replay()`（`event_store.py:399`） |
+| 可回放的决策日志 | 有：`event_log` append-only + `replay()`（`event_store.py:528`） |
 | 一等的决策事件 | **无**——evaluator verdict 只落在 `node_outputs.artifacts`（`workflow/store.py:272-288`） |
 | 标注数据集 | 有：golden JSONL + held-in/out 划分（`evals/golden_sets.py:90`） |
 | 「一致率 / 自动化率 / 错误预算」 | **零**——`rg "agreement|automation_rate|error_budget"` 在 `src/` 无命中 |
@@ -199,7 +199,7 @@ frozen dataclass 赋值，**会抛 `FrozenInstanceError`**。任何 per-call
 
 ### 5.1 方法
 
-用仓库自己的 `estimate_tokens_text`（`foundation/utils/token_utils.py:47`，
+用仓库自己的 `estimate_tokens_text`（`foundation/utils/token_utils.py:67`，
 3 chars/token）按各槽位的**真实投影逻辑**复算。evaluator 的输入按
 `_upstream_summary`（`node_types.py:298`）+ `_summary_truncate`
 （`:247`，默认 `max_chars=300`，artifacts `[:200]`）精确复刻。

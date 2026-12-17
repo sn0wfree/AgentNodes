@@ -21,6 +21,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from llm_client_mock import patch_llm_client
+
+from agentnodes.foundation.llm import LLMConfig, LLMResponse
+from agentnodes.kernel.agent.builtin_tools import build_default_registry
+from agentnodes.kernel.agent.loop.core import AgentLoop
 from agentnodes.kernel.agent.strategy import (
     ClaimValidationFinalizationStep,
     ExplorerStrategy,
@@ -36,6 +41,8 @@ from agentnodes.kernel.agent.strategy import (
     create_strategy,
 )
 from agentnodes.kernel.agent.strategy.factory import ReActStrategyFactory
+from agentnodes.kernel.agent.strategy.steps import DefaultFinalizationStep
+from agentnodes.kernel.hooks.composite import AgentHook, CompositeHook
 
 
 class TestExplorerStrategy:
@@ -188,3 +195,114 @@ class TestReActUnchanged:
         react_direct = ReActStrategyFactory.create()
         assert s.config == react_direct.config
         assert s.name == react_direct.name
+
+class TestValidatorFinalizationBehaviors:
+    """回归（2026-12-09）：validator 不得丢默认 finalization 的三项真实行为。
+
+    历史缺陷：``ClaimValidationFinalizationStep`` 曾**替换**（而非扩展）默认
+    finalization 槽位、且只写标志位 ⇒ metrics 汇总 / claim 校验 /
+    ``after_run`` hook 三项真实行为全丢——策略名叫 validator 却不校验。
+
+    本类锁定五项：
+    1. ``result.metrics`` 含 ``elapsed_s`` / ``tokens``（_finalize_metrics 生效）；
+    2. ``loop_final`` trace 被发出；
+    3. 开 ``enable_claim_validation`` 时 ``result.metrics["claim_validation"]``
+       存在，关闭时无该键且不报错；
+    4. ``after_run`` hook 恰好触发一次；
+    5. ``ctx.metadata["claim_validation_ran"]`` 仍为 True。
+    """
+
+    class _CountingHook(AgentHook):
+        name = "counting"
+
+        def __init__(self) -> None:
+            self.after_run_calls = 0
+
+        def after_run(self, ctx, result) -> None:
+            self.after_run_calls += 1
+
+    @staticmethod
+    def _one_shot_llm(content: str):
+        class _OneShotLLM:
+            def __init__(self) -> None:
+                self._content = content
+
+            def chat(self, messages, **kwargs):
+                return LLMResponse(
+                    content=self._content, tool_calls=[], finish_reason="stop",
+                )
+
+        return _OneShotLLM()
+
+    @staticmethod
+    def _run(strategy, workspace, *, enable_claim_validation: bool):
+        """跑一轮 validator 策略，返回 (result, events, hook, captured)。
+
+        ``captured`` 存 finalization step 见到的 ``ctx.metadata``——标志位
+        只写在那个 ctx 上，故须在 step 入口处抓。
+        """
+        events: list[str] = []
+        hook = TestValidatorFinalizationBehaviors._CountingHook()
+        captured: dict[str, dict] = {}
+
+        finalization = strategy.finalization
+        original_handle = finalization.handle
+
+        def _spy(input_, ctx):
+            out = original_handle(input_, ctx)
+            captured["metadata"] = dict(ctx.metadata)
+            return out
+
+        finalization.handle = _spy
+
+        loop = AgentLoop(
+            stream_mode=False,
+            config=LLMConfig(api_key="sk-test"),
+            registry=build_default_registry(),
+            workspace=workspace,
+            strategy=strategy,
+            enable_claim_validation=enable_claim_validation,
+            hooks=CompositeHook([hook]),
+            on_event=lambda kind, data: events.append(kind),
+        )
+        llm = TestValidatorFinalizationBehaviors._one_shot_llm("done")
+        patch_llm_client(loop, llm.chat)
+        result = loop.run("hello")
+        return result, events, hook, captured
+
+    def test_validator_step_extends_default_finalization(self):
+        """结构断言：validator 的 finalization 槽位**扩展**默认实现。"""
+        s = create_strategy("validator")
+        assert isinstance(s.finalization, DefaultFinalizationStep)
+        assert isinstance(s.finalization, ClaimValidationFinalizationStep)
+
+    def test_validator_keeps_default_finalization_behaviors(self, tmp_path):
+        strategy = create_strategy("validator")
+        result, events, hook, captured = self._run(
+            strategy, tmp_path, enable_claim_validation=True,
+        )
+        # 1. _finalize_metrics 生效：result.metrics 有 elapsed / tokens
+        assert "elapsed_s" in result.metrics
+        assert "tokens" in result.metrics
+        # 2. loop_final trace 被发出
+        assert "loop_final" in events
+        # 3. claim 校验真的执行了（不是只写标志位）
+        assert "claim_validation" in result.metrics
+        # 4. after_run hook 恰好触发一次
+        assert hook.after_run_calls == 1
+        # 5. 标志位仍在
+        assert captured.get("metadata", {}).get("claim_validation_ran") is True
+
+    def test_validator_without_claim_validation_still_finalizes(self, tmp_path):
+        """关闭 claim 校验：其余三项行为照跑，且不报错。"""
+        strategy = create_strategy("validator")
+        result, events, hook, captured = self._run(
+            strategy, tmp_path, enable_claim_validation=False,
+        )
+        assert "claim_validation" not in result.metrics
+        assert "elapsed_s" in result.metrics
+        assert "tokens" in result.metrics
+        assert "loop_final" in events
+        assert hook.after_run_calls == 1
+        assert captured.get("metadata", {}).get("claim_validation_ran") is True
+

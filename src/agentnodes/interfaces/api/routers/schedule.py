@@ -17,7 +17,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ._task_utils import log_task_exception
+from agentnodes.interfaces.api.routers._task_utils import log_task_exception
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -42,14 +42,20 @@ class ScheduleCreateRequest(BaseModel):
 
 def _require_owner(request: Request, session_id: str) -> None:
     """Enforce that the caller owns the chat session (IDOR)."""
-    from .web_session import _fetch_session_owned, _get_db
-
-    user_id = getattr(request.state, "user_id", None) or "anonymous"
-    _fetch_session_owned(_get_db(), session_id, user_id)
+    from agentnodes.interfaces.api.authz import enforce_session_owned
+    enforce_session_owned(request, session_id)
 
 
 def _load_job_owned(request: Request, job_id: str, session_id: str):
-    """Load a job and verify ownership; returns the job or raises 404/403."""
+    """Load a job and verify ownership; returns the job or raises 404/403.
+
+    2026-11-19 批1（三前端一核心 #1）：先校验 **session 归属调用者**，再校验
+    job↔session 链。此前 show/cancel/delete/run 四端点只比
+    ``job.owner_session_id == session_id``，而 ``session_id`` 来自请求参数、
+    未与认证用户核对——任何登录用户拿他人 session_id 即可操作其 job（IDOR）。
+    校验链：调用者 → session（_require_owner）→ job。
+    """
+    _require_owner(request, session_id)
     from agentnodes.apps.scheduled_research.store import ScheduledResearchStore
 
     with ScheduledResearchStore() as store:
@@ -97,12 +103,11 @@ async def schedule_create(req: ScheduleCreateRequest, request: Request):
 
     _require_owner(request, req.session_id)
 
-    from pathlib import Path
-    if not Path(req.workspace_path).exists():
-        raise HTTPException(
-            status_code=400,
-            detail=f"workspace_path does not exist: {req.workspace_path}",
-        )
+    from agentnodes.foundation.utils.path_scope import resolve_workspace
+    try:
+        workspace_path = resolve_workspace(req.workspace_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if not req.cron and not req.interval_seconds:
         raise HTTPException(status_code=400, detail="must set cron or interval_seconds")
@@ -127,7 +132,7 @@ async def schedule_create(req: ScheduleCreateRequest, request: Request):
     config = {k: v for k, v in config.items() if v is not None}
 
     job = ScheduledResearchJob(
-        workspace=req.workspace_path,
+        workspace=str(workspace_path),
         strategy_name=req.strategy_name,
         prompt=req.objective,
         cron=req.cron,
@@ -198,8 +203,21 @@ async def schedule_run(request: Request, job_id: str, session_id: str):
 
     job = _load_job_owned(request, job_id, session_id)
 
-    with ScheduledResearchStore() as store:
-        executor = ScheduledResearchExecutor(store)
-        task = asyncio.create_task(executor.run_once_async(job.id))
-        task.add_done_callback(log_task_exception)
+    # 2026-12-12（缺陷 A）：store 的生命周期必须覆盖后台 task 的执行期。
+    # 原实现在 ``with ScheduledResearchStore()`` **块内**建 task —— with 退出
+    # 即 close()，而 task 尚未开跑，``run_once_async`` 第一行 ``store.get()``
+    # 就撞上已关闭的连接（sqlite3.ProgrammingError: Cannot operate on a closed
+    # database）。端点照样返回 ok/dispatched=true，但派发根本没发生，失败只落
+    # 在日志里。现在把 store 的关闭交给 task 自己的 finally。
+    store = ScheduledResearchStore()
+    executor = ScheduledResearchExecutor(store)
+
+    async def _dispatch() -> None:
+        try:
+            await executor.run_once_async(job.id)
+        finally:
+            store.close()
+
+    task = asyncio.create_task(_dispatch())
+    task.add_done_callback(log_task_exception)
     return {"status": "ok", "job_id": job.id, "dispatched": True}

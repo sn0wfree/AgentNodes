@@ -14,14 +14,15 @@ account rather than only a shared static token.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .admin import _get_admin_token, _record_audit
-from .auth import _get_user_db, _hash_password, _user_public
+from agentnodes.interfaces.api.routers.admin import _get_admin_token, _record_audit
+from agentnodes.interfaces.api.routers.auth import _get_user_db, _hash_password, _user_public
 
 router = APIRouter()
 
@@ -138,23 +139,32 @@ async def update_user(
 
     Self-protection: an admin cannot disable or de-role their own account.
     """
-    db = _get_user_db()
-    _target_user(user_id, admin)  # validates existence / not self
 
-    # Self-protection: never allow disabling or demoting the acting admin.
-    if user_id == admin and admin != "__token__":
-        if body.is_active is False or (body.role is not None and body.role != "admin"):
-            raise HTTPException(
-                status_code=400,
-                detail="You cannot disable or demote your own account",
-            )
+    def _apply() -> dict:
+        """载入目标用户 + 自保护校验 + 写库，全在工作线程。
 
-    updated = db.update_user(
-        user_id,
-        role=body.role if body.role in ("user", "admin") else None,
-        display_name=body.display_name,
-        is_active=1 if body.is_active else (0 if body.is_active is False else None),
-    )
+        三步之间的顺序与状态码逐项不变（404 先于 400，400 先于写）。
+        ``_get_user_db()`` 在此首调时会建连接 + 迁移 + seed 探测——同样不
+        留在事件循环上。
+        """
+        _target_user(user_id, admin)  # validates existence
+
+        # Self-protection: never allow disabling or demoting the acting admin.
+        if user_id == admin and admin != "__token__":
+            if body.is_active is False or (body.role is not None and body.role != "admin"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="You cannot disable or demote your own account",
+                )
+
+        return _get_user_db().update_user(
+            user_id,
+            role=body.role if body.role in ("user", "admin") else None,
+            display_name=body.display_name,
+            is_active=1 if body.is_active else (0 if body.is_active is False else None),
+        )
+
+    updated = await asyncio.to_thread(_apply)
     _record_audit(
         "admin.update_user",
         {"user_id": user_id, "by": admin, "fields": body.model_dump(exclude_none=True)},
@@ -169,9 +179,19 @@ async def reset_password(
     admin: str = Depends(require_admin),
 ):
     """Reset a user's password."""
-    db = _get_user_db()
-    _target_user(user_id, admin)
-    db.update_password(user_id, _hash_password(body.new_password))
+
+    def _reset() -> None:
+        """载入 + 两次写（改密、epoch+1）在同一工作线程；404 语义不变。
+
+        PBKDF2（260k 轮）是 CPU 密集调用，也一并离开事件循环。
+        """
+        _target_user(user_id, admin)
+        db = _get_user_db()
+        db.update_password(user_id, _hash_password(body.new_password))
+        # M2-D（G8）：被重置账号的既有 token 全部吊销（踢下线）。
+        db.bump_token_epoch(user_id)
+
+    await asyncio.to_thread(_reset)
     _record_audit("admin.reset_password", {"user_id": user_id, "by": admin})
     return {"message": "Password reset"}
 
@@ -181,9 +201,13 @@ async def disable_user(user_id: str, admin: str = Depends(require_admin)):
     """Disable a user account (immediate logout via middleware)."""
     if user_id == admin and admin != "__token__":
         raise HTTPException(status_code=400, detail="You cannot disable your own account")
-    db = _get_user_db()
-    _target_user(user_id, admin)
-    db.update_user(user_id, is_active=0)
+
+    def _disable() -> None:
+        """载入 + 写库同一工作线程（404 仍先于写）。"""
+        _target_user(user_id, admin)
+        _get_user_db().update_user(user_id, is_active=0)
+
+    await asyncio.to_thread(_disable)
     _record_audit("admin.disable_user", {"user_id": user_id, "by": admin})
     return {"message": "User disabled"}
 
@@ -191,9 +215,13 @@ async def disable_user(user_id: str, admin: str = Depends(require_admin)):
 @router.post("/users/{user_id}/enable")
 async def enable_user(user_id: str, admin: str = Depends(require_admin)):
     """Re-enable a disabled user account."""
-    db = _get_user_db()
-    _target_user(user_id, admin)
-    db.update_user(user_id, is_active=1)
+
+    def _enable() -> None:
+        """载入 + 写库同一工作线程（404 仍先于写）。"""
+        _target_user(user_id, admin)
+        _get_user_db().update_user(user_id, is_active=1)
+
+    await asyncio.to_thread(_enable)
     _record_audit("admin.enable_user", {"user_id": user_id, "by": admin})
     return {"message": "User enabled"}
 
@@ -206,41 +234,52 @@ async def user_data(user_id: str, admin: str = Depends(require_admin)):
     2026-11-05 批次 3：``studies`` 计数随 apps/study 移除，改为
     ``tickets`` / ``assignments``（L3 表仍在，审计视图仍然有用）。
     """
-    _target_user(user_id, admin)
+    # 目标用户载入是同步 sqlite（UserDB 单例 + 阻塞 SELECT）：换到工作线程。
+    await asyncio.to_thread(_target_user, user_id, admin)
     import sqlite3
 
-    from agentnodes.interfaces.api.session.web_session_db import _get_db_path
     from agentnodes.kernel.orchestration.ticket_store import (
         default_db_path as _ticket_db_path,
     )
+    from agentnodes.kernel.session.db import _get_db_path
 
-    data: dict[str, Any] = {"user_id": user_id}
-    try:
-        conn = sqlite3.connect(str(_get_db_path()))
+    def _collect_counts() -> dict[str, Any]:
+        """同步采集三组聚合计数（在 to_thread 里跑，不占事件循环）。
+
+        ``sqlite3.connect`` / ``execute`` 都是阻塞调用；async 端点里直调会把
+        事件循环整个卡住（仓库惯例见 routers/search.py:47 的 ``asyncio.to_thread``）。
+        连接在**本线程内**创建与关闭——``_get_db`` 是 per-thread 连接，
+        不能把事件循环线程的 conn 传进来（sqlite3 有线程亲和性）。
+        """
+        data: dict[str, Any] = {"user_id": user_id}
         try:
-            data["sessions"] = conn.execute(
-                "SELECT COUNT(*) FROM sessions WHERE user_id = ?", (user_id,)
-            ).fetchone()[0]
-        finally:
-            conn.close()
-    except Exception:
-        data["sessions"] = None
-    try:
-        conn = sqlite3.connect(str(_ticket_db_path()))
+            conn = sqlite3.connect(str(_get_db_path()))
+            try:
+                data["sessions"] = conn.execute(
+                    "SELECT COUNT(*) FROM sessions WHERE user_id = ?", (user_id,)
+                ).fetchone()[0]
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001  管理页会话计数是可选统计：查询失败置 None，不阻断页面返回
+            data["sessions"] = None
         try:
-            data["tickets"] = conn.execute(
-                "SELECT COUNT(*) FROM tickets WHERE origin_session_key IN "
-                "(SELECT id FROM sessions WHERE user_id = ?)",
-                (user_id,),
-            ).fetchone()[0]
-            data["assignments"] = conn.execute(
-                "SELECT COUNT(*) FROM assignments WHERE worker_session_id IN "
-                "(SELECT id FROM sessions WHERE user_id = ?)",
-                (user_id,),
-            ).fetchone()[0]
-        finally:
-            conn.close()
-    except Exception:
-        data["tickets"] = None
-        data["assignments"] = None
-    return data
+            conn = sqlite3.connect(str(_ticket_db_path()))
+            try:
+                data["tickets"] = conn.execute(
+                    "SELECT COUNT(*) FROM tickets WHERE origin_session_key IN "
+                    "(SELECT id FROM sessions WHERE user_id = ?)",
+                    (user_id,),
+                ).fetchone()[0]
+                data["assignments"] = conn.execute(
+                    "SELECT COUNT(*) FROM assignments WHERE worker_session_id IN "
+                    "(SELECT id FROM sessions WHERE user_id = ?)",
+                    (user_id,),
+                ).fetchone()[0]
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001  tickets 与 assignments 计数是可选统计：查询失败置 None，不阻断管理页返回
+            data["tickets"] = None
+            data["assignments"] = None
+        return data
+
+    return await asyncio.to_thread(_collect_counts)

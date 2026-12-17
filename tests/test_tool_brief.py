@@ -10,18 +10,18 @@ import json
 
 import pytest
 
+from agentnodes.foundation.llm import LLMConfig
 from agentnodes.kernel.agent.builtin_tools import (
     ToolHelpTool,
     build_default_registry,
 )
-from agentnodes.kernel.agent.context import ContextBuilder
-from agentnodes.kernel.agent.tools import (
+from agentnodes.kernel.agent.context.core import ContextBuilder
+from agentnodes.kernel.agent.tools.core import (
     EFFECT_DB,
     EFFECT_NET,
     BaseTool,
     ToolRegistry,
 )
-from agentnodes.foundation.llm import LLMConfig
 
 
 class SampleEffectTool(BaseTool):

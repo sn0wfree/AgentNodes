@@ -39,6 +39,12 @@ class MockEventSource {
     const fn = this.listeners.get(type)
     if (fn) fn({ type, data: JSON.stringify(data) })
   }
+
+  emitMessage(type: string, data: unknown, lastEventId = '') {
+    const event = new MessageEvent(type, { data: JSON.stringify(data), lastEventId })
+    if (type === 'error') this.onerror?.(event)
+    this.listeners.get(type)?.(event)
+  }
 }
 
 ;(globalThis as any).EventSource = MockEventSource
@@ -105,6 +111,21 @@ describe('useSSE', () => {
     vi.restoreAllMocks()
   })
 
+  it('does not close a newer permission request when an older result arrives', () => {
+    renderHook(() => useSSE('sess-1'))
+    const es = getCurrentES()!
+    act(() => {
+      es.emit('permission_request', { tool_call_id: 'tc-1', tool_name: 'write_file' })
+      es.emit('permission_request', { tool_call_id: 'tc-2', tool_name: 'read_file' })
+      es.emit('permission_result', { tool_call_id: 'tc-1', action: 'deny' })
+    })
+    expect(useChatStore.getState().pendingPermission?.tool_call_id).toBe('tc-2')
+    act(() => {
+      es.emit('permission_result', { tool_call_id: 'tc-2', action: 'allow' })
+    })
+    expect(useChatStore.getState().pendingPermission).toBeNull()
+  })
+
   // ──────────── connection lifecycle ────────────
 
   describe('connection lifecycle', () => {
@@ -150,6 +171,126 @@ describe('useSSE', () => {
       unmount()
 
       expect(closeSpy).toHaveBeenCalled()
+    })
+
+    it('does not reconnect for a business error on an open stream', () => {
+      vi.useFakeTimers()
+      try {
+        const { unmount } = renderHook(() => useSSE('sess-1'))
+        const es = getCurrentES()
+        act(() => {
+          es.readyState = MockEventSource.OPEN
+          es.onopen?.()
+          es.emit('replay.done', {})
+          es.emitMessage('error', { error: 'rate limited' }, 'event-1')
+        })
+        expect(useToastStore.getState().toasts.some((toast) => toast.message === 'rate limited')).toBe(true)
+        act(() => { vi.advanceTimersByTime(15_000) })
+        expect(useSSEStore.getState().status).toBe('connected')
+        expect(MockEventSource.instances).toHaveLength(1)
+        unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('resumes a manually replaced stream with the last processed event ID', () => {
+      vi.useFakeTimers()
+      try {
+        const { unmount } = renderHook(() => useSSE('sess-1'))
+        const es = getCurrentES()
+        act(() => {
+          es.readyState = MockEventSource.OPEN
+          es.onopen?.()
+          es.emitMessage('queue_state', { session_id: 'sess-1' }, 'event-42')
+          es.readyState = MockEventSource.CLOSED
+          es.onerror?.({ currentTarget: es })
+          vi.advanceTimersByTime(1000)
+        })
+        expect(getCurrentES().url).toContain('Last-Event-ID=event-42')
+        unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('preserves active streaming state when resuming from a cursor', () => {
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()
+      act(() => {
+        es.onopen?.()
+        useChatStore.getState().setStreamingMessage('msg-1')
+        useChatStore.getState().setActiveAttempt('attempt-1')
+        es.emitMessage('queue_state', { session_id: 'sess-1' }, 'event-42')
+        es.onopen?.()
+      })
+      expect(useChatStore.getState().streamingMessageId).toBe('msg-1')
+      expect(useChatStore.getState().activeAttemptId).toBe('attempt-1')
+    })
+
+    it('does not carry a cursor across deselection or session changes', () => {
+      const { rerender } = renderHook(
+        ({ sessionId }: { sessionId: string | null }) => useSSE(sessionId),
+        { initialProps: { sessionId: 'sess-1' as string | null } },
+      )
+      act(() => {
+        getCurrentES().emitMessage('queue_state', { session_id: 'sess-1' }, 'event-42')
+      })
+      rerender({ sessionId: null })
+      rerender({ sessionId: 'sess-1' })
+      expect(getCurrentES().url).not.toContain('Last-Event-ID')
+      rerender({ sessionId: 'sess-2' })
+      expect(getCurrentES().url).not.toContain('Last-Event-ID')
+    })
+
+    it('does not reconnect a rejected stream after switching sessions', () => {
+      vi.useFakeTimers()
+      try {
+        const { rerender, unmount } = renderHook(
+          ({ sessionId }: { sessionId: string }) => useSSE(sessionId),
+          { initialProps: { sessionId: 'sess-1' } },
+        )
+        const oldSource = getCurrentES()
+        oldSource.readyState = MockEventSource.CLOSED
+        act(() => {
+          oldSource.onerror?.({ currentTarget: oldSource })
+        })
+
+        rerender({ sessionId: 'sess-2' })
+        expect(getCurrentES().url).toContain('session_id=sess-2')
+        act(() => { vi.advanceTimersByTime(1000) })
+        expect(MockEventSource.instances).toHaveLength(2)
+        expect(oldSource.readyState).toBe(MockEventSource.CLOSED)
+        unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('P0-2: switching sessions clears the seen event-id set (same id processes again)', () => {
+      const { rerender, unmount } = renderHook(
+        ({ sessionId }: { sessionId: string | null }) => useSSE(sessionId),
+        { initialProps: { sessionId: 'sess-1' as string | null } },
+      )
+      // Mark id 'dup-id' as seen in sess-1.
+      let es = getCurrentES()
+      act(() => {
+        es.readyState = MockEventSource.OPEN
+        es.onopen?.()
+        es.emitMessage('queue_state', { session_id: 'sess-1', queue_length: 5 }, 'dup-id')
+      })
+      expect(useChatStore.getState().queueLengths.get('sess-1')).toBe(5)
+
+      // Switch session in-place: the dedupe set must reset.
+      rerender({ sessionId: 'sess-2' })
+      es = getCurrentES()
+      act(() => {
+        es.readyState = MockEventSource.OPEN
+        es.onopen?.()
+        es.emitMessage('queue_state', { session_id: 'sess-2', queue_length: 9 }, 'dup-id')
+      })
+      expect(useChatStore.getState().queueLengths.get('sess-2')).toBe(9)
+      unmount()
     })
 
     it('onerror sets status disconnected but does not create new EventSource (native reconnect)', () => {
@@ -199,11 +340,16 @@ describe('useSSE', () => {
       act(() => { vi.advanceTimersByTime(1000) })
       expect(MockEventSource.instances.length).toBe(initialCount + 2)
 
-      // 3rd rejection → gives up permanently
+      // 3rd rejection → gives up (status stays disconnected)
       reject()
       expect(useSSEStore.getState().status).toBe('disconnected')
       act(() => { vi.advanceTimersByTime(5000) })
       expect(MockEventSource.instances.length).toBe(initialCount + 2)
+
+      // P0-5 新契约：放弃 ≠ 永久 —— 看门狗在断开 ≥10s 后恢复慢速重连
+      // （后端复活后无需用户切会话/刷新即可恢复连接）。
+      act(() => { vi.advanceTimersByTime(10_000) })
+      expect(MockEventSource.instances.length).toBeGreaterThan(initialCount + 2)
 
       vi.useRealTimers()
     })
@@ -252,6 +398,104 @@ describe('useSSE', () => {
       const textParts = msg.parts.filter((p) => p.type === 'text') as any
       expect(textParts).toHaveLength(1)
       expect(textParts[0].text).toBe('foo bar')
+    })
+
+    it('P0-2: replayed text_delta with the same SSE id is applied once', () => {
+      seedMessage('msg-1')
+      act(() => {
+        es.emitMessage('text.started', { text_id: 't1', message_id: 'msg-1' }, 'e-1')
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'once' }, 'e-2')
+        // Reconnect replay: same event id, same payload.
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'once' }, 'e-2')
+      })
+      const msg = useChatStore.getState().messages.get('msg-1')!
+      const part = msg.parts.find((p) => p.type === 'text') as any
+      expect(part.text).toBe('once')
+    })
+
+    it('P0-2: distinct SSE ids still append distinct deltas', () => {
+      seedMessage('msg-1')
+      act(() => {
+        es.emitMessage('text.started', { text_id: 't1', message_id: 'msg-1' }, 'e-1')
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'a' }, 'e-2')
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'b' }, 'e-3')
+      })
+      const msg = useChatStore.getState().messages.get('msg-1')!
+      const part = msg.parts.find((p) => p.type === 'text') as any
+      expect(part.text).toBe('ab')
+    })
+
+    it('P0-2: cursor still advances on a deduped replay, then to the newest id', () => {
+      vi.useFakeTimers()
+      try {
+        // First connection: process e-10, drop, and reconnect with the cursor.
+        let hook = renderHook(({ sid }: { sid: string | null }) => useSSE(sid), {
+          initialProps: { sid: 'sess-1' },
+        })
+        let es = getCurrentES()
+        act(() => {
+          es.readyState = MockEventSource.OPEN
+          es.onopen?.()
+          es.emitMessage('queue_state', { session_id: 'sess-1', queue_length: 5 }, 'e-10')
+          es.readyState = MockEventSource.CLOSED
+          es.onerror?.({ currentTarget: es })
+          vi.advanceTimersByTime(1000)
+        })
+        expect(getCurrentES().url).toContain('Last-Event-ID=e-10')
+
+        // Reconnect replays e-10 (already seen) then delivers e-11.
+        es = getCurrentES()
+        act(() => {
+          es.readyState = MockEventSource.OPEN
+          es.onopen?.()
+          es.emitMessage('queue_state', { session_id: 'sess-1', queue_length: 5 }, 'e-10')
+          es.emitMessage('queue_state', { session_id: 'sess-1', queue_length: 9 }, 'e-11')
+          es.readyState = MockEventSource.CLOSED
+          es.onerror?.({ currentTarget: es })
+          vi.advanceTimersByTime(1000)
+        })
+        // The dup must not regress the cursor; e-11 must advance it.
+        expect(getCurrentES().url).toContain('Last-Event-ID=e-11')
+        expect(useChatStore.getState().queueLengths.get('sess-1')).toBe(9)
+        hook.unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('P0-2: event ids without id set bypass dedupe (legacy frames)', () => {
+      seedMessage('msg-1')
+      act(() => {
+        es.emit('text.started', { text_id: 't1', message_id: 'msg-1' })
+        es.emit('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'x' })
+        es.emit('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'y' })
+      })
+      const msg = useChatStore.getState().messages.get('msg-1')!
+      const part = msg.parts.find((p) => p.type === 'text') as any
+      expect(part.text).toBe('xy')
+    })
+
+    it('P0-2: the seen-id set is FIFO-bounded — the oldest id is evicted and reusable', () => {
+      seedMessage('msg-1')
+      act(() => {
+        es.emitMessage('text.started', { text_id: 't1', message_id: 'msg-1' }, 'cap-seed')
+        // Fill the cap (5000): 'cap-seed' is the oldest entry and gets evicted.
+        for (let i = 0; i < 5000; i++) {
+          es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: '' }, `cap-${i}`)
+        }
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'A' }, 'cap-fresh')
+        // The evicted oldest id is processed again (not dropped as a dup).
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'B' }, 'cap-seed')
+        // A recent id inside the window still dedupes.
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'A' }, 'cap-fresh')
+        es.emitMessage('text_delta', { text_id: 't1', message_id: 'msg-1', text: 'C' }, 'cap-4999')
+      })
+      const msg = useChatStore.getState().messages.get('msg-1')!
+      const part = msg.parts.find((p) => p.type === 'text') as any
+      // A(evicted seed replay) + B + C(4999 evicted? no — 4999 is the newest, still seen → dropped)
+      // 'cap-0'..'cap-4999' fill the window; 'cap-seed' evicted → replayed;
+      // 'cap-fresh' still resident → second A dropped; 'cap-4999' still resident → C dropped.
+      expect(part.text).toBe('AB')
     })
 
     it('text_delta without text_id is dropped (hard-break)', () => {
@@ -378,16 +622,109 @@ describe('useSSE', () => {
       expect(useChatStore.getState().streamingMessageId).toBeNull()
     })
 
-    it('error event shows toast + clears streaming', () => {
+    it('error event shows toast + clears streaming (live, after replay.done)', () => {
       useChatStore.getState().setStreamingMessage('msg-1')
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('error', { error: 'LLM API failed' })
       })
 
       expect(useToastStore.getState().toasts.length).toBe(1)
       expect(useToastStore.getState().toasts[0].message).toBe('LLM API failed')
       expect(useChatStore.getState().streamingMessageId).toBeNull()
+    })
+
+    it('2026-11-29: error DURING replay (before replay.done) does not toast', () => {
+      useChatStore.getState().setStreamingMessage('msg-1')
+
+      act(() => {
+        // 哨兵未到 → 回放期。历史 error 的气泡已由 DB 恢复，不重复弹 toast。
+        es.emit('error', { error: 'LLM API failed' })
+      })
+
+      expect(useToastStore.getState().toasts.length).toBe(0)
+      // 清流态职责不受影响
+      expect(useChatStore.getState().streamingMessageId).toBeNull()
+    })
+
+    it('2026-11-29: the same error toasts once live (dedupe) even across replay boundary', () => {
+      act(() => {
+        es.emit('error', { message_id: '85dfb024', error: 'rate limited' })
+        es.emit('replay.done', {})
+        es.emit('error', { message_id: '85dfb024', error: 'rate limited' })
+      })
+      // 回放期那条没弹；实时段同 id 的是新错误提示（去重集合在回放期未记录）
+      expect(useToastStore.getState().toasts.length).toBe(1)
+    })
+
+    // §9 复核批：SSE 断线重连会从头回放历史事件。历史 error 若在每次
+    // 切回时重新弹 toast，用户会看到一个早已过时（可能已成功重试多轮）
+    // 的错误反复出现。按 message_id/attempt_id 去重——同一错误只提示一次。
+    it('dedupes replayed error events by message_id (historical error not re-toasted)', () => {
+      const err = 'LLMRateLimitError: rate limited (429) ... (2056)'
+
+      act(() => {
+        es.emit('replay.done', {})
+        es.emit('error', { message_id: '85dfb024', error: err })
+      })
+      expect(useToastStore.getState().toasts.length).toBe(1)
+
+      // 模拟 SSE 重连回放：同一 message_id 的 error 再次投递
+      act(() => {
+        es.emit('error', { message_id: '85dfb024', error: err })
+      })
+      expect(useToastStore.getState().toasts.length).toBe(1) // 不重复弹
+    })
+
+    it('deduplicates historical error by attempt_id when message_id is absent', () => {
+      act(() => {
+        es.emit('replay.done', {})
+        es.emit('error', { attempt_id: 'att-1', error: 'boom' })
+        es.emit('error', { attempt_id: 'att-1', error: 'boom' })
+      })
+      expect(useToastStore.getState().toasts.length).toBe(1)
+    })
+
+    it('fallback dedupe key is the error text when no id is provided', () => {
+      act(() => {
+        es.emit('replay.done', {})
+        es.emit('error', { error: 'same error text' })
+        es.emit('error', { error: 'same error text' })
+      })
+      expect(useToastStore.getState().toasts.length).toBe(1)
+    })
+
+    it('a different error (new message_id) still shows a toast', () => {
+      act(() => {
+        es.emit('replay.done', {})
+        es.emit('error', { message_id: 'old-1', error: 'old failure' })
+        es.emit('error', { message_id: 'new-2', error: 'new failure' })
+      })
+      const toasts = useToastStore.getState().toasts
+      expect(toasts.length).toBe(2)
+      expect(toasts.map((t) => t.message)).toEqual(['old failure', 'new failure'])
+    })
+
+    it('clears dedupe keys when switching sessions (new session can re-see same id)', () => {
+      const { rerender } = renderHook(
+        ({ sessionId }: { sessionId: string }) => useSSE(sessionId),
+        { initialProps: { sessionId: 'sess-1' } },
+      )
+      // sess-1 里提示过 msg-1
+      act(() => {
+        getCurrentES().emit('replay.done', {})
+        getCurrentES().emit('error', { message_id: 'msg-1', error: 'boom' })
+      })
+      const n1 = useToastStore.getState().toasts.length
+
+      // 切到 sess-2 → 去重集合应清空
+      act(() => { rerender({ sessionId: 'sess-2' }) })
+      act(() => {
+        getCurrentES().emit('replay.done', {})
+        getCurrentES().emit('error', { message_id: 'msg-1', error: 'boom' })
+      })
+      expect(useToastStore.getState().toasts.length).toBe(n1 + 1)
     })
 
     it('agent_status updates agent state', () => {
@@ -893,7 +1230,7 @@ describe('useSSE', () => {
 
     it('reconnect on open clears stale streaming state', () => {
       act(() => {
-        getCurrentES().onopen && getCurrentES().onopen()
+        getCurrentES().onopen?.()
       })
       act(() => {
         useChatStore.getState().setStreamingMessage('mid-stale')
@@ -902,7 +1239,7 @@ describe('useSSE', () => {
       // Second open = reconnect → stale streaming cleared.
       act(() => {
         const cur = getCurrentES()
-        cur.onopen && cur.onopen()
+        cur.onopen?.()
       })
       expect(useChatStore.getState().streamingMessageId).toBeNull()
     })
@@ -913,7 +1250,7 @@ describe('useSSE', () => {
       act(() => {
         const cur = getCurrentES()
         cur.readyState = 2
-        cur.onerror && cur.onerror({ currentTarget: cur })
+        cur.onerror?.({ currentTarget: cur })
       })
       vi.advanceTimersByTime(1000)
       vi.useRealTimers()
@@ -926,7 +1263,7 @@ describe('useSSE', () => {
         act(() => {
           const cur = getCurrentES()
           cur.readyState = 2
-          cur.onerror && cur.onerror({ currentTarget: cur })
+          cur.onerror?.({ currentTarget: cur })
         })
         vi.advanceTimersByTime(1000)
       }
@@ -941,7 +1278,7 @@ describe('useSSE', () => {
       act(() => {
         const cur = getCurrentES()
         cur.readyState = 0 // CONNECTING — browser retries natively
-        cur.onerror && cur.onerror({ currentTarget: cur })
+        cur.onerror?.({ currentTarget: cur })
       })
       expect(useSSEStore.getState().status).toBe('disconnected')
     })
@@ -973,9 +1310,66 @@ describe('useSSE', () => {
       expect(() => {
         act(() => {
           const fn = getCurrentES().listeners.get('text_delta')
-          fn && fn({ type: 'text_delta', data: '{not json' })
+          fn?.({ type: 'text_delta', data: '{not json' })
         })
       }).not.toThrow()
+    })
+  })
+
+  // ── P0-5 看门狗（H1/H7）：线上行为曾完全无测试 ──
+  describe('watchdog (zombie-connected + slow reconnect)', () => {
+    it('flips a silent connected stream to disconnected and reconnects after 50s', () => {
+      vi.useFakeTimers()
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()
+      act(() => { es.onopen?.() })
+      const before = MockEventSource.instances.length
+
+      act(() => { vi.advanceTimersByTime(45_000) })
+      expect(useSSEStore.getState().status).toBe('connected')
+      expect(MockEventSource.instances.length).toBe(before)
+
+      act(() => { vi.advanceTimersByTime(10_000) }) // 55s > 50s，跨过 2 tick
+      // 翻转后立刻重连：status 从 disconnected 进 connecting（诚实反映"正在恢复"）
+      expect(useSSEStore.getState().status).toBe('connecting')
+      expect(MockEventSource.instances.length).toBe(before + 1)
+      expect(es.readyState).toBe(MockEventSource.CLOSED) // 僵尸源被关闭
+
+      // 下一 tick 不重复重连（status 已 disconnected 且 lastReconnectRef 刚更新）
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(MockEventSource.instances.length).toBe(before + 1)
+      vi.useRealTimers()
+    })
+
+    it('onopen and named heartbeat refresh lastAlive so a healthy stream is not killed', () => {
+      vi.useFakeTimers()
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()
+      act(() => { es.onopen?.() })
+      const before = MockEventSource.instances.length
+      // 每 20s 发一次具名 heartbeat → 看门狗不应误杀
+      for (let i = 0; i < 3; i++) {
+        act(() => { vi.advanceTimersByTime(20_000) })
+        act(() => { es.listeners.get('heartbeat')?.({ type: 'heartbeat', data: '{}' }) })
+      }
+      expect(useSSEStore.getState().status).toBe('connected')
+      expect(MockEventSource.instances.length).toBe(before)
+      vi.useRealTimers()
+    })
+
+    it('throttles disconnected reconnects to at most one per 10s window', () => {
+      vi.useFakeTimers()
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()
+      act(() => { es.onerror?.({} as Event) })
+      expect(useSSEStore.getState().status).toBe('disconnected')
+      const before = MockEventSource.instances.length
+
+      act(() => { vi.advanceTimersByTime(9_000) })
+      expect(MockEventSource.instances.length).toBe(before)
+      act(() => { vi.advanceTimersByTime(6_000) }) // 15s，跨过 3 个 5s tick
+      expect(MockEventSource.instances.length).toBe(before + 1)
+      vi.useRealTimers()
     })
   })
 })

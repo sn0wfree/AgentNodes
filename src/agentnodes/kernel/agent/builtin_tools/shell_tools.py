@@ -12,8 +12,8 @@ import logging
 import subprocess
 import time
 
-from agentnodes.kernel.agent.tools import EFFECT_FS, EFFECT_NET, BaseTool, ToolContext, ToolRegistry
-from .utils import err_actionable
+from agentnodes.kernel.agent.builtin_tools.utils import err_actionable
+from agentnodes.kernel.agent.tools.core import EFFECT_FS, EFFECT_NET, BaseTool, ToolContext, ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ class ShellExecTool(BaseTool):
                 fix="check that /bin/sh or /bin/bash exists",
                 tool="shell",
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  命令执行任意失败（OSError、超时、编码）作为 err_actionable 值返回给 LLM
             return err_actionable(
                 f"command execution failed: {exc}",
                 received=command,

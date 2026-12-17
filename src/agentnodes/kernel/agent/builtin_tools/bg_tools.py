@@ -36,8 +36,8 @@ from agentnodes.foundation.utils.bg_proc import (
     set_task_result,
     unregister_task,
 )
-from agentnodes.kernel.agent.tools import EFFECT_FS, EFFECT_NET, BaseTool, ToolContext, ToolRegistry
-from .shell_tools import _BLOCKED_COMMANDS
+from agentnodes.kernel.agent.builtin_tools.shell_tools import _BLOCKED_COMMANDS
+from agentnodes.kernel.agent.tools.core import EFFECT_FS, EFFECT_NET, BaseTool, ToolContext, ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +202,7 @@ class RunBgCommandTool(BaseTool):
             return json.dumps({
                 "status": "ok", "task_id": task_id, "killed": True,
             }, ensure_ascii=False)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  后台命令执行失败记 exception 并作为 JSON 值返回给 LLM，不抛断工具调用
             logger.exception("run_bg_command %s failed", action)
             return json.dumps({
                 "status": "error", "error": f"{exc}",

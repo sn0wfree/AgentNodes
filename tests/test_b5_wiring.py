@@ -18,7 +18,7 @@ from agentnodes.kernel.agent.builtin_tools.todo_tools import (
     TodoStore,
     TodoWriteTool,
 )
-from agentnodes.kernel.agent.context_providers import TodoContextProvider
+from agentnodes.kernel.agent.context.providers import TodoContextProvider
 from agentnodes.kernel.context.hub import ContextHub
 from agentnodes.kernel.context.protocol import ContextQuery
 from agentnodes.kernel.gateway.gateway import Gateway
@@ -156,7 +156,7 @@ class _RealRegistry:
     本来就是 ToolRegistry，方法齐全）。"""
 
     def __init__(self) -> None:
-        from agentnodes.kernel.agent.tools import ToolRegistry
+        from agentnodes.kernel.agent.tools.core import ToolRegistry
 
         self._reg = ToolRegistry()
         self._reg.register(TodoWriteTool())

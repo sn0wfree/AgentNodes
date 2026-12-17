@@ -122,7 +122,7 @@ def read_url(
             "error": f"HTTP {exc.response.status_code}: {exc.response.reason_phrase}",
             "url": url,
         }, ensure_ascii=False)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  抓取任意失败（网络、编码、解析）都作为 JSON 值返回给 LLM，工具调用不中断
         logger.warning("read_url failed for %r: %s", url, exc)
         return json.dumps({
             "status": "error",
