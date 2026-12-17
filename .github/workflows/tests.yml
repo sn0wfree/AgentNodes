@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:    # 允许手动触发：API 改 ref 不产生 push 事件时，仍能手动起全量套件
 
 jobs:
   lint:
