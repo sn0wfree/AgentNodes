@@ -16,6 +16,11 @@ from typing import Any
 import pytest
 
 from agentnodes.kernel.agent.tools._isolation_context import IsolationContextError
+
+#: 隔离上下文的 workspace 必须**绝对路径**且不含 '..'（跨平台）——
+#: Windows 要盘符，POSIX 以 / 开头。硬编码 'D:/probe' 在 POSIX 上会被判非法
+#: （实测：CI 的 ubuntu unit 车道因此红，而本机 Windows 全绿）。
+_PROBE_WS = "C:/probe" if sys.platform == "win32" else "/probe"
 from agentnodes.kernel.agent.tools.isolation import (
     _EOF,
     ACTUAL_STATES,
@@ -99,7 +104,7 @@ def test_read_timeout_is_not_eof():
 def test_bare_ctx_dict_rejected():
     """裸 dict（无 ctx_v）必须显式拒——调用方须经 codec 构造（决策 3）。"""
     with pytest.raises(IsolationContextError, match="bare ctx dict"):
-        _normalize_ctx_wire({"workspace": "D:/probe"})
+        _normalize_ctx_wire({"workspace": _PROBE_WS})
 
 
 def test_none_ctx_becomes_versioned_wire():
@@ -111,7 +116,7 @@ def test_none_ctx_becomes_versioned_wire():
 
 
 def test_versioned_dict_passes_through():
-    wire = {"ctx_v": 1, "workspace": "D:/probe"}
+    wire = {"ctx_v": 1, "workspace": _PROBE_WS}
     assert _normalize_ctx_wire(wire) is wire  # 不拷贝，原样透传（worker 侧校验）
 
 
@@ -131,7 +136,7 @@ def test_incompatible_version_rejected_in_parent_before_spawn():
     """非法 ctx_v 同样父侧拒——spawn 之前，不留畸形 ctx 过进程边界。"""
     with pytest.raises(IsolationContextError, match="incompatible 'ctx_v'"):
         isolate_tool_call(
-            "probe_context", {}, ctx={"ctx_v": 999, "workspace": "D:/probe"},
+            "probe_context", {}, ctx={"ctx_v": 999, "workspace": _PROBE_WS},
         )
 
 
@@ -139,7 +144,7 @@ def test_validate_wire_is_pure():
     """validate_wire 不改 obj、不构造 ToolContext（纯函数）。"""
     from agentnodes.kernel.agent.tools._isolation_context import validate_wire
 
-    wire = {"ctx_v": 1, "workspace": "D:/probe"}
+    wire = {"ctx_v": 1, "workspace": _PROBE_WS}
     snapshot = dict(wire)
     assert validate_wire(wire) is None
     assert wire == snapshot

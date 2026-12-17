@@ -114,15 +114,27 @@ _DEF = re.compile(
 
 
 def _iter_code_files() -> list[Path]:
-    """索引仓内可被引用的文件。"""
+    """索引仓内可被引用的文件。
+
+    **跳过目录按「相对 ROOT 的路径分量」判定**（只看仓内的 build/dist/tmp 等），
+    不看 ROOT **自身**的祖先目录名——否则 Linux 上 pytest 的 tmp_path
+    （/tmp/pytest-of-...）会让**整个临时仓库**被跳过 ⇒ 引用解析全部
+    file_not_found（实测：CI 上 11 条 doc_refs 用例因此全红，而本机因为
+    临时目录不在 /tmp 下而全绿——典型的「本地绿是环境债掩盖」）。
+    """
+    root = Path(ROOT)
     out: list[Path] = []
-    for base in (ROOT / "src", ROOT / "scripts", ROOT / "tests"):
+    for base in (root / "src", root / "scripts", root / "tests"):
         if not base.is_dir():
             continue
         for p in base.rglob("*"):
             if not p.is_file():
                 continue
-            if any(part in _SKIP_DIRS for part in p.parts):
+            try:
+                rel_parts = p.relative_to(root).parts
+            except ValueError:  # pragma: no cover - 不在 root 下的路径
+                continue
+            if any(part in _SKIP_DIRS for part in rel_parts):
                 continue
             out.append(p)
     return out

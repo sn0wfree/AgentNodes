@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -303,6 +304,36 @@ class TestFrontendDevServe:
         popen.assert_not_called()
         assert "Node" in capsys.readouterr().err
 
+#: 造一个「模块属性替身」：只改**被测模块**看到的那一份，不动全局模块。
+#:
+#: 为什么必须这样：`merged.time` / `merged.subprocess` 就是全局模块对象本身，
+#: `monkeypatch.setattr(merged.time, "sleep", ...)` 等于**全局**替换 ⇒ 窗口期内
+#: 任何代码（pytest 自己的 rerun 延迟、其它用例遗留的后台线程）调 time.sleep
+#: 都会吃到注入了的 KeyboardInterrupt ⇒ 整个分片被中断（实测：CI 上 unit
+#: 分片 0 在 616 个测试后被 KeyboardInterrupt 打断、其余测试根本没跑）。
+def _module_proxy(module: str, **overrides: object):
+    """返回被测模块可见的替身模块：真实属性 + 指定覆盖项。"""
+    import types
+
+    proxy = types.SimpleNamespace(
+        **{k: v for k, v in vars(sys.modules[module]).items() if not k.startswith("__")}
+    )
+    for key, value in overrides.items():
+        setattr(proxy, key, value)
+    return proxy
+
+
+def _stubbed_path_class():
+    """Path 的子类，只把 is_file 改成恒真（不改全局 pathlib.Path）。"""
+    import pathlib
+
+    class _StubbedPath(pathlib.Path):
+        def is_file(self) -> bool:
+            return True
+
+    return _StubbedPath
+
+
     def test_interrupt_stops_both_started_processes(self, monkeypatch):
         from agentnodes.interfaces.cli import _build_parser
         from agentnodes.interfaces.cli.commands import merged
@@ -312,10 +343,14 @@ class TestFrontendDevServe:
         backend, frontend = MagicMock(), MagicMock()
         backend.poll.return_value = None
         frontend.poll.return_value = None
-        monkeypatch.setattr(merged.subprocess, "Popen", MagicMock(side_effect=[backend, frontend]))
-        monkeypatch.setattr(merged.shutil, "which", lambda name: "node")
-        monkeypatch.setattr(merged.Path, "is_file", lambda self: True)
-        monkeypatch.setattr(merged.time, "sleep", MagicMock(side_effect=KeyboardInterrupt))
+        monkeypatch.setattr(
+            merged, "subprocess", _module_proxy("subprocess", Popen=MagicMock(side_effect=[backend, frontend]))
+        )
+        monkeypatch.setattr(merged, "shutil", _module_proxy("shutil", which=lambda name: "node"))
+        monkeypatch.setattr(merged, "Path", _stubbed_path_class())
+        monkeypatch.setattr(
+            merged, "time", _module_proxy("time", sleep=MagicMock(side_effect=KeyboardInterrupt))
+        )
 
         assert merged.dispatch_serve(args) == 0
         backend.terminate.assert_called_once()
@@ -338,10 +373,12 @@ class TestFrontendDevServe:
             children.append(child)
             return child
 
-        monkeypatch.setattr(merged.subprocess, "Popen", start_child)
-        monkeypatch.setattr(merged.shutil, "which", lambda name: "node")
-        monkeypatch.setattr(merged.Path, "is_file", lambda self: True)
-        monkeypatch.setattr(merged.time, "sleep", MagicMock(side_effect=KeyboardInterrupt))
+        monkeypatch.setattr(merged, "subprocess", _module_proxy("subprocess", Popen=start_child))
+        monkeypatch.setattr(merged, "shutil", _module_proxy("shutil", which=lambda name: "node"))
+        monkeypatch.setattr(merged, "Path", _stubbed_path_class())
+        monkeypatch.setattr(
+            merged, "time", _module_proxy("time", sleep=MagicMock(side_effect=KeyboardInterrupt))
+        )
 
         try:
             assert merged.dispatch_serve(args) == 0
