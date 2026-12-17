@@ -99,23 +99,23 @@ class CacheConfig:
                 "AGENTNODES_CACHE_EVICTION",
                 EvictionPolicy.LRU,
             ),
-            min_entries=_int_setting("AGENTNODES_CACHE_MIN_ENTRIES", 1000),
-            max_entries=_int_setting("AGENTNODES_CACHE_MAX_ENTRIES", 1000),
-            avg_tokens_per_message=_int_setting(
+            min_entries=_int_setting(EnvConfig.current().get_int("AGENTNODES_CACHE_MIN_ENTRIES", 1000), 1000),
+            max_entries=_int_setting(EnvConfig.current().get_int("AGENTNODES_CACHE_MAX_ENTRIES", 1000), 1000),
+            avg_tokens_per_message=_int_setting(EnvConfig.current().get_int(
                 "AGENTNODES_CACHE_AVG_TOKENS_FALLBACK", 200
-            ),
-            avg_tokens_estimation_window=_int_setting(
+            ), 200),
+            avg_tokens_estimation_window=_int_setting(EnvConfig.current().get_int(
                 "AGENTNODES_CACHE_WINDOW", 100
-            ),
-            avg_tokens_safety_factor=_float_setting(
+            ), 100),
+            avg_tokens_safety_factor=_float_setting(EnvConfig.current().get_float(
                 "AGENTNODES_CACHE_SAFETY_FACTOR", 2.0
-            ),
-            avg_tokens_min_samples=_int_setting(
+            ), 2.0),
+            avg_tokens_min_samples=_int_setting(EnvConfig.current().get_int(
                 "AGENTNODES_CACHE_MIN_SAMPLES", 10
-            ),
-            chars_per_token=_float_setting(
+            ), 10),
+            chars_per_token=_float_setting(EnvConfig.current().get_float(
                 "AGENTNODES_CACHE_CHARS_PER_TOKEN", 3.0
-            ),
+            ), 3.0),
             # 批次 B：声明 kind=bool/default=True，但**原语义只认字面 "true"**
             # （`os.environ.get(X, "true").lower() == "true"`），不认 1/yes/on。
             # 用 `get`（原始读取，不注入声明默认）而非 get_str：get_str 在
@@ -124,10 +124,10 @@ class CacheConfig:
                 (EnvConfig.current().get("AGENTNODES_CACHE_COMPACTION_LINKED", "true") or "true").lower()
                 == "true"
             ),
-            re_resolve_interval_seconds=_float_setting(
+            re_resolve_interval_seconds=_float_setting(EnvConfig.current().get_float(
                 "AGENTNODES_CACHE_RE_RESOLVE_SEC", 60.0
-            ),
-            ttl_seconds=_float_setting("AGENTNODES_CACHE_TTL", 60.0),
+            ), 60.0),
+            ttl_seconds=_float_setting(EnvConfig.current().get_float("AGENTNODES_CACHE_TTL", 60.0), 60.0),
         )
         return ConfigValidator.validate(config)
 
@@ -197,15 +197,20 @@ def _enum_setting(
 _E = TypeVar("_E", bound=Enum)
 
 
-def _int_setting(name: str, default: int) -> int:
-    """读 int 型 env 设置——缺失/非法回落 default（不返回 None）。"""
-    value = EnvConfig.current().get_int(name, default)
+def _int_setting(value: int | None, default: int) -> int:
+    """int 型 env 读取结果——None（声明缺失/非法）回落 default。
+
+    **为什么只包结果、不包名字**：settings 死声明闸
+    （tests/test_settings.py::test_no_phantom_declarations）按
+    `EnvConfig.current().get_*(“NAME”, ...)` 的**字面形态**判定
+    "这个声明有没有读取点" ⇒ 名字必须留在调用点，不能挪进 helper。
+    （这里刻意用 get_* 通配写法：写全形态会被扫描器当真读取点。）
+    """
     return default if value is None else value
 
 
-def _float_setting(name: str, default: float) -> float:
-    """读 float 型 env 设置——缺失/非法回落 default（不返回 None）。"""
-    value = EnvConfig.current().get_float(name, default)
+def _float_setting(value: float | None, default: float) -> float:
+    """float 型 env 读取结果——None（声明缺失/非法）回落 default。"""
     return default if value is None else value
 
 
