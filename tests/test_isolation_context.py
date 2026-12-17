@@ -9,9 +9,15 @@ codec 是纯函数，不触平台路径——POSIX CI（ubuntu unit job）也真
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
+
+#: 隔离上下文的路径必须**绝对路径**且不含 '..'（跨平台）——Windows 要盘符，
+#: POSIX 以 / 开头。硬编码 'D:/ws' 在 POSIX 上会被判非法（实测：CI 上 9 条
+#: isolation_context 用例因此红，而本机 Windows 全绿——又是「本地绿是环境债掩盖」）。
+_WS = "C:/ws" if sys.platform == "win32" else "/ws"
 
 from agentnodes.kernel.agent.tools._isolation_context import (
     CTX_VERSION,
@@ -28,13 +34,13 @@ from agentnodes.kernel.agent.tools.core import ToolContext
 def _full_ctx(**overrides) -> ToolContext:
     """9 个纯数据字段全填 + 全部回调/进程内对象字段也填（泄漏测试用）。"""
     base = dict(
-        workspace=Path("D:/ws/proj"),
+        workspace=Path(_WS + "/proj"),
         session_id="sess-1",
-        strategy_dir=Path("D:/ws/strategy"),
-        runs_dir=Path("D:/ws/runs"),
-        results_tsv=Path("D:/ws/results.tsv"),
-        write_roots=("D:/ws/out", "D:/ws/tmp"),
-        read_roots=("D:/ws/in",),
+        strategy_dir=Path(_WS + "/strategy"),
+        runs_dir=Path(_WS + "/runs"),
+        results_tsv=Path(_WS + "/results.tsv"),
+        write_roots=(_WS + "/out", _WS + "/tmp"),
+        read_roots=(_WS + "/in",),
         message_id="msg-1",
         tool_call_id="tc-1",
         # 以下均**不得**跨界：
@@ -106,7 +112,7 @@ class TestVersionErrors:
     ])
     def test_invalid_version_rejected(self, bad):
         with pytest.raises(IsolationContextError, match="ctx_v"):
-            from_wire({"workspace": "D:/ws", **bad})
+            from_wire({"workspace": _WS + "", **bad})
 
     def test_wire_schema_version_matches_codec(self):
         assert IsolationCtxWire(ctx_v=CTX_VERSION).ctx_v == CTX_VERSION
@@ -146,7 +152,7 @@ class TestPathValidation:
     ])
     def test_dotdot_segment_rejected(self, path_field):
         wire = to_wire(_full_ctx())
-        wire[path_field] = "D:/ws/a/../b"
+        wire[path_field] = _WS + "/a/../b"
         with pytest.raises(IsolationContextError, match="'\\.\\.'"):
             from_wire(wire)
 
@@ -160,7 +166,7 @@ class TestPathValidation:
 class TestInputTypes:
     def test_to_wire_rejects_non_toolcontext(self):
         with pytest.raises(IsolationContextError, match="expects ToolContext"):
-            to_wire({"workspace": "D:/ws"})
+            to_wire({"workspace": _WS + ""})
 
     def test_from_wire_rejects_non_dict(self):
         with pytest.raises(IsolationContextError, match="must be dict"):
@@ -188,7 +194,7 @@ class TestValidateWire:
     ])
     def test_invalid_version_rejected(self, bad):
         with pytest.raises(IsolationContextError, match="ctx_v"):
-            validate_wire({"workspace": "D:/ws", **bad})
+            validate_wire({"workspace": _WS + "", **bad})
 
     def test_extra_key_rejected(self):
         bad = to_wire(_full_ctx())

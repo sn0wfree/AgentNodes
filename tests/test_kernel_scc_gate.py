@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "scripts" / "arch" / "check_kernel_scc.py"
-PROBE_PY = r"D:\tools\python312\python.exe"
+#: 用**当前解释器**跑门禁脚本——写死本机路径（D:\tools\...）在 CI 上不存在
+#: ⇒ FileNotFoundError（实测：CI 上 2 条 kernel_scc_gate 用例因此红）。
+PROBE_PY = sys.executable
 
 
 def _load_module():

@@ -40,6 +40,8 @@ from agentnodes.kernel.agent.tools import _isolation_worker as worker_mod
 #: Windows 要盘符，POSIX 以 / 开头。硬编码 'D:/probe-ws' 在 POSIX 上会被判非法
 #: （实测：CI 的 ubuntu unit 车道因此红，而本机 Windows 全绿）。
 _PROBE_WS = "C:/probe-ws" if sys.platform == "win32" else "/probe-ws"
+#: 普通工作区路径（同样必须绝对、跨平台）。
+_WS = "C:/ws" if sys.platform == "win32" else "/ws"
 
 # ── 驱动夹具 ─────────────────────────────────────────────────────────
 
@@ -286,7 +288,7 @@ class TestCtxDecoding:
             monkeypatch,
             _task(
                 "probe_ctx_echo", {},
-                ctx={"ctx_v": 1, "workspace": "D:/ws", "session_id": "s-1"},
+                ctx={"ctx_v": 1, "workspace": _WS, "session_id": "s-1"},
             ),
         )
         result = _results(frames)[-1]

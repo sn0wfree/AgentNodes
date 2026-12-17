@@ -349,7 +349,10 @@ def test_installed_layout_keeps_runtime_assets_reachable(tmp_path: Path):
     site = _installed_layout(tmp_path)
     code = (
         "import json\n"
-        "import tomllib\n"
+        "try:\n"
+        "    import tomllib\n"
+        "except ModuleNotFoundError:  # Python 3.10 没有 tomllib（项目已依赖 tomli）\n"
+        "    import tomli as tomllib\n"
         "from agentnodes.apps.swarm_presets import PRESETS_DIR, preset_path\n"
         "from agentnodes.evals import golden_sets as gs\n"
         "from agentnodes.foundation.llm import model_catalog\n"
