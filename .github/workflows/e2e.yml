@@ -89,6 +89,10 @@ jobs:
       # 安装 Playwright 浏览器（如果 cache 命中则跳过）
       - name: Install Playwright browsers
         run: |
+          # playwright **不在** dev/api/webui-api 任何 extra 里 ⇒ 以前这步必然
+          # 「No module named playwright」而整个 e2e 车道红。
+          # 不写进 pyproject 的 extra：那是装包元数据，会影响外部用户装包。
+          python -m pip install playwright
           python -m playwright install chromium
 
       # 跑 E2E + 视觉回归测试（浏览器测试默认在常规套件中跳过，
@@ -151,6 +155,7 @@ jobs:
         run: |
           python -m pip install -e ".[dev,api,webui-api]"
           cd webui/frontend && npm install --legacy-peer-deps && npm run build && cd ../..
+          python -m pip install playwright
           python -m playwright install chromium
 
       - name: Update baselines
