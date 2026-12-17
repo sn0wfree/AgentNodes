@@ -176,3 +176,16 @@ python scripts/dev/pytest_related.py --base origin/main --print
 - unit job 的 **job summary** 直接列出失败用例（`scripts/dev/pytest_failure_summary.py`）；
 - 完整报告看该 job 的 `pytest-report-*` artifact。
 
+
+### 9.5 合并到 main 走 PR（分支保护）
+
+main 已开分支保护（2026-12-17）：
+
+- 必须走 **PR**——直推 main 被拒（`enforce_admins` 开着）；
+- 必需检查 7 个：`lint` / `architecture-gates` / `eval-sim` / `unit (3.12, 0..3)`
+  —— 正是 **PR 车道**会跑的那 4 个 unit（push main 才跑 3 版本全矩阵）；
+- `required_approving_review_count = 0`（不卡人工 approve）、`dismiss_stale_reviews` 开；
+- 禁 force push / 禁删分支 / 需先解决对话。
+
+⇒ 合并流程：开发分支推上去 → 开 PR → 等 7 个必需检查绿 → 合并（merge commit）。
+   PR 车道只有 4 个 unit job ⇒ 反馈 ~5 分钟。
