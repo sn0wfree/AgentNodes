@@ -57,6 +57,9 @@ from visual_diff import compare_images, save_baseline  # noqa: E402
 
 BASELINES_DIR = TESTS_DIR / "baselines"
 DIFFS_DIR = TESTS_DIR / "diffs"
+
+# DEBUG ONLY（e2e 诊断用，修完即删）：每个 page 的 console/网络错误收集
+_DIAG_LOGS: dict = {}
 ACTUALS_DIR = TESTS_DIR / "_actual"  # 最近一次实际截图（debug 用）
 
 UPDATE_SNAPSHOTS = os.environ.get("UPDATE_SNAPSHOTS", "0") == "1"
@@ -194,6 +197,15 @@ class TestMessageBubble:
     def chat_page(self, context: BrowserContext, app_url: str) -> Iterator[Page]:
         """预登录 + 注入 session + 发一条消息。"""
         page = context.new_page()
+        _log: list = []
+        _DIAG_LOGS[id(page)] = _log
+        page.on("console", lambda m: _log.append(f"console[{m.type}] {m.text[:200]}"))
+        page.on("pageerror", lambda e: _log.append(f"pageerror {str(e)[:300]}"))
+        page.on("requestfailed", lambda r: _log.append(f"requestfailed {r.url} {r.failure}"))
+        def _on_resp(r):
+            if r.status >= 400:
+                _log.append(f"response {r.status} {r.url}")
+        page.on("response", _on_resp)
         try:
             # 注册 + 创建 session (通过 API 注入 token)
             import uuid as _uuid
@@ -303,9 +315,40 @@ class TestMessageBubble:
         # 用 body 文本长度跃升作为「回复已落盘」的可观测行为（无稳定 data-* 锚）。
         # **30s 而非 10s**：CI runner（2 vCPU + 冷启动后端）上脚本化回复
         # 落盘常超过 10s（实测：CI 上这两条 dark/light 超时失败，本地 10s 够）。
-        chat_page.wait_for_function(
-            "() => document.body.innerText.includes('什么是 alpha?')", timeout=30_000
-        )
+        try:
+            chat_page.wait_for_function(
+                "() => document.body.innerText.includes('什么是 alpha?')", timeout=30_000
+            )
+        except Exception:
+            import json as _json
+
+            diag = chat_page.evaluate('''() => {
+              const st = window.__chatStore && window.__chatStore.getState ? window.__chatStore.getState() : null;
+              const ss = window.__sessionStore && window.__sessionStore.getState ? window.__sessionStore.getState() : null;
+              let msgs = null;
+              try {
+                if (st && st.messages) {
+                  const arr = st.messages instanceof Map ? Array.from(st.messages.values()) : Object.values(st.messages);
+                  msgs = arr.map(m => ({role: m.role, id: m.id, content: String(m.content || '').slice(0, 60)}));
+                }
+              } catch (e) { msgs = 'ERR ' + e; }
+              return {
+                url: location.href,
+                innerText_head: document.body.innerText.slice(0, 800),
+                textarea: document.querySelector('textarea') ? document.querySelector('textarea').value : null,
+                streaming: st ? {streamingMessageId: st.streamingMessageId, streamingText: String(st.streamingText || '').slice(0, 80), activeAttemptId: st.activeAttemptId} : null,
+                messages: msgs,
+                sessionId: ss ? ss.currentSessionId : null,
+                nSessions: ss && ss.sessions ? ss.sessions.length : null,
+                perf: performance.getEntriesByType('resource').filter(r => r.name.includes('/api/chat')).map(r => r.name.split('/api/')[1] + ' ' + Math.round(r.duration) + 'ms')
+              };
+            }''')
+            print("=== E2E DIAG (assistant) ===")
+            print(_json.dumps(diag, ensure_ascii=False, default=str)[:3000])
+            print("=== DIAG LOG ===")
+            for line in _DIAG_LOGS.get(id(chat_page), [])[-50:]:
+                print(line)
+            raise
         chat_page.wait_for_timeout(300)  # 等 Markdown 字体稳定
 
         actual = _screenshot_page(chat_page, "assistant_message")
