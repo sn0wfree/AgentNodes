@@ -145,6 +145,12 @@ jobs:
   update-baselines:
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.update_baselines == 'true'
+    # **contents: write**：本 job 要把重录的基线 commit 回去 ⇒ 需要写权限。
+    # 仓库默认的 workflow 权限是只读 ⇒ 不显式声明的话 push 会被拒
+    # （实测：Permission to sn0wfree/AgentNodes.git denied to github-actions[bot]）。
+    permissions:
+      contents: write
+      contents: write
     timeout-minutes: 15
 
     steps:
