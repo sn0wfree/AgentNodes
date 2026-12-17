@@ -15,12 +15,16 @@ from __future__ import annotations
 import logging
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from agentnodes.kernel.gateway.session_lease import SessionExecutionLease
 from agentnodes.kernel.orchestration import EntryPoint, WorkRequest
-from agentnodes.kernel.runtimes.cancel_scope import CancelScope
-from agentnodes.kernel.runtimes.graph_engine import GraphEngine
+
+if TYPE_CHECKING:
+    # **懒加载**（启动瓶颈）：runtimes 包在 import 期会拉起 graph_engine →
+    # langgraph（~0.85s，占 `import interfaces.api.app` 的 70%）。
+    # 只做注解用 ⇒ 放 TYPE_CHECKING；运行时在真正要用到的函数内导入。
+    from agentnodes.kernel.runtimes.graph_engine import GraphEngine
 
 logger = logging.getLogger(__name__)
 
@@ -359,6 +363,8 @@ class SessionController:
                 run_meta, mailbox, fence_domain,
             )
             # B1：取消信号——节点边界检查；注册到 registry 供 interrupt/cancel 触发。
+            from agentnodes.kernel.runtimes.cancel_scope import CancelScope
+
             scope = CancelScope()
             state["cancel_scope"] = scope
             if self._cancel_registry is not None:
@@ -788,6 +794,8 @@ class SessionController:
                 self._sink(kind, {**data, "event_correlation_id": correlation_id})
 
         system = self._resolve_system_prompt()
+        from agentnodes.kernel.runtimes.graph_engine import GraphEngine
+
         engine = GraphEngine(sink=sink)
         if self._registry is not None:
             import dataclasses

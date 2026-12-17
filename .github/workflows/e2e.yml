@@ -79,7 +79,11 @@ jobs:
           python -m pip install --upgrade pip
           # requests：测试模块（conftest_e2e / test_webui_*）直接 import，
           # 但不在任何 extra 里 ⇒ 不装则**收集阶段**就报 ModuleNotFoundError。
-          pip install -e ".[dev,api,webui-api]"
+          # langgraph 是独立 extra（不在 dependencies / api / webui-api）——
+          # gateway → session_controller → runtimes → graph_engine 在 import 期就
+          # import langgraph ⇒ 缺它时 /api/chat/send_async 直接 500（实测：e2e 的
+          # "脚本化回复不渲染" 就是这条链，页面只看到 500 与『 Send failed』）。
+          pip install -e ".[dev,api,webui-api,langgraph]"
           pip install requests
           cd webui/frontend
           npm install --legacy-peer-deps
@@ -168,7 +172,8 @@ jobs:
           # 浏览器装在仓库内固定目录（与 e2e 车道同一处，避开沙箱 HOME）。
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
         run: |
-          python -m pip install -e ".[dev,api,webui-api]"
+          # 同 e2e 车道：需要 langgraph extra（否则 send_async 500）。
+          python -m pip install -e ".[dev,api,webui-api,langgraph]"
           pip install requests
           cd webui/frontend && npm install --legacy-peer-deps && npm run build && cd ../..
           python -m pip install playwright
