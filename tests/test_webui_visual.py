@@ -301,8 +301,10 @@ class TestMessageBubble:
         """
         # 流结束后消息区至少含用户文本 + 一条助手回复文本节点；
         # 用 body 文本长度跃升作为「回复已落盘」的可观测行为（无稳定 data-* 锚）。
+        # **30s 而非 10s**：CI runner（2 vCPU + 冷启动后端）上脚本化回复
+        # 落盘常超过 10s（实测：CI 上这两条 dark/light 超时失败，本地 10s 够）。
         chat_page.wait_for_function(
-            "() => document.body.innerText.includes('什么是 alpha?')", timeout=10_000
+            "() => document.body.innerText.includes('什么是 alpha?')", timeout=30_000
         )
         chat_page.wait_for_timeout(300)  # 等 Markdown 字体稳定
 

@@ -95,8 +95,7 @@ jobs:
               -m "not llm and not e2e and not slow"
           else
             python -m pytest $(tr '\n' ' ' < /tmp/shard_files.txt) \
-              -q --tb=short --reruns=2 --reruns-delay=1 --durations=20
-              --junitxml=/tmp/junit-py${{ matrix.python-version }}-s${{ matrix.shard }}.xml
+              -q --tb=short --reruns=2 --reruns-delay=1 --durations=20 --junitxml=/tmp/junit-py${{ matrix.python-version }}-s${{ matrix.shard }}.xml
           fi
 
       - name: Failure summary
@@ -163,7 +162,9 @@ jobs:
           path: /tmp/shards
 
       - name: Merge (同一文件取各版本里最慢的一次 = 保守估计)
-        run: python scripts/collect_shard_timings.py --merge /tmp/shards --output shard-timings.json
+        # **不致命**：这个 job 只负责产出基线 artifact，不该让整条流水线变红
+        # （unit 全红时本来就没有可合并的产物）。
+        run: python scripts/collect_shard_timings.py --merge /tmp/shards --output shard-timings.json || true
 
       - name: Upload merged timings
         uses: actions/upload-artifact@v4
