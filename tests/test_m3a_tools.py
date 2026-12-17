@@ -232,6 +232,68 @@ class TestGrepTool:
         data = json.loads(GrepTool().execute(env["ctx"], pattern="(["))
         assert data["status"] == "error"
 
+    def test_credentials_are_not_searched(self, env):
+        (env["ws"] / ".env").write_text("needle=secret\n", encoding="utf-8")
+        aws = env["ws"] / ".aws"
+        aws.mkdir()
+        (aws / "credentials").write_text("needle=secret\n", encoding="utf-8")
+        ssh = env["ws"] / ".ssh"
+        ssh.mkdir()
+        (ssh / "id_rsa").write_text("needle=secret\n", encoding="utf-8")
+        (env["ws"] / "public.txt").write_text("needle=public\n", encoding="utf-8")
+
+        data = json.loads(GrepTool().execute(env["ctx"], pattern="needle"))
+
+        assert data["count"] == 1
+        assert [match["file"] for match in data["matches"]] == ["public.txt"]
+        assert data["files_skipped"] == 3
+
+    def test_search_root_must_stay_inside_workspace(self, env):
+        outside = env["ws"].parent / "outside.txt"
+        outside.write_text("needle=secret\n", encoding="utf-8")
+
+        data = json.loads(
+            GrepTool().execute(env["ctx"], pattern="needle", path="..")
+        )
+
+        assert data["status"] == "error"
+        assert "workspace" in data["error"]
+
+    def test_search_does_not_bypass_read_approval(self, env):
+        from agentnodes.kernel.permission.evaluator import PermissionEvaluator
+        from agentnodes.kernel.permission.schema import (
+            PermissionAction,
+            PermissionRule,
+        )
+
+        (env["ws"] / "restricted.txt").write_text(
+            "needle=restricted\n", encoding="utf-8",
+        )
+        evaluator = PermissionEvaluator()
+        evaluator.add_rule(PermissionRule(
+            permission="read", pattern="restricted.txt",
+            action=PermissionAction.ASK,
+        ))
+        env["ctx"].permission_evaluator = evaluator
+
+        data = json.loads(GrepTool().execute(env["ctx"], pattern="needle"))
+
+        assert data["status"] == "error"
+        assert "approval" in data["error"]
+
+    def test_external_symlink_is_not_searched(self, env):
+        outside = env["ws"].parent / "outside.txt"
+        outside.write_text("needle=secret\n", encoding="utf-8")
+        link = env["ws"] / "linked.txt"
+        try:
+            link.symlink_to(outside)
+        except OSError as exc:
+            pytest.skip(f"symlink unavailable: {exc}")
+
+        data = json.loads(GrepTool().execute(env["ctx"], pattern="needle"))
+
+        assert data["count"] == 0
+
 
 class TestRegistrationAndPermissions:
     def test_registry_has_new_tools(self):

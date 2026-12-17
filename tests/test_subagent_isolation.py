@@ -26,16 +26,31 @@ from subagent_model_stub import (
 from agentnodes.foundation.llm import LLMConfig, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import AgentLoop
+from agentnodes.kernel.agent.loop.spec import LoopSpec, PermissionSpec
+from agentnodes.kernel.agent.tools.core import ToolContext
 from agentnodes.kernel.agent.worktree import LeaseStore, worktree_root
+from agentnodes.kernel.permission.evaluator import PermissionEvaluator
+from agentnodes.kernel.permission.schema import PermissionAction, PermissionRule
 
 
-def _loop(repo: Path) -> tuple[AgentLoop, list[tuple[str, dict]]]:
+def _loop(
+    repo: Path,
+    permission_evaluator: PermissionEvaluator | None = None,
+) -> tuple[AgentLoop, list[tuple[str, dict]]]:
+    if permission_evaluator is None:
+        permission_evaluator = PermissionEvaluator()
+        permission_evaluator.add_rule(PermissionRule(
+            permission="task", pattern="*", action=PermissionAction.ALLOW,
+        ))
     loop = AgentLoop(
         config=LLMConfig(api_key="sk-test"),
         registry=build_default_registry(),
         workspace=repo,
         stream_mode=False,
         max_iterations=8,
+        spec=LoopSpec(permission=PermissionSpec(
+            permission_evaluator=permission_evaluator,
+        )),
     )
     events: list[tuple[str, dict]] = []
     loop._on_event = lambda et, data: events.append((et, data or {}))
@@ -44,6 +59,67 @@ def _loop(repo: Path) -> tuple[AgentLoop, list[tuple[str, dict]]]:
 
 def _task(call_id: str, task: str, **extra) -> ToolCall:
     return ToolCall(id=call_id, name="task", arguments={"task": task, **extra})
+
+
+def test_task_fails_closed_without_parent_permission_evaluator(tmp_path, monkeypatch):
+    from agentnodes.kernel.agent.plugins.executor import AgentExecutor
+
+    calls = []
+
+    def unexpected_execute(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("child executor was dispatched")
+
+    monkeypatch.setattr(AgentExecutor, "execute", unexpected_execute)
+    task_tool = build_default_registry().get("task")
+    assert task_tool is not None
+    result = json.loads(task_tool.execute(
+        task="untrusted child task",
+        workspace=tmp_path,
+        ctx=ToolContext(workspace=tmp_path),
+    ))
+
+    assert result["status"] == "error"
+    assert not calls, "child executor ran without a permission evaluator"
+    assert "permission evaluator" in result["error"].lower()
+
+
+def test_task_passes_parent_permissions_to_child_executor(tmp_path, monkeypatch):
+    from agentnodes.kernel.agent.plugins.executor import (
+        AgentExecutionResult,
+        AgentExecutor,
+    )
+
+    evaluator = PermissionEvaluator()
+    gateway = object()
+    captured = {}
+
+    def capture_context(
+        self, plugin, task, workspace, *, context=None, **kwargs
+    ):
+        captured.update(context or {})
+        return AgentExecutionResult(
+            agent_id=plugin.id, status="success", output="child complete",
+        )
+
+    monkeypatch.setattr(AgentExecutor, "execute", capture_context)
+    install_model(monkeypatch, ScriptedModel())
+    task_tool = build_default_registry().get("task")
+    assert task_tool is not None
+    result = json.loads(task_tool.execute(
+        task="delegated task",
+        workspace=tmp_path,
+        ctx=ToolContext(
+            workspace=tmp_path,
+            permission_evaluator=evaluator,
+            permission_gateway=gateway,
+        ),
+    ))
+
+    assert result["status"] == "ok", result
+    permission = captured["spec"].permission
+    assert permission.permission_evaluator is evaluator
+    assert permission.permission_gateway is gateway
 
 
 async def test_real_child_gets_tools_and_can_read(tmp_path, monkeypatch):
@@ -74,6 +150,37 @@ async def test_real_child_gets_tools_and_can_read(tmp_path, monkeypatch):
     assert "seed-content" in json.dumps(events, ensure_ascii=False), (
         "子 agent 的 read 结果没有回传"
     )
+
+
+async def test_real_child_inherits_parent_permission_evaluator(
+    tmp_path, monkeypatch
+):
+    repo = make_repo(tmp_path)
+    model = ScriptedModel()
+    model.task_calls = [_task("c1", "读取种子文件")]
+    install_model(monkeypatch, model)
+
+    evaluator = PermissionEvaluator()
+    evaluator.add_rule(PermissionRule(
+        permission="task", pattern="*", action=PermissionAction.ALLOW,
+    ))
+    evaluator.add_rule(PermissionRule(
+        permission="read", pattern="strategies/seed.txt",
+        action=PermissionAction.DENY,
+    ))
+    loop, events = _loop(repo, permission_evaluator=evaluator)
+    await loop.arun("委派读取任务")
+
+    payload = task_payloads_from_events(events)["c1"]
+    assert payload["status"] == "ok", payload
+    child_calls = [call for call in model.seen if "task" not in call["tools"]]
+    assert child_calls, "子 agent 没有实际运行"
+    assert "seed-content" not in json.dumps(events, ensure_ascii=False)
+    denied = [
+        data for event, data in events
+        if event == "tool.denied" and data.get("tool_name") == "read"
+    ]
+    assert denied, "父级 read DENY 规则未应用到子 agent"
 
 
 async def test_two_worktree_children_write_same_path(tmp_path, monkeypatch):

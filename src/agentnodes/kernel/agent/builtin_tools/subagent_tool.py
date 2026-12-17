@@ -7,6 +7,8 @@ Constraints (enforced):
     3. ``isolation="worktree"`` runs the child in its own git worktree (a
        "lease") instead of the parent workspace; the main workspace is then
        untouched by the child.
+    4. Child agents inherit the parent permission evaluator and gateway;
+       delegation fails closed if the evaluator is absent.
 
 The sub-agent runs via the unified AgentExecutor (AgentLoop) and returns
 the answer as a tool result to the parent agent.
@@ -287,6 +289,18 @@ class SubAgentTool(BaseTool):
                 },
                 ensure_ascii=False,
             )
+        parent_ctx = kwargs.get("ctx")
+        permission_evaluator = getattr(
+            parent_ctx, "permission_evaluator", None,
+        )
+        if permission_evaluator is None:
+            return json.dumps({
+                "status": "error",
+                "error": (
+                    "Sub-agent execution requires the parent permission evaluator"
+                ),
+            }, ensure_ascii=False)
+        permission_gateway = getattr(parent_ctx, "permission_gateway", None)
         label = str(kwargs.get("label") or "")[:80]
 
         tools_whitelist: list[str] | None = kwargs.get("tools")
@@ -383,6 +397,7 @@ class SubAgentTool(BaseTool):
         merge: Any = None
         # ── Build child agent via unified AgentExecutor ──────────
         try:
+            from agentnodes.kernel.agent.loop.spec import LoopSpec, PermissionSpec
             from agentnodes.kernel.agent.plugins.dag_config import AgentNodeConfig
             from agentnodes.kernel.agent.plugins.executor import AgentExecutor
             from agentnodes.kernel.agent.plugins.plugin import AgentPlugin
@@ -427,7 +442,13 @@ class SubAgentTool(BaseTool):
 
             result = executor.execute(
                 child_plugin, full_task, child_workspace,
-                context={"session_id": session_id},
+                context={
+                    "session_id": session_id,
+                    "spec": LoopSpec(permission=PermissionSpec(
+                        permission_evaluator=permission_evaluator,
+                        permission_gateway=permission_gateway,
+                    )),
+                },
                 node=node,
                 on_event=_forward,
             )

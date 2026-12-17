@@ -32,7 +32,7 @@ _AGENT_LOOP_KWARGS = (
     "write_roots", "read_roots",
     "session_manager", "session_id", "iteration_timeout_s",
     "wrap_up_nudge", "force_final_text", "no_progress_window",
-    "max_iterations",
+    "max_iterations", "spec",
 )
 # Context keys never rendered into the prompt's Current Context section.
 _NON_PROMPT_KEYS = frozenset(_AGENT_LOOP_KWARGS) | {
@@ -144,7 +144,7 @@ class AgentExecutor:
             context: merged into the prompt ``Current Context`` section;
                 known keys (strategy_dir, runs_dir, results_tsv,
                 write_roots, read_roots, session_manager, loop_strategy,
-                max_iterations, iteration_timeout_s, ...) are also
+                max_iterations, iteration_timeout_s, spec, ...) are also
                 forwarded to the AgentLoop constructor.
             upstream_outputs: ``{upstream_agent_id: output}`` rendered
                 into the prompt (DAG edge payloads).
