@@ -170,13 +170,47 @@ CI 步骤按 workflow 原文逐条复刻：fresh checkout（`git archive HEAD`�
 
 ### 7.7 未验证项（诚实标注）
 
-- **该仓库的 GitHub Actions 从未跑过**：
-  `gh api repos/sn0wfree/AgentNodes/actions/runs --jq .total_count` → **0**；
-  四个 workflow（含 `python-publish.yml`）状态均为 `active`，但**没有任何运行记录**
-  ⇒ 本批修的发布缺陷此前是**潜伏**的（没有真实发布可被污染），
-  也意味着**触发一次真实 workflow 就是它的第一次真实发布**（会真的发到 PyPI）。
-- **CI 真机没跑过**：§7.3 的端到端是**本地忠实复刻**（Windows + Python 3.12/3.13 +
-  真 twine CLI + 本地桩索引），不是 ubuntu + Python 3.11 的真机执行。
-  CI 上新增的依赖 `setuptools`/`wheel` 与移除的 `build` 也未在真机验证。
 - **全量 pytest 没有最终结论**：按既定约束（用户两次叫停全量，本机负载过大），
   本批只跑定向范围。
+- 下面 §7.8 的真实发布发生在 §7.3 之后 —— 那一节写的「CI 真机没跑过」与
+  「Actions 零运行」已被 §7.8 的实测**取代**（改为按 §7.8 的记录读）。
+
+### 7.8 发布实录（2026-12-17，`agentnodes 0.7.0` 首次发到 PyPI）
+
+**发布前**：`gh api repos/sn0wfree/AgentNodes/actions/runs --jq .total_count` → **0**
+（该仓库**从未有过任何 Actions 运行记录**）⇒ 本批修的发布缺陷此前是**潜伏**的；
+触发即**首次真实发布**。同时核实：PyPI 上 `agentnodes` **404**（项目尚不存在）
+⇒ 版本号 `0.7.0` 未被占用；本仓库 `main` 是发布分支的祖先（HEAD 领先 786 笔、
+0 落后），`v0.5.0` 亦在祖先链上 ⇒ 打 tag 在 HEAD 上是「main + 786 笔」的延续发布。
+
+**发布前体检**（公开包 ⇒ 先扫一遍）：wheel 636 条目、sdist 1455 条目；
+无可疑文件名（无 `.env`/`.pem`/`.key`）、无 `__pycache__`/`.pyc`/egg-info；
+源码里命中的 `api_key` 均为**字段名**（非密钥值），命中的 `/home/user/`、
+`/home/ll/` 是**帮助文本里的通用示例路径**（非本机路径）。
+
+**CI 真机首次运行**（run `49805492691`，tag `v0.7.0` → commit `1c27b764`，
+ubuntu + Python 3.11.18）：
+
+| 步骤 | 结果 |
+|---|---|
+| Install dependencies（`setuptools wheel twine`） | ✅ |
+| Build package（`python scripts/dev/build_package.py`） | ✅ `[5/5] [OK] 输出目录里只有本次构建的产物` |
+| Check packaging hygiene | ✅ `build/lib 无残留` / `dist/*.whl 无幽灵条目` |
+| Publish to PyPI via token | ❌ **403 Forbidden**（`TWINE_PASSWORD` 为空 ⇒ 仓库 secret 当时不存在） |
+
+⇒ 修复后的发布路径在**真机**上跑通；失败点只在凭证，且 **0 个文件被发布**
+（PyPI 仍 404，项目未被创建）。补上 `PYPI_API_TOKEN` 后 `gh run rerun` 同一次运行：
+
+    Uploading distributions to https://upload.pypi.org/legacy/
+    Uploading agentnodes-0.7.0-py3-none-any.whl
+    Uploading agentnodes-0.7.0.tar.gz
+
+**发布结果核对**：
+
+- PyPI simple index（`/simple/agentnodes/`）里 0.7.0 **恰好 2 个文件**：
+  `agentnodes-0.7.0-py3-none-any.whl`（1,922,473 B）+ `agentnodes-0.7.0.tar.gz`；
+- 装包验证：`pip download agentnodes==0.7.0` 取回 wheel，
+  `pip install --no-deps` 后 `import agentnodes` → `__version__ = 0.7.0` ✅。
+
+⇒ **「只上传本次构建的两个产物」已在真实 PyPI 上核对通过**：
+既没有多传（无陈旧版本、无别的项目产物），也没有少传。
