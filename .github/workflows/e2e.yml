@@ -170,6 +170,10 @@ jobs:
           python -m playwright install chromium
 
       - name: Update baselines
+        # **容忍失败**：只要有**一部分**基线录成功就要落库（否则一条
+        # 功能失败会让整批基线都不提交 ⇒ 视觉比对永远对不齐）。
+        # 已知的失败项留在 CI 日志里单独跟进。
+        continue-on-error: true
         env:
           # 与安装侧同一目录（否则找不到浏览器）。
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
