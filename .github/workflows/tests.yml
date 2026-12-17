@@ -38,18 +38,16 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     needs: lint
-    # **车道分层**（2026-12-17）：
-    # - PR → main：只跑 3.12（4 job）⇒ 反馈 ~5 分钟、额度省 2/3；
-    # - push main：跑满 3 个 Python 版本（12 job）⇒ 权威全量；
-    # - push 其它分支：只跑 3.12 ⇒ 开发分支的自检。
-    # 被跳过的组合记为 skipped ⇒ 仍满足 main 的 required checks。
-    if: >-
-      matrix.python-version == '3.12'
-      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        # **车道分层**（2026-12-17）：
+        # - push main：跑满 3 个 Python 版本（12 job）⇒ 权威全量；
+        # - 其它事件（PR / 其它分支）：只跑 3.12（4 job）⇒ 反馈 ~5 分钟、
+        #   额度省 2/3。
+        # **为什么写在矩阵里而不是 job 级 if**：job 级 if **拿不到 matrix 上下文**
+        # （GitHub 会判 workflow 非法 ⇒ 整条 workflow 0 作业直接失败）。
+        python-version: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["3.10","3.11","3.12"]' || '["3.12"]') }}
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
