@@ -348,6 +348,25 @@ class TestMessageBubble:
             print("=== DIAG LOG ===")
             for line in _DIAG_LOGS.get(id(chat_page), [])[-50:]:
                 print(line)
+            sid = diag.get("sessionId") if isinstance(diag, dict) else None
+            try:
+                resp = chat_page.evaluate(
+                    '''async (sid) => {
+                        const auth = JSON.parse(localStorage.getItem('sr-auth') || '{}');
+                        const token = auth && auth.state ? auth.state.token : '';
+                        const r = await fetch('/api/chat/send_async', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token},
+                            body: JSON.stringify({session_id: sid, content: '什么是 alpha?'})
+                        });
+                        return r.status + ' ' + (await r.text()).slice(0, 1200);
+                    }''',
+                    sid,
+                )
+                print("=== SEND_ASYNC RESPONSE ===")
+                print(resp)
+            except Exception as exc:
+                print("probe failed:", exc)
             raise
         chat_page.wait_for_timeout(300)  # 等 Markdown 字体稳定
 
