@@ -57,6 +57,9 @@ jobs:
           # requests / playwright 同理：测试模块直接 import，但不在任何 extra 里。
           pip install -e ".[dev,api,langgraph]"
           pip install requests playwright
+          # pymupdf：read_document 工具的可选依赖——缺它该工具**不注册** ⇒
+          # 内置工具数不变式（22）会在 CI 上红（实测：缺它时只有 21 个）。
+          pip install pymupdf
 
       - name: Resolve shard ${{ matrix.shard }}
         id: shard

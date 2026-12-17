@@ -1428,7 +1428,11 @@ def test_cluster_write_repairs_manually_broken_diagram(tmp_path, monkeypatch):
     # 字节级写回：CRLF 风格原样保留（不产生整文件行尾 diff）
     out = tmp.read_bytes()
     assert out.count(b"\r\n") == raw.count(b"\r\n")
-    assert b"\n" not in out.replace(b"\r\n", b""), "回写引入了裸 LF"
+    # 裸 LF 数量**不变**（不是「没有裸 LF」）：原图是 CRLF 还是 LF 取决于检出
+    # 平台（Linux 检出是 LF）⇒ 断言必须比「风格是否被改写」，而不是「风格是 CRLF」。
+    assert out.count(b"\n") - out.count(b"\r\n") == raw.count(b"\n") - raw.count(b"\r\n"), (
+        "回写改变了行尾风格（裸 LF 数量变了）"
+    )
 
 
 def test_cluster_write_refuses_when_src_dirty(tmp_path, monkeypatch):

@@ -472,7 +472,10 @@ class TestBudgetTool:
                 "agentnodes.kernel.agent.builtin_tools"
             )
         ]
-        assert len(builtin) == 22
+        assert len(builtin) == 22, (
+            f"内置工具数应 22（read_document 依赖可选的 pymupdf，缺它就不注册）："
+            f"实际 {len(builtin)}：{sorted(builtin)}"
+        )
         assert "budget" in builtin
         assert "budget" in names
         tool = registry.get("budget")

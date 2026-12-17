@@ -36,6 +36,11 @@ import pytest
 
 from agentnodes.kernel.agent.tools import _isolation_worker as worker_mod
 
+#: 隔离上下文的 workspace 必须**绝对路径**且不含 '..'（跨平台）——
+#: Windows 要盘符，POSIX 以 / 开头。硬编码 'D:/probe-ws' 在 POSIX 上会被判非法
+#: （实测：CI 的 ubuntu unit 车道因此红，而本机 Windows 全绿）。
+_PROBE_WS = "C:/probe-ws" if sys.platform == "win32" else "/probe-ws"
+
 # ── 驱动夹具 ─────────────────────────────────────────────────────────
 
 
@@ -125,14 +130,14 @@ class TestWorkerProtocol:
             monkeypatch,
             _task(
                 "probe_context", {"payload": "x"},
-                ctx={"ctx_v": 1, "workspace": "D:/probe-ws", "session_id": "s-1"},
+                ctx={"ctx_v": 1, "workspace": _PROBE_WS, "session_id": "s-1"},
             ),
         )
         kinds = [f.get("ev") or "result" for f in frames]
         assert kinds == ["progress", "result"]
         progress = frames[0]
         # worker 侧 workspace 是 Path → str 后的平台原生形式
-        assert progress["ctx_workspace"] == str(Path("D:/probe-ws"))
+        assert progress["ctx_workspace"] == str(Path(_PROBE_WS))
         assert progress["ctx_session"] == "s-1"
 
     def test_blank_lines_are_skipped(self, monkeypatch):

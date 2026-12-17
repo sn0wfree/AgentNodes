@@ -40,7 +40,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
             self.store, tick_interval=60.0, dispatch_fn=fn,
         )
         job = ScheduledResearchJob(
-            id="due_1", workspace="/ws", strategy_name="s1",
+            id="due_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() - 1,  # already due
         )
         self.store.add(job)
@@ -62,7 +62,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
 
         executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
         job = ScheduledResearchJob(
-            id="future_1", workspace="/ws", strategy_name="s1",
+            id="future_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() + 3600,
         )
         self.store.add(job)
@@ -81,7 +81,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
 
         executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
         job = ScheduledResearchJob(
-            id="cancelled_1", workspace="/ws", strategy_name="s1",
+            id="cancelled_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() - 1, status=JobStatus.CANCELLED,
         )
         self.store.add(job)
@@ -96,7 +96,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
 
         executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
         job = ScheduledResearchJob(
-            id="fail_1", workspace="/ws", strategy_name="s1",
+            id="fail_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -112,7 +112,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
             self.store, dispatch_fn=lambda job: None,
         )
         job = ScheduledResearchJob(
-            id="int_1", workspace="/ws", strategy_name="s1",
+            id="int_1", workspace=self.tmpdir.name, strategy_name="s1",
             interval_ms=60_000, next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -128,7 +128,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
             self.store, dispatch_fn=lambda job: None,
         )
         job = ScheduledResearchJob(
-            id="cron_1", workspace="/ws", strategy_name="s1",
+            id="cron_1", workspace=self.tmpdir.name, strategy_name="s1",
             cron="0 * * * *", next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -155,7 +155,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
 
         executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
         job = ScheduledResearchJob(
-            id="int_fail", workspace="/ws", strategy_name="s1",
+            id="int_fail", workspace=self.tmpdir.name, strategy_name="s1",
             interval_ms=60_000, next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -173,7 +173,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
 
         executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
         job = ScheduledResearchJob(
-            id="cron_fail", workspace="/ws", strategy_name="s1",
+            id="cron_fail", workspace=self.tmpdir.name, strategy_name="s1",
             cron="0 * * * *", next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -200,7 +200,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
 
         executor = ScheduledResearchExecutor(self.store, dispatch_fn=fn)
         job = ScheduledResearchJob(
-            id="once_1", workspace="/ws", strategy_name="s1",
+            id="once_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -221,7 +221,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
             dispatch_fn=lambda job: calls.append(job.id) or "sync_ok",
         )
         job = ScheduledResearchJob(
-            id="sync_1", workspace="/ws", strategy_name="s1",
+            id="sync_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -238,7 +238,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
             self.store, dispatch_fn=lambda job: "ran",
         )
         job = ScheduledResearchJob(
-            id="run_1", workspace="/ws", strategy_name="s1",
+            id="run_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() + 3600,
         )
         self.store.add(job)
@@ -255,7 +255,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
     async def test_recover_stale_running_on_start(self) -> None:
         """_run_loop recovers stale RUNNING jobs before ticking."""
         job = ScheduledResearchJob(
-            id="stale_1", workspace="/ws", strategy_name="s1",
+            id="stale_1", workspace=self.tmpdir.name, strategy_name="s1",
             status=JobStatus.RUNNING, next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -290,7 +290,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
         """
         executor = ScheduledResearchExecutor(self.store)
         job = ScheduledResearchJob(
-            id="bridge_1", workspace="/ws", strategy_name="s1",
+            id="bridge_1", workspace=self.tmpdir.name, strategy_name="s1",
             prompt="研究动量因子", next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -306,7 +306,7 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
         """'autoresearch' target falls back to the subprocess path."""
         executor = ScheduledResearchExecutor(self.store)
         job = ScheduledResearchJob(
-            id="legacy_1", workspace="/ws", strategy_name="s1",
+            id="legacy_1", workspace=self.tmpdir.name, strategy_name="s1",
             target="autoresearch", next_run_at=time.time() - 1,
         )
         self.store.add(job)
@@ -352,7 +352,7 @@ class ExecutorThreadModeTest(unittest.TestCase):
             self.store, dispatch_fn=lambda job: "ran_once",
         )
         job = ScheduledResearchJob(
-            id="run_1", workspace="/ws", strategy_name="s1",
+            id="run_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() + 3600,
         )
         self.store.add(job)
@@ -414,7 +414,7 @@ class ExecutorThreadModeTest(unittest.TestCase):
                 raise
 
         job = ScheduledResearchJob(
-            id="stuck_1", workspace="/ws", strategy_name="s1",
+            id="stuck_1", workspace=self.tmpdir.name, strategy_name="s1",
             next_run_at=time.time() - 1,
         )
         self.store.add(job)
