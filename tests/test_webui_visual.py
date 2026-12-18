@@ -85,9 +85,14 @@ def context(browser: Browser, theme: str) -> Iterator[BrowserContext]:
         # 关闭动画 (CSS transition / animation) — 让截图稳定
         reduced_motion="reduce",
     )
+    # add_init_script 在 document 创建时执行，此时 document.documentElement 可能还是
+    # null（旧写法直接取 .dataset.theme 会抛 pageerror）。就绪后再写。
     ctx.add_init_script(
         f"localStorage.setItem('sr-theme', '{theme}'); "
-        f"document.documentElement.dataset.theme = '{theme}';"
+        f"(function(){{ var t = '{theme}'; "
+        "function apply() { if (document.documentElement) document.documentElement.dataset.theme = t; } "
+        "if (document.documentElement) apply(); "
+        "else document.addEventListener('DOMContentLoaded', apply, {once: true}); })();"
     )
     yield ctx
     ctx.close()
@@ -301,10 +306,10 @@ class TestMessageBubble:
         """
         # 流结束后消息区至少含用户文本 + 一条助手回复文本节点；
         # 用 body 文本长度跃升作为「回复已落盘」的可观测行为（无稳定 data-* 锚）。
-        # **30s 而非 10s**：CI runner（2 vCPU + 冷启动后端）上脚本化回复
-        # 落盘常超过 10s（实测：CI 上这两条 dark/light 超时失败，本地 10s 够）。
+        # 注：曾把这里从 10s 放到 30s 是误诊（当时以为 CI 渲染慢）；真因是
+        # e2e 车道缺 langgraph ⇒ send_async 500（已修）。修好后恢复 10s。
         chat_page.wait_for_function(
-            "() => document.body.innerText.includes('什么是 alpha?')", timeout=30_000
+            "() => document.body.innerText.includes('什么是 alpha?')", timeout=10_000
         )
         chat_page.wait_for_timeout(300)  # 等 Markdown 字体稳定
 
