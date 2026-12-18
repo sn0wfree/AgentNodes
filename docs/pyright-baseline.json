@@ -1,6 +1,6 @@
 {
-  "errorCount": 225,
-  "warningCount": 0,
-  "filesAnalyzed": 457,
-  "note": "regressions-gate baseline (docs/pyright-gradual-design.md \u00a73)"
+  "errorCount": 220,
+  "warningCount": 15,
+  "filesAnalyzed": 522,
+  "note": "regressions-gate baseline (docs/archive/undated/pyright-gradual-design.md \u00a73)"
 }
