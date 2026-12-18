@@ -63,9 +63,14 @@ def context(browser, theme: str) -> Iterator[BrowserContext]:
         locale="zh-CN",
         reduced_motion="reduce",
     )
+    # add_init_script 在 document 创建时执行，此时 document.documentElement 可能还是
+    # null（旧写法直接取 .dataset.theme 会抛 pageerror）。就绪后再写。
     ctx.add_init_script(
         f"localStorage.setItem('sr-theme', '{theme}'); "
-        f"document.documentElement.dataset.theme = '{theme}';"
+        f"(function(){{ var t = '{theme}'; "
+        "function apply() { if (document.documentElement) document.documentElement.dataset.theme = t; } "
+        "if (document.documentElement) apply(); "
+        "else document.addEventListener('DOMContentLoaded', apply, {once: true}); })();"
     )
     yield ctx
     ctx.close()
