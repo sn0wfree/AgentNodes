@@ -51,7 +51,7 @@
 - 新 `kernel/evolution/validation_types.py`：常量、`ReplayOutcome`、`ValidationResult`、`GenomeVersionStore`、`EventSink`、
   `_as_outcome`、`_sample_pair`、`_has_cost_samples`、`_two_sided_verdict`、`_min_heldout_tasks`。
 - 新 `kernel/evolution/validation_cost_gate.py`：`CostGateMixin`（`_check_cost`、`_cost_result`、`_emit_cost_gate`）。
-- 新 `kernel/evolution/validation_heldout_gate.py`：`HeldoutGateMixin`（`_check_heldout`、`_heldout_unavailable`、`_divergence_result`、`_emit_heldout_gate`、`_emit_divergence`）。
+- 新 `kernel/evolution/validation_generalization_gate.py`：`HeldoutGateMixin`（`_check_heldout`、`_heldout_unavailable`、`_divergence_result`、`_emit_heldout_gate`、`_emit_divergence`）。
 - `validation_gate.py`：显式 re-export 以上公共名；`class ValidationGate(CostGateMixin, HeldoutGateMixin)` 保留字段、
   `__post_init__`、`validate`、`_evaluate`、`_reject`、`_rollback`、`_validation_summary`、`_current_version_id` 与两个 property。
 
@@ -92,7 +92,7 @@
 | `_run_attempt` | 322 行（全仓最长） | 84 行（只留编排） |
 | 新增阶段方法 | — | `_fail_attempt` 29 · `_load_attempt_history` 21 · `_run_attempt_agent` 62 · `_persist_attempt_result` 111 · `_emit_attempt_terminal` 34 |
 | `kernel/evolution/validation_gate.py` | 1,182 行 / ValidationGate 17 方法 | 499 行 / 9 方法 |
-| 新增 evolution 模块 | — | `validation_types.py` 217 · `validation_cost_gate.py` 222（3 方法）· `validation_heldout_gate.py` 332（5 方法） |
+| 新增 evolution 模块 | — | `validation_types.py` 217 · `validation_cost_gate.py` 222（3 方法）· `validation_generalization_gate.py` 332（5 方法） |
 | `kernel/agent/loop/core.py` | 1,929 行 / AgentLoop 58 方法 | 1,352 行 / 30 方法 |
 | 新增 loop 模块 | — | `result.py` 30 · `engine_path.py` 201（8 方法）· `timeout.py` 194（7 方法）· `budget.py` 230（13 方法） |
 | src 体量（门禁口径） | 520 文件 / 120,502 行 | 527 文件 / 120,692 行（L3 255→262 文件 / 66,047→66,237 行） |

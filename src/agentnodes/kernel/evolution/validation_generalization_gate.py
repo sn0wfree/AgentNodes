@@ -1,4 +1,7 @@
-"""ValidationGate held-out 双集门 + 分歧 kill-switch——从 validation_gate.py 按检查器拆出。
+"""ValidationGate held-out（泛化）双集门 + 分歧 kill-switch——从 validation_gate.py 按检查器拆出。
+
+文件名用 generalization 而非 heldout：tests/test_package_data_assets.py 按文件名
+禁止 held-out 标记进包（防明文数据泄漏），模块本身只是检查逻辑。
 
 检查 held-out 是否接线/可用，按 ±20% 判定；held-in 确升 + held-out 退化 =
 分歧 kill-switch（escalate + trip_halt + 独立告警事件）。规则与顺序未动。

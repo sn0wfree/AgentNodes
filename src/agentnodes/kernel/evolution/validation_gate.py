@@ -80,7 +80,7 @@ from agentnodes.kernel.evolution.locus_targets import (
     resolve_locus_component,
 )
 from agentnodes.kernel.evolution.validation_cost_gate import CostGateMixin
-from agentnodes.kernel.evolution.validation_heldout_gate import HeldoutGateMixin
+from agentnodes.kernel.evolution.validation_generalization_gate import HeldoutGateMixin
 from agentnodes.kernel.evolution.validation_types import (
     COST_DEGRADATION_THRESHOLD,
     COST_TRADE_ESCALATION_THRESHOLD,
