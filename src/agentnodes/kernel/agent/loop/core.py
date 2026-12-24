@@ -32,11 +32,8 @@ import hashlib
 import json
 import logging
 import threading
-import time
-import uuid
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable
+from typing import Any
 
 from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, OpenAICompatClient, ToolCall
@@ -45,8 +42,7 @@ from agentnodes.foundation.utils.git import git_commit
 from agentnodes.foundation.utils.ids import SessionId
 from agentnodes.kernel.agent._core_types import StepResult, maybe_await
 from agentnodes.kernel.agent.compact.core import CompactConfig
-from agentnodes.kernel.agent.context import budget_notice as _budget_notice
-from agentnodes.kernel.agent.context.core import ContextBuilder, estimate_tokens
+from agentnodes.kernel.agent.context.core import ContextBuilder
 from agentnodes.kernel.agent.guards.circuit_breaker import RetryPolicy, ToolLoopCircuitBreaker
 from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
 from agentnodes.kernel.agent.loop.spec import UNSET_HARNESS_WORKSPACE, Unset
@@ -55,9 +51,6 @@ from agentnodes.kernel.agent.runtime.sync_bridge import _run_coro_in_sync
 from agentnodes.kernel.agent.telemetry import agent_telemetry as _tel
 from agentnodes.kernel.agent.telemetry.trace import TraceWriter
 from agentnodes.kernel.agent.tools.core import (
-    TIMEOUT_CAPABILITY_ABANDONABLE,
-    TIMEOUT_CAPABILITY_CANCELLABLE,
-    TIMEOUT_CAPABILITY_UNSTOPPABLE,
     ToolRegistry,
 )
 from agentnodes.kernel.hooks.composite import CompositeHook
@@ -357,31 +350,6 @@ def _inject_agent_loop(strategy: Any, agent_loop: Any) -> None:
 # ── Result dataclass ────────────────────────────────────────────────
 
 
-@dataclass
-class LoopResult:
-    """Result of an AgentLoop run."""
-
-    answer: str = ""
-    iterations: int = 0
-    tool_calls_made: int = 0
-    finished_reason: str = "stop"     # stop | max_iter | no_progress | error | timeout | budget
-    stop_reason: str | None = None
-    started_at: float = 0.0
-    error: str | None = None
-    messages: list[dict[str, Any]] = field(default_factory=list)
-    metrics: dict[str, Any] = field(default_factory=dict)
-    compression_applied: list[str] = field(default_factory=list)
-    trace_path: str | None = None
-    #: 当前状态的上下文指纹（统一引擎 U6）：每轮更新，反映「模型最近一次
-    #: 调用看到的上下文」。格式 ``trace_id_system_hash_tools_hash_c_digest``。
-    #: 详见 docs/design/ctx-hash-id-design-20261112.md。
-    ctx_hash_id: str = ""
-
-    @property
-    def success(self) -> bool:
-        return self.finished_reason in ("stop", "max_iter") and bool(self.answer)
-
-
 # ── Helpers ──────────────────────────────────────────────────────────
 
 
@@ -406,9 +374,12 @@ def _tool_call_hash(tc: ToolCall) -> str:
 
 
 from agentnodes.kernel.agent.compact.loop_compaction import LoopCompactionMixin
-from agentnodes.kernel.agent.loop import endings as _end
+from agentnodes.kernel.agent.loop.budget import LoopBudgetMixin
+from agentnodes.kernel.agent.loop.engine_path import LoopEnginePathMixin
 from agentnodes.kernel.agent.loop.progress import LoopProgressMixin
+from agentnodes.kernel.agent.loop.result import LoopResult
 from agentnodes.kernel.agent.loop.stream import LoopStreamMixin
+from agentnodes.kernel.agent.loop.timeout import LoopTimeoutMixin
 from agentnodes.kernel.agent.loop.tools import LoopToolsMixin
 
 
@@ -417,6 +388,9 @@ class AgentLoop(
     LoopProgressMixin,
     LoopToolsMixin,
     LoopCompactionMixin,
+    LoopEnginePathMixin,
+    LoopTimeoutMixin,
+    LoopBudgetMixin,
 ):
     """ReAct agent loop.
 
@@ -858,28 +832,6 @@ class AgentLoop(
     # **方法名不能改**：``_emit`` / ``_trace_and_emit`` 是全仓 32 处引用的咽喉
     # （``loop._emit(...)``），改名即破坏调用方。
 
-    def _handle_iteration_timeout(self, result: Any, iteration: int) -> None:
-        """Finalize the result for a per-iteration timeout."""
-        _end.handle_iteration_timeout(self, result, iteration)
-
-    def _handle_attempt_timeout(
-        self, result: Any, iteration: int, elapsed: float,
-    ) -> None:
-        """Finalize the result for an attempt-level (整轮) timeout."""
-        _end.handle_attempt_timeout(self, result, iteration, elapsed)
-
-    def _finalize_metrics(
-        self, result: Any, messages: list[dict[str, Any]], t0: float,
-    ) -> None:
-        """Populate elapsed/tokens metrics, emit loop_final trace."""
-        _end.finalize_metrics(self, result, messages, t0)
-
-    def _run_claim_validation(
-        self, result: Any, messages: list[dict[str, Any]],
-    ) -> None:
-        """Validate metric claims in the final answer against tool results."""
-        _end.run_claim_validation(self, result, messages)
-
     def _fire_hooks(self, method_name: str, *args: Any, **kwargs: Any) -> None:
         """Sync adapter for async CompositeHook methods."""
         _tel.fire_hooks(self, method_name, *args, **kwargs)
@@ -1035,286 +987,6 @@ class AgentLoop(
             logger.warning("step %s failed: %s", sname, exc)
             return StepResult.fail(f"{sname}: {exc}")
 
-    # ── Shared logic (sync-safe: pure logic + trace + emit, no I/O) ──
-
-    def _prepare_run(
-        self, task: str, context: str | None,
-        history: list[dict[str, Any]] | None = None,
-        *, images: list[str] | None = None,
-    ) -> tuple[str, LoopResult, list[dict[str, Any]], float]:
-        """Assemble full_task, init result/messages, emit loop_start trace."""
-        self._maybe_auto_create_hypothesis(task)
-        full_task = task
-        if context:
-            full_task = context + "\n\n" + task
-        # P5-4: pre-run 上下文经 ContextHub 收集（原 injector 循环迁入；
-        # 整链桥接保持检索 query 的叠加语义，full_task 逐字节等价——
-        # docs/archive/2026-10/stage-p54-context-hub-w0-design-20261027.md §2）。
-        from agentnodes.kernel.context.protocol import ContextQuery
-
-        bundle = self.context_hub.build(
-            ContextQuery(task_text=full_task, session_id=self.session_id),
-        )
-        if bundle.items:
-            full_task = (
-                "\n\n".join(item.content for item in bundle.items)
-                + "\n\n" + full_task
-            )
-        result = LoopResult()
-        messages = self.context_builder.build_initial_messages(full_task, history=history)
-        if images:
-            from agentnodes.foundation.llm.vision import image_message_content
-
-            text = messages[-1]["content"]
-            messages[-1]["content"] = image_message_content(text, images)
-        result.messages = list(messages)
-        t0 = time.perf_counter()
-        result.started_at = t0
-        # A1 budget accounting — reset per run.
-        self._budget_tokens = 0
-        self._budget_prompt_tokens = 0
-        self._budget_completion_tokens = 0
-        self._budget_cost_usd = 0.0
-        # G8：本回合最近一次真实请求的 prompt_tokens（首迭代 used==0 ⇒ 不渲染）
-        self._last_prompt_tokens = 0
-        _budget_notice.clear_budget_snapshot(self.session_id)
-        self._trace_and_emit("loop_start", {
-            "task": task,
-            "max_iterations": self.max_iterations,
-            "tokens": estimate_tokens(messages),
-        })
-        return full_task, result, messages, t0
-
-    # ── A1: three-dimensional run budget ────────────────────────────
-
-    def _record_budget_usage(self, response: Any, t0: float) -> None:
-        """Accumulate one LLM response's usage into the run budget."""
-        if getattr(self, "_minimal", False):
-            # bare：预算记账旁路——计数器恒 0（"没发生"断言之一）。
-            return
-        from agentnodes.kernel.agent.strategy.budget import usage_from_response
-
-        usage = getattr(response, "usage", None) or {}
-        total, prompt, completion = usage_from_response(usage)
-        self._budget_tokens = getattr(self, "_budget_tokens", 0) + total
-        self._budget_prompt_tokens = getattr(self, "_budget_prompt_tokens", 0) + prompt
-        self._budget_completion_tokens = getattr(self, "_budget_completion_tokens", 0) + completion
-
-        cfg = getattr(self._strategy, "config", None)
-        price_in = getattr(cfg, "price_per_mtok_input", None) if cfg else None
-        price_out = getattr(cfg, "price_per_mtok_output", None) if cfg else None
-        cost = getattr(self, "_budget_cost_usd", 0.0)
-        if price_in:
-            cost += (prompt / 1_000_000.0) * float(price_in)
-        if price_out:
-            cost += (completion / 1_000_000.0) * float(price_out)
-        self._budget_cost_usd = cost
-
-    def _context_budget_values(self) -> tuple[int | None, int]:
-        """(window, threshold)——threshold 复用压缩器同源函数，不复制公式。"""
-        cfg = getattr(self, "config", None)
-        window = getattr(cfg, "model_context_tokens", None)
-        max_output = getattr(cfg, "model_max_output_tokens", None)
-        threshold = _budget_notice.resolve_threshold_tokens(
-            getattr(self, "cc", None),
-            window,
-            max_output,
-            threshold_tokens=getattr(self, "threshold_tokens", None),
-        )
-        return window, threshold
-
-    def _messages_for_llm(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """每次 LLM 请求的消息副本（瞬态预算提示）；关/无用量时原样返回同一列表。"""
-        if not _budget_notice.is_budget_notice_enabled():
-            return messages
-        used = int(getattr(self, "_last_prompt_tokens", 0) or 0)
-        if used <= 0:
-            return messages
-        window, threshold = self._context_budget_values()
-        return _budget_notice.with_budget_notice(
-            messages, used=used, window=window, threshold=threshold, enabled=True,
-        )
-
-    def _note_llm_response(self, response: Any) -> None:
-        """记下最近一次真实请求的 prompt_tokens，并刷新 budget 工具可见快照。"""
-        usage = getattr(response, "usage", None)
-        prompt = 0
-        if isinstance(usage, dict):
-            try:
-                prompt = int(usage.get("prompt_tokens") or 0)
-            except (TypeError, ValueError):
-                prompt = 0
-        if prompt > 0:
-            self._last_prompt_tokens = prompt
-        window, threshold = self._context_budget_values()
-        _budget_notice.record_budget_snapshot(
-            getattr(self, "session_id", None),
-            window=window,
-            used=getattr(self, "_last_prompt_tokens", 0) or 0,
-            threshold=threshold,
-        )
-
-    def _check_budget(self, t0: float) -> tuple[bool, str | None]:
-        """Return (exceeded, reason) against LoopConfig budget limits (A5)."""
-        from agentnodes.kernel.agent.runtime.policy import StopPolicy, limits_from_config
-
-        cfg = getattr(self._strategy, "config", None)
-        if cfg is None:
-            return False, None
-        policy = getattr(self, "_stop_policy", None)
-        if policy is None or policy.limits != limits_from_config(cfg):
-            policy = StopPolicy(limits_from_config(cfg))
-            self._stop_policy = policy
-        decision = policy.decide(
-            tokens=getattr(self, "_budget_tokens", 0),
-            cost_usd=getattr(self, "_budget_cost_usd", 0.0),
-            started_at=t0,
-        )
-        return decision.should_stop, decision.reason
-
-    def _emit_compaction(
-        self, applied: list[str], iteration: int, result: LoopResult,
-    ) -> None:
-        """Extend compression_applied, emit compression trace + compact events."""
-        result.compression_applied.extend(applied)
-        self._trace_and_emit("compression", {"applied": applied, "iteration": iteration})
-        for layer in applied:
-            self._emit("compact", {
-                "layer": layer,
-                "iteration": iteration,
-                "summary": f"Context compression: {layer}",
-            })
-
-    def _emit_iter_start(self, iteration: int, messages: list[dict[str, Any]]) -> None:
-        """Emit iter_start trace + event, set _current_iter."""
-        self._trace_and_emit("iter_start", {
-            "iteration": iteration,
-            "tokens": estimate_tokens(messages),
-            "max_iterations": self.max_iterations,
-        })
-        self._current_iter = iteration
-
-    def _effective_max_iterations(self) -> int:
-        """Effective iteration cap (explicit strategy config wins)."""
-        if self._strategy_explicit:
-            return getattr(
-                self._strategy.config, "max_iterations", self.max_iterations,
-            )
-        return self.max_iterations
-
-    def _is_final_iteration(self, iteration: int) -> bool:
-        return iteration >= self._effective_max_iterations()
-
-    def _effective_tools(self, iteration: int) -> list[Any] | None:
-        """Tool definitions for this iteration.
-
-        With ``force_final_text`` the final iteration passes
-        ``tools=None`` so the model must answer in text.
-
-        **批次 V3-a**：按 ``task_signature`` 做 tier-1 tool_set 裁剪
-        （``get_definitions_for`` 在 signature 为空时与 ``get_definitions()``
-        **完全等价**——``tools.py:881-882``），所以默认路径零变化。
-        这是路径 A 相对路径 B 唯一缺的能力，补齐后两条路径的能力集一致。
-        """
-        if self._force_final_text and self._is_final_iteration(iteration):
-            return None
-        if self._task_signature:
-            return self.registry.get_definitions_for(
-                self._task_signature,
-                workspace=self._harness_scope_workspace(),
-            ) or None
-        return self.registry.get_definitions() or None
-
-    async def _with_iteration_timeout(
-        self, coro: Any, iteration: int, result: LoopResult,
-    ) -> Any:
-        """Await ``coro`` with the per-iteration wall-clock timeout.
-
-        On timeout the result is finalized with
-        ``finished_reason="timeout"`` and ``None`` is returned (the
-        caller breaks the loop on a None response).
-        """
-        timeout = self._iteration_timeout_s
-        attempt_timeout = False
-        llm_outcome_state: str | None = None
-        if self._attempt_deadline is not None:
-            remaining = max(0.0, self._attempt_deadline - time.monotonic())
-            if timeout is None or remaining <= timeout:
-                timeout = remaining
-                attempt_timeout = True
-        if timeout is None:
-            return await coro
-        task = asyncio.ensure_future(coro)
-        try:
-            response = await asyncio.wait_for(task, timeout=timeout)
-        except (asyncio.TimeoutError, TimeoutError):
-            if not task.cancelled() and self._iteration_timeout_s is None:
-                raise
-            if not attempt_timeout or not task.cancelled():
-                self._handle_iteration_timeout(result, iteration)
-                return None
-            # 批 4a（§10.5）：attempt 截止触发——取消已交付并等待完成。
-            # 实际状态按机制判：原生异步 → stopped；sync-only 桥弃等、
-            # 工作线程机制已知继续 → still_running（非强弱排序）。
-            llm_outcome_state = (
-                "still_running"
-                if getattr(self.client, "is_sync_only_bridge", False)
-                else "stopped"
-            )
-        else:
-            if (
-                self._attempt_deadline is None
-                or time.monotonic() < self._attempt_deadline
-            ):
-                return response
-            # 批 4a（§10.5）：响应晚于截止返回 → 实际状态"已返回（拒收）"
-            llm_outcome_state = "returned"
-
-        if llm_outcome_state is not None:
-            self._record_timeout_outcome(
-                "llm", type(getattr(self, "client", None)).__name__,
-                TIMEOUT_CAPABILITY_ABANDONABLE
-                if getattr(self.client, "is_sync_only_bridge", False)
-                else TIMEOUT_CAPABILITY_CANCELLABLE,
-                llm_outcome_state,
-            )
-        self._handle_attempt_timeout(
-            result, iteration, time.monotonic() - self._started_at,
-        )
-        ctx = getattr(self, "_skeleton_ctx", None)
-        if ctx is not None and getattr(ctx, "result", None) is result:
-            ctx._ending_emitted = True
-        return None
-
-    def _with_iteration_timeout_sync(
-        self, fn: Callable[[], Any], iteration: int, result: LoopResult,
-    ) -> Any:
-        """Blocking variant: post-call elapsed check (SwarmWorker parity).
-
-        A blocking ``client.chat`` cannot be cancelled safely from the
-        same thread; like SwarmWorker we measure the wall clock after
-        the call returns and terminate when it exceeded the budget.
-        """
-        t0 = time.perf_counter()
-        out = fn()
-        # 批 4a（§10.5）：同步调用不可取消（unstoppable）——截止后发现
-        # 已自然返回 → 实际状态"returned"（结果拒收），不得记"仍在运行"。
-        if (
-            self._attempt_deadline is not None
-            and time.monotonic() >= self._attempt_deadline
-        ):
-            self._record_timeout_outcome(
-                "llm", type(getattr(self, "client", None)).__name__,
-                TIMEOUT_CAPABILITY_UNSTOPPABLE, "returned",
-            )
-        if (
-            self._iteration_timeout_s is not None
-            and (time.perf_counter() - t0) > self._iteration_timeout_s
-        ):
-            self._handle_iteration_timeout(result, iteration)
-            return None
-        return out
-
     def run(
         self,
         task: str,
@@ -1350,73 +1022,6 @@ class AgentLoop(
 
         return _run_coro_in_sync(
             self.arun(task, context=context, history=history)
-        )
-
-    # ── attempt 级超时（顺序⑤ 缺口①）──────────────────────────
-
-    def _begin_attempt_deadline(self) -> None:
-        """设定 attempt 级 deadline（**从实际执行开始**计时，不含排队）。
-
-        ``_attempt_timeout_s`` 由装配根注入（``AGENTNODES_CHAT_ATTEMPT_TIMEOUT``，
-        默认 600 秒；0 = 禁用）。禁用时 deadline 为 None，检查点跳过。
-        """
-        self._started_at = time.monotonic()
-        self._timeout_tool_outcomes = []  # 批 4a：每次 attempt 重置
-        timeout = self._attempt_timeout_s
-        if timeout is None or timeout <= 0:
-            self._attempt_deadline = None
-            return
-        self._attempt_deadline = self._started_at + timeout
-
-    def _record_timeout_outcome(
-        self, kind: str, name: str, declared: str, state: str,
-    ) -> None:
-        """批 4a（§10.5）：按调用记录超时时的**实际**结果（声明 ≠ 事实）。
-
-        :param state: 实际观测值——``stopped``（取消已交付且等待完成 /
-            隔离进程确认退出）/ ``still_running``（弃等且机制已知继续）/
-            ``returned``（截止后发现已自然返回，结果拒收）/
-            ``unknown``（无观察通道）。未知必须显式记 unknown，
-            **不得由声明推断**；并发调用按调用分别记录。
-        """
-        outcomes = getattr(self, "_timeout_tool_outcomes", None)
-        if outcomes is None:
-            return
-        outcomes.append({
-            "kind": kind, "name": name, "declared": declared, "state": state,
-        })
-
-    def _check_attempt_timeout(
-        self, iteration: int, result: Any = None, *, finalize: bool = True,
-    ) -> None:
-        """Check the attempt deadline at execution boundaries.
-
-        On expiry emit the timeout ending and raise :class:`AttemptTimeoutError`.
-        This cannot interrupt a blocking tool or undo an external side effect.
-
-        :param result: 已有的 ``LoopResult``（legacy 路径传入）；None = 引擎
-            路径尚未产出结果载体，用轻量替身仅供事件字段（tool_calls_made=0）。
-        """
-        if self._attempt_deadline is None:
-            return
-        now = time.monotonic()
-        if now < self._attempt_deadline:
-            return
-        elapsed = now - self._started_at
-        if finalize:
-            ctx = getattr(self, "_skeleton_ctx", None)
-            carrier = result
-            if carrier is None and ctx is not None:
-                carrier = getattr(ctx, "result", None)
-            if carrier is None:
-                carrier = LoopResult()
-            if carrier.finished_reason != "timeout":
-                self._handle_attempt_timeout(carrier, iteration, elapsed)
-            if ctx is not None and getattr(ctx, "result", None) is carrier:
-                ctx._ending_emitted = True
-        raise AttemptTimeoutError(
-            f"attempt timed out after {self._attempt_timeout_s}s "
-            f"(elapsed {elapsed:.1f}s, iteration {iteration})",
         )
 
     # ── Async public API ──────────────────────────
@@ -1478,161 +1083,6 @@ class AgentLoop(
         if images:
             return await self._run_via_skeleton(task, context, history, images)
         return await self._run_via_skeleton(task, context, history)
-
-    def _ensure_trace_context(self) -> None:
-        """确保本次运行有 trace_id / session_id（ContextVar 兜底）。
-
-        **为什么在入口而不是循环体**：原兜底在旧循环体（legacy，已于阶段 2
-        批 3 退役）内部——统一引擎（``LoopEngine``）走不到，于是**生产主路径的
-        日志与事件没有 request 级标识**（``event_store.py:167`` 注入时拿到
-        None）。走 API 的路径由 ``session/service.py:601`` 先设了
-        ``attempt_id``，所以此前没被发现；直接用 ``AgentLoop`` 的调用则缺失。
-
-        U5.5 之后 ``run()``/``arun()`` 是唯一入口，兜底放这里两条路径都覆盖。
-        与 legacy 的旧行为一致：**只在未设置时补**（不覆盖调用方已设的值——
-        API 层设的 attempt_id 优先）。
-        """
-        from agentnodes.foundation.observability.trace import (
-            _session_id,
-            _trace_id,
-        )
-
-        if not _trace_id.get():
-            _trace_id.set(uuid.uuid4().hex[:12])
-        if self.session_id and not _session_id.get():
-            _session_id.set(self.session_id)
-
-    async def _run_via_skeleton(
-        self,
-        task: str,
-        context: str | None,
-        history: list[dict[str, Any]] | None,
-        images: list[str] | None = None,
-    ) -> LoopResult:
-        """B3 阶段 1 影子路径：LoopEngine 消费 deciders 的状态机。
-
-        handlers（LoopReasoner/LoopActor/LoopPrepare/LoopHooks/LoopFinalize）
-        绑定 self，复用全部既有能力——引擎本体不知道预算怎么算、工具怎么执行。
-
-        **U5.5**：装配逻辑已提取为 :meth:`_build_engine` /
-        :meth:`_build_engine_spec`；本方法只是「drain 到底」的薄包装，
-        与公开入口 :meth:`run_stream` 同源（一次运行两种消费方式）。
-        """
-        stream = (
-            self._run_stream_skeleton(task, context, history, images)
-            if images else self._run_stream_skeleton(task, context, history)
-        )
-        async for _event in stream:
-            pass
-        return self._skeleton_result()
-
-    async def run_stream(
-        self,
-        task: str,
-        *,
-        context: str | None = None,
-        history: list[dict[str, Any]] | None = None,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """**统一引擎的唯一流式入口**（U5.5）。
-
-        逐事件产出：``text_delta`` / ``thinking_*`` / 生命周期事件 /
-        ``pause`` / ``error`` / ``done``（恰一次）。
-
-        **为什么不接受 ``engine`` 参数**（有意非对称）：legacy 引擎没有流式
-        入口——它的事件走 ``_emit`` 回调副作用，不进生成器。暴露
-        ``engine="legacy"`` 只会拿到 error/done 的残缺流，是 API 陷阱。
-        要 legacy 行为请用 ``arun(engine="legacy")``（U6 删除前仍可达）。
-
-        **一次运行只能消费一次**：`AgentLoop` 实例持有 ``_strategy`` /
-        ``_skeleton_ctx`` 等可变状态，同一实例重复 run 未定义。
-        """
-        async for ev in self._run_stream_skeleton(task, context, history):
-            yield ev
-
-    async def _run_stream_skeleton(
-        self,
-        task: str,
-        context: str | None,
-        history: list[dict[str, Any]] | None,
-        images: list[str] | None = None,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """装配引擎并驱动其 ``run_stream``（内部实现，公开入口的委托目标）。"""
-        skeleton = self._build_engine()
-        spec = (
-            self._build_engine_spec(task, context, history, images)
-            if images else self._build_engine_spec(task, context, history)
-        )
-        async for ev in skeleton.run_stream(spec):
-            yield ev
-
-    def _skeleton_result(self) -> LoopResult:
-        """取最近一次引擎运行的结果（统一引擎路径的结果出口）。"""
-        skeleton = getattr(self, "_skeleton", None)
-        if skeleton is None:
-            raise RuntimeError("no skeleton run yet")
-        return skeleton._last_result
-
-    def _build_engine(self) -> Any:
-        """构造引擎及其全部 adapter（U5.5 从 ``_run_via_skeleton`` 提取）。
-
-        handlers 绑定 self，复用全部既有能力——引擎本体不知道预算怎么算、
-        工具怎么执行。
-        """
-        from agentnodes.kernel.agent.loop.engine import LoopEngine
-        from agentnodes.kernel.agent.loop.engine_adapters import (
-            LoopActor,
-            LoopFinalize,
-            LoopHooks,
-            LoopIterationStart,
-            LoopPrepare,
-            LoopReasoner,
-        )
-        from agentnodes.kernel.agent.policy.modes import deciders_for
-
-        strategy = self._strategy
-        max_iter = self._effective_max_iterations()
-        # U4：halt_check 由装配层注入（R-001：kernel 不 import interfaces/cli）。
-        # 默认 None = 无外部终止源（运行时零变化）。
-        deciders = deciders_for(
-            strategy, self, max_iterations=max_iter,
-            halt_check=getattr(self, "_halt_check", None),
-        )
-        # 引擎需要 strategy 槽位被绑定（deciders_for 已做），再补
-        # skeleton 自身的 hooks。
-        skeleton = LoopEngine(
-            reasoner=LoopReasoner(self),
-            actor=LoopActor(self),
-            deciders=deciders,
-            hooks=LoopHooks(self),
-            finalize=LoopFinalize(self),
-            prepare=LoopPrepare(self),
-            # 批次 13 S3-a：wrap_up_nudge 原内联在 legacy 循环体，
-            # 翻默认后丢失——收进引擎的 on_iteration_start 钩子。
-            on_iteration_start=LoopIterationStart(self),
-            # 统一引擎 U3：双通道流式——loop 侧事件桥进 run_stream
-            event_source=lambda: self,
-        )
-        self._skeleton = skeleton  # _skeleton_result() 用它取 result
-        return skeleton
-
-    def _build_engine_spec(
-        self,
-        task: str,
-        context: str | None,
-        history: list[dict[str, Any]] | None,
-        images: list[str] | None = None,
-    ) -> Any:
-        """构造一次运行的 spec（U5.5 从 ``_run_via_skeleton`` 提取）。"""
-        from agentnodes.kernel.agent.loop.engine import LoopEngineSpec
-
-        return LoopEngineSpec(
-            task=task,
-            context=context,
-            history=history,
-            images=images,
-            max_iterations=self._effective_max_iterations(),
-            session_id=self.session_id or "",
-        )
 
     # ── DSH-inspired: steering inbox ──────────────────────────────
 
@@ -1785,7 +1235,6 @@ class AgentLoop(
             ]
         return msg
 
-
     def _trace(self, entry: dict[str, Any]) -> None:
         """Write a trace entry if trace writer is active.
 
@@ -1802,32 +1251,6 @@ class AgentLoop(
             return
         with lock:
             _tel.trace(self, entry)
-
-    def _make_event_bridge(self) -> tuple[list[dict[str, Any]], Callable[[], None]]:
-        """统一引擎 U3：事件桥——把 ``_emit`` 的事件同时压进一个列表。
-
-        引擎 ``run_stream`` 经 ``event_source`` 拿到 ``(pending, detach)``：
-        桥接期间 loop 侧所有 ``_emit``（text_delta / thinking_delta /
-        llm_usage 等）**原回调照常执行**（chat SSE 不受影响），同时把
-        ``(type, payload)`` 压进 pending；引擎在步骤间隙 drain 并 yield。
-        detach 恢复原回调。零锁：单事件循环内生产（同步回调）与消费
-        （引擎 await 点）交替。
-        """
-        pending: list[dict[str, Any]] = []
-        original = self._on_event
-
-        def _bridge(kind: str, payload: dict | None = None, *a: Any, **kw: Any) -> Any:
-            pending.append({"type": kind, "payload": payload or {}})
-            if original is not None:
-                return original(kind, payload, *a, **kw)
-            return None
-
-        self._on_event = _bridge
-
-        def _detach() -> None:
-            self._on_event = original
-
-        return pending, _detach
 
     def _trace_llm_request(
         self,

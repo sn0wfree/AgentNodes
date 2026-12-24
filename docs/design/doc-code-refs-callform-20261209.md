@@ -186,7 +186,7 @@ class 化批次 3 把 `llm/config.py` 的 17 个模块级函数改名归入 `LLM
 | l1-three-frontends-one-core-design-20261119.md | `workflow.py:767` | `start_sub_workflow` | 806 |
 | loop-unification-design-20261111.md | `modes.py:61` | `_make_approval_gate` | 62 |
 | model-picker-key-gating-20261124.md | `system.py:300-343` | `_provider_catalog` | 521-572 |
-| progress-and-plan-20261106.md | `validation_gate.py:990-1005` | `_rollback` | 1066-1109 |
+| progress-and-plan-20261106.md | `990-1005`（旧，validation_gate.py） | `_rollback` | 416-459 |
 | session-fork-turn-navigation-plan-20261128.md（2 处） | `event_store.py:405-428` / `:434` | `replay` / `fork` | 528-551 / 557 |
 | system-one-survey-20261109.md（2 处） | `event_store.py:399` / `token_utils.py:47` | `replay` / `estimate_tokens_text` | 528 / 67 |
 | workflow-module-design.md | `role_factory.py:163` | `run_agent_via_llm` | 182 |
