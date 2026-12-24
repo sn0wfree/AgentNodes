@@ -99,7 +99,7 @@ AST 骨架哈希跑出的重复组里，**绝大多数是「协议形状相同�
 1. **`hanging_events.py` 的注释与实现不符**：`close()` 里的注释写「_get_conn 在 _conn 为 None 时会重开」，但**该类根本没有 `_get_conn` 方法**（实测 `hasattr(store, "_get_conn")` 为 False）。后果是 close 之后调 `report()` / `list_recent()` / `count_since()` 会抛 `AttributeError: NoneType has no attribute execute` —— 而这三个方法的兜底只写了 `except sqlite3.Error`，**接不住 AttributeError**。**当前生产不可达**（三个调用方 `interfaces/cli/__init__.py:655`、`interfaces/api/routers/admin.py:267`、`record_event` 都用 `with` 块且在 close 之前读完），但**契约缺口是真的**。
 2. **`scheduled_research/store.py` 用的是 `Lock`（不可重入）**，另三家是 `RLock`。它现在没死锁，是因为被 `@synchronized` 装饰的方法之间没有嵌套调用；一旦有人写「一个 synchronized 方法调另一个 synchronized 方法」就会自锁。
 
-（AST 还报出另外 2 份 `__enter__`/`__exit__` 同形：`kernel/agent/tools/isolation.py:271` 的 `IsolationWorker` 与 `kernel/session/state/event_store.py:899` 的 `_noop_cm` —— **它们不是 SQLite store**，不进这个簇。）
+（AST 还报出另外 2 份 `__enter__`/`__exit__` 同形：`kernel/agent/tools/isolation.py:271` 的 `IsolationWorker` 与 `kernel/session/state/event_store.py:1128` 的 `_noop_cm` —— **它们不是 SQLite store**，不进这个簇。）
 
 **已存在的公共件**：`foundation/storage/sqlite.py` 已经是「共享 SQLite 基础设施」（`connect` / `synchronized` / `write_transaction` / `resolve_db_path` / `now_iso` / `new_id` / `json_dumps`），**goal/store.py` 与 `ticket_store.py` 已经 import 了它**（`apps/goal/store.py:25`、`kernel/orchestration/ticket_store.py:36`）。
 
