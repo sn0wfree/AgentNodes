@@ -167,6 +167,7 @@ store.close()
         db_path = tmp_path / "version.db"
         store = EventStore(db_path=db_path)
         store.emit("s1", "rule_check", {"anchor_id": "a"})
+        store.flush()  # 批量异步持久化：直改库前显式 flush
         with sqlite3.connect(db_path) as conn:
             conn.execute("UPDATE event_log SET schema_v = '999'")
         try:

@@ -45,6 +45,7 @@ def test_to_row_carries_current_protocol_version():
 def test_persisted_row_has_explicit_schema_v(store, tmp_path):
     """落库后读回 schema_v 必须是代码常量，而不是 DDL 默认值。"""
     store.emit("s1", "assistant_message", {"t": "x"})
+    store.flush()  # 批量异步持久化：直查/直改库前显式 flush
     con = sqlite3.connect(tmp_path / "events.db")
     try:
         got = con.execute("SELECT schema_v FROM event_log").fetchone()[0]
@@ -64,6 +65,7 @@ def test_replay_accepts_matching_version(store):
 def test_replay_rejects_unknown_version(store, tmp_path):
     """手工写入不兼容版本，回放必须抛——不能静默读入。"""
     store.emit("s1", "assistant_message", {"t": "x"})
+    store.flush()  # 批量异步持久化：直改库前显式 flush
     con = sqlite3.connect(tmp_path / "events.db")
     try:
         con.execute("UPDATE event_log SET schema_v = '999'")
@@ -82,6 +84,7 @@ def test_schema_v_column_is_not_null(store, tmp_path):
     预留的宽松口；当前 schema 下写不进去，所以不需要为 None 造用例。
     """
     store.emit("s1", "assistant_message", {})
+    store.flush()  # 批量异步持久化：直改库前显式 flush
     con = sqlite3.connect(tmp_path / "events.db")
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -95,6 +98,7 @@ def test_replay_rejects_when_any_row_is_incompatible(store, tmp_path):
     """一批事件里只要有一条版本不对，整批拒绝（不做部分回放）。"""
     for i in range(3):
         store.emit("s1", "text_delta", {"i": i})
+    store.flush()  # 批量异步持久化：直改库前显式 flush
     con = sqlite3.connect(tmp_path / "events.db")
     try:
         con.execute("UPDATE event_log SET schema_v = '999' WHERE seq = 2")
@@ -110,6 +114,7 @@ def test_partial_replay_with_filters_still_checks_version(store, tmp_path):
     """带 types 过滤也不能绕过校验——只回放合规的那几条同样是损坏。"""
     store.emit("s1", "text_delta", {})
     store.emit("s1", "iter_start", {})
+    store.flush()  # 批量异步持久化：直改库前显式 flush
     con = sqlite3.connect(tmp_path / "events.db")
     try:
         con.execute("UPDATE event_log SET schema_v = '999' WHERE type = 'iter_start'")

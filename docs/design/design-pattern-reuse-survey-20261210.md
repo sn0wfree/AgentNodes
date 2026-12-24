@@ -35,7 +35,7 @@
 | 位置 | 机制 | 用途 |
 |---|---|---|
 | `apps/goal/event_bus.py:38` `WorkflowEventBus` | `subscribe/unsubscribe/emit/clear` + 观察者异常隔离 | goal workflow 事件扇出（L2 业务域） |
-| `kernel/session/state/event_store.py:86` `EventStore` | `publish/subscribe/emit/emit_limited` + 持久化 | session 事件存储与回放（L3 内核域） |
+| `kernel/session/state/event_store.py:94` `EventStore` | `publish/subscribe/emit/emit_limited` + 持久化 | session 事件存储与回放（L3 内核域） |
 
 两者**不是同一件事**：前者是内存里的进程内扇出，后者带**持久化 + 回放 + fork + 投影**。
 强行合并要把事件溯源塞进业务扇出器 ⇒ **不做**（与上一轮「12 个手搓注册表」的判断同源）。

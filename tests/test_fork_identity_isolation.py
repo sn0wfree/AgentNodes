@@ -63,6 +63,9 @@ def _seed_turns(bus, sid: str, n: int) -> None:
         bus.emit(sid, "assistant_message", {
             "message_id": asid, "content": f"answer {i + 1}",
         })
+    # 批量异步持久化（2026-12-24）：测试随后用独立 Projector 物化 /
+    # 直查 messages 表，种子事件必须先落库。
+    bus.flush()
 
 
 def _msg_rows(db_path: str, session_id: str | None = None) -> list[sqlite3.Row]:
@@ -393,6 +396,7 @@ class TestDuplicateEmissionAnchor:
             "message_id": "u2-retry", "user_message_id": "u2-retry",
             "role": "user", "content": "q2", "attempt_id": "at3",
         })
+        bus.flush()  # 批量异步持久化：独立 Projector 物化前显式 flush
         env["store"].materialize_projection(result["new_session_id"])
         conn = sqlite3.connect(env["db_path"])
         try:

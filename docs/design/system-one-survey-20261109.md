@@ -178,7 +178,7 @@ frozen dataclass 赋值，**会抛 `FrozenInstanceError`**。任何 per-call
 | 同一输入跑两条路径 | **仅测试里**（`tests/test_engine_parity.py` 顺序跑两个引擎比 dict；`tests/test_skeleton_equivalence.py` 子进程比 JSON） |
 | 可复用的比较器 | **无**——都是内联 assert |
 | 记录分歧 | **无** |
-| 可回放的决策日志 | 有：`event_log` append-only + `replay()`（`event_store.py:528`） |
+| 可回放的决策日志 | 有：`event_log` append-only + `replay()`（`event_store.py:584`） |
 | 一等的决策事件 | **无**——evaluator verdict 只落在 `node_outputs.artifacts`（`workflow/store.py:272-288`） |
 | 标注数据集 | 有：golden JSONL + held-in/out 划分（`evals/golden_sets.py:90`） |
 | 「一致率 / 自动化率 / 错误预算」 | **零**——`rg "agreement|automation_rate|error_budget"` 在 `src/` 无命中 |

@@ -49,6 +49,9 @@ def _seed_turns(bus, sid: str, n: int) -> None:
         bus.emit(sid, "assistant_message", {
             "message_id": asid, "content": f"r{i + 1}", "attempt_id": aid,
         })
+    # 批量异步持久化（2026-12-24）：种完即落库——测试随后直查 messages /
+    # 用独立 Projector 物化，不经过 EventStore 的读屏障。
+    bus.flush()
 
 
 def _session_row(db_path: str, sid: str) -> sqlite3.Row:
@@ -191,6 +194,8 @@ class TestCompactRemap:
             "compacted_until_seq": 3,
         })
         bus.emit(sid, "iter_start", {"i": 99})
+        # 批量异步持久化（2026-12-24）：种子落库后测试才直连 SQLite 造缺口。
+        bus.flush()
 
     def test_remap_when_source_has_seq_gap(self, env):
         svc, bus, db_path = env["service"], env["bus"], env["db_path"]

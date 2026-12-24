@@ -31,6 +31,14 @@ from agentnodes.kernel.session.state.projection_port import ProjectionInterest, 
 
 logger = logging.getLogger(__name__)
 
+#: 批量异步持久化（2026-12-24，docs/design/event-log-batch-async-persist-20261224.md）：
+#: 后台写线程每批最多合并的事件数；达到即提前提交（不必等 flush interval）。
+_PERSIST_BATCH_SIZE = 256
+
+#: 批量异步持久化的最长等待（秒）：首条待写事件入队超过它即提交当前批次。
+#: 也是崩溃窗口上限；启用 projector 时边界事件另会经 _flush_projector 立即 flush。
+_PERSIST_FLUSH_INTERVAL_S = 0.02
+
 #: 回放边界哨兵事件类型（2026-11-29）：不进 EventType 注册表、不落库、
 #: SSE 帧无 id 行（不推进游标）。前端监听它来区分「回放的历史事件」与
 #: 「实时新事件」——error 回放不弹 toast，实时错误照常提示。
@@ -104,6 +112,9 @@ class EventStore:
         sse_pusher: Callable[[str, EventV2], None] | None = None,
         flush_to_messages: bool = False,
         projection_sink: "ProjectionSink | None" = None,
+        *,
+        persist_batch_size: int = _PERSIST_BATCH_SIZE,
+        persist_flush_interval_s: float = _PERSIST_FLUSH_INTERVAL_S,
     ):
         if flush_to_messages and projection_sink is None:
             raise ValueError(
@@ -119,6 +130,22 @@ class EventStore:
         # 2026-12-04：投影失败计数——此前只有一条 warning，失败多少次、
         # 是否持续失败都无法从进程内查询（R-009 的正向前提缺失）。
         self._projection_failures = 0
+        # 批量异步持久化（2026-12-24）：待写队列 / 后台写线程 / seq 预览。
+        # projector 的 apply_projection 用独立连接读 event_log，故
+        # _flush_projector 在读前必须 self.flush(session_id)（写屏障）。
+        self._persist_batch_size = max(1, int(persist_batch_size))
+        self._persist_flush_interval_s = max(0.0, float(persist_flush_interval_s))
+        self._pending: list[tuple[EventV2, dict[str, Any], float]] = []
+        self._pending_cond = threading.Condition()
+        self._persist_write_lock = threading.RLock()
+        self._writer_thread: threading.Thread | None = None
+        self._writer_stop = False
+        self._persist_batches = 0
+        self._persist_events = 0
+        self._persist_failures = 0
+        self._last_persist_error = ""
+        self._seq_lock = threading.Lock()
+        self._seq_preview: dict[tuple[str, str], int] = {}
         cache_config = cache_config or CacheConfig.from_env()
 
         # 1. SQLite backend with auto-repair fallback
@@ -247,14 +274,40 @@ class EventStore:
         parent_event_id: str | None,
         branch_id: str,
     ) -> EventV2:
-        """Assign the next seq, build the EventV2, persist under the backend lock.
+        """Assign the next seq, build the EventV2, and enqueue persistence.
 
-        Failures from the durable backend are logged and propagated. When
-        auto-repair has selected the in-memory fallback, writes are only
-        process-local; ``is_degraded`` and the health report expose that state.
+        Durable path: persistence is batched on a background writer thread
+        (read APIs / projection boundaries / close are barriers via
+        flush(); see docs/design/event-log-batch-async-persist-20261224.md).
+        The degraded InMemoryStore path keeps synchronous _persist.
+
+        Sequence preview: allocated under _seq_lock together with the
+        enqueue so pending order == seq order; the DB's atomic assignment
+        in PlatformStore.append_event_rows remains authoritative and
+        reconciles event.seq on flush (preview differs only if another
+        process writes the same branch concurrently).
         """
-        with self._backend._lock if hasattr(self._backend, "_lock") else _noop_cm():  # type: ignore[attr-defined]
-            seq = self._next_seq(session_id)
+        if isinstance(self._backend, InMemoryStore) or self._ps is None:
+            with self._backend._lock if hasattr(self._backend, "_lock") else _noop_cm():  # type: ignore[attr-defined]
+                seq = self._next_seq(session_id)
+                event = EventV2.create(
+                    aggregate_id=session_id,
+                    seq=seq,
+                    type=event_type,
+                    data=data,
+                    parent_event_id=parent_event_id,
+                    branch_id=branch_id,
+                )
+                try:
+                    self._persist(event)
+                except Exception as exc:  # noqa: BLE001  事件持久化失败必须可见并继续上抛（事件不落库不能静默）；本处 log+raise 若上层也记日志则属重复记录
+                    logger.exception("event_log persist failed: %s", exc)
+                    raise
+            return event
+
+        self._ensure_writer()
+        with self._seq_lock:
+            seq = self._alloc_seq_locked(session_id, branch_id)
             event = EventV2.create(
                 aggregate_id=session_id,
                 seq=seq,
@@ -263,11 +316,9 @@ class EventStore:
                 parent_event_id=parent_event_id,
                 branch_id=branch_id,
             )
-            try:
-                self._persist(event)
-            except Exception as exc:  # noqa: BLE001  事件持久化失败必须可见并继续上抛（事件不落库不能静默）；本处 log+raise 若上层也记日志则属重复记录
-                logger.exception("event_log persist failed: %s", exc)
-                raise
+            with self._pending_cond:
+                self._pending.append((event, self._row_for(event), time.monotonic()))
+                self._pending_cond.notify()
         return event
 
     def _flush_projector(self, session_id: str, event_type: str) -> None:
@@ -285,6 +336,9 @@ class EventStore:
         if isinstance(sink, ProjectionInterest) and not sink.interested_in(event_type):
             return
         try:
+            # 写屏障（2026-12-24）：projector 用独立连接读 event_log，
+            # 必须先把待写队列（含本次事件）落库，否则增量投影会漏事件。
+            self.flush(session_id)
             sink.apply_projection(session_id)
         except Exception as exc:  # noqa: BLE001  投影刷新失败累加失败计数并 warning：投影是派生视图，失败不回滚事件
             self._projection_failures += 1
@@ -347,6 +401,8 @@ class EventStore:
             raise ValueError("event limit must be a positive integer")
         if isinstance(self._backend, InMemoryStore) or self._ps is None:
             raise RuntimeError("limited event emission requires durable storage")
+        # 写屏障：限额判定与前置事件顺序以已落库事件为准（本路径保持同步原子）。
+        self.flush(session_id)
         event = EventV2.create(
             session_id, 1, event_type, self._inject_trace_context(dict(data)),
         )
@@ -371,6 +427,7 @@ class EventStore:
             prior.seq = prior_row["seq"]
             self._dispatch_persisted(prior)
         event.seq = assigned
+        self._bump_seq_preview(session_id, event.branch_id or "main", event.seq, prior)
         self._dispatch_persisted(event)
         return event
 
@@ -433,11 +490,10 @@ class EventStore:
                     event.data["round_num"] = rn
         except Exception:  # noqa: BLE001 — publish 路径 trace 注入失败静默：观测是 best-effort，不影响事件发布
             pass
-        with self._backend._lock if hasattr(self._backend, "_lock") else _noop_cm():  # type: ignore[attr-defined]
-            try:
-                self._persist(event)
-            except Exception:  # noqa: BLE001  publish 路径的持久化失败只记录不抛：调用方是事件发射方，抛出会打断发射序列
-                logger.exception("event_log persist failed (publish)")
+        try:
+            self._enqueue_persist(event)
+        except Exception:  # noqa: BLE001  publish 路径的持久化失败只记录不抛：调用方是事件发射方，抛出会打断发射序列
+            logger.exception("event_log persist failed (publish)")
         self._cache.append(event.aggregate_id, event)
         if self._sse_pusher:
             try:
@@ -552,6 +608,8 @@ class EventStore:
 
     def last_seq(self, session_id: str) -> int:
         """Return the highest seq for session (or 0)."""
+        if not isinstance(self._backend, InMemoryStore) and self._ps is not None:
+            self.flush(session_id)
         return self._next_seq(session_id) - 1
 
     def fork(
@@ -618,6 +676,7 @@ class EventStore:
             return 0
         if not seq_map:
             return 0
+        self.flush(session_id)
         rows = self._ps.replay_rows(
             session_id,
             from_seq=0,
@@ -670,6 +729,7 @@ class EventStore:
         """
         if isinstance(self._backend, InMemoryStore):
             return {}
+        self.flush(session_id)
         rows = self._ps.replay_rows(session_id, from_seq=0)
         values: set[str] = set()
         parsed: list[tuple[str, dict]] = []
@@ -703,6 +763,7 @@ class EventStore:
         """Total events (optionally filtered by session)."""
         try:
             if not isinstance(self._backend, InMemoryStore) and self._ps is not None:
+                self.flush(session_id)
                 return self._ps.count_events(session_id)
             else:
                 # InMemoryStore
@@ -733,6 +794,154 @@ class EventStore:
         assigned = self._ps.append_event_row(row)
         event.seq = assigned
 
+    # ── Batched async persistence (2026-12-24) ─────────────────────
+
+    def _ensure_writer(self) -> None:
+        """Start the background writer thread once (idempotent)."""
+        if self._writer_thread is not None and self._writer_thread.is_alive():
+            return
+        with self._seq_lock:
+            if self._writer_thread is not None and self._writer_thread.is_alive():
+                return
+            self._writer_stop = False
+            thread = threading.Thread(
+                target=self._writer_loop,
+                name="agentnodes-event-persist",
+                daemon=True,
+            )
+            self._writer_thread = thread
+            thread.start()
+
+    @staticmethod
+    def _row_for(event: EventV2) -> dict[str, Any]:
+        row = event.to_row()
+        row["branch_id"] = event.branch_id
+        return row
+
+    def _alloc_seq_locked(self, session_id: str, branch_id: str) -> int:
+        """Allocate next preview seq for (aggregate, branch). Caller holds _seq_lock."""
+        key = (session_id, branch_id)
+        nxt = self._seq_preview.get(key)
+        if nxt is None:
+            ps = self._ps
+            if ps is None:
+                raise RuntimeError("seq preview requires durable PlatformStore")
+            nxt = ps.latest_seq_branch(session_id, branch_id) + 1
+        self._seq_preview[key] = nxt + 1
+        return nxt
+
+    def _bump_seq_preview(
+        self,
+        session_id: str,
+        branch_id: str,
+        assigned: int,
+        prior: EventV2 | None = None,
+    ) -> None:
+        """同步直写路径后用已落库 seq 推进分支预览（避免后续批量分配回退）。"""
+        top = assigned
+        if prior is not None and prior.seq:
+            top = max(top, prior.seq)
+        with self._seq_lock:
+            key = (session_id, branch_id)
+            current = self._seq_preview.get(key)
+            if current is None or top + 1 > current:
+                self._seq_preview[key] = top + 1
+
+    def _enqueue_persist(self, event: EventV2) -> None:
+        """Queue one pre-built event for durable batched persistence."""
+        if isinstance(self._backend, InMemoryStore) or self._ps is None:
+            self._persist(event)
+            return
+        self._ensure_writer()
+        item = (event, self._row_for(event), time.monotonic())
+        with self._pending_cond:
+            self._pending.append(item)
+            self._pending_cond.notify()
+
+    def _writer_loop(self) -> None:
+        """Background writer: coalesce queued events into batched transactions."""
+        while True:
+            with self._pending_cond:
+                while not self._pending and not self._writer_stop:
+                    self._pending_cond.wait()
+                if self._writer_stop and not self._pending:
+                    return
+                if self._pending:
+                    first_ts = self._pending[0][2]
+                    while (
+                        not self._writer_stop
+                        and len(self._pending) < self._persist_batch_size
+                    ):
+                        remaining = (
+                            first_ts + self._persist_flush_interval_s - time.monotonic()
+                        )
+                        if remaining <= 0:
+                            break
+                        self._pending_cond.wait(remaining)
+            with self._persist_write_lock:
+                with self._pending_cond:
+                    if not self._pending:
+                        continue
+                    batch = self._pending[: self._persist_batch_size]
+                    del self._pending[: len(batch)]
+                try:
+                    self._persist_batch(batch)
+                except Exception:  # noqa: BLE001 — 后台批量写失败已在 _persist_batch 计数并记日志；线程继续服务后续队列
+                    pass
+
+    def _persist_batch(self, batch: list[tuple[EventV2, dict[str, Any], float]]) -> None:
+        """Persist one batch via PlatformStore.append_event_rows (one txn per aggregate)."""
+        if not batch:
+            return
+        ps = self._ps
+        if ps is None:
+            return
+        rows = [row for _event, row, _ts in batch]
+        try:
+            assigned = ps.append_event_rows(rows)
+        except Exception as exc:  # noqa: BLE001 — 失败计数 + 记日志后上抛（flush 让调用方看见；后台线程吞掉并继续）
+            self._persist_failures += 1
+            self._last_persist_error = f"{type(exc).__name__}: {exc}"
+            logger.exception(
+                "event_log batch persist failed (%d events): %s", len(batch), exc
+            )
+            raise
+        self._persist_batches += 1
+        self._persist_events += len(rows)
+        for (event, _row, _ts), seq in zip(batch, assigned):
+            if seq and event.seq != seq:
+                event.seq = seq
+
+    def flush(self, session_id: str | None = None) -> int:
+        """Block until queued events are persisted (all, or one session).
+
+        Barrier for reads / projection boundaries / close. Returns the number
+        of events written. Backend write failures raise to the caller (and are
+        counted in health_report()['event_store']['persist_failures']).
+        InMemoryStore (degraded) writes are synchronous: returns 0.
+        """
+        if isinstance(self._backend, InMemoryStore) or self._ps is None:
+            return 0
+        with self._persist_write_lock:
+            with self._pending_cond:
+                if session_id is None:
+                    batch = list(self._pending)
+                    self._pending.clear()
+                else:
+                    batch = [
+                        item for item in self._pending
+                        if item[0].aggregate_id == session_id
+                    ]
+                    if batch:
+                        self._pending[:] = [
+                            item for item in self._pending
+                            if item[0].aggregate_id != session_id
+                        ]
+            if not batch:
+                return 0
+            self._persist_batch(batch)
+            return len(batch)
+
     def _replay(
         self,
         session_id: str,
@@ -744,6 +953,8 @@ class EventStore:
     ) -> list[EventV2]:
         try:
             if not isinstance(self._backend, InMemoryStore) and self._ps is not None:
+                # 写屏障：读前先落掉该会话的待写队列（2026-12-24 批量异步持久化）。
+                self.flush(session_id)
                 # S1 门面化：WHERE/ORDER 语义在 PlatformStore.replay_rows
                 # （与旧 SQL 逐项一致），这里只做行 → EventV2 映射。
                 # 以当前 _backend 为准（测试可能在构造后替换为 InMemoryStore）。
@@ -852,7 +1063,20 @@ class EventStore:
         EvenStore 持有 ``SQLiteStore`` 的一条长连接；Windows 上未关闭的句柄
         会让临时目录无法删除（WinError 32），也会在进程内跨用例污染。
         best-effort：重复调用安全，degraded（InMemoryStore）后端同样支持。
+        批量异步持久化（2026-12-24）：关闭前先 flush 待写队列并停写线程。
         """
+        try:
+            if not isinstance(self._backend, InMemoryStore) and self._ps is not None:
+                self.flush()
+        except Exception:  # noqa: BLE001 — 关闭前 flush 失败已在 _persist_batch 计数并记日志；仍继续释放句柄
+            logger.exception("event_log flush on close failed")
+        with self._pending_cond:
+            self._writer_stop = True
+            self._pending_cond.notify_all()
+        writer = self._writer_thread
+        if writer is not None and writer is not threading.current_thread():
+            writer.join(timeout=5.0)
+        self._writer_thread = None
         platform_store = getattr(self, "_ps", None)
         close = getattr(platform_store, "close", None)
         if callable(close):
@@ -892,6 +1116,11 @@ class EventStore:
                 "cache_hit_rate": stats.hit_rate,
                 "cache_evictions": stats.evictions,
                 "cache_invalidations": stats.invalidations,
+                "persist_pending": len(self._pending),
+                "persist_batches": self._persist_batches,
+                "persist_events": self._persist_events,
+                "persist_failures": self._persist_failures,
+                "last_persist_error": self._last_persist_error,
             },
         }
 

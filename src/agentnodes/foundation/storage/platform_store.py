@@ -259,6 +259,31 @@ class PlatformStore:
                 self._append_event_row_locked(conn, row)
         return row["seq"]
 
+    def append_event_rows(self, rows: list[dict[str, Any]]) -> list[int]:
+        """批量行级插入（EventStore 批量异步持久化用）。
+
+        按 `aggregate_id` 分组，每组一个 `write_transaction`（一次
+        commit）；组内按 (aggregate, branch) 用 `seq_cache` 缓存上一
+        seq，避免逐行再查 MAX。返回与输入等长的分配后 seq 列表（与
+        `append_event_row` 同为 (aggregate_id, branch_id) 空间）。
+        """
+        if not rows:
+            return []
+        assigned = [0] * len(rows)
+        by_aggregate: dict[str, list[int]] = {}
+        for index, row in enumerate(rows):
+            by_aggregate.setdefault(row["aggregate_id"], []).append(index)
+        with self._lock:
+            for aggregate, indexes in by_aggregate.items():
+                conn = self._get_session_conn(aggregate)
+                with write_transaction(conn):
+                    seq_cache: dict[str, int] = {}
+                    for index in indexes:
+                        row = rows[index]
+                        self._append_event_row_locked(conn, row, seq_cache)
+                        assigned[index] = row["seq"]
+        return assigned
+
     def append_event_row_if_under_limit(
         self, row: dict[str, Any], *, group_field: str, group_value: str, limit: int,
         preceding_row: dict[str, Any] | None = None,
@@ -289,14 +314,29 @@ class PlatformStore:
                 self._append_event_row_locked(conn, row)
                 return row["seq"]
 
-    def _append_event_row_locked(self, conn: sqlite3.Connection, row: dict[str, Any]) -> None:
-        """seq 分配 + INSERT（调用方必须已持锁）。"""
-        cur = conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) FROM event_log "
-            "WHERE aggregate_id = ? AND branch_id = ?",
-            (row["aggregate_id"], row.get("branch_id") or "main"),
-        )
-        row["seq"] = (cur.fetchone()[0] or 0) + 1
+    def _append_event_row_locked(
+        self,
+        conn: sqlite3.Connection,
+        row: dict[str, Any],
+        seq_cache: dict[str, int] | None = None,
+    ) -> None:
+        """seq 分配 + INSERT（调用方必须已持锁）。
+
+        `seq_cache`（批量路径）：键为 branch_id，值是同事务内该分支
+        已分配到的最大 seq；命中时不再查 MAX。
+        """
+        branch = row.get("branch_id") or "main"
+        if seq_cache is not None and branch in seq_cache:
+            row["seq"] = seq_cache[branch] + 1
+        else:
+            cur = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM event_log "
+                "WHERE aggregate_id = ? AND branch_id = ?",
+                (row["aggregate_id"], branch),
+            )
+            row["seq"] = (cur.fetchone()[0] or 0) + 1
+        if seq_cache is not None:
+            seq_cache[branch] = row["seq"]
         conn.execute(
             "INSERT INTO event_log (id, aggregate_id, seq, type, data_json, "
             "time_created, parent_event_id, branch_id, session_key, run_id, schema_v) "
@@ -458,6 +498,20 @@ class PlatformStore:
             row = conn.execute(
                 "SELECT MAX(seq) FROM event_log WHERE aggregate_id = ?",
                 (session_id,),
+            ).fetchone()
+        return row[0] if row and row[0] is not None else 0
+
+    def latest_seq_branch(self, session_id: str, branch_id: str = "main") -> int:
+        """该 (aggregate, branch) 已落库的最大 seq（0 = 无事件）。
+
+        EventStore 的 seq 预览按分支播种用（`latest_seq` 仍是跨分支
+        MAX，保留给 `last_seq` 既有语义）。
+        """
+        with self._lock:
+            conn = self._get_session_conn(session_id)
+            row = conn.execute(
+                "SELECT MAX(seq) FROM event_log WHERE aggregate_id = ? AND branch_id = ?",
+                (session_id, branch_id),
             ).fetchone()
         return row[0] if row and row[0] is not None else 0
 
