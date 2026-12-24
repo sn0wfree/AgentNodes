@@ -52,7 +52,7 @@
 | P1-08 | 流式响应在结束理由处直接返回，其后的用量帧被丢弃 | `src/agentnodes/foundation/llm/openai_client.py:425-438` | 客户端已复核；消费侧后果部分复核 |
 | P1-09 | 非流式入口不捕获传输层错误，流式入口却捕获并重试，四个入口行为分叉 | `src/agentnodes/foundation/llm/openai_client.py:656-669` | 已复核 |
 | P1-10 | 失败被记成成功，三处：swarm 层边界中断后成功标志仍按已执行子集计算；工作流因步骤失败停止却写 completed；goal 运行器仅凭成功标志置 completed | `src/agentnodes/kernel/swarm/runtime.py:156-166`、`src/agentnodes/kernel/workflow/executor.py:315-324`、`src/agentnodes/apps/goal/workflow.py:630-636` | 已复核 |
-| P1-11 | 完成目标的接口不传审计行，而完成闸要求每个必需 criterion 都有审计行，outcome=complete 必然 400 | `src/agentnodes/interfaces/api/routers/goal.py:212-239`、`src/agentnodes/apps/goal/store.py:1220-1224` | 已复核 |
+| P1-11 | 完成目标的接口不传审计行，而完成闸要求每个必需 criterion 都有审计行，outcome=complete 必然 400 | `src/agentnodes/interfaces/api/routers/goal.py:212-239`、`src/agentnodes/apps/goal/store.py:485-489` | 已复核 |
 | P1-12 | 网关单例是无锁的「先检查后构造」，并发首调可产生两个实例 | `src/agentnodes/kernel/gateway/singleton.py:72-117` | 部分复核 |
 | P1-13 | 工具重试的异常类过宽（含值错误、类型错误、键错误），且对所有工具不分读写重试，非幂等副作用可重复 | `src/agentnodes/kernel/agent/tools/core.py:87-90` | 已复核 |
 | P1-14 | 定时任务手动运行：任务在 store 的上下文管理器块内创建，协程执行时 store 已关闭，接口却返回已派发 | `src/agentnodes/interfaces/api/routers/schedule.py:206-208` | 部分复核 |

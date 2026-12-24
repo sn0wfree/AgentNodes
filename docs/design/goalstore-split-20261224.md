@@ -8,8 +8,8 @@
 报告口径：`GoalStore` 53 方法 / 1,742 行（评估报告当时的快照）；`hotspot-module-splits-20261224.md:119`
 记为 53 方法 / 1,809 行。开工前 AST 实测（基线 `481e90ee`，树与远端 main `d0c955bc` 一致）：
 
-- `src/agentnodes/apps/goal/store.py`：**1,809 行**，单类 `GoalStore`，**54 个方法体**
-  （含 `__init__` / `close` / `__enter__` / `__exit__`；与报告 53 的 1 个差值是计数口径，**以 AST 为准**）。
+- `src/agentnodes/apps/goal/store.py`：**1,809 行**，单类 `GoalStore`，**53 个方法体**
+  （含 `__init__` / `close` / `__enter__` / `__exit__`；与报告口径 53 一致，AST 实测）。
 - 按职责分组（方法数 / 行数，行数为方法定义跨度之和）：
 
 | 职责 | 方法数 | 行数 | 代表方法（行数） |
@@ -19,7 +19,7 @@
 | 证据 / 快照 / 进度 | 15 | 306 | `append_evidence` 101 · `_compute_progress` 41 · `list_evidence` 28 · `get_current_snapshot_by_id` 22 · `list_criteria` 17 |
 | 状态机 / 完成 / 用量 | 6 | 330 | `complete_lite` 95 · `update_status` 75 · `account_usage` 53 · `_on_goal_complete` 51 · `_validate_completion_audit` 32 · `_require_mutable_goal` 24 |
 | AEGIS journal | 10 | 282 | `build_journal_context` 63 · `append_journal_entry` 53 · `fill_journal_attribution` 33 · `check_novelty` 30 |
-| 行映射 | 5 | 102 | `_evidence_from_row` 31 · `_goal_from_row` 26 · `_journal_from_row` 21 |
+| 行映射 | 4 | 81 | `_evidence_from_row` 31 · `_goal_from_row` 26 · `_criterion_from_row` 13 · `_claim_from_row` 11（`_journal_from_row` 21 计入 journal 组） |
 | 子目标层级 | 3 | 82 | `decompose_goal` 51 · `list_parent_goals` 24 · `list_sub_goals` 7 |
 
 **问题**：1,809 行里叠了 7 类职责——改状态机要越过 150 行 DDL、改 journal 要先翻 1,400 行；
@@ -37,14 +37,14 @@ schema 迁移、证据校验、完成审计、journal 上下文四套 SQL 风格
 
 ## 3. 目标模块划分（同包 `apps/goal/`，均 L2）
 
-| 模块 | 内容 | 行数（预估） |
+| 模块 | 内容 | 行数（实测） |
 |---|---|---|
-| `store.py`（保留） | `GoalStore(GoalEvidenceMixin, GoalLifecycleMixin, GoalJournalMixin)`：`__init__` / `close` / 上下文、目标 CRUD（`replace_goal` / `update_goal` / `get_goal` / `get_current_goal` / `list_goals` / `delete_session_goals`）、子目标（`decompose_goal` / `list_sub_goals` / `list_parent_goals`）、写守卫（`_require_mutable_goal` / `_validate_completion_audit`）、常量 `_CURRENT_STATUSES` / `_COMPLETION_RESULTS`、schema 与行映射的薄委托 | ≈ 540 |
-| `store_schema.py`（新） | `SCHEMA_SQL` 建表 DDL + `init_schema(conn)` / `migrate_claims(conn)` / `migrate_p3b(conn)` / `migrate_user_id(conn)` / `resolve_session_owners()`；`GoalStore._init_db` / `_migrate_*` / `_resolve_session_owners` 保留薄委托 | ≈ 280 |
-| `store_rows.py`（新） | 5 个行→模型纯函数 `goal_from_row` / `criterion_from_row` / `claim_from_row` / `evidence_from_row` / `journal_from_row`；`GoalStore._*_from_row` 保留同名静态方法转调 | ≈ 130 |
-| `store_evidence.py`（新） | `GoalEvidenceMixin`：`list_criteria` / `list_claims` / `list_evidence` / `count_evidence` / `append_evidence` / `get_current_snapshot` / `get_goal_snapshot` / `get_current_snapshot_by_id` / `_verification_status` / `_artifact_hash_matches` / `_require_criterion` / `_require_claim` / `_get_evidence` / `_compute_progress` / `_update_progress` | ≈ 390 |
-| `store_lifecycle.py`（新） | `GoalLifecycleMixin`：`update_status` / `complete_lite` / `_on_goal_complete` / `account_usage` | ≈ 350 |
-| `store_journal.py`（新） | `GoalJournalMixin`：`append_journal_entry` / `fill_journal_attribution` / `fill_journal_prediction_outcome` / `list_journal_entries` / `get_latest_journal_entry` / `check_novelty` / `check_regression` / `archive_rejected_edit` / `build_journal_context` / `_journal_from_row` | ≈ 360 |
+| `store.py`（保留） | `GoalStore(GoalEvidenceMixin, GoalLifecycleMixin, GoalJournalMixin)`：`__init__` / `close` / 上下文、目标 CRUD（`replace_goal` / `update_goal` / `get_goal` / `get_current_goal` / `list_goals` / `delete_session_goals`）、子目标（`decompose_goal` / `list_sub_goals` / `list_parent_goals`）、写守卫（`_require_mutable_goal` / `_validate_completion_audit`）、常量 `_CURRENT_STATUSES` / `_COMPLETION_RESULTS`、schema 与行映射的薄委托（25 方法） | 611 |
+| `store_schema.py`（新） | `SCHEMA_SQL` 建表 DDL + `init_schema(conn)` / `migrate_claims(conn)` / `migrate_p3b(conn)` / `migrate_user_id(conn)` / `resolve_session_owners()`；`GoalStore._init_db` / `_migrate_*` / `_resolve_session_owners` 保留薄委托（5 函数） | 256 |
+| `store_rows.py`（新） | 5 个行→模型纯函数 `goal_from_row` / `criterion_from_row` / `claim_from_row` / `evidence_from_row` / `journal_from_row`；`GoalStore._*_from_row` 保留同名静态方法转调（`_journal_from_row` 保持原实例方法形态） | 127 |
+| `store_evidence.py`（新） | `GoalEvidenceMixin`（15 方法）：`list_criteria` / `list_claims` / `list_evidence` / `count_evidence` / `append_evidence` / `get_current_snapshot` / `get_goal_snapshot` / `get_current_snapshot_by_id` / `_verification_status` / `_artifact_hash_matches` / `_require_criterion` / `_require_claim` / `_get_evidence` / `_compute_progress` / `_update_progress` | 377 |
+| `store_lifecycle.py`（新） | `GoalLifecycleMixin`（4 方法）：`update_status` / `complete_lite` / `_on_goal_complete` / `account_usage` | 316 |
+| `store_journal.py`（新） | `GoalJournalMixin`（9 方法）：`append_journal_entry` / `fill_journal_attribution` / `fill_journal_prediction_outcome` / `list_journal_entries` / `get_latest_journal_entry` / `check_novelty` / `check_regression` / `archive_rejected_edit` / `build_journal_context`（`_journal_from_row` 的实现搬到 `store_rows`，`store.py` 留同名实例方法委托） | 308 |
 
 职责边界：
 - **schema 只有 SQL 与迁移**，不持有状态；函数接收 `conn`，顺序 `init_schema` → `migrate_p3b` → `migrate_user_id` → `migrate_claims` 不变。
@@ -74,6 +74,8 @@ schema 迁移、证据校验、完成审计、journal 上下文四套 SQL 风格
 7. **文档行号**：结构搬移后 `docs/design/broad-except-classification-20261210.md` 等处的
    `apps/goal/store.py:NNN` 引用会漂移；以 `check_doc_code_refs.py` 输出为准手工重锚。
 8. **不改的东西**：`testcase/golden/apps/goal/store.py`（归档快照）、`models.py`、`store_utils.py` 不动。
+9. **日志通道名**：`store_lifecycle.py` / `store_journal.py` 显式 `logging.getLogger("agentnodes.apps.goal.store")`（保持原 `store.py` 的 logger 名）——
+   `tests/test_goal_tail_defensive_paths.py:711,736` 以 `caplog.at_level(..., logger="agentnodes.apps.goal.store")` 捕获 `_on_goal_complete` 日志，拆完后改 logger 名会悄悄让这两条断言收不到日志。
 
 ## 5. 验证
 
@@ -93,6 +95,24 @@ schema 迁移、证据校验、完成审计、journal 上下文四套 SQL 风格
 
 单笔 src commit（`refactor(goal): ...`），`git revert <sha>` 即回退；无 schema 变更、无数据迁移、无调用点改动。
 
-## 7. 实测结果（回填）
+## 7. 实测结果（回填，2026-12-24）
 
-（实施后回填：各模块行数与方法数、拆分前后 GoalStore 方法集合核对、定向测试数、门禁读数。）
+| 项 | 实施前 | 实施后 |
+|---|---|---|
+| `apps/goal/store.py` | 1,809 行 / 53 方法 | 611 行 / 25 方法 |
+| 新增模块 | — | `store_schema.py` 256（5 函数）· `store_rows.py` 127（5 函数）· `store_evidence.py` 377（15 方法）· `store_lifecycle.py` 316（4 方法）· `store_journal.py` 308（9 方法） |
+| 拆分后总行数 | 1,809 行（单文件） | 1,996 行（6 文件，+187 行来自新文件头/import/委托） |
+| `store.py` 最长方法 | `replace_goal` 146 行 | `replace_goal` 146 行（函数体未改） |
+| 最长方法 | `append_evidence` 101 行 | `append_evidence` 101 行（移入 `store_evidence.py:144-244`，函数体未改） |
+| 方法集合核对（AST） | 53 方法 | 53 方法：missing 0 / extra 0 / 签名与装饰器 diff 0 |
+
+验证（本地实测）：
+- 核心定向 7 文件（`test_goal_store.py`、`test_goal_store_workflow_contracts.py`、`test_goal_p3b.py`、`test_goal_tail_defensive_paths.py`、`test_goal_store_utils.py`、`test_goal_account_usage.py`、`test_goal_v2_session_decouple.py`）：**182 passed**。
+- goal 域全量 + 调用方（`tests/test_goal*.py` + `test_cli_goal_cmd.py` / `test_api_goal_router.py` / `test_tool_display_goal.py` / `test_mode_bar.py` / `test_chat_mode_switch.py` / `test_workflow_checkpoint_resume.py` / `test_mcp_real_impls.py`）：**797 passed**（29.77s）。
+- ruff（`src/agentnodes/apps/goal`）：干净。
+- pyright：errors=219（基线 219，Δ0）、warnings=15、files=534（+5）；mixin host-surface 属性注解后新增文件 0 新增类型债。
+- 门禁：C901 0/0、broad-except 101/101、`check_dangling_imports --layers` 上行违规 0 / 悬空 0、`check_kernel_scc` 无环、`check_semantics_placement` 20/20、`check_collect_anchor` 11,083（不变，未新增测试）、`check_doc_links` 1061、`check_doc_code_refs` 2346（9 处行号漂移已重锚：3 份文档）。
+- 体量回填：src **532 文件 / 121,250 行**（+5 文件 / +186 行；L2 apps 51→56 文件 / 12,089→12,275 行，L1/L3/L4 不变）；`check_framework_numbers --strict` 与 `test_guardrail_anchors.py` + `test_scripts_arch.py`（78 passed）全绿。
+- 中途踩到并已修正的两个真实契约：① 原 `_journal_from_row` 是实例方法（非 static），委托保持实例方法形态；② `_on_goal_complete` / `build_journal_context` 的日志通道必须保持 `agentnodes.apps.goal.store`（见 §4.9）。
+
+回滚：src commit `c39a5a8d` 单笔可 `git revert`；设计文档 `ef1ccf9c` 独立。
