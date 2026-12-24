@@ -54,6 +54,9 @@ def _seed_session_with_events(env, sid: str = "src") -> None:
         bus.emit(sid, "assistant_message", {
             "message_id": f"as{i}", "content": f"r{i}", "attempt_id": f"a{i}",
         })
+    # 批量异步持久化（2026-12-24）：CLI 命令用独立 EventStore/直查库，
+    # 种子必须先落库（读屏障只在同一 EventStore 实例上生效）。
+    bus.flush()
 
 
 def _args(**kw) -> argparse.Namespace:

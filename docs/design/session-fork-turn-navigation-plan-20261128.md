@@ -10,7 +10,7 @@
 
 | 能力 | 位置 | 说明 |
 |---|---|---|
-| `EventStore.fork()` | `src/agentnodes/kernel/session/state/event_store.py:557` | 复制 `[0, at_seq]` 到新会话（新 seq 空间 1..N、branch="main"、锁内快照经 `PlatformStore.copy_prefix`）；InMemoryStore 显式拒绝（RuntimeError） |
+| `EventStore.fork()` | `src/agentnodes/kernel/session/state/event_store.py:615` | 复制 `[0, at_seq]` 到新会话（新 seq 空间 1..N、branch="main"、锁内快照经 `PlatformStore.copy_prefix`）；InMemoryStore 显式拒绝（RuntimeError） |
 | branch schema | `src/agentnodes/kernel/session/db.py:281-291`（migration v6） | event_log UNIQUE 已升级为 `(aggregate_id, branch_id, seq)` |
 | branch 读过滤 | `event_store.py:528-551`（`replay(branch_id=)`） | 本次用不上，Phase D 用 |
 | messages.seq 列 | `db.py:121`（UNIQUE INDEX `uq_messages_session_seq`） | **message→seq 解析是现成的** |
