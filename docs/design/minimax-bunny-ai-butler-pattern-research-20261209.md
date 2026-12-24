@@ -141,7 +141,7 @@ Bunny 用**两个模型**：助手模型（主对话）+ 任务模型（执行�
 | 6 | 每个任务落一个事项 | 无对应概念 | ❌ **缺失** |
 | 7 | 派发时带验收标准（`done_when`） | 全仓 grep `done_when` → 零命中 | ❌ **缺失**（§4.4） |
 | 8 | 主控自调查询 ≤2 轮 | 无。唯一委派硬上限是**次数**：`MAX_SUBAGENTS = 5`（`subagent_tool.py:25`） | ❌ **缺失** |
-| 9 | 核对产出物**本身** | `apps/goal/store.py:1162-1184` verified = 文件存在 + SHA256 匹配 / run 目录存在 | ⚠️ **字节级，非内容级**（§4.3） |
+| 9 | 核对产出物**本身** | `apps/goal/store_evidence.py:247-268` verified = 文件存在 + SHA256 匹配 / run 目录存在 | ⚠️ **字节级，非内容级**（§4.3） |
 | 10 | 核对 ≤3 轮 | `kernel/workflow/definition.py:51` `exec.max_segments`（默认 3），超限→收尾（`graph_compiler.py:356-362`） | ⚠️ **有上限，语义不同**（是收尾不是退回） |
 | 11 | 核验不通过→退回原任务 | 无。ValidationGate 拒绝→提案入 `rejected` 终态（`kernel/evolution/validation_gate.py:424-430`） | ❌ **缺失** |
 | 12 | 交付物 / 证据角色区分 | `kernel/orchestration/ticket.py:325-330` `assignment.report` payload 仅 4 字段：reason / progress_pct / current_step / blockers | ❌ **缺失** |
@@ -158,8 +158,8 @@ Bunny 用**两个模型**：助手模型（主对话）+ 任务模型（执行�
 
 | 本仓 | 存什么 | 与 Bunny「事项简报」的差 |
 |---|---|---|
-| `apps/goal/store.py:1636` `build_journal_context()` | **流水账**：多行追加的 journal | 是日志，不是快照 |
-| `apps/goal/store.py:732` `get_current_snapshot()` | **现状视图**：进度/证据/准则 | 是视图，不是可编辑的权威文档 |
+| `apps/goal/store_journal.py:246` `build_journal_context()` | **流水账**：多行追加的 journal | 是日志，不是快照 |
+| `apps/goal/store_evidence.py:121` `get_current_snapshot()` | **现状视图**：进度/证据/准则 | 是视图，不是可编辑的权威文档 |
 | `apps/goal/context.py:23,106` `format_goal_context()` / `format_goal_continuation_prompt()` | **渲染**：把上面两者渲染成给模型看的文本块，经 GoalContextInjector → `ContextItem(kind="goal")` | 是投影，不是源头 |
 
 三者是「流水账 → 快照 → 渲染」三段。**Bunny 的 `context.md` 是第四种东西**：一份**可被协调者维护、可被用户手改、可被下游任务只读消费**的权威简报，字段固定为七段，且「最新进展」与「推进建议」直接渲染进 UI。
@@ -244,8 +244,8 @@ Bunny 用**两个模型**：助手模型（主对话）+ 任务模型（执行�
 
 **已有的部分（比想象中多）：**
 
-- **强闸**：`apps/goal/store.py:1212-1243` `_validate_completion_audit()`——每条 required criterion 必须有 audit 行、result ∈ `{satisfied, satisfied_with_caveat, not_applicable_user_accepted}`、**且至少挂一条 `verification_status == "verified"` 的 evidence**，否则 `ValueError("complete goals require verified evidence")`；
-- **verified 的判定是真正外部的**（`store.py:1162-1184`）：`artifact_path` 指向的文件真实存在**且 SHA256 与 `artifact_hash` 匹配**（`_artifact_hash_matches`），或 `run_id` 对应目录真实存在；
+- **强闸**：`apps/goal/store.py:472-503` `_validate_completion_audit()`——每条 required criterion 必须有 audit 行、result ∈ `{satisfied, satisfied_with_caveat, not_applicable_user_accepted}`、**且至少挂一条 `verification_status == "verified"` 的 evidence**，否则 `ValueError("complete goals require verified evidence")`；
+- **verified 的判定是真正外部的**（`apps/goal/store_evidence.py:247-268`）：`artifact_path` 指向的文件真实存在**且 SHA256 与 `artifact_hash` 匹配**（`_artifact_hash_matches`），或 `run_id` 对应目录真实存在；
 - **审计行形**（`apps/goal/audit.py:70-97` `rows_for`）按 criterion 合成，`apps/goal/models.py:161-169` AuditRow 落 `goal_audits` 表；
 - **结论与证据分离**：EvidenceRecord 带 `verification_status` / `freshness_status` / `confidence` / `caveat` / `contradicts_claim_ids`（`models.py:99-158`）。
 
@@ -259,10 +259,10 @@ SHA256 匹配只证明「文件从我记下它到现在没被改过」，**不�
 
 | 路径 | 走哪个闸 | 证据 |
 |---|---|---|
-| agent 调 `complete_goal` 工具 | **弱闸** `complete_lite` | `apps/goal_tools.py:355-360` → `store.complete_lite`；lite 只查「每条 required criterion 至少 1 条 evidence」，docstring 明写 "does NOT require audit rows or verified status"（`store.py:944-946`） |
+| agent 调 `complete_goal` 工具 | **弱闸** `complete_lite` | `apps/goal_tools.py:355-360` → `store.complete_lite`；lite 只查「每条 required criterion 至少 1 条 evidence」，docstring 明写 "does NOT require audit rows or verified status"（`apps/goal/store_lifecycle.py:126-128`） |
 | CLI `/goal complete`（非 lite） | **强闸** | `interfaces/cli/commands/slash_goal.py:315-336` → mode="auto" → `update_status(COMPLETE, audit=...)` → `_validate_completion_audit` |
 | workflow 自动完成（非 lite） | **强闸** | `apps/goal/workflow_hook.py:427-467` → mode="auto" → 同上 |
-| `complete_lite` 被直接调用 | 弱闸 | `store.py:934-982` |
+| `complete_lite` 被直接调用 | 弱闸 | `apps/goal/store_lifecycle.py:115-209` |
 
 **结论不是「强闸没用」**——它在 CLI 与 workflow 路径上确实生效。结论是：**真正由模型自主驱动的那条路径（`complete_goal` 工具）恰好是唯一绕过强闸的路径。** 这正是 Bunny 第 ⑤ 条要防的情况：执行方自己宣布完成，而没有独立于执行方的核验。
 
