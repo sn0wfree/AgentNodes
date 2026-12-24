@@ -92,10 +92,10 @@
 | `_run_attempt` | 322 行（全仓最长） | 84 行（只留编排） |
 | 新增阶段方法 | — | `_fail_attempt` 29 · `_load_attempt_history` 21 · `_run_attempt_agent` 62 · `_persist_attempt_result` 111 · `_emit_attempt_terminal` 34 |
 | `kernel/evolution/validation_gate.py` | 1,182 行 / ValidationGate 17 方法 | 499 行 / 9 方法 |
-| 新增 evolution 模块 | — | `validation_types.py` 217 · `validation_cost_gate.py` 222（3 方法）· `validation_generalization_gate.py` 332（5 方法） |
+| 新增 evolution 模块 | — | `validation_types.py` 217 · `validation_cost_gate.py` 222（3 方法）· `validation_generalization_gate.py` 335（5 方法） |
 | `kernel/agent/loop/core.py` | 1,929 行 / AgentLoop 58 方法 | 1,352 行 / 30 方法 |
 | 新增 loop 模块 | — | `result.py` 30 · `engine_path.py` 201（8 方法）· `timeout.py` 194（7 方法）· `budget.py` 230（13 方法） |
-| src 体量（门禁口径） | 520 文件 / 120,502 行 | 527 文件 / 120,692 行（L3 255→262 文件 / 66,047→66,237 行） |
+| src 体量（门禁口径） | 520 文件 / 120,502 行 | 527 文件 / 120,695 行（L3 255→262 文件 / 66,047→66,240 行） |
 
 拆分后全仓最长函数 top5（AST 实测）：285 `create_app`（`interfaces/api/app.py:105`）· 255 `_build_parser`（`interfaces/cli/__init__.py:389`）· 209 `execute`（`kernel/agent/builtin_tools/subagent_tool.py:268`）· 205 `_ensure_schema`（`kernel/session/db.py:47`）· 188 `build_chat_agent_loop`（`kernel/agent/factory/chat_loop.py:81`）——`_run_attempt`（84）退出第一。
 `_check_heldout`（182）与 `_check_cost`（150）按「按检查器拆模块」原样搬进 mixin，**未再细分函数体**（见 §6）。
