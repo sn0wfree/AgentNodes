@@ -41,10 +41,9 @@ def cmd_session_fork(args) -> int:
     # 与 EventStore 同一统一库路径解析（chat.py:90 注释的单源约定），
     # 否则 event_log 写进 A 库、messages 物化读 B 库。
     db_path = resolve_db_path(None)
-    service = SessionService(
-        store=SessionStore(db_path),
-        event_bus=EventStore(db_path=db_path),
-    )
+    store = SessionStore(db_path)
+    event_bus = EventStore(db_path=db_path)
+    service = SessionService(store=store, event_bus=event_bus)
     try:
         result = service.fork_session(
             args.session_id,
@@ -61,6 +60,11 @@ def cmd_session_fork(args) -> int:
     except ValueError as exc:
         print(f"分叉失败：{exc}")
         return 2
+    finally:
+        # 批量异步持久化（2026-12-24）：fork_session 末段 emit 的 fork.created
+        # 还在待写队列里；CLI 一次性进程退出前必须 close()（flush 待写事件）。
+        event_bus.close()
+        store.close()
 
     print(f"已分叉 {args.session_id} -> {result['new_session_id']}")
     print(f"  标题:      {result['title']}")

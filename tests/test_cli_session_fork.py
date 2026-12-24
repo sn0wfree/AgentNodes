@@ -103,6 +103,17 @@ class TestSessionForkHappyPath:
         rc = cmd_session_fork(_args(at_seq=1))
         assert rc == 0
         assert "复制事件:  1" in capsys.readouterr().out
+        # 批量异步持久化（2026-12-24）：一次性 CLI 退出前 close() 冲刷队列，
+        # fork_session 末段的 fork.created 必须已落库。
+        conn = sqlite3.connect(env["db_path"])
+        try:
+            n = conn.execute(
+                "SELECT COUNT(*) FROM event_log "
+                "WHERE aggregate_id='src' AND type='fork.created'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert n == 1
 
     def test_error_paths_exit_codes(self, env, capsys):
         _seed_session_with_events(env)
