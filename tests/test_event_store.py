@@ -45,6 +45,8 @@ class TestEventStoreBasic:
 
     async def test_emit_persists_to_sqlite(self, es):
         es.emit("s1", "test", {"x": 1})
+        # 批量异步持久化（2026-12-24）：直查库前显式 flush（读接口自带屏障）
+        es.flush()
         # Direct SQLite check
         conn = es._backend._ensure_conn()
         rows = conn.execute(
@@ -205,13 +207,19 @@ class TestDirectConstruction:
             EventStore(db_path=tmp_db, flush_to_messages=True)
 
     async def test_persist_failure_does_not_return_success(self, es, monkeypatch):
-        def broken_persist(event):
+        """批量异步持久化（2026-12-24）：emit 不再同步抛；失败经 flush /
+        读屏障上抛，并在 health_report 计数——不假装成功。"""
+        def broken_rows(rows):
             raise OSError("disk unavailable")
 
-        monkeypatch.setattr(es, "_persist", broken_persist)
+        monkeypatch.setattr(es._ps, "append_event_rows", broken_rows)
+        es.emit("s1", "test", {})
         with pytest.raises(OSError, match="disk unavailable"):
-            es.emit("s1", "test", {})
+            es.flush()
         assert es.replay("s1") == []
+        report = es.health_report()["event_store"]
+        assert report["persist_failures"] == 1
+        assert "disk unavailable" in report["last_persist_error"]
 
     async def test_projection_failure_keeps_durable_event(self, tmp_db, caplog):
         class BrokenSink:
