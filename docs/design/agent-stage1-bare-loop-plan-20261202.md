@@ -23,13 +23,13 @@
 
 | 事实 | 证据 | 含义 |
 |---|---|---|
-| **默认引擎是 skeleton**；legacy 是遗留网（U6 待删） | `loop/core.py:1077-1095`（引擎选择）、`core.py:1294-1563`（legacy 循环体 270 行）vs `loop/engine.py:330-525`（skeleton 195 行） | 同一语义**两份实现**，靠 parity 测试对齐 |
+| **默认引擎是 skeleton**；legacy 是遗留网（U6 待删） | `loop/core.py:1077-1095`（引擎选择）、legacy 循环体 270 行（阶段 2 批 3 已退役删除）vs `loop/engine.py:330-525`（skeleton 195 行） | 同一语义**两份实现**，靠 parity 测试对齐 |
 | **两套并行判定系统** | `strategy/protocol.py` 的判定型 4 槽 vs `policy/deciders.py` 的 10 个 decider；槽位只是**降级适配面**（`policy/deciders.py:1-26`） | 「改槽位」≠「改判定」；bare 不能只动槽位 |
 | **已有 parity 测试，但没有第三方尺子** | `tests/test_loop_engine_equivalence.py`（双引擎等价 5 场景）、`tests/test_engine_parity.py`（批次 13 能力对等）、`tests/test_loop_exit_net.py`（7 出口 × 6 项收尾） | 这些保证「**两套实现一致**」，**不保证「它们对**」——一致地错也是一致 |
 | **终止/裁决词汇已存在** | `policy/deciders.py:51-58` 的 `Decision`（PROCEED/CONTINUE/STOP/EXIT）+ 闸位 `precheck/after_reason/after_act/after_observe` | 语义契约可以**直接用现成词汇**写，不必另造 |
 | **模式注册表有 API 无消费** | `policy/modes.py:46-59`（`register_mode`/`get_mode_config`）vs `deciders_for`（`modes.py:98-179`）**硬编码默认 deciders**，不读注册表 | 想用「mode」表达 bare，先要决定**是否消费注册表**（这是一个真决策，不是加个条目） |
 | **loop 状态全在内存，崩溃不可恢复** | `strategy/loop_context.py:18-91`、`core.py:569`（hash 窗口）、`core.py:746-749`（预算）、`core.py:525`（inbox）、`core.py:577-579`（审批）；`session/service.py:1396-1456` 的重试是**整轮重来** | 文章 §5「状态外部化」尚未落实 → 归属阶段 2/6，不是阶段 1 |
-| **注入/事件/trace/预算不在槽位里** | 注入 `core.py:513-523`+`core.py:725-734`；事件 `core.py:1657-1681`、`loop/stream.py:62-101`；trace `telemetry/agent_telemetry.py:245-369`；预算 `core.py:759-777`+`engine_adapters.py:107-116` | **bare 必须有显式开关**，否则关不掉这些 |
+| **注入/事件/trace/预算不在槽位里** | 注入 `core.py:513-523`+`core.py:725-734`；事件 `core.py:1105-1127`、`loop/stream.py:62-101`；trace `telemetry/agent_telemetry.py:245-369`；预算 `core.py:759-777`+`engine_adapters.py:107-116` | **bare 必须有显式开关**，否则关不掉这些 |
 | 现有 eval 能测「成功率」 | `src/agentnodes/evals/`：70 条 golden（held-in 47 / held-out 23，held-out 在仓库外），`run_evals.py`/`run_evals_llm.py`/`scorecard.py` | 阶段 3/5 的「成功率不下降」有现成量尺 |
 
 ## 2. 语义契约（八条不变量）
@@ -141,7 +141,7 @@ trace、无预算记账）——最后一条是 bare 成立的判据。
   被忽略 → 熔断打开时**仍然执行工具**；
 - `loop/engine.py:406-411`：`pre_act` 闸存在但 `deciders_for` **不返回该键**
   → 空闸；
-- legacy 路径本来有这层语义（`core.py:1466-1472`：熔断打开 → 注入 breaker 错误
+- legacy 路径本来有这层语义（legacy 循环体已退役删除：熔断打开 → 注入 breaker 错误
   消息、跳过工具执行）→ **skeleton 把它丢了**；
 - 覆盖缺口：`tests/test_circuit_breaker*.py` 只测熔断器本体，**无 loop 级 e2e**。
 
@@ -208,7 +208,7 @@ trace、无预算记账）——最后一条是 bare 成立的判据。
   engine 的 `pre_act` CONTINUE 分支消费该标记，用生产既有
   `guard_denied_payload` 为**每个**被跳过的 tool_call 生成错误 tool 消息，
   双线累积（`state.messages` 模型可见 + `result.messages` 对外观察面）。
-- **与 legacy 的一致性**：legacy `core.py:1466-1472` 的
+- **与 legacy 的一致性**：legacy 循环体（已退役删除）的
   `_breaker_open_messages` + `_append_tool_results` 是同一语义。
 
 ### 10.2 缺口 B · 工具内 attempt 超时被吞成普通错误
