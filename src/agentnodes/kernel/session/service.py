@@ -18,16 +18,18 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from agentnodes.foundation.compact_config import CompactConfig
 from agentnodes.foundation.config.settings import EnvConfig
-from agentnodes.foundation.llm import LLMConfig
 from agentnodes.kernel.agent.compact.core import compact_messages
 from agentnodes.kernel.events.event_v2 import EventType
 from agentnodes.kernel.session.models import Attempt, AttemptId, AttemptStatus, Message, MessageId, SessionId
 from agentnodes.kernel.session.state.event_store import EventStore
 from agentnodes.kernel.session.store import SessionStore
+
+if TYPE_CHECKING:
+    from agentnodes.foundation.llm import LLMConfig
 
 logger = logging.getLogger(__name__)
 

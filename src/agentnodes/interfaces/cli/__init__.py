@@ -13,8 +13,6 @@ import argparse
 import sys
 from pathlib import Path
 
-import yaml
-
 # Core commands: imports this side-effect to register them in the dispatcher.
 from agentnodes import __version__
 from agentnodes.interfaces.cli.commands import core_commands  # noqa: F401  (registration side effect)
@@ -146,6 +144,8 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     # 读取 config.yaml
     config_path = path / "config.yaml"
+    import yaml  # 冷启动（2026-12-24）：yaml 仅在 status/reproduce 命令内加载
+
     with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
@@ -227,6 +227,8 @@ def cmd_reproduce(args: argparse.Namespace) -> int:
 
     # 读取 config.yaml
     config_path = path / "config.yaml"
+    import yaml  # 冷启动（2026-12-24）：yaml 仅在 status/reproduce 命令内加载
+
     with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 

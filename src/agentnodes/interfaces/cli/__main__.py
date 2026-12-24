@@ -33,11 +33,33 @@ Tests pass a deterministic stub rather than relying on monkeypatched
 from __future__ import annotations
 
 import sys
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
-from agentnodes.interfaces.cli import main as _cli_main
-from agentnodes.interfaces.cli.interactive.main import main as _interactive_main
-from agentnodes.interfaces.cli.tui.app import ResearchApp
+# 冷启动（2026-12-24）：三符号懒解析——子命令/非 TTY 路径不加载 cli.main /
+# interactive.main / tui.app（textual + rich）。旧 import 形态与 mock.patch.object
+# 仍可用：__getattr__ 把结果缓存回 globals，_resolve 走模块属性查找（补丁优先）。
+_LAZY_ENTRY_ATTRS: dict[str, tuple[str, str]] = {
+    "_cli_main": ("agentnodes.interfaces.cli", "main"),
+    "_interactive_main": ("agentnodes.interfaces.cli.interactive.main", "main"),
+    "ResearchApp": ("agentnodes.interfaces.cli.tui.app", "ResearchApp"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_ENTRY_ATTRS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib
+
+    module = importlib.import_module(target[0])
+    value = getattr(module, target[1])
+    globals()[name] = value
+    return value
+
+
+def _resolve(name: str) -> Any:
+    """Resolve a lazy entry attribute; mock.patch.object(entry, name) still wins."""
+    return getattr(sys.modules[__name__], name)
 
 # Flags understood by the REPL entry point only. Anything outside this
 # set (subcommands, --help, --llm-list-profiles, ...) falls through to
@@ -196,7 +218,7 @@ def main(
     ) and not _wants_legacy_repl(raw_argv):
         try:
             llm_client, model_name = _build_llm_client()
-            app = ResearchApp(
+            app = _resolve("ResearchApp")(
                 model=model_name or "unknown",
                 llm_client=llm_client,
             )
@@ -205,11 +227,11 @@ def main(
             return int(exc.code or 0)
         except Exception as exc:  # noqa: BLE001  启动 TUI 失败打印原因并回落 legacy REPL：TUI 起不来不能阻断 CLI 使用
             print(f"TUI failed: {exc}\nFalling back to legacy REPL.")
-            return _interactive_main(raw_argv)
+            return _resolve("_interactive_main")(raw_argv)
 
     # Legacy REPL dispatch (opt-in).
     if raw_argv and raw_argv[0] in _REPL_ONLY_FLAGS:
-        return _interactive_main(raw_argv)
+        return _resolve("_interactive_main")(raw_argv)
 
     # Subcommand / non-TTY: argparse CLI path.
     return _run_argparse(raw_argv)
@@ -226,7 +248,7 @@ def _run_argparse(argv: Sequence[str]) -> int:
     sys.argv = [original_argv[0], *argv] if argv else [original_argv[0]]
     try:
         try:
-            return int(_cli_main())
+            return int(_resolve("_cli_main")())
         except SystemExit as exc:
             return int(exc.code or 0)
     finally:

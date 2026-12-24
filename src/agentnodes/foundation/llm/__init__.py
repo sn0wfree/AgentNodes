@@ -29,6 +29,8 @@ Typical usage:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from agentnodes.foundation.llm.config import LLMConfig
 from agentnodes.foundation.llm.errors import (
     LLMAuthError,
@@ -41,7 +43,6 @@ from agentnodes.foundation.llm.errors import (
     LLMServerError,
     LLMTimeoutError,
 )
-from agentnodes.foundation.llm.openai_client import OpenAICompatClient
 from agentnodes.foundation.llm.parser import LLMResponse, StreamChunk, ToolCall
 
 __all__ = [
@@ -60,3 +61,22 @@ __all__ = [
     "LLMServerError",
     "LLMTimeoutError",
 ]
+
+
+if TYPE_CHECKING:
+    from agentnodes.foundation.llm.openai_client import OpenAICompatClient
+
+
+def __getattr__(name: str) -> Any:
+    """Lazy export for OpenAICompatClient (2026-12-24 cold-start).
+
+    Importing agentnodes.foundation.llm must not pull openai_client -> httpx
+    (which on this env transitively imports click/rich/pygments, ~200ms+).
+    from agentnodes.foundation.llm import OpenAICompatClient keeps working.
+    """
+    if name == "OpenAICompatClient":
+        from agentnodes.foundation.llm.openai_client import OpenAICompatClient
+
+        globals()[name] = OpenAICompatClient
+        return OpenAICompatClient
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
