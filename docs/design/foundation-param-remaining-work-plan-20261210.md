@@ -48,7 +48,7 @@
 
 | 项 | 台账/规格记载 | 实测结论 | 证据 |
 |---|---|---|---|
-| **H1**（装配点显式化） | ✅ 已施工（裁决 15，口径 A） | ✅ **已入库，核实通过** | `harness_resolver.py:273` 有 `assemble()`；`loop/core.py:621` `_effective_compact_config` 消费其结果；`harness_resolver.py:98` `_apply_compaction_overrides` 不再自行解析 |
+| **H1**（装配点显式化） | ✅ 已施工（裁决 15，口径 A） | ✅ **已入库，核实通过** | `harness_resolver.py:273` 有 `assemble()`；`loop/core.py:623` `_effective_compact_config` 消费其结果；`harness_resolver.py:98` `_apply_compaction_overrides` 不再自行解析 |
 | **class 化批次 1**（config_hub） | ✅ 已完成 | ✅ **已入库** | `config_hub.py:71` `PlatformConfig`；`:93` `load`；`:143` `fingerprint`；旧模块级函数全仓 0 命中 |
 | **class 化批次 2**（compact_config） | ✅ 已完成 | ✅ **已入库** | `compact_config.py:153` `effective_keep_all` 等 5 个方法已进类；模块级只剩 `_coerce_int` 1 个私有辅助 |
 | **class 化批次 3**（llm/config） | ✅ 已完成（提交 `7a86e025`） | ✅ **已入库，规格写「15 个函数」是错的，实际 17 个** | AST 实测：`llm/config.py` 顶层函数 **0 个**，`LLMConfig` 类成员 **22 个**（含 2 个实例方法 `resolve_max_tokens` / `apply_api_key`） |
