@@ -242,7 +242,7 @@ README 末尾的 usage measurement 一节（原文自述）：
 |---|---|---|
 | MCP 工具 | 4 个 + `check_inbox`：`list_team` / `send_message` / `message_status` / `ask_user` | **12 个**（`docs/REFERENCE.md:58`，2026-11-22 `mcp list-tools` 实测）：`list_skills` / `skill` / `search_memory` / `add_memory` / `list_sessions` / `search_messages` / `list_swarm_presets` / `run_swarm` / `get_swarm_status` / `websearch` / `webfetch` / `read_document`——**无一条是 Agent 间寻址或投递** |
 | 活会话目录 | team→person→machine→session 四层，带 repo/branch/忙闲/`doing` | `list_sessions` 存在（`src/agentnodes/interfaces/mcp/server.py:362`），但**只是本机会话列表**；无「谁在做什么」的跨机目录 |
-| Agent 间投递 | 跨机、加密、带投递层级与回执 | `src/agentnodes/kernel/session/service.py:538` 的 `send_message` 是**给本机会话发聊天消息**（Legacy chat entry point），与「投递给另一个 Agent」不同物 |
+| Agent 间投递 | 跨机、加密、带投递层级与回执 | `src/agentnodes/kernel/session/service.py:540` 的 `send_message` 是**给本机会话发聊天消息**（Legacy chat entry point），与「投递给另一个 Agent」不同物 |
 | presence / 心跳 | 每机 presence 同步、在线/离线、忙闲 | 本仓**无任何 peer / 跨机概念**：全量 grep `peer` 与 `cross_machine\|remote_host\|multi_host\|peer_node\|peer_addr` 均 **0 命中**；`presence` 仅命中 LLM 参数 `presence_penalty`（`src/agentnodes/foundation/llm/config.py:150`）；`heartbeat` 仅命中工具执行与 SSE 保活（`src/agentnodes/kernel/agent/signals/progress.py:7`、`src/agentnodes/interfaces/api/routers/chat.py:936`） |
 | 编排并发控制 | 投递循环守卫、群发守卫、入站策略 | 本仓对应的是**单机内**的容量闸与租约：`CapacityGate`（`src/agentnodes/kernel/gateway/capacity.py:72`）、`SessionExecutionLease`（`src/agentnodes/kernel/gateway/session_lease.py:49`）、`FenceToken`（`src/agentnodes/kernel/gateway/fencing.py:23`）——管的是**同机**资源与并发，不是跨机信任 |
 | fan-out | 跨机、寻址到会话 | 本仓是 **swarm preset**：`SwarmPreset` / `run_swarm`（`src/agentnodes/kernel/swarm/types.py:37`、`src/agentnodes/interfaces/mcp/server.py:421`），**同进程内**按 preset 编排，无网络寻址 |

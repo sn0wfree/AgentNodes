@@ -53,21 +53,22 @@
 
 ---
 
-## 2. design/ — 仍生效的设计与契约（249 份，2026-12-24 实测）
+## 2. design/ — 仍生效的设计与契约（250 份，2026-12-24 实测）
 
 **判据**：文档里的决策仍在代码中执行。已被取代的移到 `archive/`。
 
-> **份数口径（2026-12-24 实测）**：本节 **249 份** = `design/` 顶层 md **246** + `adr/` md **3**；
+> **份数口径（2026-12-24 实测）**：本节 **250 份** = `design/` 顶层 md **247** + `adr/` md **3**；
 > 2026-12-10 新增 5 份：[`code-factory-registry-reuse-20261210.md`](design/code-factory-registry-reuse-20261210.md) · [`design-pattern-reuse-survey-20261210.md`](design/design-pattern-reuse-survey-20261210.md) · [`python-idiom-survey-20261210.md`](design/python-idiom-survey-20261210.md) · [`broad-except-contract-plan-20261210.md`](design/broad-except-contract-plan-20261210.md) · [`broad-except-classification-20261210.md`](design/broad-except-classification-20261210.md)；
 > 2026-12-13 新增 4 份（Tier 0 真闸 + 审批不阻塞 + 代码逻辑架构审查这批）：[`tier0-vs-30-loci-gap-20261210.md`](design/tier0-vs-30-loci-gap-20261210.md) · [`tier0-locus-gate-20261213.md`](design/tier0-locus-gate-20261213.md) · [`loop-approval-nonblocking-20261213.md`](design/loop-approval-nonblocking-20261213.md) · [`code-logic-architecture-review-20261213.md`](design/code-logic-architecture-review-20261213.md)；
 > 2026-12-16 新增 1 份（发布路径产物卫生这批）：[`publish-path-artifact-hygiene-20261216.md`](design/publish-path-artifact-hygiene-20261216.md)；
 > 2026-12-24 新增 1 份（三个热点模块拆分这批）：[`hotspot-module-splits-20261224.md`](design/hotspot-module-splits-20261224.md)；
 > 2026-12-24 新增 1 份（事件日志批量异步持久化这批）：[`event-log-batch-async-persist-20261224.md`](design/event-log-batch-async-persist-20261224.md)；
+> 2026-12-24 新增 1 份（入口 import 冷启动优化这批）：[`import-cold-start-optimization-20261224.md`](design/import-cold-start-optimization-20261224.md)；
 > **份数漂移说明**：本索引 12-10 刷新时写 235 份，实际当时已 237 份（此前漏计 2 份）；
 > 12-13 按实测重算为 239 份（含 Tier 0 真闸这批 2 份）；四分支合流并入主分支 tip 后为 242 份；
 > 再合入 `code-logic-architecture-review-20261213.md` 后按合并后树实测为 **243 份**；
 > 12-16 按实测重算为 **247 份**（此前写 243 份，实际当时已 **246 份**——顶层 md 少计 3 份；本批再新增 1 份）；
-> 12-24 新增 1 份后按实测为 **248 份**（顶层 md 245 + adr 3）；同日再新增 1 份后为 **249 份**（顶层 md 246 + adr 3）。
+> 12-24 新增 1 份后按实测为 **248 份**（顶层 md 245 + adr 3）；同日再新增 1 份后为 **249 份**（顶层 md 246 + adr 3）；再增 1 份后为 **250 份**（顶层 md 247 + adr 3）。
 > `design/release-notes-20261213-four-branch-integration.md` 为本次合流的发布说明草稿，同样计入该数字。
 > **html 产物单列、不并入该数字**——`design/` 下 3 份：`agent-next-round-plan-20261204.html` 与
 > `gene-config-workflow-20261205.html` 已列索引；`composer-stage1-mockup.html` 未列索引（治理方案 G4 未裁决，待拍板）。
@@ -95,6 +96,7 @@
 | [`subtraction-roadmap-v2-20261105.md`](design/subtraction-roadmap-v2-20261105.md) | **减法路线图**：批次 4–9 的执行顺序与终态预估 |
 | [`hotspot-module-splits-20261224.md`](design/hotspot-module-splits-20261224.md) | **三个热点模块拆分**：SessionService._run_attempt 阶段化 / validation_gate 按检查器拆 / AgentLoop 分 mixin |
 | [`event-log-batch-async-persist-20261224.md`](design/event-log-batch-async-persist-20261224.md) | **事件日志批量异步持久化**：后台写线程 + 批量事务 + 写屏障（text_delta 38.8×） |
+| [`import-cold-start-optimization-20261224.md`](design/import-cold-start-optimization-20261224.md) | **入口 import 冷启动优化**：llm 懒导出 + kernel 注解导入收窄 + CLI 懒入口/懒 re-export/yaml 局部化 |
 | [`batch3-study-removal-design-20261105.md`](archive/2026-11/batch3-study-removal-design-20261105.md) | 批次 3 设计（study 移除 + Ticket 提取到 L3） |
 | [`seam-contract-platform-research-20261030.md`](design/seam-contract-platform-research-20261030.md) | 接缝契约（方向规则 / 触点白名单） |
 | [`seam-hardening-design-20261030.md`](design/seam-hardening-design-20261030.md) | 接缝加固设计 |

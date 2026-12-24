@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from agentnodes.foundation.llm.config import LLMConfig
 from agentnodes.kernel.agent.prompt.governance import apply_governance_block
 from agentnodes.kernel.agent.tools.core import ToolRegistry
 from agentnodes.kernel.memory.persistent import PersistentMemory
+
+if TYPE_CHECKING:
+    from agentnodes.foundation.llm.config import LLMConfig
 
 logger = logging.getLogger(__name__)
 

@@ -33,10 +33,9 @@ import json
 import logging
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agentnodes.foundation.config.settings import EnvConfig
-from agentnodes.foundation.llm import LLMConfig, LLMResponse, OpenAICompatClient, ToolCall
 from agentnodes.foundation.llm.errors import LLMConfigError, LLMError
 from agentnodes.foundation.utils.git import git_commit
 from agentnodes.foundation.utils.ids import SessionId
@@ -56,6 +55,9 @@ from agentnodes.kernel.agent.tools.core import (
 from agentnodes.kernel.hooks.composite import CompositeHook
 from agentnodes.kernel.hooks.context import AgentHookContext
 from agentnodes.kernel.memory.persistent import PersistentMemory
+
+if TYPE_CHECKING:
+    from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 
 logger = logging.getLogger(__name__)
 
@@ -751,6 +753,9 @@ class AgentLoop(
             memory=folded.capability.memory, workspace=folded.scope.workspace,
             system_prompt=folded.context.system_prompt,
         )
+        # 冷启动（2026-12-24）：OpenAICompatClient 构造时才加载（httpx 及其传递依赖）。
+        from agentnodes.foundation.llm import OpenAICompatClient
+
         self.client = OpenAICompatClient(config)
         # Track tool_calls per iteration for no_progress detection
         self._recent_hashes: list[str] = []

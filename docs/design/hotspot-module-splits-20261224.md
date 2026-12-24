@@ -14,9 +14,9 @@
 
 | 行数 | 函数 | 位置 |
 |---|---|---|
-| 322 | `_run_attempt` | `kernel/session/service.py:1012` |
+| 322 | `_run_attempt` | `kernel/session/service.py:1014` |
 | 285 | `create_app` | `interfaces/api/app.py:105` |
-| 255 | `_build_parser` | `interfaces/cli/__init__.py:389` |
+| 255 | `_build_parser` | `interfaces/cli/__init__.py:391` |
 | 205 | `_ensure_schema` | `kernel/session/db.py:47` |
 | 188 | `build_chat_agent_loop` | `kernel/agent/factory/chat_loop.py:81` |
 
@@ -97,7 +97,7 @@
 | 新增 loop 模块 | — | `result.py` 30 · `engine_path.py` 201（8 方法）· `timeout.py` 194（7 方法）· `budget.py` 230（13 方法） |
 | src 体量（门禁口径） | 520 文件 / 120,502 行 | 527 文件 / 120,695 行（L3 255→262 文件 / 66,047→66,240 行） |
 
-拆分后全仓最长函数 top5（AST 实测）：285 `create_app`（`interfaces/api/app.py:105`）· 255 `_build_parser`（`interfaces/cli/__init__.py:389`）· 209 `execute`（`kernel/agent/builtin_tools/subagent_tool.py:268`）· 205 `_ensure_schema`（`kernel/session/db.py:47`）· 188 `build_chat_agent_loop`（`kernel/agent/factory/chat_loop.py:81`）——`_run_attempt`（84）退出第一。
+拆分后全仓最长函数 top5（AST 实测）：285 `create_app`（`interfaces/api/app.py:105`）· 255 `_build_parser`（`interfaces/cli/__init__.py:391`）· 209 `execute`（`kernel/agent/builtin_tools/subagent_tool.py:268`）· 205 `_ensure_schema`（`kernel/session/db.py:47`）· 188 `build_chat_agent_loop`（`kernel/agent/factory/chat_loop.py:81`）——`_run_attempt`（84）退出第一。
 `_check_heldout`（182）与 `_check_cost`（150）按「按检查器拆模块」原样搬进 mixin，**未再细分函数体**（见 §6）。
 
 验证（本地实测）：
