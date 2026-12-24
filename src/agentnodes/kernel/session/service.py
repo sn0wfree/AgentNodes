@@ -1046,19 +1046,7 @@ class SessionService:
         if cfg is None:
             # 2026-12-04：与其它终态出口一致——补 agent_done 与等待者信号。
             # 否则 wait=true 的请求会一直等到 _CHAT_ATTEMPT_TIMEOUT。
-            attempt.mark_failed(error="LLM config unavailable")
-            self.store.update_attempt(attempt)
-            self.event_bus.emit(
-                session_id, EventType.ATTEMPT_FAILED,
-                {"attempt_id": attempt.attempt_id, "error": "LLM config unavailable"},
-            )
-            self.event_bus.emit(
-                session_id, "agent_done",
-                {"message_id": attempt.message_id, "status": "error"},
-            )
-            self._signal_attempt_done(attempt.attempt_id, {
-                "status": "error", "summary": "", "error": "LLM config unavailable",
-            })
+            self._fail_attempt(session_id, attempt, error="LLM config unavailable")
             return
         self.store.update_attempt(attempt)
         # attempt.started carries message_id so the frontend can switch its
@@ -1075,262 +1063,298 @@ class SessionService:
         accumulated_parts: list[dict[str, Any]] = []
 
         try:
-            # 1. Load full message history from DB and convert to OpenAI-format
-            messages = self.store.get_messages(session_id, limit=100)
-            logger.info("[EXEC] loaded %d messages from DB", len(messages))
-
-            # Get keep_all_compactions setting (default False if cfg unavailable)
-            # 紧急开关（env / admin）在这里生效——真值源见 foundation.compact_config。
-            keep_all = CompactConfig.effective_keep_all(cfg.compact_config)
-            history = self._convert_messages_to_history(
-                messages, keep_all_compactions=keep_all
+            history = self._load_attempt_history(session_id, cfg)
+            result_dict = await self._run_attempt_agent(
+                session_id=session_id,
+                attempt=attempt,
+                history=history,
+                model=model,
+                max_iterations=max_iterations,
+                system_prompt=system_prompt,
+                allow_shell_tools=allow_shell_tools,
+                mode=mode,
+                thinking=thinking,
+                cfg=cfg,
+                accumulated_parts=accumulated_parts,
             )
-            logger.info("[EXEC] converted to %d history entries", len(history))
-
-            # Log compaction messages in history
-            compaction_count = sum(1 for h in history
-                                  if h.get("role") == "user"
-                                  and "<conversation-checkpoint>" in h.get("content", ""))
-            logger.info("[EXEC] compaction_messages_in_history=%d", compaction_count)
-
-            # 2. Run AgentLoop with history context
-            logger.info("[EXEC] running agent_loop model=%s max_iter=%d", model, max_iterations)
-            # C1: wallclock timeout — a hung AgentLoop (stuck tool/LLM
-            # stream) must not block the session queue forever.
-            if _CHAT_ATTEMPT_TIMEOUT > 0:
-                try:
-                    result_dict = await asyncio.wait_for(
-                        self._run_with_agent(
-                            attempt=attempt,
-                            history=history,
-                            model=model,
-                            max_iterations=max_iterations,
-                            system_prompt=system_prompt,
-                            allow_shell_tools=allow_shell_tools,
-                            persona=getattr(attempt, "persona", None),
-                            mode=mode,
-                            thinking=thinking,
-                            cfg=cfg,
-                            accumulated_parts=accumulated_parts,
-                        ),
-                        timeout=_CHAT_ATTEMPT_TIMEOUT,
-                    )
-                except asyncio.TimeoutError:
-                    logger.warning(
-                        "[EXEC] attempt %s timed out after %ds",
-                        attempt.attempt_id, _CHAT_ATTEMPT_TIMEOUT,
-                    )
-                    attempt.mark_failed(
-                        error=f"attempt timed out after {_CHAT_ATTEMPT_TIMEOUT}s"
-                    )
-                    self.store.update_attempt(attempt)
-                    self.event_bus.emit(
-                        session_id, EventType.ATTEMPT_FAILED,
-                        {"attempt_id": attempt.attempt_id, "status": "error",
-                         "error": attempt.error},
-                    )
-                    self.event_bus.emit(
-                        session_id, "agent_done",
-                        {"message_id": attempt.message_id, "status": "error"},
-                    )
-                    # C1.3: hanging events for observability
-                    try:
-                        from agentnodes.foundation.observability.hanging_events import record_event
-                        record_event(
-                            "chat_attempt_stall",
-                            session_id=session_id,
-                            detail=f"attempt={attempt.attempt_id} timeout={_CHAT_ATTEMPT_TIMEOUT}s",
-                        )
-                    except Exception:  # noqa: BLE001 — 挂起事件上报失败静默：观测是 best-effort，不阻断 attempt
-                        pass
-                    self._signal_attempt_done(attempt.attempt_id, {
-                        "status": "error", "summary": "",
-                        "error": f"attempt timed out after {_CHAT_ATTEMPT_TIMEOUT}s",
-                    })
-                    return
-            else:
-                result_dict = await self._run_with_agent(
-                    attempt=attempt,
-                    history=history,
-                    model=model,
-                    max_iterations=max_iterations,
-                    system_prompt=system_prompt,
-                    allow_shell_tools=allow_shell_tools,
-                    persona=getattr(attempt, "persona", None),
-                    mode=mode,
-                    thinking=thinking,
-                    cfg=cfg,  # Pass cfg from _run_attempt to avoid NameError
-                    accumulated_parts=accumulated_parts,
-                )
+            if result_dict is None:  # 超时：_run_attempt_agent 已发终态事件
+                return
             logger.info("[EXEC] agent_result status=%s content_len=%d",
                        result_dict.get("status"), len(result_dict.get("content", "")))
-
-            # 3. Update Attempt and persist assistant message
-            answer = result_dict.get("content") or ""
-            status = result_dict.get("status", "empty")
-            finished_reason = result_dict.get("finished_reason", "")
-            agent_error = result_dict.get("error")
-            is_error = finished_reason == "error" or status == "failed"
-
-            if status == "success":
-                attempt.mark_completed(summary=answer)
-            elif is_error:
-                error_msg = agent_error or result_dict.get("reason", "unknown error")
-                attempt.mark_failed(error=error_msg)
-            else:
-                # "empty" — agent ran but produced no output
-                attempt.mark_completed(summary="")
-            attempt.run_dir = result_dict.get("run_dir")
-            attempt.metrics = result_dict.get("metrics")
-            attempt.message_id = result_dict.get("message_id") or attempt.message_id
-            self.store.update_attempt(attempt)
-            # Persist message with the Attempt's message_id
-            # (this is the SAME id SSE events carry, so they can find it).
-            assistant_content = answer or "".join(
-                p.get("text", "") for p in accumulated_parts if p.get("type") == "text"
+            await self._persist_attempt_result(
+                session_id, attempt, result_dict,
+                accumulated_parts=accumulated_parts, mode=mode,
             )
-
-            # G13 plan 闭环：plan 回合产出计划 → 登记 pending_review；
-            # 无审批通道立刻 fail-closed（no_channel），说明附在计划消息末尾。
-            plan_record = None
-            if not is_error and mode == "plan" and assistant_content:
-                plan_record = begin_plan_turn(
-                    session_id, attempt.message_id, assistant_content
-                )
-                if (
-                    plan_record is not None
-                    and plan_record.state is PlanState.PENDING_REVIEW
-                    and self._plan_gateway() is None
-                ):
-                    record_plan_outcome(
-                        plan_record.plan_id,
-                        "no_channel",
-                        reason="no approval gateway",
-                    )
-                    assistant_content = assistant_content + NO_CHANNEL_NOTE
-
-            if is_error:
-                # Error message: friendly text + detail in metadata
-                friendly = _friendly_error_text(agent_error or result_dict.get("reason", ""))
-                detail = agent_error or result_dict.get("reason", "unknown error")
-                # B4: persisted via EventBusV2 → projector.flush()
-                self.event_bus.emit(
-                    session_id,
-                    "assistant_message",
-                    {
-                        "message_id": attempt.message_id,
-                        "content": friendly,
-                        "message_type": "error",
-                        "metadata": {
-                            "status": "error",
-                            "details": detail,
-                        },
-                    },
-                )
-            else:
-                # B4: success path — emit assistant_message with final content
-                # so the projector can finalize the message. The parts
-                # (text, tool_call, thinking) were already emitted via
-                # event_callback during streaming.
-                self.event_bus.emit(
-                    session_id,
-                    "assistant_message",
-                    {
-                        "message_id": attempt.message_id,
-                        "content": assistant_content,
-                        "message_type": "assistant",
-                        "metadata": {
-                            "run_id": str(Path(attempt.run_dir).name) if attempt.run_dir else None,
-                            "status": attempt.status.value,
-                            "metrics": attempt.metrics,
-                            "claim_validation": (
-                                (attempt.metrics or {}).get("claim_validation")
-                                if attempt.metrics else None
-                            ),
-                        },
-                    },
-                )
-
-            # G13：计划已产出 → emit plan.drafted（普通回答 closed 不发）
-            if plan_record is not None and plan_record.state is not PlanState.CLOSED:
-                emit_plan_drafted(
-                    lambda sid, kind, payload: self.event_bus.emit(sid, kind, payload),
-                    plan_record,
-                )
-
-            # 4. Emit attempt.completed / attempt.failed
-            self.event_bus.emit(
-                session_id,
-                EventType.ATTEMPT_COMPLETED if attempt.status == AttemptStatus.COMPLETED else EventType.ATTEMPT_FAILED,
-                {
-                    "attempt_id": attempt.attempt_id,
-                    "status": attempt.status.value,
-                    "summary": attempt.summary,
-                    "error": attempt.error,
-                    "run_dir": attempt.run_dir,
-                    "message_id": attempt.message_id,
-                    "asked_user": bool(result_dict.get("asked_user")),
-                },
-            )
-
-            # 5. Signal agent_done so the frontend clears streaming state
-            self.event_bus.emit(
-                session_id,
-                "agent_done",
-                {
-                    "message_id": attempt.message_id,
-                    "status": attempt.status.value,
-                    "asked_user": bool(result_dict.get("asked_user")),
-                },
-            )
-            # PERF-1: signal event-driven wait_for_attempt
-            self._signal_attempt_done(attempt.attempt_id, {
-                "status": attempt.status.value,
-                "summary": attempt.summary or "",
-                "error": attempt.error or "",
-            })
-
-            # G13：计划待审 → 等审批（在 agent_done 之后，不阻塞前端收尾）。
-            # 拒绝/超时/无通道都不产生 approved 记录 ⇒ 下一轮不会转 build 执行。
-            if (
-                plan_record is not None
-                and plan_record.state is PlanState.PENDING_REVIEW
-            ):
-                await self._resolve_plan_review(plan_record)
         except asyncio.CancelledError:
-            attempt.mark_failed(error="cancelled")
-            self.store.update_attempt(attempt)
-            self.event_bus.emit(
-                session_id,
-                EventType.ATTEMPT_FAILED,
-                {"attempt_id": attempt.attempt_id, "status": "cancelled"},
-            )
-            self.event_bus.emit(
-                session_id,
-                "agent_done",
-                {"message_id": attempt.message_id, "status": "cancelled"},
-            )
-            self._signal_attempt_done(attempt.attempt_id, {
-                "status": "cancelled", "summary": "", "error": "cancelled",
-            })
+            self._fail_attempt(session_id, attempt, error="cancelled", status="cancelled")
             raise
         except Exception as exc:  # noqa: BLE001  AgentLoop 失败要落成 attempt failed 状态并发 ATTEMPT_FAILED 事件（错误作为状态值，非吞掉）
             logger.exception("AgentLoop failed for attempt %s", attempt.attempt_id)
-            attempt.mark_failed(error=str(exc))
-            self.store.update_attempt(attempt)
+            self._fail_attempt(
+                session_id, attempt, error=str(exc), include_error_in_done=True,
+            )
+
+    def _fail_attempt(
+        self,
+        session_id: str,
+        attempt: Attempt,
+        *,
+        error: str,
+        status: str = "error",
+        include_error_in_done: bool = False,
+    ) -> None:
+        """失败链路的唯一出口：落库 + attempt.failed / agent_done + 等待者信号。
+
+        cfg 缺失、超时、取消、异常四条路径共用。``attempt.failed`` 载荷是
+        原四条路径的超集（都带 status 与 error）；``agent_done`` 的 error
+        只有异常路径带（``include_error_in_done=True``）。
+        """
+        attempt.mark_failed(error=error)
+        self.store.update_attempt(attempt)
+        self.event_bus.emit(
+            session_id,
+            EventType.ATTEMPT_FAILED,
+            {"attempt_id": attempt.attempt_id, "status": status, "error": error},
+        )
+        done: dict[str, Any] = {"message_id": attempt.message_id, "status": status}
+        if include_error_in_done:
+            done["error"] = error
+        self.event_bus.emit(session_id, "agent_done", done)
+        self._signal_attempt_done(attempt.attempt_id, {
+            "status": status, "summary": "", "error": error,
+        })
+
+    def _load_attempt_history(
+        self, session_id: str, cfg: Any,
+    ) -> list[dict[str, Any]]:
+        """Step 1: 取 DB 消息并按 compaction 过滤口径转成 LLM 历史。"""
+        messages = self.store.get_messages(session_id, limit=100)
+        logger.info("[EXEC] loaded %d messages from DB", len(messages))
+
+        # Get keep_all_compactions setting (default False if cfg unavailable)
+        # 紧急开关（env / admin）在这里生效——真值源见 foundation.compact_config。
+        keep_all = CompactConfig.effective_keep_all(cfg.compact_config)
+        history = self._convert_messages_to_history(
+            messages, keep_all_compactions=keep_all
+        )
+        logger.info("[EXEC] converted to %d history entries", len(history))
+
+        # Log compaction messages in history
+        compaction_count = sum(1 for h in history
+                              if h.get("role") == "user"
+                              and "<conversation-checkpoint>" in h.get("content", ""))
+        logger.info("[EXEC] compaction_messages_in_history=%d", compaction_count)
+        return history
+
+    async def _run_attempt_agent(
+        self,
+        *,
+        session_id: str,
+        attempt: Attempt,
+        history: list[dict[str, Any]],
+        model: Optional[str],
+        max_iterations: int,
+        system_prompt: Optional[str],
+        allow_shell_tools: bool,
+        mode: str,
+        thinking: str,
+        cfg: Any,
+        accumulated_parts: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """Step 2: 跑 AgentLoop，套单 attempt 墙钟超时（C1）。
+
+        超时返回 ``None``——终态事件与等待者信号已由 ``_fail_attempt`` 发出，
+        调用方直接返回即可。超时禁用（``_CHAT_ATTEMPT_TIMEOUT <= 0``）时直接跑。
+        """
+        kwargs: dict[str, Any] = dict(
+            attempt=attempt,
+            history=history,
+            model=model,
+            max_iterations=max_iterations,
+            system_prompt=system_prompt,
+            allow_shell_tools=allow_shell_tools,
+            persona=getattr(attempt, "persona", None),
+            mode=mode,
+            thinking=thinking,
+            cfg=cfg,
+            accumulated_parts=accumulated_parts,
+        )
+        logger.info("[EXEC] running agent_loop model=%s max_iter=%d", model, max_iterations)
+        # C1: wallclock timeout — a hung AgentLoop (stuck tool/LLM
+        # stream) must not block the session queue forever.
+        if _CHAT_ATTEMPT_TIMEOUT <= 0:
+            return await self._run_with_agent(**kwargs)
+        try:
+            return await asyncio.wait_for(
+                self._run_with_agent(**kwargs), timeout=_CHAT_ATTEMPT_TIMEOUT,
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                "[EXEC] attempt %s timed out after %ds",
+                attempt.attempt_id, _CHAT_ATTEMPT_TIMEOUT,
+            )
+            self._fail_attempt(
+                session_id, attempt,
+                error=f"attempt timed out after {_CHAT_ATTEMPT_TIMEOUT}s",
+            )
+            # C1.3: hanging events for observability
+            try:
+                from agentnodes.foundation.observability.hanging_events import record_event
+                record_event(
+                    "chat_attempt_stall",
+                    session_id=session_id,
+                    detail=f"attempt={attempt.attempt_id} timeout={_CHAT_ATTEMPT_TIMEOUT}s",
+                )
+            except Exception:  # noqa: BLE001 — 挂起事件上报失败静默：观测是 best-effort，不阻断 attempt
+                pass
+            return None
+
+    async def _persist_attempt_result(
+        self,
+        session_id: str,
+        attempt: Attempt,
+        result_dict: dict[str, Any],
+        *,
+        accumulated_parts: list[dict[str, Any]],
+        mode: str,
+    ) -> None:
+        """Steps 3–5: 落 attempt 终态 + assistant_message + 计划闭环 + 终态事件。"""
+        answer = result_dict.get("content") or ""
+        status = result_dict.get("status", "empty")
+        finished_reason = result_dict.get("finished_reason", "")
+        agent_error = result_dict.get("error")
+        is_error = finished_reason == "error" or status == "failed"
+
+        if status == "success":
+            attempt.mark_completed(summary=answer)
+        elif is_error:
+            error_msg = agent_error or result_dict.get("reason", "unknown error")
+            attempt.mark_failed(error=error_msg)
+        else:
+            # "empty" — agent ran but produced no output
+            attempt.mark_completed(summary="")
+        attempt.run_dir = result_dict.get("run_dir")
+        attempt.metrics = result_dict.get("metrics")
+        attempt.message_id = result_dict.get("message_id") or attempt.message_id
+        self.store.update_attempt(attempt)
+        # Persist message with the Attempt's message_id
+        # (this is the SAME id SSE events carry, so they can find it).
+        assistant_content = answer or "".join(
+            p.get("text", "") for p in accumulated_parts if p.get("type") == "text"
+        )
+
+        # G13 plan 闭环：plan 回合产出计划 → 登记 pending_review；
+        # 无审批通道立刻 fail-closed（no_channel），说明附在计划消息末尾。
+        plan_record = None
+        if not is_error and mode == "plan" and assistant_content:
+            plan_record = begin_plan_turn(
+                session_id, attempt.message_id, assistant_content
+            )
+            if (
+                plan_record is not None
+                and plan_record.state is PlanState.PENDING_REVIEW
+                and self._plan_gateway() is None
+            ):
+                record_plan_outcome(
+                    plan_record.plan_id,
+                    "no_channel",
+                    reason="no approval gateway",
+                )
+                assistant_content = assistant_content + NO_CHANNEL_NOTE
+
+        if is_error:
+            # Error message: friendly text + detail in metadata
+            friendly = _friendly_error_text(agent_error or result_dict.get("reason", ""))
+            detail = agent_error or result_dict.get("reason", "unknown error")
+            # B4: persisted via EventBusV2 → projector.flush()
             self.event_bus.emit(
                 session_id,
-                EventType.ATTEMPT_FAILED,
-                {"attempt_id": attempt.attempt_id, "error": str(exc)},
+                "assistant_message",
+                {
+                    "message_id": attempt.message_id,
+                    "content": friendly,
+                    "message_type": "error",
+                    "metadata": {
+                        "status": "error",
+                        "details": detail,
+                    },
+                },
             )
+        else:
+            # B4: success path — emit assistant_message with final content
+            # so the projector can finalize the message. The parts
+            # (text, tool_call, thinking) were already emitted via
+            # event_callback during streaming.
             self.event_bus.emit(
                 session_id,
-                "agent_done",
-                {"message_id": attempt.message_id, "status": "error", "error": str(exc)},
+                "assistant_message",
+                {
+                    "message_id": attempt.message_id,
+                    "content": assistant_content,
+                    "message_type": "assistant",
+                    "metadata": {
+                        "run_id": str(Path(attempt.run_dir).name) if attempt.run_dir else None,
+                        "status": attempt.status.value,
+                        "metrics": attempt.metrics,
+                        "claim_validation": (
+                            (attempt.metrics or {}).get("claim_validation")
+                            if attempt.metrics else None
+                        ),
+                    },
+                },
             )
-            self._signal_attempt_done(attempt.attempt_id, {
-                "status": "error", "summary": "", "error": str(exc),
-            })
+
+        # G13：计划已产出 → emit plan.drafted（普通回答 closed 不发）
+        if plan_record is not None and plan_record.state is not PlanState.CLOSED:
+            emit_plan_drafted(
+                lambda sid, kind, payload: self.event_bus.emit(sid, kind, payload),
+                plan_record,
+            )
+
+        self._emit_attempt_terminal(session_id, attempt, result_dict)
+
+        # G13：计划待审 → 等审批（在 agent_done 之后，不阻塞前端收尾）。
+        # 拒绝/超时/无通道都不产生 approved 记录 ⇒ 下一轮不会转 build 执行。
+        if (
+            plan_record is not None
+            and plan_record.state is PlanState.PENDING_REVIEW
+        ):
+            await self._resolve_plan_review(plan_record)
+
+    def _emit_attempt_terminal(
+        self, session_id: str, attempt: Attempt, result_dict: dict[str, Any],
+    ) -> None:
+        """Steps 4–5: 终态事件（attempt.completed/failed）+ agent_done + 等待者信号。"""
+        self.event_bus.emit(
+            session_id,
+            EventType.ATTEMPT_COMPLETED if attempt.status == AttemptStatus.COMPLETED else EventType.ATTEMPT_FAILED,
+            {
+                "attempt_id": attempt.attempt_id,
+                "status": attempt.status.value,
+                "summary": attempt.summary,
+                "error": attempt.error,
+                "run_dir": attempt.run_dir,
+                "message_id": attempt.message_id,
+                "asked_user": bool(result_dict.get("asked_user")),
+            },
+        )
+
+        # 5. Signal agent_done so the frontend clears streaming state
+        self.event_bus.emit(
+            session_id,
+            "agent_done",
+            {
+                "message_id": attempt.message_id,
+                "status": attempt.status.value,
+                "asked_user": bool(result_dict.get("asked_user")),
+            },
+        )
+        # PERF-1: signal event-driven wait_for_attempt
+        self._signal_attempt_done(attempt.attempt_id, {
+            "status": attempt.status.value,
+            "summary": attempt.summary or "",
+            "error": attempt.error or "",
+        })
 
     def _signal_attempt_done(self, attempt_id: str, result: dict[str, str]) -> None:
         """PERF-1: signal an event-driven wait_for_attempt that the attempt is done."""
