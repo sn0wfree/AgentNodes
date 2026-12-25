@@ -61,7 +61,7 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 
 - 装载：`foundation/llm/config.py::_build_compact_config`（llm.json → `LLMConfig.compact_config`）。
 - **写入口：仅手改 llm.json**。实测 `src/agentnodes/interfaces/cli` 全目录只有 `compact show`（只读展示），`onboard.py` / `config_cmd.py` / `quantnodes_bridge.py` / `llm.py` 对 `compact` 段 **0 命中**。
-- **未知键已告警、值仍不生效**：`_build_compact_config` 只取 `valid_fields` 交集，多余键**在装载层发 warning**（`foundation/llm/config.py:546-550`，逐个列出键名）⇒ typo（实测 `threshhold_tokens`）= 有信号、但值仍失效。已随卡 `3d2700be` 落地（提交 `97c5ded9`）。
+- **未知键已告警、值仍不生效**：`_build_compact_config` 只取 `valid_fields` 交集，多余键**在装载层发 warning**（`foundation/llm/config.py:562-566`，逐个列出键名）⇒ typo（实测 `threshhold_tokens`）= 有信号、但值仍失效。已随卡 `3d2700be` 落地（提交 `97c5ded9`）。
 
 ## 2. 卡 `24f6e718`：两个字段接线
 
@@ -151,7 +151,7 @@ kernel/agent/compact/core.py:171  def set_keep_all_override(enabled): ... _KEEP_
 
 **为什么不是纯方案 B**：gene 侧提案要真能改生效值，就得有一条「提案 → 生效值」的通道；方案 B 把这条通道砍掉，RSI 对 compaction 只剩 4 个字段的「建议权」，进化链的价值被削掉一半，而宿主侧的能力并不比现在强（仍是手改 JSON；typo 已有告警，但值仍不生效）。
 
-**推荐方案的额外前提**：宿主侧手改 llm.json 的 typo 必须有信号——未知键告警**已落地**（`foundation/llm/config.py:546-550`，卡 `3d2700be`，提交 `97c5ded9`），未知键会逐个列出；但 **M1 其余项仍未落地**：资源轴 7 个废弃字段的装载层 warning（`RUNTIME_IGNORED_FIELDS` 现只在 `foundation/compact_config.py:245` 与提案层使用）与 `compact show` 标注生效值来源。
+**推荐方案的额外前提**：宿主侧手改 llm.json 的 typo 必须有信号——未知键告警**已落地**（`foundation/llm/config.py:562-566`，卡 `3d2700be`，提交 `97c5ded9`），未知键会逐个列出；但 **M1 其余项仍未落地**：资源轴 7 个废弃字段的装载层 warning（`RUNTIME_IGNORED_FIELDS` 现只在 `foundation/compact_config.py:245` 与提案层使用）与 `compact show` 标注生效值来源。
 
 ### 4.5 已拍板的两个子决定（2026-12-08）
 

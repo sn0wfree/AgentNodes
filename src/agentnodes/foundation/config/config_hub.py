@@ -31,7 +31,7 @@ import hashlib
 import json
 import os
 from dataclasses import asdict, dataclass, field, fields, replace
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,9 @@ class GatewayConfig:
     任何构造路径（直接构造、文件层、env 层、replace()）传入非 1 值都会
     立即失败。``PlatformConfig`` 的文件/env 层另有前置检查给出更友好的错误信息。
     """
+
+    #: 三层配置归属（批 0）：宿主/平台侧，启动期固定。
+    LAYER: ClassVar[str] = "platform"
 
     workers: int = 1
     auto_resume: bool = False
@@ -59,6 +62,9 @@ class GatewayConfig:
 @dataclass(frozen=True)
 class MailboxConfig:
     """mailbox 段：cap / 溢出策略（契约 §5 不变量 9）/ 优先级老化（R2.3）。"""
+
+    #: 三层配置归属（批 0）：宿主/平台侧，启动期固定。
+    LAYER: ClassVar[str] = "platform"
 
     cap: int = 20
     steer_cap: int = 5  # steer 队上限；溢出最旧一条转主队（不丢弃）
@@ -85,6 +91,16 @@ class PlatformConfig:
 
     旧的两个模块级函数已按 2026-12-08 裁决**彻底删除**（不留转发）。
     """
+
+    #: 三层配置归属（批 0）：宿主/平台侧，启动期固定。
+    LAYER: ClassVar[str] = "platform"
+    #: 两节容器映射（盘点用；容器字段本身不计项，按叶子字段计 9 项）。
+    SECTIONS: ClassVar[dict[str, type]] = {
+        "gateway": GatewayConfig,
+        "mailbox": MailboxConfig,
+    }
+    #: 容器字段：只算一次（不展开重复计数），盘点按 SECTIONS 叶子字段计。
+    CONTAINER_FIELDS: ClassVar[frozenset[str]] = frozenset({"gateway", "mailbox"})
 
     gateway: GatewayConfig = field(default_factory=GatewayConfig)
     mailbox: MailboxConfig = field(default_factory=MailboxConfig)
@@ -156,7 +172,7 @@ class PlatformConfig:
 # 指纹前必须剔除的键（本骨架两节暂无；provider 密钥节加入时登记于此）
 SENSITIVE_KEYS: frozenset[str] = frozenset()
 
-_SECTIONS: dict[str, type] = {"gateway": GatewayConfig, "mailbox": MailboxConfig}
+_SECTIONS: dict[str, type] = PlatformConfig.SECTIONS
 _ENV_PREFIX = "QNODES_"
 
 
