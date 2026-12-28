@@ -55,6 +55,34 @@ class TestRunSwarm:
         assert body["status"] == "error"
         assert "not found" in body["error"].lower()
 
+    def test_run_swarm_wires_default_permission_gate(self, server, tmp_path):
+        """run_swarm 构造 SwarmRuntime 时必须注入权限 evaluator / gateway。"""
+        from agentnodes.kernel.swarm.runtime import SwarmResult
+
+        captured: dict = {}
+
+        class _FakeRuntime:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+            def execute(self, preset, workspace, task):
+                return SwarmResult(
+                    run_id="perm_run_001", preset_name=preset.name,
+                    success=True, elapsed_s=0.0, agent_results={},
+                    final_output="ok",
+                )
+
+        with patch("agentnodes.kernel.swarm.SwarmRuntime", _FakeRuntime):
+            result = server.call_tool("run_swarm", {
+                "preset_name": "quant_research_team",
+                "workspace": str(tmp_path),
+                "task": "test task",
+            })
+        body = _extract_body(result)
+        assert body["status"] == "ok"
+        assert captured.get("permission_evaluator") is not None
+        assert captured.get("permission_gateway") is not None
+
     def test_stores_result(self, server, tmp_path):
         """执行完成后 RunStore 应有结果。"""
         # 用 mock 避免真正调用 LLM

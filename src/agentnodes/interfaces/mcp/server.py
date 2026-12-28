@@ -450,7 +450,16 @@ class MCPServer:
                 }, ensure_ascii=False)
 
             try:
-                runtime = SwarmRuntime(max_workers=max_workers)
+                from agentnodes.kernel.agent.factory.chat_loop import (
+                    build_default_permission_evaluator,
+                    build_default_permission_gateway,
+                )
+
+                runtime = SwarmRuntime(
+                    max_workers=max_workers,
+                    permission_evaluator=build_default_permission_evaluator(),
+                    permission_gateway=build_default_permission_gateway(),
+                )
                 result = runtime.execute(preset, Path(workspace), task)
 
                 # Serialize result

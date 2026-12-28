@@ -190,6 +190,7 @@ class TestSwarmRuntime:
         from types import SimpleNamespace
 
         import agentnodes.kernel.agent.plugins.executor as executor_mod
+        from agentnodes.kernel.permission.evaluator import PermissionEvaluator
 
         captured = {}
 
@@ -209,7 +210,9 @@ class TestSwarmRuntime:
                               prompt=".prompts/portfolio_construction.md")],
             dag={"allocator": []},
         )
-        result = SwarmRuntime().execute(preset, tmp_path, "task")
+        result = SwarmRuntime(
+            permission_evaluator=PermissionEvaluator(),
+        ).execute(preset, tmp_path, "task")
         r = result.agent_results["allocator"]
         assert r.status == AgentStatus.SUCCESS
         assert captured["plugin_id"] == "portfolio_construction"

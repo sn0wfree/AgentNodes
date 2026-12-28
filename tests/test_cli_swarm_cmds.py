@@ -83,7 +83,8 @@ class TestSwarmRun:
             }
 
         class StubRuntime:
-            def __init__(self):
+            def __init__(self, **kwargs):
+                self.init_kwargs = kwargs
                 self.calls = []
 
             def execute(self, preset, workspace, task):
@@ -91,7 +92,12 @@ class TestSwarmRun:
                 return StubResult()
 
         stub = StubRuntime()
-        monkeypatch.setattr(swarm_mod, "SwarmRuntime", lambda: stub)
+
+        def make_runtime(**kwargs):
+            stub.init_kwargs = kwargs
+            return stub
+
+        monkeypatch.setattr(swarm_mod, "SwarmRuntime", make_runtime)
 
         rc = cmd_swarm_run(_args(name=preset_name, workspace=str(tmp_path), task="做研究"))
         assert rc == 0
@@ -100,6 +106,8 @@ class TestSwarmRun:
         assert "stub-run-1" in out
         assert stub.calls and stub.calls[0][0] == preset_name
         assert stub.calls[0][2] == "做研究"
+        assert stub.init_kwargs.get("permission_evaluator") is not None
+        assert stub.init_kwargs.get("permission_gateway") is not None
 
     def test_run_default_task_fills_preset_name(self, preset_name, capsys, monkeypatch, tmp_path):
         """task 缺省 → 用 preset 名生成任务文案。"""
@@ -108,6 +116,9 @@ class TestSwarmRun:
         captured: dict = {}
 
         class StubRuntime:
+            def __init__(self, **kwargs):
+                captured["init_kwargs"] = kwargs
+
             def execute(self, preset, workspace, task):
                 captured["task"] = task
                 return SimpleNamespace(
@@ -115,9 +126,10 @@ class TestSwarmRun:
                     success=True, agent_results={},
                 )
 
-        monkeypatch.setattr(swarm_mod, "SwarmRuntime", lambda: StubRuntime())
+        monkeypatch.setattr(swarm_mod, "SwarmRuntime", lambda **kw: StubRuntime(**kw))
         assert cmd_swarm_run(_args(name=preset_name, workspace=str(tmp_path), task=None)) == 0
         assert preset_name in captured["task"]
+        assert captured["init_kwargs"].get("permission_evaluator") is not None
 
     def test_run_missing_preset_returns_1(self, capsys, tmp_path):
         assert cmd_swarm_run(_args(name="no-such", workspace=str(tmp_path), task=None)) == 1

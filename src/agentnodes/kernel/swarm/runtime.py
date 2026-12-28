@@ -61,6 +61,9 @@ class SwarmRuntime:
         self,
         max_workers: int = 4,
         on_event: Any | None = None,
+        *,
+        permission_evaluator: Any | None = None,
+        permission_gateway: Any | None = None,
     ) -> None:
         """``on_event``: agent 事件出口 ``(event_type, data) -> None``。
 
@@ -69,10 +72,17 @@ class SwarmRuntime:
         之前 ``executor.execute`` 支持 ``on_event``（executor.py 已传给
         AgentLoop）但这里调用时没传——goal/swarm 的 agent 执行轨迹一直
         不可见（2026-11-02 接线）。None = 现行为（事件丢弃）。
+
+        ``permission_evaluator`` / ``permission_gateway``: LLM 子 agent 的
+        Tier 1 权限闸门，经 ``LoopSpec.permission`` 传给 AgentExecutor。
+        缺 evaluator 时 LLM agent 失败关闭（不再沿用无 evaluator 的无闸
+        兼容语义）；python / evaluator 执行器不经工具面，不要求该闸门。
         """
         self._max_workers = max_workers
         self._on_event = on_event
         self._active_runs: dict[str, bool] = {}
+        self._permission_evaluator = permission_evaluator
+        self._permission_gateway = permission_gateway
 
     def execute(
         self,
@@ -560,11 +570,32 @@ class SwarmRuntime:
             tools_override=list(ctx["tools"]) if "tools" in ctx else None,
         )
 
+        is_llm_agent = plugin.executor_type not in ("python", "evaluator")
+        if is_llm_agent and self._permission_evaluator is None:
+            return AgentResult(
+                agent_id=agent_call.agent_name,
+                status=AgentStatus.ERROR,
+                error=(
+                    f"Swarm LLM agent {plugin_id!r} requires a permission evaluator"
+                ),
+                elapsed_s=round(time.perf_counter() - t0, 2),
+            )
+
+        exec_context = dict(ctx)
+        if is_llm_agent:
+            from agentnodes.kernel.agent.loop.spec import LoopSpec, PermissionSpec
+
+            # 显式覆盖：不信任 preset/context 自带的 spec，防止伪造权限配置。
+            exec_context["spec"] = LoopSpec(permission=PermissionSpec(
+                permission_evaluator=self._permission_evaluator,
+                permission_gateway=self._permission_gateway,
+            ))
+
         executor = AgentExecutor(reg)
         agent_on_event = self._wrap_agent_on_event(str(plugin_id))
         result = executor.execute(
             plugin, task, workspace,
-            context=ctx,
+            context=exec_context,
             upstream_outputs=upstream if upstream else None,
             node=node,
             on_event=agent_on_event,

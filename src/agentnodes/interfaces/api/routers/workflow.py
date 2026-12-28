@@ -91,7 +91,9 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
         from agentnodes.apps.goal.workflow import GoalWorkflowRunner
         from agentnodes.apps.goal.workflow_config import load_goal_workflow
         from agentnodes.interfaces.api.authz import enforce_session_owned
+        from agentnodes.interfaces.api.composition import get_permission_gateway
         from agentnodes.interfaces.api.routers.chat import _get_gateway, _get_session_service
+        from agentnodes.kernel.agent.factory.chat_loop import build_default_permission_evaluator
         enforce_session_owned(request, req.session_id)
 
         config = load_goal_workflow(req.workflow_name)
@@ -102,6 +104,8 @@ async def workflow_start(req: WorkflowStartRequest, request: Request):
             session_service=session_service,
             # B3（裁决 2）：与 chat 执行同一 Gateway 的执行租约（互斥迁移）。
             execution_lease=_get_gateway().execution_lease,
+            permission_evaluator=build_default_permission_evaluator(),
+            permission_gateway=get_permission_gateway(request),
         )
 
         goal_id = await runner.start(req.objective)
