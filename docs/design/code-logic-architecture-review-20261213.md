@@ -22,49 +22,51 @@
 
 ## 3. P0（均已复核，同在工具权限层）
 
-### P0-1 子 agent 完全绕过权限判定
+### P0-1 子 agent 完全绕过权限判定 ✅ 已修复（2026-12-28 复核）
 
 - `AgentExecutor` 直接构造 AgentLoop（`src/agentnodes/kernel/agent/plugins/executor.py:413-423`），整个文件与 `src/agentnodes/kernel/agent/builtin_tools/subagent_tool.py` 里没有任何权限接线。
 - AgentLoop 的默认行为是「没给 evaluator 就不检查」（`src/agentnodes/kernel/agent/loop/core.py:805-807`）。
 - 工具入口（`src/agentnodes/kernel/agent/tools/core.py:673-674`）只在 evaluator 非空时才走权限闸。
 - **场景**：用户为父 agent 的 `task` 工具批准一次之后，子 agent 的 shell 与写文件调用不再经过任何规则；提权、`.env`、自我配置的 hard_deny 全部失效。
 - **修法**：子 agent 继承父 loop 的 evaluator 与 gateway；工厂层在生产路径缺 evaluator 时报错，而不是静默为空。
+- **复核（2026-12-28）**：✅ 已修复（`7a0a0c73`）。`src/agentnodes/kernel/agent/builtin_tools/subagent_tool.py:293-302` 父 evaluator 缺失时 fail-closed；`:447-450` 传 `LoopSpec(permission=PermissionSpec(...))`；`src/agentnodes/kernel/agent/plugins/executor.py:35,396-398` 将 `spec` 转发给 AgentLoop。
 
-### P0-2 grep 能读凭据文件
+### P0-2 grep 能读凭据文件 ✅ 已修复（2026-12-28 复核）
 
 - `grep` 在「纯读自动放行」名单里（`src/agentnodes/kernel/permission/evaluator.py:106-116`）。
 - 目标提取不认识 grep 与 list，路径类 hard_deny 因此永远看不到路径（`src/agentnodes/kernel/permission/evaluator.py:790-806`）。
 - grep 对根目录不做白名单校验，也不排除凭据文件（`src/agentnodes/kernel/agent/builtin_tools/grep_tools.py:82`）。
 - **场景**：`grep {"pattern": "KEY", "glob": ".env"}` 读出密钥。2026-11-11 修掉的「read .env」被同义工具旁路。
 - **修法**：读类工具统一走路径作用域校验并拒绝凭据文件名；目标提取按工具声明的路径参数泛化。
+- **复核（2026-12-28）**：✅ 已修复（`7a0a0c73`）。`src/agentnodes/kernel/agent/builtin_tools/grep_tools.py:132-142` 工作区 containment；`:193-210` 逐文件 read 权限判定（DENY 跳过 / ASK 拒绝）；`src/agentnodes/kernel/permission/evaluator.py:899-900` grep 目标取 `path`；`src/agentnodes/kernel/permission/schema.py:146-147` `.env`/`.env.*` hard deny。
 
 ## 4. P1（已复核 / 部分复核）
 
-| 编号 | 问题 | 位置 | 置信 |
-|---|---|---|---|
-| P1-01 | 长会话给 LLM 的历史取**最旧** 100 条。数据库直读路径早已修成最新 N，投影路径漏修；压缩只加标记不删旧消息，会话总消息超过 100 即触发 | `src/agentnodes/kernel/session/service_attempt.py:252`、`src/agentnodes/kernel/session/projector.py:305-308`、`src/agentnodes/kernel/session/store.py:119-126` | 已复核 |
-| P1-02 | 已吊销的 token 可经查询串换新：版本补检只看请求头，而中间件接受查询串里的 token | `src/agentnodes/interfaces/api/routers/auth.py:139-152`、`src/agentnodes/interfaces/api/middleware.py:79-88` | 已复核 |
-| P1-03 | 权限闸另有两个放行口子：工具调用 id 为空时需审批的工具直接执行；evaluator 构造失败即完全不设防 | `src/agentnodes/kernel/agent/tools/core.py:745-751`、`src/agentnodes/kernel/gateway/singleton.py:107-116` | 已复核 |
-| P1-04 | Windows 上 `.ENV`、`.env.`、`.env ` 不命中 hard_deny（匹配纯大小写敏感） | `src/agentnodes/kernel/permission/evaluator.py:827-850` | 已复核代码链，未上机 |
-| P1-05 | 网页抓取工具无条件关闭证书校验并跟随重定向；权限层只对原始 URL 里的元数据地址字面量做 hard_deny，重定向到内网可绕过 | `src/agentnodes/foundation/web/fetch.py:55-61`、`src/agentnodes/kernel/permission/schema.py:148` | 已复核 |
-| P1-06 | 引擎主循环没有 try/finally：取消时跳过收尾、后置钩子与 done 事件 | `src/agentnodes/kernel/agent/loop/engine.py:641-695` | 已复核 |
-| P1-07 | 续跑标志置 True 后全仓无清除点，判定器读到即续跑 | `src/agentnodes/kernel/agent/loop/engine_adapters.py:131`、`src/agentnodes/kernel/agent/policy/deciders.py:296-297` | 标志读写已复核；控制流后果部分复核 |
-| P1-08 | 流式响应在结束理由处直接返回，其后的用量帧被丢弃 | `src/agentnodes/foundation/llm/openai_client.py:425-438` | 客户端已复核；消费侧后果部分复核 |
-| P1-09 | 非流式入口不捕获传输层错误，流式入口却捕获并重试，四个入口行为分叉 | `src/agentnodes/foundation/llm/openai_client.py:656-669` | 已复核 |
-| P1-10 | 失败被记成成功，三处：swarm 层边界中断后成功标志仍按已执行子集计算；工作流因步骤失败停止却写 completed；goal 运行器仅凭成功标志置 completed | `src/agentnodes/kernel/swarm/runtime.py:156-166`、`src/agentnodes/kernel/workflow/executor.py:315-324`、`src/agentnodes/apps/goal/workflow.py:630-636` | 已复核 |
-| P1-11 | 完成目标的接口不传审计行，而完成闸要求每个必需 criterion 都有审计行，outcome=complete 必然 400 | `src/agentnodes/interfaces/api/routers/goal.py:212-239`、`src/agentnodes/apps/goal/store.py:485-489` | 已复核 |
-| P1-12 | 网关单例是无锁的「先检查后构造」，并发首调可产生两个实例 | `src/agentnodes/kernel/gateway/singleton.py:72-117` | 部分复核 |
-| P1-13 | 工具重试的异常类过宽（含值错误、类型错误、键错误），且对所有工具不分读写重试，非幂等副作用可重复 | `src/agentnodes/kernel/agent/tools/core.py:87-90` | 已复核 |
-| P1-14 | 定时任务手动运行：任务在 store 的上下文管理器块内创建，协程执行时 store 已关闭，接口却返回已派发 | `src/agentnodes/interfaces/api/routers/schedule.py:206-208` | 部分复核 |
-| P1-15 | server 模式下 autoresearch 任务在 async 函数里同步等待子进程，冻结 API 主循环最长 1 小时 | `src/agentnodes/apps/scheduled_research/executor.py:259-264` | 部分复核 |
-| P1-16 | held-out 闸恒过：生产接线没传提案应用器（held-in 一侧传了），候选跑的是未改动的配置 | `src/agentnodes/interfaces/rsi_wiring.py:443-445` | 部分复核 |
-| P1-17 | TUI 多轮对话零历史：发往网关的请求载荷只有当前文本 | `src/agentnodes/kernel/gateway/entry_adapters.py:97-105`、`src/agentnodes/interfaces/cli/tui/session.py:236-242` | 载荷已复核；控制器侧部分复核 |
-| P1-18 | TUI 里带工作流的目标命令在运行中的事件循环上调用 asyncio.run，必然抛错（两个切片独立得出） | `src/agentnodes/interfaces/cli/commands/slash_goal.py:233-237` | 部分复核 |
-| P1-19 | 选 Ollama 的用户每次启动都被引导向导拦截：无密钥时不写 .env，而自动向导只看 .env 是否存在 | `src/agentnodes/interfaces/cli/onboard.py:1016-1023`、`src/agentnodes/interfaces/cli/_auto_onboard.py:106-113` | 部分复核 |
-| P1-20 | 永久权限规则是进程级全局：规则无属主字段，写入单一全局规则文件并即时注入进程级 evaluator | `src/agentnodes/kernel/permission/approvals.py:391-413` | 已复核（仅多用户部署受影响） |
-| P1-21 | 修改全局 LLM 配置的接口没有管理员校验，任意登录用户可改 base_url 与 API key | `src/agentnodes/interfaces/api/routers/system.py:412-413` | 已复核（仅多用户部署受影响） |
-| P1-22 | 列出目标的接口不做会话归属校验 | `src/agentnodes/interfaces/api/routers/goal.py:132-167` | 部分复核 |
-| P1-23 | 重规划环节的判定读「最后一个决策」；评估器不在环内时旧决策永不刷新，每轮重跑全部计划步骤 | `src/agentnodes/kernel/workflow/graph_compiler.py:334-373` | 部分复核 |
+| 编号 | 问题 | 位置 | 置信 | 状态（2026-12-28 复核） |
+|---|---|---|---|---|
+| P1-01 | 长会话给 LLM 的历史取**最旧** 100 条。数据库直读路径早已修成最新 N，投影路径漏修；压缩只加标记不删旧消息，会话总消息超过 100 即触发 | `src/agentnodes/kernel/session/service_attempt.py:252`、`src/agentnodes/kernel/session/projector.py:305-308`、`src/agentnodes/kernel/session/store.py:119-126` | 已复核 | ❌ 仍存在（部分修复） |
+| P1-02 | 已吊销的 token 可经查询串换新：版本补检只看请求头，而中间件接受查询串里的 token | `src/agentnodes/interfaces/api/routers/auth.py:139-152`、`src/agentnodes/interfaces/api/middleware.py:79-88` | 已复核 | ❌ 仍存在 |
+| P1-03 | 权限闸另有两个放行口子：工具调用 id 为空时需审批的工具直接执行；evaluator 构造失败即完全不设防 | `src/agentnodes/kernel/agent/tools/core.py:745-751`、`src/agentnodes/kernel/gateway/singleton.py:107-116` | 已复核 | ❌ 仍存在 |
+| P1-04 | Windows 上 `.ENV`、`.env.`、`.env ` 不命中 hard_deny（匹配纯大小写敏感） | `src/agentnodes/kernel/permission/evaluator.py:827-850` | 已复核代码链，未上机 | ❌ 仍存在 |
+| P1-05 | 网页抓取工具无条件关闭证书校验并跟随重定向；权限层只对原始 URL 里的元数据地址字面量做 hard_deny，重定向到内网可绕过 | `src/agentnodes/foundation/web/fetch.py:55-61`、`src/agentnodes/kernel/permission/schema.py:148` | 已复核 | ❌ 仍存在 |
+| P1-06 | 引擎主循环没有 try/finally：取消时跳过收尾、后置钩子与 done 事件 | `src/agentnodes/kernel/agent/loop/engine.py:641-695` | 已复核 | ❌ 仍存在 |
+| P1-07 | 续跑标志置 True 后全仓无清除点，判定器读到即续跑 | `src/agentnodes/kernel/agent/loop/engine_adapters.py:131`、`src/agentnodes/kernel/agent/policy/deciders.py:296-297` | 标志读写已复核；控制流后果部分复核 | ❌ 仍存在 |
+| P1-08 | 流式响应在结束理由处直接返回，其后的用量帧被丢弃 | `src/agentnodes/foundation/llm/openai_client.py:425-438` | 客户端已复核；消费侧后果部分复核 | ❌ 仍存在 |
+| P1-09 | 非流式入口不捕获传输层错误，流式入口却捕获并重试，四个入口行为分叉 | `src/agentnodes/foundation/llm/openai_client.py:656-669` | 已复核 | ❌ 仍存在 |
+| P1-10 | 失败被记成成功，三处：swarm 层边界中断后成功标志仍按已执行子集计算；工作流因步骤失败停止却写 completed；goal 运行器仅凭成功标志置 completed | `src/agentnodes/kernel/swarm/runtime.py:156-166`、`src/agentnodes/kernel/workflow/executor.py:315-324`、`src/agentnodes/apps/goal/workflow.py:630-636` | 已复核 | ❌ 仍存在 |
+| P1-11 | 完成目标的接口不传审计行，而完成闸要求每个必需 criterion 都有审计行，outcome=complete 必然 400 | `src/agentnodes/interfaces/api/routers/goal.py:212-239`、`src/agentnodes/apps/goal/store.py:485-489` | 已复核 | ❌ 仍存在 |
+| P1-12 | 网关单例是无锁的「先检查后构造」，并发首调可产生两个实例 | `src/agentnodes/kernel/gateway/singleton.py:72-117` | 部分复核 | ❌ 仍存在 |
+| P1-13 | 工具重试的异常类过宽（含值错误、类型错误、键错误），且对所有工具不分读写重试，非幂等副作用可重复 | `src/agentnodes/kernel/agent/tools/core.py:87-90` | 已复核 | ❌ 仍存在 |
+| P1-14 | 定时任务手动运行：任务在 store 的上下文管理器块内创建，协程执行时 store 已关闭，接口却返回已派发 | `src/agentnodes/interfaces/api/routers/schedule.py:206-208` | 部分复核 | ✅ 已修复（89f16b04） |
+| P1-15 | server 模式下 autoresearch 任务在 async 函数里同步等待子进程，冻结 API 主循环最长 1 小时 | `src/agentnodes/apps/scheduled_research/executor.py:259-264` | 部分复核 | ❌ 仍存在 |
+| P1-16 | held-out 闸恒过：生产接线没传提案应用器（held-in 一侧传了），候选跑的是未改动的配置 | `src/agentnodes/interfaces/rsi_wiring.py:443-445` | 部分复核 | ❌ 仍存在 |
+| P1-17 | TUI 多轮对话零历史：发往网关的请求载荷只有当前文本 | `src/agentnodes/kernel/gateway/entry_adapters.py:97-105`、`src/agentnodes/interfaces/cli/tui/session.py:236-242` | 载荷已复核；控制器侧部分复核 | ❌ 仍存在 |
+| P1-18 | TUI 里带工作流的目标命令在运行中的事件循环上调用 asyncio.run，必然抛错（两个切片独立得出） | `src/agentnodes/interfaces/cli/commands/slash_goal.py:233-237` | 部分复核 | ❌ 仍存在 |
+| P1-19 | 选 Ollama 的用户每次启动都被引导向导拦截：无密钥时不写 .env，而自动向导只看 .env 是否存在 | `src/agentnodes/interfaces/cli/onboard.py:1016-1023`、`src/agentnodes/interfaces/cli/_auto_onboard.py:106-113` | 部分复核 | ❌ 仍存在 |
+| P1-20 | 永久权限规则是进程级全局：规则无属主字段，写入单一全局规则文件并即时注入进程级 evaluator | `src/agentnodes/kernel/permission/approvals.py:391-413` | 已复核（仅多用户部署受影响） | ❌ 仍存在（仅多用户） |
+| P1-21 | 修改全局 LLM 配置的接口没有管理员校验，任意登录用户可改 base_url 与 API key | `src/agentnodes/interfaces/api/routers/system.py:412-413` | 已复核（仅多用户部署受影响） | ❌ 仍存在（仅多用户） |
+| P1-22 | 列出目标的接口不做会话归属校验 | `src/agentnodes/interfaces/api/routers/goal.py:132-167` | 部分复核 | ⚠️ 部分修复 |
+| P1-23 | 重规划环节的判定读「最后一个决策」；评估器不在环内时旧决策永不刷新，每轮重跑全部计划步骤 | `src/agentnodes/kernel/workflow/graph_compiler.py:334-373` | 部分复核 | ❌ 仍存在 |
 
 ## 5. P1（agent 报告，未复核）
 
@@ -144,7 +146,7 @@
 | | 5-4 | 未接线清单逐项处置：先满足 R-015 四项，删除作为最后工序并单独提交 | 清单逐项有结论 |
 | | 5-5 | 文档与口径失真修正（可提前）：R-005 文本、日志里的路径、过时的教训条目 | 文档门禁绿 |
 
-**执行状态**：全部未开始。
+**执行状态（2026-12-28 复核）**：P0-1 / P0-2 已修复（`7a0a0c73`）；P1 中 P1-14 已修复（`89f16b04`）、P1-22 部分修复，其余 20 条仍存在；逐条证据见 §13。
 
 ## 9. 待裁决事项
 
@@ -177,6 +179,39 @@
 - 前端只抽样了 API 层、状态管理与 SSE；工作流编辑器组件群未看。
 - 审查 agent 的结论被主会话纠正过一处：会话队列消费者不是「无限循环」，而是每轮吞一条消息、有界。
 - 临时产物（探针脚本、切片指针、复核台账）在 `tmp/probe/review/`，已被 gitignore，不在库内；关键结论已全部抄录进本文件。
+
+## 13. 复核状态（2026-12-28）
+
+> 复核基线：main `d782a83b`（PR #15 合并后）。逐条读当前代码确认；✅ 已修复 / ⚠️ 部分修复 / ❌ 仍存在。
+> 复核范围：§3 P0（2 条）+ §4 P1（23 条）；§5 agent 报告项与 §6 P2 未在本轮逐条复核。
+
+| 编号 | 状态 | 当前证据（2026-12-28） |
+|---|---|---|
+| P0-1 | ✅ 已修复 | `7a0a0c73`：`src/agentnodes/kernel/agent/builtin_tools/subagent_tool.py:293-302` 父 evaluator 缺失 fail-closed；`:447-450` 传 `LoopSpec(permission=PermissionSpec(...))`；`src/agentnodes/kernel/agent/plugins/executor.py:35,396-398` 将 `spec` 转发给 AgentLoop |
+| P0-2 | ✅ 已修复 | `7a0a0c73`：`src/agentnodes/kernel/agent/builtin_tools/grep_tools.py:132-142` 工作区 containment；`:193-210` 逐文件 read 权限判定（DENY 跳过 / ASK 拒绝）；`src/agentnodes/kernel/permission/evaluator.py:899-900` grep 目标取 `path`；`src/agentnodes/kernel/permission/schema.py:146-147` `.env`/`.env.*` hard deny |
+| P1-01 | ❌ 仍存在（部分修复） | `src/agentnodes/kernel/session/store.py:119-126` DB 直读已改 DESC+reverse 取最新 N；但 `:104` 恒走 event_log 投影路径（`src/agentnodes/kernel/session/store.py:171`）→ `src/agentnodes/kernel/session/projector.py:305-308` 仍 `messages[:limit]` 取最旧 N；`src/agentnodes/kernel/session/service_attempt.py:252` 调 `get_messages(limit=100)` |
+| P1-02 | ❌ 仍存在 | `src/agentnodes/interfaces/api/middleware.py:129-137` `_extract_token` 接受 `?token=`；public prefix 分支 `:79-88` 直接 `_extract_user_id`（仅 `verify_token`，无 epoch 校验）；`src/agentnodes/interfaces/api/routers/auth.py:139-152` 版本补检只读 `Authorization` 头 |
+| P1-03 | ❌ 仍存在 | `src/agentnodes/kernel/agent/tools/core.py:748-750` evaluator None 直接 return；`:799-805` 空 `tool_call_id` 仍 `return`（日志写 "failing allow"）；`src/agentnodes/kernel/gateway/singleton.py:109-118` evaluator 构造失败 `except Exception: pass` |
+| P1-04 | ❌ 仍存在 | `src/agentnodes/kernel/permission/evaluator.py:933-956` `_glob_match` 用 `fnmatch.fnmatchcase`（大小写敏感）；`:915-930` `_norm_target` 只 normpath，无 casefold / 尾点空格归一 |
+| P1-05 | ❌ 仍存在 | `src/agentnodes/foundation/web/fetch.py:55-61` 仍 `follow_redirects=True, verify=False`；`src/agentnodes/kernel/permission/schema.py:148` 仅字面量 `*169.254.169.254*` hard deny，无逐跳/解析 IP 校验 |
+| P1-06 | ❌ 仍存在 | `src/agentnodes/kernel/agent/loop/engine.py:648-695` 有 try/except（`AttemptTimeoutError`/`Exception`）但无 `finally`；`CancelledError`（BaseException）仍跳过 FINALIZE / `after_run` / `done` |
+| P1-07 | ❌ 仍存在 | `src/agentnodes/kernel/agent/loop/engine_adapters.py:179` 置 `ctx.metadata["injector_continued"] = True`；`src/agentnodes/kernel/agent/policy/deciders.py:297-298` 读到即 CONTINUE；全仓 grep 无清除点 |
+| P1-08 | ❌ 仍存在 | `src/agentnodes/foundation/llm/openai_client.py:550-553`（sync）与 `:690-692`（async）`yield chunk; if chunk.finish_reason: return`，finish_reason 后的 usage 帧仍被丢弃 |
+| P1-09 | ❌ 仍存在 | `src/agentnodes/foundation/llm/openai_client.py:1042-1091` / `:1093-1138` 只 `except httpx.TimeoutException`，无 `httpx.TransportError`；流式路径 `:574` / `:713` 有捕获 |
+| P1-10 | ❌ 仍存在 | `src/agentnodes/kernel/swarm/runtime.py:173-176` `result.success = all(...)` 只看已执行子集，interrupt 不置 False；`src/agentnodes/kernel/workflow/executor.py:315-316` `segment_failures` 仍写 `completed`；`src/agentnodes/apps/goal/workflow.py:641-644` `elif result.success: completed` |
+| P1-11 | ❌ 仍存在 | `src/agentnodes/interfaces/api/routers/goal.py:233-239` `update_status(... status=target_status, recap=...)` 不传 `audit`；`src/agentnodes/apps/goal/store.py:472-503` `_validate_completion_audit` 仍要求每个 required criterion 有 audit 行 → ValueError → 400 |
+| P1-12 | ❌ 仍存在 | `src/agentnodes/kernel/gateway/singleton.py:18,72-73,160` `_singleton` dict 无锁，先查后建 |
+| P1-13 | ❌ 仍存在 | `src/agentnodes/kernel/agent/tools/core.py:89-92` `TRANSIENT_TOOL_ERRORS` 仍含 ValueError/TypeError/KeyError/OSError/IOError；`src/agentnodes/kernel/agent/loop/tools.py:159` 对所有工具统一重试，无读写区分 |
+| P1-14 | ✅ 已修复 | `89f16b04`：`src/agentnodes/interfaces/api/routers/schedule.py:206-223` store 关闭交给后台 task 的 finally |
+| P1-15 | ❌ 仍存在 | `src/agentnodes/apps/scheduled_research/executor.py:285-290` `_dispatch_by_target` 在 async 函数里直接调 `_default_dispatch_subprocess`；`:316-334` `subprocess.run(timeout=3600)`；`_dispatch_async` `:199-201` 直接调用，无 `to_thread` |
+| P1-16 | ❌ 仍存在 | `src/agentnodes/interfaces/rsi_wiring.py:427-449` `_heldout_kwargs` 调 `heldout_gate_kwargs(seed=seed, emit=emit, trip_halt=trip_halt)` 未传 `apply_proposal`；`src/agentnodes/evals/golden_sets.py:505-560` 默认 `apply_proposal=None` |
+| P1-17 | ❌ 仍存在 | `src/agentnodes/kernel/gateway/entry_adapters.py:97-105` `cli_request` payload 仅 `{"text": text}`；`src/agentnodes/interfaces/cli/tui/session.py:238-242` 调 `cli_request(session_id, task)` |
+| P1-18 | ❌ 仍存在 | `src/agentnodes/interfaces/cli/commands/slash_goal.py:240` `asyncio.run(runner.start(objective))` |
+| P1-19 | ❌ 仍存在 | `src/agentnodes/interfaces/cli/onboard.py:724-730` 无密钥 provider 直接 return（不设 `api_key_value`）；`:1029-1034` tokens 为空不写 `.env`；`src/agentnodes/interfaces/cli/_auto_onboard.py:108-109` 只看 `_first_existing_dotenv_path()` |
+| P1-20 | ❌ 仍存在（仅多用户） | `src/agentnodes/kernel/permission/approvals.py:394-416` `_persist` 写全局 `self._rules_path` 并 `self._evaluator.add_rule(rule)`，无属主字段 |
+| P1-21 | ❌ 仍存在（仅多用户） | `src/agentnodes/interfaces/api/routers/system.py:412-413` `@router.put("/llm")` 无 `require_admin` 依赖（`require_admin` 仅用于 `admin_users.py`） |
+| P1-22 | ⚠️ 部分修复 | `src/agentnodes/interfaces/api/routers/goal.py:146-151` 传 `user_id`，`src/agentnodes/apps/goal/store.py:405-410` 仅在 `session_id is None` 时按 user_id 过滤；`goal_list` 未调用 `_session_owned`，传他人 `session_id` 仍可列出 |
+| P1-23 | ❌ 仍存在 | `src/agentnodes/kernel/workflow/graph_compiler.py:334-373` `_make_replan_fn` 仍用 `_last_verdict(run)`（`:391-397` 取最后一个含 decision 的结果）；评估器不在环内时旧 decision 不刷新，`run.results` 只清 `plan_*` 与 planner |
 
 ## 附录 A：agent 报告的 P2/P3（未复核，按切片）
 
