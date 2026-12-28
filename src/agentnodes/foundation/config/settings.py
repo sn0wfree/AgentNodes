@@ -97,12 +97,21 @@ from typing import Any, ClassVar, Literal, Mapping
 
 __all__ = [
     "EnvConfig",
+    "LAYERS",
+    "Layer",
     "LegacyRisk",
     "LegacyUsage",
     "Setting",
 ]
 
 Kind = Literal["str", "int", "float", "bool", "path", "flag"]
+#: 三层配置归属（批 0：仅声明，零行为变化）。
+#:
+#: - ``platform``：只由部署者/用户手改、启动期固定；
+#: - ``agent``：每次 AgentLoop 装配或每请求决定；
+#: - ``gene``：只能经提案 → 门 → 基因版本链改。
+Layer = Literal["platform", "agent", "gene"]
+LAYERS: tuple[Layer, ...] = ("platform", "agent", "gene")
 
 
 @dataclass(frozen=True)
@@ -115,6 +124,8 @@ class Setting:
         default: 默认值。``None`` 表示"未设置时不提供默认值"——
             调用方自己处理 ``None``（这与既有代码的 ``os.environ.get(NAME)``
             语义一致，必须保留）。
+        layer: 三层配置归属（必填、无默认值；``platform`` / ``agent`` / ``gene``）。
+            非法值在构造期 fail-closed 抛 ``ValueError``。
         domain: 语义域（用于分组展示与未来 CLI 前缀映射）。
         doc: 一句话说明。
         secret: 是否敏感（``snapshot()`` 中脱敏）。
@@ -130,39 +141,50 @@ class Setting:
 
     name: str
     kind: Kind
+    #: 三层配置归属——**必填、无默认值**：漏写 layer 在构造期直接 TypeError，
+    #: 非法值在 ``__post_init__`` 抛 ValueError（不允许「暂未分类」）。
+    layer: Layer
     default: Any = None
     domain: str = "misc"
     doc: str = ""
     secret: bool = False
 
+    def __post_init__(self) -> None:
+        if self.layer not in LAYERS:
+            raise ValueError(
+                f"Setting {self.name!r}: invalid layer {self.layer!r} "
+                f"(expected one of {LAYERS})"
+            )
+
     @classmethod
     def of_str(cls, name: str, domain: str, default: Any = None, doc: str = "",
-               *, secret: bool = False) -> "Setting":
+               *, layer: Layer, secret: bool = False) -> "Setting":
         """字符串型声明。"""
-        return cls(name, "str", default, domain, doc, secret=secret)
+        return cls(name, "str", layer, default, domain, doc, secret=secret)
 
     @classmethod
     def of_int(cls, name: str, domain: str, default: int | None = None,
-               doc: str = "") -> "Setting":
+               doc: str = "", *, layer: Layer) -> "Setting":
         """整型声明。"""
-        return cls(name, "int", default, domain, doc)
+        return cls(name, "int", layer, default, domain, doc)
 
     @classmethod
     def of_float(cls, name: str, domain: str, default: float | None = None,
-                 doc: str = "") -> "Setting":
+                 doc: str = "", *, layer: Layer) -> "Setting":
         """浮点型声明。"""
-        return cls(name, "float", default, domain, doc)
+        return cls(name, "float", layer, default, domain, doc)
 
     @classmethod
     def of_bool(cls, name: str, domain: str, default: bool = False,
-                doc: str = "") -> "Setting":
+                doc: str = "", *, layer: Layer) -> "Setting":
         """布尔型声明（值真才开，**不是**"存在即开"）。"""
-        return cls(name, "bool", default, domain, doc)
+        return cls(name, "bool", layer, default, domain, doc)
 
     @classmethod
-    def of_flag(cls, name: str, domain: str, doc: str = "") -> "Setting":
+    def of_flag(cls, name: str, domain: str, doc: str = "",
+                *, layer: Layer) -> "Setting":
         """存在即为真（``os.environ.get(NAME)`` 的真值语义）。"""
-        return cls(name, "flag", None, domain, doc)
+        return cls(name, "flag", layer, None, domain, doc)
 
 
 #: 风险档："high" | "medium" | "low"。
@@ -182,235 +204,237 @@ _DECLARED: tuple[Setting, ...] = (
     # ── 路径与数据（domain: paths）─────────────────────────────
     # 与 foundation/config/paths.py 配合：settings 读取值，paths 拼路径。
     Setting.of_str("AGENTNODES_DATA_DIR", "paths", "",
-       "数据根目录覆盖（空 = 用 profile 默认）"),
+       "数据根目录覆盖（空 = 用 profile 默认）", layer="platform"),
     Setting.of_str("AGENTNODES_PROFILE", "paths", "",
-       "数据命名 profile：agentnodes（默认）/ quantnodes"),
+       "数据命名 profile：agentnodes（默认）/ quantnodes", layer="platform"),
     Setting.of_str("AGENTNODES_SESSION_DB", "paths", None,
-       "会话库绝对路径覆盖"),
+       "会话库绝对路径覆盖", layer="platform"),
     Setting.of_str("AGENTNODES_WORKSPACE", "paths", None,
-       "workspace 根覆盖（旧名：AN_WORKSPACE_PATH / SR_WORKSPACE_PATH）"),
+       "workspace 根覆盖（旧名：AN_WORKSPACE_PATH / SR_WORKSPACE_PATH）", layer="platform"),
     # AGENTS.md 治理文档注入（阶段 1：单文件显式路径；默认空=关闭）。
     # 相对路径按 workspace 解析（workspace 为空时按 cwd），读取点在
     # kernel/agent/prompt/governance.py，经 settings 统一读取。
     Setting.of_str("AGENTNODES_GOVERNANCE_AGENTS_PATH", "paths", "",
-       "AGENTS.md 路径覆盖（空=关闭；相对路径按 workspace 解析）"),
+       "AGENTS.md 路径覆盖（空=关闭；相对路径按 workspace 解析）", layer="agent"),
     Setting.of_int("AGENTNODES_GOVERNANCE_MAX_BYTES", "paths", 32768,
-       "AGENTS.md 单次注入字节上限（超限显式 TRUNCATED 标记）"),
+       "AGENTS.md 单次注入字节上限（超限显式 TRUNCATED 标记）", layer="agent"),
     # 阶段 6 批②（G9）：治理分层发现开关与子目录深度上限。
     Setting.of_bool("AGENTNODES_GOVERNANCE_LAYERS_ENABLED", "paths", False,
-       "治理分层发现开关（false=只读根单文件；true=根+子目录 AGENTS.md）"),
+       "治理分层发现开关（false=只读根单文件；true=根+子目录 AGENTS.md）", layer="agent"),
     Setting.of_int("AGENTNODES_GOVERNANCE_MAX_DEPTH", "paths", 3,
-       "治理子目录发现深度上限（workspace 根为 0 层）"),
+       "治理子目录发现深度上限（workspace 根为 0 层）", layer="agent"),
     Setting.of_str("AGENTNODES_MODEL_CATALOG_DIR", "paths", "",
-       "model catalog 缓存目录覆盖"),
+       "model catalog 缓存目录覆盖", layer="platform"),
     Setting.of_str("AGENTNODES_CHECKPOINTS_DIR", "paths", "",
-       "workflow checkpoint 目录覆盖"),
+       "workflow checkpoint 目录覆盖", layer="platform"),
     Setting.of_str("AGENTNODES_WORKFLOWS_DIR", "paths", "",
-       "用户 workflow 目录覆盖"),
+       "用户 workflow 目录覆盖", layer="platform"),
     Setting.of_str("AGENTNODES_MEMORY_DIR", "paths", None,
-       "memory 目录覆盖（None = 用数据目录默认）"),
+       "memory 目录覆盖（None = 用数据目录默认）", layer="platform"),
     Setting.of_str("AGENTNODES_HYPOTHESES_PATH", "paths", None,
-       "hypotheses 文件路径"),
+       "hypotheses 文件路径", layer="platform"),
     Setting.of_str("AGENTNODES_STATIC_DIR", "paths", None,
-       "静态资源目录（web UI）"),
+       "静态资源目录（web UI）", layer="platform"),
     # 权限规则 YAML 路径（rules_io.py）。默认值含 Path.home()，属复杂表达式，
     # 声明表只记录 None（= 由 rules_io 自己拼默认路径）。
     Setting.of_str("AGENTNODES_PERMISSIONS_PATH", "paths", None,
-       "permissions.yaml 路径覆盖"),
+       "permissions.yaml 路径覆盖", layer="platform"),
     # goals.db 唯一覆盖名（A5/F10 统一）。读取点在
     # foundation/storage/sqlite.py 的 resolve_db_path / goal_db_env_value
     # ——经函数参数流（形态 ③）直读 os.environ，扫描器看不见，故这里
     # 声明 + RESERVED 登记（tests/test_settings.py）。3 个历史名仍被
     # 兜底读取（见 LEGACY_LIVE_ENVS）。
     Setting.of_str("AGENTNODES_GOAL_DB_PATH", "paths", None,
-       "goals.db（goal 台账）路径覆盖"),
+       "goals.db（goal 台账）路径覆盖", layer="platform"),
 
     # ── 存储保留（domain: storage）─────────────────────────────
     Setting.of_int("AGENTNODES_BLOB_TTL_DAYS", "storage", 365,
-       "blob 清理 TTL（天，财务合规保留期）；消费者 scripts/cleanup_blobs.py"),
+       "blob 清理 TTL（天，财务合规保留期）；消费者 scripts/cleanup_blobs.py", layer="platform"),
     Setting.of_int("AGENTNODES_EDIT_BACKUP_TTL_DAYS", "storage", 30,
-       "编辑备份保留天数，0 表示不按时间清理"),
+       "编辑备份保留天数，0 表示不按时间清理", layer="platform"),
     Setting.of_int("AGENTNODES_CHANGESET_TTL_DAYS", "storage", 30,
-       "变更集保留天数，0 表示不按时间清理"),
+       "变更集保留天数，0 表示不按时间清理", layer="platform"),
 
     # ── worktree 隔离（domain: worktree，阶段 5 批①/批③）──────────
     # 消费者：kernel/agent/worktree/coordinator.py（lease 的并行上限与 TTL）、
     # kernel/agent/worktree/merge.py（归并是否走审阅闸）。
     Setting.of_int("AGENTNODES_WORKTREE_MAX_PARALLEL", "worktree", 4,
-       "并行委派上限（与只读并行 max_workers<=4 对齐；acquire 侧兜底）"),
+       "并行委派上限（与只读并行 max_workers<=4 对齐；acquire 侧兜底）", layer="platform"),
     Setting.of_int("AGENTNODES_WORKTREE_TTL_HOURS", "worktree", 24,
-       "失败/冲突 lease 的保留小时数（0 = 立刻回收）"),
+       "失败/冲突 lease 的保留小时数（0 = 立刻回收）", layer="platform"),
     Setting.of_int("AGENTNODES_WORKTREE_REVIEW", "worktree", 1,
-       "归并是否走变更集审阅闸（1 = 一律审阅；0 只给测试，不作生产开关）"),
+       "归并是否走变更集审阅闸（1 = 一律审阅；0 只给测试，不作生产开关）", layer="platform"),
 
     # ── 引擎与 agent（domain: engine）──────────────────────────
     Setting.of_str("AGENTNODES_ENGINE", "engine", "",
-       "执行引擎：skeleton（默认）/ legacy"),
+       "执行引擎：skeleton（默认）/ legacy", layer="platform"),
     Setting.of_flag("AGENTNODES_SKELETON", "engine",
-                   "旧回退开关：=0 等价 AGENTNODES_ENGINE=legacy"),
+                   "旧回退开关：=0 等价 AGENTNODES_ENGINE=legacy", layer="platform"),
     Setting.of_int("AGENTNODES_TOOL_RESULT_MAX_CHARS", "engine", 30000,
-       "工具结果入 LLM history 的截断上限（字符）"),
+       "工具结果入 LLM history 的截断上限（字符）", layer="agent"),
     Setting.of_str("AGENTNODES_COMPACT_INCLUDE_MESSAGES", "engine", "",
-       "compact.ended 事件是否携带压缩后 messages"),
+       "compact.ended 事件是否携带压缩后 messages", layer="agent"),
     Setting.of_str("AGENTNODES_PERMISSION_MODE", "engine", "",
-       "权限模式 L0-L4（空 = 按路径默认）"),
+       "权限模式 L0-L4（空 = 按路径默认）", layer="agent"),
     # 注意：源码是 float(...)，允许小数（如 0.5 秒）；声明必须是 float。
     Setting.of_float("AGENTNODES_BACKTEST_STALL_TIMEOUT", "engine", 300.0,
-       "后台进程停滞判定秒数（源码 float，允许小数）"),
+       "后台进程停滞判定秒数（源码 float，允许小数）", layer="agent"),
     # 阶段 6 批①（G14）：技能 frontmatter 校验严格模式。默认关=兼容优先
     # （不合规只告警并放行）；开=不合规技能不进 registry。消费者：
     # kernel/skills/loader.py::strict_format_enabled。
     Setting.of_bool("AGENTNODES_SKILLS_STRICT_FORMAT", "engine", False,
-       "技能 frontmatter 严格校验（默认关；开=不合规技能不进 registry）"),
+       "技能 frontmatter 严格校验（默认关；开=不合规技能不进 registry）", layer="agent"),
     # ── 上下文预算可见化（阶段 6 批④ · G8）──────────────────────
     # 消费者：kernel/agent/context/budget_notice.py（请求末尾瞬态预算提示）。
     Setting.of_bool("AGENTNODES_CONTEXT_BUDGET_NOTICE", "engine", False,
-       "每次 LLM 请求副本末尾注入瞬态上下文预算提示（默认关）"),
+       "每次 LLM 请求副本末尾注入瞬态上下文预算提示（默认关）", layer="agent"),
     Setting.of_float("AGENTNODES_CONTEXT_BUDGET_WARN_RATIO", "engine", 0.85,
-       "已用占自动压缩阈值达到该比例时预算提示首行加 WARNING"),
+       "已用占自动压缩阈值达到该比例时预算提示首行加 WARNING", layer="agent"),
 
     # ── 缓存（domain: cache）───────────────────────────────────
     Setting.of_str("AGENTNODES_CACHE_WRITE_POLICY", "cache", "write_through",
-       "缓存写策略"),
-    Setting.of_str("AGENTNODES_CACHE_EVICTION", "cache", "lru", "缓存淘汰策略"),
-    Setting.of_int("AGENTNODES_CACHE_MIN_ENTRIES", "cache", 1000, "缓存最小条目数"),
-    Setting.of_int("AGENTNODES_CACHE_MAX_ENTRIES", "cache", 1000, "缓存最大条目数"),
+       "缓存写策略", layer="agent"),
+    Setting.of_str("AGENTNODES_CACHE_EVICTION", "cache", "lru", "缓存淘汰策略", layer="agent"),
+    Setting.of_int("AGENTNODES_CACHE_MIN_ENTRIES", "cache", 1000, "缓存最小条目数", layer="agent"),
+    Setting.of_int("AGENTNODES_CACHE_MAX_ENTRIES", "cache", 1000, "缓存最大条目数", layer="agent"),
     Setting.of_int("AGENTNODES_CACHE_AVG_TOKENS_FALLBACK", "cache", 200,
-       "token 估算回退值"),
-    Setting.of_int("AGENTNODES_CACHE_WINDOW", "cache", 100, "采样窗口大小"),
-    Setting.of_float("AGENTNODES_CACHE_SAFETY_FACTOR", "cache", 2.0, "安全系数"),
-    Setting.of_int("AGENTNODES_CACHE_MIN_SAMPLES", "cache", 10, "最小样本数"),
-    Setting.of_float("AGENTNODES_CACHE_CHARS_PER_TOKEN", "cache", 3.0, "每 token 字符数估算"),
+       "token 估算回退值", layer="agent"),
+    Setting.of_int("AGENTNODES_CACHE_WINDOW", "cache", 100, "采样窗口大小", layer="agent"),
+    Setting.of_float("AGENTNODES_CACHE_SAFETY_FACTOR", "cache", 2.0, "安全系数", layer="agent"),
+    Setting.of_int("AGENTNODES_CACHE_MIN_SAMPLES", "cache", 10, "最小样本数", layer="agent"),
+    Setting.of_float("AGENTNODES_CACHE_CHARS_PER_TOKEN", "cache", 3.0, "每 token 字符数估算", layer="agent"),
     # 源码是 float(...)，允许小数（如 0.5 秒）。
-    Setting.of_float("AGENTNODES_CACHE_RE_RESOLVE_SEC", "cache", 60.0, "重新解析间隔（秒）"),
-    Setting.of_float("AGENTNODES_CACHE_TTL", "cache", 60.0, "缓存 TTL（秒）"),
+    Setting.of_float("AGENTNODES_CACHE_RE_RESOLVE_SEC", "cache", 60.0, "重新解析间隔（秒）", layer="agent"),
+    Setting.of_float("AGENTNODES_CACHE_TTL", "cache", 60.0, "缓存 TTL（秒）", layer="agent"),
     # 跨行读取（cache.py:110 的 os.environ.get( 与变量名不在同一行）——
     # 批次 B 首次迁移时被逐行正则漏掉，是「扫描器自身盲区」的实例。
     Setting.of_bool("AGENTNODES_CACHE_COMPACTION_LINKED", "cache", True,
-       "缓存条目数与压缩联动"),
+       "缓存条目数与压缩联动", layer="agent"),
 
     # ── 压缩（domain: compact）─────────────────────────────────
     # 紧急开关：模块级 import 期求值，运行期改 env 不生效（已知限制）。
     # kind=bool（不是 flag）：源码是 `.get(X, "").lower() in ("1","true",...)`，
     # 即"值真才开"，不是"存在即开"。
     Setting.of_bool("AGENTNODES_COMPACT_KEEP_ALL", "compact", False,
-       "紧急开关：强制保留所有压缩记录在历史里"),
+       "紧急开关：强制保留所有压缩记录在历史里", layer="platform"),
     # B2.4 4a：隔离执行生产开关（默认关；值真才开，非「存在即开」）。
     Setting.of_bool("AGENTNODES_ISOLATION_EXECUTION", "engine", False,
-       "隔离执行接线总开关（默认关；灰度见 B2.4 方案 §4）"),
+       "隔离执行接线总开关（默认关；灰度见 B2.4 方案 §4）", layer="agent"),
     Setting.of_bool("AGENTNODES_RULE_OBSERVATION", "engine", False,
-       "实验性规则观测（默认关；启用前须人工校准）"),
+       "实验性规则观测（默认关；启用前须人工校准）", layer="agent"),
     # B2.4 4d：灰度工具 allowlist（逗号分隔，默认空=不启用任何工具）。
     Setting.of_str("AGENTNODES_ISOLATION_TOOLS", "engine", "",
-       "隔离执行灰度工具白名单（默认空；B2.4 不放行真实工具）"),
+       "隔离执行灰度工具白名单（默认空；B2.4 不放行真实工具）", layer="agent"),
 
     # ── 门禁盲区补登记（2026-11-09）─────────────────────────────
     # 这些变量原先通过**模块级常量**间接读取（os.environ.get(_CONST)），
     # check_env_access 的正则只认字面量，因此长期逃过登记。用 AST/常量
     # 解析后一次性补上。
     Setting.of_str("AGENTNODES_ALLOW_SHELL_TOOLS", "engine", "",
-       "shell 工具 opt-in（1/true/yes 开启）"),
+       "shell 工具 opt-in（1/true/yes 开启）", layer="agent"),
     Setting.of_str("AGENTNODES_GOLDEN_HELDOUT_PATH", "paths", "",
-       "held-out 评测集目录覆盖"),
+       "held-out 评测集目录覆盖", layer="platform"),
     Setting.of_str("AGENTNODES_LLM_PROFILE", "llm", "",
-       "LLM profile 覆盖（llm.json 的 active_profile）"),
+       "LLM profile 覆盖（llm.json 的 active_profile）", layer="platform"),
     # llm.json 路径覆盖。读取点在 llm/config.py 的 _resolve_bridge_path
     # ——经 load(env=...) 的映射参数（形态 ①）读取，扫描器看不见，
     # RESERVED 登记。参数化是测试注入设计，读取点不改。
     Setting.of_str("AGENTNODES_LLM_CONFIG", "llm", None,
-       "llm.json 配置路径覆盖"),
+       "llm.json 配置路径覆盖", layer="platform"),
     # 单次 LLM 请求的墙钟上限（秒）。原 AN_AGENT_WALLCLOCK_TIMEOUT
     # （批 E-3 改名，旧名已失效）；读取点在 llm/config.py 的
     # _env_to_overrides（映射参数，形态 ①），RESERVED 登记。
     Setting.of_float("AGENTNODES_LLM_WALLCLOCK_TIMEOUT", "llm", 1800.0,
-       "单次 LLM 请求墙钟上限（秒，0/None 不禁用时默认 1800）"),
+       "单次 LLM 请求墙钟上限（秒，0/None 不禁用时默认 1800）", layer="platform"),
     Setting.of_str("AGENTNODES_LOG_FILE", "log", "",
-       "日志文件路径覆盖"),
+       "日志文件路径覆盖", layer="platform"),
     Setting.of_str("AGENTNODES_RSI_STATE_PATH", "paths", "",
-       "RSI 状态文件路径覆盖"),
+       "RSI 状态文件路径覆盖", layer="platform"),
     Setting.of_str("AGENTNODES_HALT_PATH", "paths", "",
-       "halt.json 路径覆盖"),
+       "halt.json 路径覆盖", layer="platform"),
     # ── gene 域自持（domain: gene）───────────────────────────────
     # 这两项决定**基因域自己怎么工作**（RSI ticket 的签名口径：
     # 证据归到哪个 role / 哪个工具集），既不是宿主/平台侧参数，
     # 也不是 Agent 运行侧参数 ⇒ 2026-12-07 裁决：归 gene 域自持。
     # 消费点唯一：kernel/orchestration/task_signature.py（基因域机制件）。
+    # 注意：domain 标签 "gene" 描述语义域；按三层判据，这两项是部署者 env、
+    # 启动期固定、不可经提案改 ⇒ layer 归 platform（批 0 盘点口径）。
     Setting.of_str("AGENTNODES_RSI_ROLE", "gene", "",
-       "RSI ticket 签名用的 role（gene 域自持）"),
+       "RSI ticket 签名用的 role（gene 域自持）", layer="platform"),
     Setting.of_str("AGENTNODES_RSI_TOOLSET", "gene", "",
-       "RSI ticket 签名用的 toolset（gene 域自持）"),
+       "RSI ticket 签名用的 toolset（gene 域自持）", layer="platform"),
 
     # ── 日志与可观测（domain: log）─────────────────────────────
-    Setting.of_str("AGENTNODES_LOG_LEVEL", "log", "INFO", "日志级别"),
-    Setting.of_str("AGENTNODES_LOG_JSON", "log", "", "日志 JSON 格式（1/true 开启）"),
+    Setting.of_str("AGENTNODES_LOG_LEVEL", "log", "INFO", "日志级别", layer="platform"),
+    Setting.of_str("AGENTNODES_LOG_JSON", "log", "", "日志 JSON 格式（1/true 开启）", layer="platform"),
     # 阶段 6 批③（G10）：OTel 导出（可选 extra [otel]）。默认关——关闭时
     # foundation/observability/otel.py **不 import opentelemetry**；启用但
     # 未装 SDK 时一条 warning + 降级 no-op。三条都在 otel.py 里按字面名读
     # （tests/test_settings.py::test_no_phantom_declarations 要求有真消费者）。
     Setting.of_bool("AGENTNODES_OTEL_ENABLED", "log", False,
-       "OTel span 导出开关（默认关；启用需安装 [otel] extra）"),
+       "OTel span 导出开关（默认关；启用需安装 [otel] extra）", layer="platform"),
     Setting.of_str("AGENTNODES_OTEL_SERVICE_NAME", "log", "agentnodes",
-       "OTel resource service.name"),
+       "OTel resource service.name", layer="platform"),
     Setting.of_str("AGENTNODES_OTEL_ENDPOINT", "log", "",
-       "OTLP HTTP endpoint（空 = console 导出器）"),
+       "OTLP HTTP endpoint（空 = console 导出器）", layer="platform"),
     Setting.of_int("AGENTNODES_LLM_REQUEST_OFFLOAD_THRESHOLD", "log", 4096,
-       "llm_request 大字段外置阈值（字符）"),
+       "llm_request 大字段外置阈值（字符）", layer="platform"),
     Setting.of_str("AGENTNODES_EVENT_LOG_READ", "log", "1",
-       "是否用 event_log 读路径（=0 关闭）"),
+       "是否用 event_log 读路径（=0 关闭）", layer="platform"),
     # trace 大字段外置阈值（P0 修复：此前在 kernel/agent/telemetry/trace.py
     # 经 os.getenv(参数) 直读，变量名未登记 → 违反 R-002 且同时穿透
     # check_env_access 与 test_settings 两道门禁（扫描器只认字面量）。
     # 默认值与源码逐字一致；读取点改为 settings.get_int（见 trace.py）。
     Setting.of_int("AGENTNODES_TRACE_TOOL_RESULT_INLINE_LIMIT", "log", 50_000,
-       "trace 中工具结果的内联上限（字符），超过则外置到 sidecar"),
+       "trace 中工具结果的内联上限（字符），超过则外置到 sidecar", layer="platform"),
     Setting.of_int("AGENTNODES_TRACE_TEXT_INLINE_LIMIT", "log", 50_000,
-       "trace 中文本的内联上限（字符），超过则外置到 sidecar"),
+       "trace 中文本的内联上限（字符），超过则外置到 sidecar", layer="platform"),
     Setting.of_int("AGENTNODES_TRACE_PREVIEW_CHARS", "log", 500,
-       "trace 外置文件的预览字符数"),
+       "trace 外置文件的预览字符数", layer="platform"),
 
     # ── API / 服务（domain: api）──────────────────────────────
-    Setting.of_str("AGENTNODES_JWT_SECRET", "api", None, "JWT 签名密钥", secret=True),
+    Setting.of_str("AGENTNODES_JWT_SECRET", "api", None, "JWT 签名密钥", secret=True, layer="platform"),
     # 源码两处读取都是 `os.environ.get("AGENTNODES_CORS_ORIGINS")`（无默认）：
     # 未设置 → None → "不启用 CORS"。空串与 None 在此等价（都 falsy）。
-    Setting.of_str("AGENTNODES_CORS_ORIGINS", "api", None, "CORS 允许来源（逗号分隔；未设=不启用）"),
-    Setting.of_str("AGENTNODES_ADMIN_TOKEN", "api", "", "管理员 token", secret=True),
-    Setting.of_str("AGENTNODES_ADMIN_PASSWORD", "api", "", "初始管理员密码", secret=True),
+    Setting.of_str("AGENTNODES_CORS_ORIGINS", "api", None, "CORS 允许来源（逗号分隔；未设=不启用）", layer="platform"),
+    Setting.of_str("AGENTNODES_ADMIN_TOKEN", "api", "", "管理员 token", secret=True, layer="platform"),
+    Setting.of_str("AGENTNODES_ADMIN_PASSWORD", "api", "", "初始管理员密码", secret=True, layer="platform"),
     Setting.of_str("AGENTNODES_API_ALLOW_REGISTRATION", "api", "",
-       "是否开放注册（1/true 开启）"),
+       "是否开放注册（1/true 开启）", layer="platform"),
     Setting.of_flag("AGENTNODES_API_ALLOW_DEV_SECRET", "api",
-          "允许开发环境默认 JWT secret"),
+          "允许开发环境默认 JWT secret", layer="platform"),
     Setting.of_int("AGENTNODES_CHAT_ATTEMPT_TIMEOUT", "api", 600,
-       "单次 chat 尝试超时（秒）"),
+       "单次 chat 尝试超时（秒）", layer="platform"),
     Setting.of_str("AGENTNODES_CHAT_WAIT_TIMEOUT", "api", "",
-       "chat 等待超时（旧名，秒）"),
+       "chat 等待超时（旧名，秒）", layer="platform"),
     Setting.of_str("AGENTNODES_ENFORCE_STUDY_IDOR", "api", "",
-       "study IDOR 校验（=0 关闭；唯一开关，M2-A/G2）"),
+       "study IDOR 校验（=0 关闭；唯一开关，M2-A/G2）", layer="platform"),
     # M2-A/G2：旧名已不再被 goal.py 读取，但保留声明让 legacy_usage()
     # 能在启动时发现并打 warning（见 app._startup_warn_legacy_goal_env）。
     Setting.of_str("AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY", "api", "1",
-       "study IDOR 校验旧名（已忽略——请用 AGENTNODES_ENFORCE_STUDY_IDOR）"),
+       "study IDOR 校验旧名（已忽略——请用 AGENTNODES_ENFORCE_STUDY_IDOR）", layer="platform"),
     Setting.of_str("AGENTNODES_PLATFORM_STORE", "api", "",
-       "PlatformStore 开关（0/false 关闭）"),
+       "PlatformStore 开关（0/false 关闭）", layer="platform"),
 
     # ── 编排与 goal（domain: orch）────────────────────────────
     Setting.of_str("AGENTNODES_ORCH_MAX_CONTINUES", "orch", "",
-       "编排器最大连续推进次数"),
+       "编排器最大连续推进次数", layer="agent"),
     # G13 plan 闭环：plan 审批超时（秒；消费者 kernel/session/plan.py）
     Setting.of_float("AGENTNODES_PLAN_APPROVAL_TIMEOUT", "orch", 1800.0,
-       "plan 审批超时（秒）"),
+       "plan 审批超时（秒）", layer="agent"),
     Setting.of_str("AGENTNODES_TEST_CHAT", "orch", None,
-       "=1 时走测试 chat 路径"),
+       "=1 时走测试 chat 路径", layer="agent"),
 
     # ── CLI（domain: cli）─────────────────────────────────────
-    Setting.of_str("AGENTNODES_CLI_THEME", "cli", "", "CLI 主题覆盖"),
+    Setting.of_str("AGENTNODES_CLI_THEME", "cli", "", "CLI 主题覆盖", layer="platform"),
 
     # ── LLM 凭据（domain: llm）────────────────────────────────
     # 注意：这里只登记"本项目的读取点"。OPENAI_API_KEY / LLM_API_KEY
     # 是生态通用名（第三方工具也读），批次 B 不改它们的语义。
     Setting.of_str("OPENAI_API_KEY", "llm", "", "OpenAI API key（生态通用名）",
-       secret=True),
+       secret=True, layer="platform"),
     Setting.of_str("LLM_API_KEY", "llm", "", "通用 LLM API key（生态通用名）",
-       secret=True),
+       secret=True, layer="platform"),
 )
 
 #: **重复登记的显式防线**：dict comprehension 会让后一条静默覆盖前一条

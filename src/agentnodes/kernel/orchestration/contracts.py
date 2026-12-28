@@ -97,6 +97,7 @@ class BudgetSpec:
     缺省当前由 ``kernel/orchestration/budget_gate.py`` 的
     ``DEFAULT_SESSION_BUDGET`` 常量提供——旧注释写的「（ConfigHub）」是早期
     设计残留，仓内并无「缺省预算提供方」实现（订正 2026-12-13）。
+    该常量已登记为三层配置盘点的 Agent 运行层（批 0，本批不开放 env 覆盖）。
     """
 
     max_tokens: int | None = None

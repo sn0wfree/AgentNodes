@@ -1,7 +1,8 @@
 """组合式 ``ConfigHub`` facade —— 三层配置体系的统一入口（S6 施工 · 2026-12-13）。
 
-**为什么有它**：三层参数体系（宿主/平台 85 项 · Agent 运行 40 项 · 基因 4 项，
-合计 129 项）按「配置域 class 化」拆成五个**各有真值源**的域类之后，
+**为什么有它**：三层参数体系（批 0 盘点快照：platform **103** · agent **39** ·
+gene **5**，合计 **147** 项；以 ``tests/baselines/config_layers.json`` 为唯一口径，
+见 ``foundation/config/layers.py``）按「配置域 class 化」拆成五个**各有真值源**的域类之后，
 剩下的问题是**入口分散**——调用方要记住「哪一域在哪个模块、走哪个类方法」。
 facade 把这件事收成一次 import：
 
@@ -56,7 +57,8 @@ re-export 会让 monkeypatch 静默失效（打到包属性上的替身不是被
 2. **facade 不接管预算域。** 旧文档里「ConfigHub 管缺省预算」的说法是早期设计残留：
    仓内**没有**任何「缺省预算提供方」实现，缺省仍是
    ``kernel/orchestration/budget_gate.py`` 的 ``DEFAULT_SESSION_BUDGET`` 常量。
-   预算不在三层参数 129 项里 ⇒ 属范围外
+   该常量已按批 0 登记为三层配置盘点的 **Agent 运行层**静态项
+   （``static:DEFAULT_SESSION_BUDGET``），本批不开放 env 覆盖；facade 仍不接管预算域；
    （见 ``foundation-param-remaining-work-plan-20261210.md`` §6 Q5）。
 3. **facade 不改全仓调用点。** 本轮只提供入口；``LLMConfig.load()``
    （42 处 / 23 文件）与 ``PlatformConfig.load()``（2 处）保持原样——

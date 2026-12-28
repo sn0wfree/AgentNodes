@@ -43,7 +43,7 @@
 
 | 文件 | 两侧意图 | 核对结论 |
 |---|---|---|
-| `src/agentnodes/foundation/llm/config.py` | fallback-chain 加回退链解析；defect-tail 把 timeout 改走 `coerce_float` | **两侧都保留**：回退链解析在 `foundation/llm/config.py:652`（`parse_fallback_chain`），timeout 小数保留在 `foundation/llm/config.py:490`（`coerce_float` 调用点），`coerce_int` 仍用于 `max_retries` / `max_tokens` 等真整数字段 |
+| `src/agentnodes/foundation/llm/config.py` | fallback-chain 加回退链解析；defect-tail 把 timeout 改走 `coerce_float` | **两侧都保留**：回退链解析在 `foundation/llm/config.py:668`（`parse_fallback_chain`），timeout 小数保留在 `foundation/llm/config.py:506`（`coerce_float` 调用点），`coerce_int` 仍用于 `max_retries` / `max_tokens` 等真整数字段 |
 | `src/agentnodes/kernel/agent/tools/_isolation_worker.py` | mcp-client 加 `include_mcp=False`；defect-tail 加非法 JSON 不退出 | **两侧都保留**：`kernel/agent/tools/_isolation_worker.py:112` 的 `build_default_registry(include_mcp=False)` 建表；`kernel/agent/tools/_isolation_worker.py:124` 的 `_parse_task_line` 对非法 JSON 返回结构化错误行而非抛异常退出 |
 | `tests/test_isolation_worker_protocol.py` | mcp-client 调 worker 替身签名；defect-tail 加非法 JSON 协议测试 | **两侧都保留**：替身与真实签名一致（worker 用 `include_mcp=False` 建表），非法 JSON / 非对象 JSON / 非法审批响应三组测试俱在 |
 | `src/agentnodes/foundation/config/__init__.py` | mcp-client 加 `mcp.py` 配置域说明；s6 加 `hub.py` facade 说明 | **两侧都保留**：该文件只有 docstring，**没有 re-export**——包属性上既没有 `ConfigHub` 也没有 `MCPConfig`（R-014：re-export 会让 monkeypatch 静默失效） |

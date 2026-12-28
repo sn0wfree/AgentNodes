@@ -131,6 +131,9 @@ class PathsConfig:
     不属「功能」，故不搬进类。
     """
 
+    #: 三层配置归属（批 0）：路径/数据目录只由部署者/用户手改、启动期固定。
+    LAYER: ClassVar[str] = "platform"
+
     #: 进程级共享实例（由 :meth:`current` 懒创建）。
     _current: ClassVar["PathsConfig | None"] = None
 

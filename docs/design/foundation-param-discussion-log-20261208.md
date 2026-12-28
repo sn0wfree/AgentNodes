@@ -17,7 +17,12 @@ status: 15 条裁决已定；施工顺序见裁决 12；H1 产出点口径见裁
 
 ## 1. 一句话现状
 
-foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 · Agent 运行侧 · gene 层）；
+foundation 的三层配置已按**作用域**分成三层（宿主/平台侧 · Agent 运行侧 · gene 层）；
+> **口径更新（2026-12-25 批 0）**：实时盘点以 `tests/baselines/config_layers.json` 为唯一口径，
+> 当前快照 **147 项** = platform **103** · agent **39** · gene **5**（ENV 84 / LLM 27 / Compact 23 /
+> Platform 9 / MCP 2 / 资产 schema 1 / 静态预算 1）；相对此前复核 143 项新增 MCP 顶层键 2 项、
+> 治理 frontmatter `paths:` 资产字段 1 项、`DEFAULT_SESSION_BUDGET` 1 项。下文裁决 11/13 与 §3
+> 的 85 / 40 / 4 / 129 为 2026-12-08 时点历史口径，已按快照口径更新 §3。
 **CompactConfig 的真值源归属已拍板为「分轴」**；基因层热更新的边界已写进契约（G-1 第 6 款）；
 配置域正在从「模块级函数」向「值对象 class」迁移（批次 1–5 已完成）。
 
@@ -49,9 +54,9 @@ foundation 的 129 项配置已按**作用域**分成三层（宿主/平台侧 �
 
 | 层 | 谁配 | 生效边界 | 载体 | 项数 |
 |---|---|---|---|---|
-| **宿主 / 平台侧** | 部署者 | 进程级 | `llm.json` + env + admin API | **85**（39 env + 18 LLMConfig 调用级 + 9 PlatformConfig + 19 资源轴） |
-| **Agent 运行侧** | 框架 / 调用方 | 装配级 + 请求级覆盖 | `llm.json` + per-turn 覆盖（`model_hub.resolve`） | **40**（32 env + 4 LLMConfig〔`max_iterations` / `agent_max_iterations` / `model` / `provider`〕+ 4 模型能力） |
-| **gene 层（基因域）** | RSI 提案 + 版本链 | 装配级（热更新已天然成立） | genome 版本链 → `resolve_harness` | 30 locus + 2 结构块 + **4 行为轴** |
+| **宿主 / 平台侧** | 部署者 | 进程级 | `llm.json` + env + admin API | **103**（54 env + 19 LLMConfig 调用级 + 9 PlatformConfig + 19 资源轴 + 2 MCP 顶层键） |
+| **Agent 运行侧** | 框架 / 调用方 | 装配级 + 请求级覆盖 | `llm.json` + per-turn 覆盖（`model_hub.resolve`） | **39**（30 env + 8 LLMConfig〔`max_iterations` / `agent_max_iterations` / `model` / `provider` + 4 模型能力〕+ 1 静态默认预算） |
+| **gene 层（基因域）** | RSI 提案 + 版本链 | 装配级（热更新已天然成立） | genome 版本链 → `resolve_harness` | 30 locus + 2 结构块 + **5**（4 行为轴 + 1 资产字段） |
 
 **三层不是都启动期固定**（实测）：宿主/平台侧 = 进程级；Agent 运行侧 = 装配级 + 请求级；
 gene 层 = **装配级热更新已天然成立**（`resolve_harness` 每次读 `get_active_genome()` 当前版本链）。
