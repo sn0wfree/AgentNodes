@@ -60,7 +60,7 @@
 | 按 attempt_id 编辑/替换排队消息 | ❌ 完全缺失（Mailbox 无 mutate-by-id API） |
 | 按 attempt_id 只取消某一条排队消息 | ❌ 完全缺失 |
 | `steerQueued`/`steerDrained` 协议 | ❌ 完全缺失（grep 零命中） |
-| `chat_available_actions` | ⚠️ 只有 cancel/resume/send（`kernel/session/service.py:57-87`），前端未消费 |
+| `chat_available_actions` | ⚠️ 只有 cancel/resume/send（`kernel/session/service.py:59-89`），前端未消费 |
 
 ### D.2 实施路径
 

@@ -14,7 +14,7 @@
 
 | 行数 | 函数 | 位置 |
 |---|---|---|
-| 322 | `_run_attempt` | `kernel/session/service.py:1014` |
+| 322 | `_run_attempt` | `kernel/session/service_attempt.py:133` |
 | 285 | `create_app` | `interfaces/api/app.py:105` |
 | 255 | `_build_parser` | `interfaces/cli/__init__.py:391` |
 | 205 | `_ensure_schema` | `kernel/session/db.py:47` |

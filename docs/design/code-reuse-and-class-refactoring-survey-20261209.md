@@ -71,12 +71,12 @@ AST 骨架哈希跑出的重复组里，**绝大多数是「协议形状相同�
 |---|---|---|
 | **A. tz-aware ISO（微秒）** | `datetime.now(timezone.utc).isoformat()` | `foundation/storage/sqlite.py:120` `now_iso`、`kernel/session/models.py:20` `_utc_now_iso`、`kernel/session/store.py:375` `_utc_now_iso`、`kernel/workflow/store.py:93` `_now`（**基线位置，已删**）、`foundation/llm/model_catalog.py:409` `_now_iso`（**基线位置，已删**） |
 | **B. 秒级 + Z 后缀** | `.replace(microsecond=0).isoformat().replace("+00:00","Z")` | `kernel/evolution/genome_proposals.py:300`、`kernel/evolution/proposal_service.py:37`、`kernel/orchestration/genome_version.py:29`、`kernel/orchestration/ticket.py:349` |
-| **C. naive（无 tzinfo）** | `datetime.now(timezone.utc).replace(tzinfo=None).isoformat()` | `kernel/session/service.py:1903` |
+| **C. naive（无 tzinfo）** | `datetime.now(timezone.utc).replace(tzinfo=None).isoformat()` | `kernel/session/service.py:398` |
 
 **关键约束（不能盲目合并）**：
 
 - **B 类是事件 schema 的一部分** —— `kernel/orchestration/ticket.py:349` 的 docstring 明写「matches event schema」。改成 A 类会**改变已落库的事件时间戳格式** ⇒ 这是**数据迁移问题**，不是重构问题。
-- **C 类是「与旧实现逐字节相同」的刻意保留** —— `kernel/session/service.py:1903` 的 docstring 记录了 2026-12-02 的修复背景（`datetime.utcnow()` 弃用 → 改 `replace(tzinfo=None)`，要求输出与旧实现逐字节相同）。合并会破坏这条不变量。
+- **C 类是「与旧实现逐字节相同」的刻意保留** —— `kernel/session/service.py:398` 的 docstring 记录了 2026-12-02 的修复背景（`datetime.utcnow()` 弃用 → 改 `replace(tzinfo=None)`，要求输出与旧实现逐字节相同）。合并会破坏这条不变量。
 
 **可执行结论**：**A 类 5 处 → 收敛到 `foundation/storage/sqlite.py` 的 `now_iso`**（该函数已存在且已是公共件）。B 类 4 处**暂不动**（受 schema 约束）。C 类 1 处**保持原样**（有逐字节兼容约束）。
 

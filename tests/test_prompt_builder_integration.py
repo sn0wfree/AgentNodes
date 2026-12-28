@@ -64,10 +64,13 @@ class TestPhase5CallSitesUseFactory:
     def test_service_py_routes_through_factory(self):
         # **2026-11-16 批次 B3**：实现已下沉 kernel/session/service.py；
         # L1 路径是纯 re-export 垫片（不含实现文本），扫描必须指向实现模块。
-        from agentnodes.kernel.session import service
+        # **2026-12-28 SessionService 主题拆分**：AgentLoop 装配（build_chat_agent_loop
+        # 调用点）随 _run_with_agent 移到同包 service_runner.py；两文件一起扫描。
+        from agentnodes.kernel.session import service, service_runner
 
         src = open(service.__file__, encoding="utf-8").read()
-        self._assert_routed(src, "service.py")
+        runner_src = open(service_runner.__file__, encoding="utf-8").read()
+        self._assert_routed(src + "\n" + runner_src, "service.py + service_runner.py")
         assert "from ..routers.chat import _get_system_prompt" not in src
 
     def test_tui_session_routes_through_factory(self):

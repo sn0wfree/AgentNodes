@@ -102,7 +102,7 @@
 
 ## 5. 与旧路径的语义对齐（旧语义作为参考，非基准）
 
-旧 `SessionService._run_attempt` 的超时行为（`kernel/session/service.py:698-746`）：
+旧 `SessionService._run_attempt` 的超时行为（`kernel/session/service.py:233-258`）：
 超时 → `attempt.failed`（error="attempt timed out after Ns"）+ `agent_done` 事件 + Attempt 终态。
 Gateway 侧对齐点：`run.failed`（error 同文案）+ `run.settled{ok:False}` + Attempt 终态（由既有 settle 路径写）。
 

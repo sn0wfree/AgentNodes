@@ -24,11 +24,11 @@
 | 路径 | 入口 | 产出 token 数？ | 口径 | 能到前端？ |
 |---|---|---|---|---|
 | **普通 chat turn（生产）** | `api/routers/chat.py:165` `/send_async` → `apps/chat/send_turn.py:429` → Gateway | ✅ 有（`llm_usage` + loop `_budget_*`） | 每次 LLM call 的**真实 usage** | ❌ 被翻译层丢弃 |
-| legacy chat | `kernel/session/service.py:194` `send_message` | ✅ 有（`session_total_tokens`） | 累计 spend + `context_used` 覆盖 | ❌ 生产无调用者（`api/dependencies.py:136`） |
+| legacy chat | `kernel/session/service_queue.py:33` `send_message` | ✅ 有（`session_total_tokens`） | 累计 spend + `context_used` 覆盖 | ❌ 生产无调用者（`api/dependencies.py:136`） |
 | **DAG / workflow 节点** | `kernel/workflow/node_types.py:279-301` → `kernel/agent/factory/role_factory.py:182-255` | ❌ **后端没算** | 只返回 answer 字符串 | ❌ |
 | **swarm / goal（多 agent）** | `kernel/swarm/runtime.py:475-588` → `kernel/agent/plugins/executor.py:413-443` | ❌ loop 算了但 executor metrics 只留 3 项（`executor.py:438-442`） | — | ❌（事件止步于 goal 私有 bus `apps/goal/event_bus.py:63-74`） |
 | fanout（分支运行时） | `kernel/runtimes/presets/fanout.py:124-137` | ✅ 有（`tokens/prompt_tokens/completion_tokens/cost_usd`） | 真实计费 | ❌ 只进 budget slice |
-| `/compact`（手动） | `api/routers/chat.py:187-188` → `slash_common.py:104-139` → `kernel/session/service.py:1300-1414` | ⚠️ **口径是字符不是 token**（`service.py:1349-1350`） | 字符数 | ❌ 事件名 `compact.count`/`compact.ended` 不在前端 `EVENT_TYPES` |
+| `/compact`（手动） | `api/routers/chat.py:187-188` → `slash_common.py:104-139` → `kernel/session/service.py:260-372` | ⚠️ **口径是字符不是 token**（`service.py:307-308`） | 字符数 | ❌ 事件名 `compact.count`/`compact.ended` 不在前端 `EVENT_TYPES` |
 | loop 内自动压缩 | `kernel/agent/loop/core.py:793-804` | — | — | ❌ 事件被丢弃 |
 | study | 后端已于 2026-11-05 批次 3 删除（`api/app.py:218` 注释） | ❌ 无路径 | 前端 `components/study/*` 是残留 | ❌ |
 | **CLI/TUI** | `interfaces/cli/ui/rail.py:100-102` | ✅ 有 | 累加 input/output | 不适用（唯一真正在消费 `llm_usage` 的消费者） |
@@ -40,7 +40,7 @@
 `kernel/session/loop_events.py:35-131` `_LoopEventForwarder`：
 - `:94-108`：`input/output` **累加**；`context_used = prompt_tokens or input_tokens` **覆盖**（"最近一次 LLM 调用实际发出的 prompt 大小"，压缩后自然回落）
 - `:112-123`：每次 `llm_usage` 都 emit `session_total_tokens`（payload 含 `input_tokens/output_tokens/total_tokens/context_used`）
-- 挂载点 `kernel/session/service.py:991` → 只在 `SessionService.send_message` → **生产 HTTP 无调用者**
+- 挂载点 `kernel/session/service_runner.py:79` → 只在 `SessionService.send_message` → **生产 HTTP 无调用者**
 
 `kernel/agent/loop/core.py:755-763` `_record_budget_usage()` → `_budget_tokens`（真实计费）；`endings.py:121-123` 区分 `metrics["tokens"]`（字符估算）与 `metrics["usage_tokens"]`（真实计费）。
 
@@ -77,7 +77,7 @@
 | # | 缺口 | 证据 |
 |---|---|---|
 | G1 | 生产 chat 无任何 token 事件下发 → `tokensUsed` 恒 0 | `apps/chat/events.py:57-61`、`apps/chat/send_turn.py:372-374` |
-| G2 | `session_total_tokens` 生产者挂在死代码路径 | `loop_events.py:112-123` ← `session/service.py:991` ← `service.py:194`（`api/dependencies.py:136` 注明无调用者） |
+| G2 | `session_total_tokens` 生产者挂在死代码路径 | `loop_events.py:112-123` ← `session/service_runner.py:79` ← `service_queue.py:33`（`api/dependencies.py:136` 注明无调用者） |
 | G3 | ComposerStatusBar / TokenCard 无估算兜底 → 恒 `0%` | ✅ **F4-b 已修** |
 | G4 | DAG/workflow 路径后端零 token 统计 | `workflow/node_types.py:279-301`、`agent/factory/role_factory.py:182-255` |
 | G5 | swarm/goal 丢弃 loop 的 `usage_tokens` | `agent/plugins/executor.py:438-442`、`swarm/runtime.py:579-588` |
@@ -88,7 +88,7 @@
 | G10 | 阈值双事实源 | ✅ **F4-b 已修**（统一到 `tokenThresholds.ts`） |
 | G11 | 前后端估算常数不同 | `utils/contextUsage.ts`（3.5）vs `foundation/utils/token_utils.py:12`（3.0）——**有意保留**，见 §2.3 |
 | G12 | `/compact` 报的是字符数却叫 tokens | `session/service.py:1349-1350`、`api/routers/slash_common.py:120` |
-| G13 | `compact` 事件名不匹配（后端发 `compact.ended`，前端只认 `compact`） | `session/service.py:1393-1404`、`compact/loop_compaction.py:207-211` vs `hooks/sse/types.ts:123-124` |
+| G13 | `compact` 事件名不匹配（后端发 `compact.ended`，前端只认 `compact`） | `session/service.py:322-353`、`compact/loop_compaction.py:207-211` vs `hooks/sse/types.ts:123-124` |
 | G14 | `subagent_completed` 无 `tokens_used` → AgentCard token 永不显示 | `builtin_tools/subagent_tool.py:272-275`、`hooks/sse/subagentHandlers.ts:131-149`、`chat/AgentCard.tsx:104-106` |
 | G15 | 成本字段已有但未用（能算钱却没算） | `stores/system.ts:22-25`（cost_input/output/cache_*）、`foundation/llm/model_catalog.py:62-65`；前端无消费点 |
 | G16 | TraceViewer 累计 token 曲线永不渲染 | `chat/TraceViewer.tsx:277-285` 依赖 `session_total_tokens`（见 G2） |

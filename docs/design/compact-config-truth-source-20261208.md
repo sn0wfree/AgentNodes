@@ -25,7 +25,7 @@ status: 3b 已拍板「分轴 + 显式一次性迁移 + warning+show 告警」�
 | 字段总数 | **23**（`dataclasses.fields(CompactConfig)`） |
 | gene 侧可提案（行为轴） | **4**：`tail_turns` / `preserve_recent_tokens` / `quality_decay` / `summary_template` |
 | 运行期被忽略（`RUNTIME_IGNORED_FIELDS`） | **7**（接线后；接线前 9） |
-| 生产消费点（`keep_all`） | **3**：`apps/chat/send_turn.py:538`、`kernel/session/service.py:1064`、`kernel/session/service.py:1659` |
+| 生产消费点（`keep_all`） | **3**：`apps/chat/send_turn.py:538`、`kernel/session/service_attempt.py:257`、`kernel/session/service.py:280` |
 
 字段轴归属（2026-12-07 裁决「compaction 按字段分轴」）：
 

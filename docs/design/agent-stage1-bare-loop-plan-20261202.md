@@ -28,7 +28,7 @@
 | **已有 parity 测试，但没有第三方尺子** | `tests/test_loop_engine_equivalence.py`（双引擎等价 5 场景）、`tests/test_engine_parity.py`（批次 13 能力对等）、`tests/test_loop_exit_net.py`（7 出口 × 6 项收尾） | 这些保证「**两套实现一致**」，**不保证「它们对**」——一致地错也是一致 |
 | **终止/裁决词汇已存在** | `policy/deciders.py:51-58` 的 `Decision`（PROCEED/CONTINUE/STOP/EXIT）+ 闸位 `precheck/after_reason/after_act/after_observe` | 语义契约可以**直接用现成词汇**写，不必另造 |
 | **模式注册表有 API 无消费** | `policy/modes.py:46-59`（`register_mode`/`get_mode_config`）vs `deciders_for`（`modes.py:98-179`）**硬编码默认 deciders**，不读注册表 | 想用「mode」表达 bare，先要决定**是否消费注册表**（这是一个真决策，不是加个条目） |
-| **loop 状态全在内存，崩溃不可恢复** | `strategy/loop_context.py:18-91`、`core.py:569`（hash 窗口）、`core.py:746-749`（预算）、`core.py:525`（inbox）、`core.py:577-579`（审批）；`session/service.py:1396-1456` 的重试是**整轮重来** | 文章 §5「状态外部化」尚未落实 → 归属阶段 2/6，不是阶段 1 |
+| **loop 状态全在内存，崩溃不可恢复** | `strategy/loop_context.py:18-91`、`core.py:569`（hash 窗口）、`core.py:746-749`（预算）、`core.py:525`（inbox）、`core.py:577-579`（审批）；`session/service_runner.py:37-213` 的重试是**整轮重来** | 文章 §5「状态外部化」尚未落实 → 归属阶段 2/6，不是阶段 1 |
 | **注入/事件/trace/预算不在槽位里** | 注入 `core.py:513-523`+`core.py:725-734`；事件 `core.py:1105-1127`、`loop/stream.py:62-101`；trace `telemetry/agent_telemetry.py:245-369`；预算 `core.py:759-777`+`engine_adapters.py:107-116` | **bare 必须有显式开关**，否则关不掉这些 |
 | 现有 eval 能测「成功率」 | `src/agentnodes/evals/`：70 条 golden（held-in 47 / held-out 23，held-out 在仓库外），`run_evals.py`/`run_evals_llm.py`/`scorecard.py` | 阶段 3/5 的「成功率不下降」有现成量尺 |
 

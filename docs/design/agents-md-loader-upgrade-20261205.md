@@ -23,7 +23,7 @@
 
 - `src/agentnodes/kernel/gateway/gateway.py:28-32`、`src/agentnodes/kernel/gateway/singleton.py:159-164` 解析 `AGENTNODES_WORKSPACE` 或 cwd，作为 workspace 根传给 `Gateway` / `SessionController`（`gateway.py:136-160`）。
 - `src/agentnodes/kernel/gateway/session_controller.py:786,942-980` 在构造引擎时经 `assemble_loop_parts()` 取 system prompt；无治理文档参数，也没有读取文件的分支。
-- `src/agentnodes/interfaces/api/routers/chat.py:89-96`、`src/agentnodes/kernel/session/service.py:1355-1369`、`src/agentnodes/apps/chat/send_turn.py:687` 会把显式 `system_prompt` / persona 作为 override 往下传。
+- `src/agentnodes/interfaces/api/routers/chat.py:89-96`、`src/agentnodes/kernel/session/service_runner.py:103-117`、`src/agentnodes/apps/chat/send_turn.py:687` 会把显式 `system_prompt` / persona 作为 override 往下传。
 
 ### 1.3 提示词生成链有内容，但没有 AGENTS.md
 
@@ -35,7 +35,7 @@
 
 ### 1.4 必须覆盖的绕过路径
 
-- 显式 override：`session/service.py:1355-1369` → `chat_loop.py:196-204` 的 `system_prompt_override` 分支，跳过 prompt builder。
+- 显式 override：`session/service_runner.py:103-117` → `chat_loop.py:196-204` 的 `system_prompt_override` 分支，跳过 prompt builder。
 - 提前返回：`session_controller.py:955-958` 对 `_turn_system_prompt` / `_system` 直接 return，不进装配核。
 - 插件直调：`kernel/agent/plugins/executor.py:367-375` 直接调 `PromptBuilderFactory.get(plugin.id).build_system_prompt(...)`。
 - 纯 LLM 节点：`session_controller.py:959-960,910-919` 无 registry 时走 `make_llm_node(system=...)`，不进入 AgentLoop / ContextBuilder。
@@ -226,7 +226,7 @@
 
 - 配置层实测：`settings.py:155-333`、`config_loader.py:42-110`、`config_hub.py:21-63`
 - 入口与提示链实测：`gateway.py:28-32,136-160`、`singleton.py:159-164`、`session_controller.py:786,942-980`、`assembly.py:26-89`、`builder.py:50-101,332-458`、`harness_resolver.py:120-153`、`skill_memory.py:127-175`、`context/core.py:82-126`、`loop/core.py:690-694`
-- 绕过路径实测：`session/service.py:1355-1369`、`api/routers/chat.py:89-96`、`apps/chat/send_turn.py:687`、`plugins/executor.py:367-375`、`loop_events.py:266-282`
+- 绕过路径实测：`session/service_runner.py:103-117`、`api/routers/chat.py:89-96`、`apps/chat/send_turn.py:687`、`plugins/executor.py:367-375`、`loop_events.py:266-282`
 - ZCode 配置实测：`.zcode/config.json:1-21`
 - 业界依据：`docs/agents-md-loading-industry-research-20261205.md`
 
