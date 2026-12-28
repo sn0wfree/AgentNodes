@@ -5,7 +5,7 @@
 
 **为什么补这里**：``kernel/agent/loop/tools.py`` 79.0%（42/228 未覆盖）
 ——批量/并行/重试的**编排语义**是每个 agent run 都要走的路径，改错 =
-静默丢工具结果或重复执行。测试形态：``LoopToolsMixin`` 挂到最小假宿主
+静默丢工具结果或重复执行。测试形态：``AgentLoopToolsMixin`` 挂到最小假宿主
 上（registry + 记录器，全 duck-typing），工具用假件（不碰隔离 worker /
 真 spawn）。
 
@@ -41,7 +41,7 @@ import pytest
 from agentnodes.foundation.llm.parser import ToolCall
 from agentnodes.kernel.agent.loop.core import LoopResult
 from agentnodes.kernel.agent.loop.errors import AttemptTimeoutError
-from agentnodes.kernel.agent.loop.tools import LoopToolsMixin
+from agentnodes.kernel.agent.loop.tools import AgentLoopToolsMixin
 from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
 
 # ── 假件 ─────────────────────────────────────────────────────────────
@@ -108,8 +108,8 @@ class _FakeBreaker:
         self.successes.append(name)
 
 
-class _Host(LoopToolsMixin):
-    """最小假宿主：LoopToolsMixin 需要的全部成员。"""
+class _Host(AgentLoopToolsMixin):
+    """最小假宿主：AgentLoopToolsMixin 需要的全部成员。"""
 
     def __init__(self, registry: ToolRegistry, *, breaker: Any = None):
         self.registry = registry

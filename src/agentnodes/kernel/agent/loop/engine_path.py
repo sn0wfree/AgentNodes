@@ -1,6 +1,6 @@
 """统一引擎装配与流式入口（从 AgentLoop 拆出，W-split）。
 
-LoopEnginePathMixin：_build_engine / _build_engine_spec 构造 LoopEngine 及全部
+AgentLoopEnginePathMixin：_build_engine / _build_engine_spec 构造 LoopEngine 及全部
 adapter；run_stream / _run_via_skeleton 是「drain 到底」与流式两种消费方式。
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from agentnodes.kernel.agent.loop.result import LoopResult
 
 
-class LoopEnginePathMixin:
+class AgentLoopEnginePathMixin:
     """Host surface：由 AgentLoop 提供。"""
 
     session_id: Any

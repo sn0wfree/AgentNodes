@@ -375,24 +375,24 @@ def _tool_call_hash(tc: ToolCall) -> str:
 # ── AgentLoop ────────────────────────────────────────────────────────
 
 
-from agentnodes.kernel.agent.compact.loop_compaction import LoopCompactionMixin
-from agentnodes.kernel.agent.loop.budget import LoopBudgetMixin
-from agentnodes.kernel.agent.loop.engine_path import LoopEnginePathMixin
-from agentnodes.kernel.agent.loop.progress import LoopProgressMixin
+from agentnodes.kernel.agent.compact.loop_compaction import AgentLoopCompactionMixin
+from agentnodes.kernel.agent.loop.budget import AgentLoopBudgetMixin
+from agentnodes.kernel.agent.loop.engine_path import AgentLoopEnginePathMixin
+from agentnodes.kernel.agent.loop.progress import AgentLoopProgressMixin
 from agentnodes.kernel.agent.loop.result import LoopResult
-from agentnodes.kernel.agent.loop.stream import LoopStreamMixin
-from agentnodes.kernel.agent.loop.timeout import LoopTimeoutMixin
-from agentnodes.kernel.agent.loop.tools import LoopToolsMixin
+from agentnodes.kernel.agent.loop.stream import AgentLoopStreamMixin
+from agentnodes.kernel.agent.loop.timeout import AgentLoopTimeoutMixin
+from agentnodes.kernel.agent.loop.tools import AgentLoopToolsMixin
 
 
 class AgentLoop(
-    LoopStreamMixin,
-    LoopProgressMixin,
-    LoopToolsMixin,
-    LoopCompactionMixin,
-    LoopEnginePathMixin,
-    LoopTimeoutMixin,
-    LoopBudgetMixin,
+    AgentLoopStreamMixin,
+    AgentLoopProgressMixin,
+    AgentLoopToolsMixin,
+    AgentLoopCompactionMixin,
+    AgentLoopEnginePathMixin,
+    AgentLoopTimeoutMixin,
+    AgentLoopBudgetMixin,
 ):
     """ReAct agent loop.
 

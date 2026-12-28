@@ -1,6 +1,6 @@
 """单迭代 / attempt 级超时（从 AgentLoop 拆出，W-split）。
 
-LoopTimeoutMixin：_with_iteration_timeout（异步取消可交付）、sync 后验版、
+AgentLoopTimeoutMixin：_with_iteration_timeout（异步取消可交付）、sync 后验版、
 attempt deadline 记账与检查点、两条 timeout 收尾转发。
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from agentnodes.kernel.agent.tools.core import (
 )
 
 
-class LoopTimeoutMixin:
+class AgentLoopTimeoutMixin:
     """Host surface：由 AgentLoop 提供。"""
 
     _iteration_timeout_s: Any

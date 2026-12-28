@@ -29,7 +29,7 @@ schema 迁移、证据校验、完成审计、journal 上下文四套 SQL 风格
 
 - **A（采用）：`GoalStore` 仍是唯一公开门面，mixin + 纯函数模块按职责拆到同包 `apps/goal/`。**
   外部 `from agentnodes.apps.goal.store import GoalStore`、构造签名、公共与私有方法名/签名/行为/返回形状全部不变；
-  调用点零改动。先例：PR #8 的 `CostGateMixin` / `LoopBudgetMixin`（mixin 顶部声明 host-surface 属性，跨类方法以 `Any` 标注）。
+  调用点零改动。先例：PR #8 的 `CostGateMixin` / `AgentLoopBudgetMixin`（mixin 顶部声明 host-surface 属性，跨类方法以 `Any` 标注）。
 - **B（不采用）：组合式**（`self._journal = JournalRepo(conn)` 等）。会改内部调用链，并把
   `tests/test_goal_tail_defensive_paths.py` 的 3 处实例 monkeypatch 契约（`append_evidence` / `_get_evidence` / `get_goal`）
   变成隐式透传；收益只是形式上的依赖注入。

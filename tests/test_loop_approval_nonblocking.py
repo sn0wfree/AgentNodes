@@ -26,7 +26,7 @@ from llm_client_mock import patch_llm_client
 from agentnodes.foundation.llm import LLMConfig, LLMResponse, ToolCall
 from agentnodes.kernel.agent.builtin_tools import build_default_registry
 from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.kernel.agent.loop.progress import LoopProgressMixin
+from agentnodes.kernel.agent.loop.progress import AgentLoopProgressMixin
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
@@ -258,7 +258,7 @@ def test_early_decision_is_not_discarded(workspace: Path):
     assert elapsed < 3.0, f"提前到达的决策被丢弃了（耗时 {elapsed:.1f}s）"
 
 
-class _ApprovalProbe(LoopProgressMixin):
+class _ApprovalProbe(AgentLoopProgressMixin):
     """最小宿主：只提供审批等待所需的状态（不牵动 LLM / 引擎）。"""
 
     def __init__(self, timeout: float = 5.0) -> None:

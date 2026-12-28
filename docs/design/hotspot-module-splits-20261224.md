@@ -62,11 +62,11 @@
 
 新增 3 个 mixin；`LoopResult` 移到 `loop/result.py`（mixin 会在运行期构造它，不能反向 import `core`），`core.py` re-export 保持 `from ...loop.core import LoopResult` 可用：
 
-- `loop/engine_path.py` — `LoopEnginePathMixin`：`_ensure_trace_context`、`_run_via_skeleton`、`run_stream`、
+- `loop/engine_path.py` — `AgentLoopEnginePathMixin`：`_ensure_trace_context`、`_run_via_skeleton`、`run_stream`、
   `_run_stream_skeleton`、`_skeleton_result`、`_build_engine`、`_build_engine_spec`、`_make_event_bridge`。
-- `loop/timeout_mixin.py` — `LoopTimeoutMixin`：`_with_iteration_timeout`、`_with_iteration_timeout_sync`、
+- `loop/timeout_mixin.py` — `AgentLoopTimeoutMixin`：`_with_iteration_timeout`、`_with_iteration_timeout_sync`、
   `_begin_attempt_deadline`、`_record_timeout_outcome`、`_check_attempt_timeout`、`_handle_iteration_timeout`、`_handle_attempt_timeout`。
-- `loop/budget.py` — `LoopBudgetMixin`：`_record_budget_usage`、`_context_budget_values`、`_messages_for_llm`、
+- `loop/budget.py` — `AgentLoopBudgetMixin`：`_record_budget_usage`、`_context_budget_values`、`_messages_for_llm`、
   `_note_llm_response`、`_check_budget`、`_emit_compaction`、`_emit_iter_start`、`_finalize_metrics`、
   `_run_claim_validation`、`_prepare_run`、`_effective_max_iterations`、`_is_final_iteration`、`_effective_tools`。
 

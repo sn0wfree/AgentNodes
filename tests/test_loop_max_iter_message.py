@@ -294,17 +294,20 @@ class TestEngineDeadCode:
                 importlib.import_module(name)
 
     def test_mro_keeps_remaining_mixins_only(self):
-        """MRO 里不再有退役的两个 mixin，且**其余四个仍在**（正向前提）。"""
+        """MRO 里不再有退役的两个 mixin，且**其余七个仍在**（正向前提）。"""
         from agentnodes.kernel.agent.loop.core import AgentLoop
 
         names = {c.__name__ for c in AgentLoop.__mro__}
         assert "LoopLifecycleMixin" not in names
         assert "LoopTelemetryMixin" not in names
         assert {
-            "LoopStreamMixin",
-            "LoopProgressMixin",
-            "LoopToolsMixin",
-            "LoopCompactionMixin",
+            "AgentLoopStreamMixin",
+            "AgentLoopProgressMixin",
+            "AgentLoopToolsMixin",
+            "AgentLoopCompactionMixin",
+            "AgentLoopEnginePathMixin",
+            "AgentLoopTimeoutMixin",
+            "AgentLoopBudgetMixin",
         } <= names, f"MRO 缺其余 mixin: {names}"
 
     def test_agentloop_keeps_all_moved_methods(self):

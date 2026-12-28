@@ -20,7 +20,7 @@ def _tool_call_hash(tc):
     payload = json.dumps({"name": tc.name, "arguments": tc.arguments}, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha1(payload.encode()).hexdigest()[:16]
 
-class LoopProgressMixin:
+class AgentLoopProgressMixin:
 # ── Host surface (provided by AgentLoop / AutoresearchRunner) ──
     _approval_lock: Any
     _approval_loop: Any
