@@ -27,10 +27,10 @@ from agentnodes.kernel.agent.compact import core as _compact_mod
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["LoopCompactionMixin"]
+__all__ = ["AgentLoopCompactionMixin"]
 
 
-class LoopCompactionMixin:
+class AgentLoopCompactionMixin:
     """压缩 mixin（薄壳：核心逻辑已委托 compaction_runtime.make_compactor）。"""
 
     # ── Host surface (provided by AgentLoop / AutoresearchRunner) ──

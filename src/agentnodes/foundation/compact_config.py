@@ -32,6 +32,22 @@ from agentnodes.foundation.config.settings import EnvConfig
 logger = logging.getLogger(__name__)
 
 
+#: **gene 侧可提案**的 compaction 字段（行为 / 内容倾向轴）。
+#:
+#: 判据：**改它 = 改「agent 记得什么、怎么取舍」**，属行为倾向，可由 RSI 提案。
+#: 反之，资源 / 预算 / 测量口径 / 安全护栏轴（何时压、压多少、token 怎么估、
+#: L4 安全下限、总开关、紧急开关）**归 Agent 运行侧**，不由 RSI 提案改——
+#: 它们与 Tier 0 的 ``budget`` 同族，预算类不该由提案面控制。
+#:
+#: ``summary_template`` 是最典型的方法论文本（与 ``.skills`` 同性质）。
+PROPOSABLE_COMPACTION_FIELDS: frozenset[str] = frozenset({
+    "tail_turns",             # 保留最近 N 轮原文
+    "preserve_recent_tokens",  # 保留多少上下文 token
+    "quality_decay",          # 保留时按质量衰减
+    "summary_template",       # 摘要方法论模板（正文）
+})
+
+
 @dataclass(frozen=True)
 class CompactConfig:
     """All tunable compaction parameters.
@@ -42,6 +58,13 @@ class CompactConfig:
     All defaults follow the opencode approach (packages/core/src/session/
     compaction.ts). The current implementation is L4-only (matches opencode).
     """
+
+    #: 三层配置归属（批 0）：域级层 platform；行为轴 4 项
+    #: （PROPOSABLE_COMPACTION_FIELDS）例外映射为 gene（直接引用常量，不另抄名单）。
+    LAYER: ClassVar[str] = "platform"
+    LAYER_EXCEPTIONS: ClassVar[dict[str, str]] = {
+        name: "gene" for name in PROPOSABLE_COMPACTION_FIELDS
+    }
 
     enabled: bool = True
 
@@ -227,21 +250,6 @@ class CompactConfig:
 #:
 #: ``overflow_ratio`` **不在此列**：它虽标了 DEPRECATED，但仍被
 #: ``kernel/agent/compact/runtime.py`` 读取（overflow 兜底比例）。
-#: **gene 侧可提案**的 compaction 字段（行为 / 内容倾向轴）。
-#:
-#: 判据：**改它 = 改「agent 记得什么、怎么取舍」**，属行为倾向，可由 RSI 提案。
-#: 反之，资源 / 预算 / 测量口径 / 安全护栏轴（何时压、压多少、token 怎么估、
-#: L4 安全下限、总开关、紧急开关）**归 Agent 运行侧**，不由 RSI 提案改——
-#: 它们与 Tier 0 的 ``budget`` 同族，预算类不该由提案面控制。
-#:
-#: ``summary_template`` 是最典型的方法论文本（与 ``.skills`` 同性质）。
-PROPOSABLE_COMPACTION_FIELDS: frozenset[str] = frozenset({
-    "tail_turns",             # 保留最近 N 轮原文
-    "preserve_recent_tokens",  # 保留多少上下文 token
-    "quality_decay",          # 保留时按质量衰减
-    "summary_template",       # 摘要方法论模板（正文）
-})
-
 RUNTIME_IGNORED_FIELDS: frozenset[str] = frozenset({
     # ── 已 DEPRECATED，运行期不读（kernel/agent/compact/core.py 明写
     #    "kept for backward compat; ignored at runtime"）──

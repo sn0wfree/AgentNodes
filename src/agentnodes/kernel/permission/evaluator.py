@@ -869,6 +869,7 @@ class PermissionEvaluator:
         """Derive the rule-pattern target from the call args.
 
         - file-path tools: ``args["path"]``
+        - grep:              search root ``args["path"]``
         - shell / run_command: **整条命令串**（批次 13 附录 P0 修）
         - web_fetch:       URL
         - everything else: tool name itself (so a rule keyed on
@@ -895,6 +896,8 @@ class PermissionEvaluator:
             Permission.READ_FILE.value,
         }:
             return str(args.get("path") or args.get("file_path") or "") or tool_name
+        if tool_name == "grep":
+            return str(args.get("path") or tool_name)
         if tool_name in (Permission.RUN_COMMAND.value, Permission.RUN_BG_COMMAND.value):
             # run_bg_command 与 shell 同为执行面（缺陷 3）：旧实现不认识它，
             # target 落回工具名——H3 的 `*` 路径规则与 H2 提权规则全部失效。

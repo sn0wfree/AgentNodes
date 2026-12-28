@@ -1,6 +1,6 @@
 """运行前装配、迭代预算与收尾读数（从 AgentLoop 拆出，W-split）。
 
-LoopBudgetMixin：_prepare_run 组装 full_task/messages/result，三维预算记账
+AgentLoopBudgetMixin：_prepare_run 组装 full_task/messages/result，三维预算记账
 （tokens/prompt/completion/cost），上下文预算提示，压缩事件与终态指标读数。
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from agentnodes.kernel.agent.loop import endings as _end
 from agentnodes.kernel.agent.loop.result import LoopResult
 
 
-class LoopBudgetMixin:
+class AgentLoopBudgetMixin:
     """Host surface：由 AgentLoop 提供。"""
 
     max_iterations: int

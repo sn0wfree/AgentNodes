@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 # The web/API layer owns the sqlite schema, so the core loop must not
 # import api.routers.web_session (layer inversion). Instead, process
 # entry points (api app, TUI) register their persist_message wrapper
-# here once at startup; ``LoopCompactionMixin`` uses it on the legacy
+# here once at startup; ``AgentLoopCompactionMixin`` uses it on the legacy
 # fallback path.
 #
 # W10-1 (2026-11-04): this registration lives in ``compact.py``, not

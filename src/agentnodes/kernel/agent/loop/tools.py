@@ -90,7 +90,7 @@ async def _run_tool_attempts(
 ) -> tuple[str, Any]:
     """Run one tool call through the transient-retry loop (module-level helper).
 
-    Extracted **verbatim** from ``LoopToolsMixin._execute_tool_call_core``:
+    Extracted **verbatim** from ``AgentLoopToolsMixin._execute_tool_call_core``:
     the ``for ... else`` control flow is preserved exactly — the ``else``
     branch fires only when the loop finishes *without* ``break`` (i.e. every
     attempt ended in a transient error) and yields the error envelope with
@@ -184,7 +184,7 @@ async def _run_tool_attempts(
 
     return output, last_exc
 
-class LoopToolsMixin:
+class AgentLoopToolsMixin:
 # ── Host surface (provided by AgentLoop / AutoresearchRunner) ──
     _build_data_store: Any
     _build_sandbox: Any

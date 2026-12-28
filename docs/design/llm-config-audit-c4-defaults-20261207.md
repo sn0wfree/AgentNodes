@@ -37,7 +37,7 @@ AUDIT   llm.json missing field 'max_retries' (will default to 2).
 ### 1.3 为什么这是"错"的（不只是"另一个值"）
 
 - `_REQUIRED_LLM_FIELDS` 一张表同时承担**两个语义**：① 报告给用户的"缺了会取什么"；② `_fix_c4` 落盘写什么。两者恰好都取向导建议值，于是**报告口径被 fix 口径绑架**。
-- 运行时取值链路（实测）：llm.json 无 `timeout` 键 → 桥接层 `LLMConfig.load_bridge_dict`（`config.py:490`）不做 `coerce_float` → `_merge_flat` 不覆盖该字段 → 保留 dataclass 默认 `60.0`。
+- 运行时取值链路（实测）：llm.json 无 `timeout` 键 → 桥接层 `LLMConfig.load_bridge_dict`（`config.py:506`）不做 `coerce_float` → `_merge_flat` 不覆盖该字段 → 保留 dataclass 默认 `60.0`。
 - 所以用户读到的 "will default to 300" 与真实行为**直接矛盾**：不改任何配置时超时是 60s，不是 300s。
 
 ### 1.4 该缺陷对用户可见
@@ -153,4 +153,4 @@ AUDIT   llm.json missing field 'max_retries' (runtime default 3; auto-fix would 
 ### §6.2 未回填/未纳入本批的事项
 
 - `docs/INDEX.md` §2 的 design 份数自述（195）与 `docs/design/` 实测（211 份）本就不符 —— 属**既有**文档治理欠账（见 `docs/design/docs-consolidation-plan-20261204.md` 的 G6–G9 批次），本批只登记新文档、不改那份自述数字。
-- ~~`LLMConfig.coerce_int(out, "timeout_s", ...)`（原基线 `config.py:423`）把 llm.json 的 `timeout` 截断为整数：实测 `timeout: 0.5` → `timeout_s = 0`。~~ **已修（2026-12-13，缺陷收尾项 4）**：桥接层改走 `LLMConfig.coerce_float(out, "timeout_s", ...)`（`config.py:490`），小数按原值保留；非法/边界值（非数字、bool、≤0、NaN/inf）记 warning 后保留默认值，不再静默截断。见 `tests/test_llm_timeout_coercion.py`。
+- ~~`LLMConfig.coerce_int(out, "timeout_s", ...)`（原基线 `config.py:423`）把 llm.json 的 `timeout` 截断为整数：实测 `timeout: 0.5` → `timeout_s = 0`。~~ **已修（2026-12-13，缺陷收尾项 4）**：桥接层改走 `LLMConfig.coerce_float(out, "timeout_s", ...)`（`config.py:506`），小数按原值保留；非法/边界值（非数字、bool、≤0、NaN/inf）记 warning 后保留默认值，不再静默截断。见 `tests/test_llm_timeout_coercion.py`。

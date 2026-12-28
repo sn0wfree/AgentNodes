@@ -157,6 +157,17 @@ class TestAgentLoopConstruction:
         assert loop.workspace == tmp_path
         assert loop.max_iterations == 2
 
+    def test_permission_spec_attaches_to_loop(self):
+        evaluator = object()
+        gateway = object()
+        loop = self._make(spec=LoopSpec(permission=PermissionSpec(
+            permission_evaluator=evaluator,
+            permission_gateway=gateway,
+        )))
+
+        assert loop._permission_evaluator is evaluator
+        assert loop._permission_gateway is gateway
+
     def test_legacy_kwargs_override_explicit_spec_non_default(self, tmp_path):
         """旧参数非默认值时覆盖显式 spec（渐进迁移语义）。"""
         spec = LoopSpec(budget=BudgetSpec(max_iterations=2))

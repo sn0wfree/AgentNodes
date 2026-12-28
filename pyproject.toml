@@ -68,6 +68,9 @@ otel = [
     "opentelemetry-sdk>=1.20",   # TracerProvider + console/OTLP 导出器
 ]
 langgraph = [
+    # 仅可选：GraphEngine 已改用纯 Python 驱动，运行时不再依赖 langgraph。
+    # 保留此 extra 只供对照回归测试（tests/test_graph_engine_driver_parity.py；
+    # 未安装 langgraph 时该测试自动跳过），不再进入任何生产导入链。
     "langgraph>=0.2",
     "langgraph-checkpoint-sqlite>=2.0",
 ]

@@ -2,15 +2,22 @@
 
 纯 Python 实现（os.walk + 行级 regex）——不依赖 ripgrep/git；
 跳过 .git/.agentnodes/node_modules/__pycache__ 与二进制文件；
+搜索根和候选文件均限定在 workspace；候选文件还要通过 read 权限判定；
 只读工具（effects 无 fs/net），进 plan 只读集与 evaluator R0。
 """
 from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
 from agentnodes.kernel.agent.tools.core import BaseTool, ToolContext
+
+if TYPE_CHECKING:
+    from agentnodes.kernel.permission.evaluator import PermissionEvaluator
+    from agentnodes.kernel.permission.schema import PermissionAction
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +25,48 @@ logger = logging.getLogger(__name__)
 _SKIP_DIRS = {".git", ".agentnodes", "node_modules", "__pycache__", ".venv"}
 #: 行输出最大长度（超出截断，防超大 minified 行撑爆上下文）。
 _LINE_CLIP = 240
+
+
+def _contained_file(
+    path: Path, workspace_root: Path,
+) -> tuple[Path | None, bool]:
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError):
+        return None, False
+    try:
+        relative = resolved.relative_to(workspace_root)
+    except ValueError:
+        return None, True
+    if not resolved.is_file():
+        return None, False
+    return relative, False
+
+
+def _matches_file_filter(
+    relative: Path, candidate: Path, glob_rx: re.Pattern[str] | None,
+) -> bool:
+    if any(part in _SKIP_DIRS for part in relative.parts[:-1]):
+        return False
+    if relative.name in _SKIP_DIRS:
+        return False
+    return glob_rx is None or bool(glob_rx.match(candidate.name))
+
+
+def _read_permission_action(
+    relative: Path,
+    default_evaluator: PermissionEvaluator,
+    evaluator: PermissionEvaluator | None,
+) -> PermissionAction:
+    from agentnodes.kernel.permission.schema import PermissionAction
+
+    args = {"path": relative.as_posix()}
+    decision = default_evaluator.evaluate("read", args)
+    if decision.action != PermissionAction.ALLOW:
+        return decision.action
+    if evaluator is None:
+        return PermissionAction.ALLOW
+    return evaluator.evaluate("read", args).action
 
 
 class GrepTool(BaseTool):
@@ -42,7 +91,8 @@ class GrepTool(BaseTool):
     # {"pattern": "PARAMS\\s*=", "glob": "*.py"}
     #
     # ## 边界
-    # 只读; 仅 workspace 内; 结果按文件名排序、每文件按行号升序;
+    # 只读; 搜索根/文件仅限 workspace 且受 read 权限约束;
+    # 被拒绝的文件计入 files_skipped; 结果按文件名排序、每文件按行号升序;
     # 达上限标记 truncated=true——收窄 pattern/path/glob 再搜。
     #
     # ## 相关工具
@@ -79,7 +129,17 @@ class GrepTool(BaseTool):
                 fix="check the pattern (unbalanced bracket/quantifier)",
                 tool="grep",
             )
-        root = (self._ws / (path or ".")).resolve()
+        workspace_root = self._ws.resolve()
+        root = (workspace_root / (path or ".")).resolve()
+        try:
+            root.relative_to(workspace_root)
+        except ValueError:
+            return err_actionable(
+                "search path must stay within the workspace",
+                received=path,
+                fix="use a workspace-relative directory",
+                tool="grep",
+            )
         if not root.exists() or not root.is_dir():
             return err_actionable(
                 f"path not found or not a directory: {path or '.'}",
@@ -116,31 +176,49 @@ class GrepTool(BaseTool):
             return checked
         rx, root, cap = checked
         glob_rx = self._glob_regex(glob) if glob else None
+        from agentnodes.kernel.permission.evaluator import PermissionEvaluator
+        from agentnodes.kernel.permission.schema import PermissionAction
+
+        default_evaluator = PermissionEvaluator()
+        evaluator = ctx.permission_evaluator
 
         results: list[dict] = []
         truncated = False
         files_scanned = 0
+        files_skipped = 0
+        workspace_root = self._ws.resolve()
         for f in sorted(root.rglob("*")):
             if truncated:
                 break
-            if not f.is_file():
+            relative, outside_workspace = _contained_file(f, workspace_root)
+            if relative is None:
+                files_skipped += int(outside_workspace)
                 continue
-            rel_parts = f.relative_to(root).parts
-            if any(part in _SKIP_DIRS for part in rel_parts[:-1]) or (
-                f.name in _SKIP_DIRS
-            ):
+            if not _matches_file_filter(relative, f, glob_rx):
                 continue
-            if glob_rx is not None and not glob_rx.match(f.name):
+            action = _read_permission_action(
+                relative, default_evaluator, evaluator,
+            )
+            if action == PermissionAction.DENY:
+                files_skipped += 1
                 continue
+            if action == PermissionAction.ASK:
+                return err_actionable(
+                    "search includes a file requiring user approval",
+                    fix="search an approved workspace path or use read after approval",
+                    tool="grep",
+                )
             try:
-                head = f.open("rb").read(4096)
+                head = (workspace_root / relative).open("rb").read(4096)
             except OSError:
                 continue
             if b"\0" in head:
                 continue  # binary
             files_scanned += 1
             try:
-                text = f.read_text(encoding="utf-8", errors="replace")
+                text = (workspace_root / relative).read_text(
+                    encoding="utf-8", errors="replace",
+                )
             except OSError:
                 continue
             for line_no, line in enumerate(
@@ -148,7 +226,7 @@ class GrepTool(BaseTool):
             ):
                 if rx.search(line):
                     results.append({
-                        "file": str(f.relative_to(self._ws)),
+                        "file": str(relative),
                         "line": line_no,
                         "text": line[:_LINE_CLIP],
                     })
@@ -162,4 +240,5 @@ class GrepTool(BaseTool):
             "count": len(results),
             "truncated": truncated,
             "files_scanned": files_scanned,
+            "files_skipped": files_skipped,
         })

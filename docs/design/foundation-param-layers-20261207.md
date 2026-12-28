@@ -6,6 +6,16 @@
 >
 > 口径提醒：本文的「**域**」= 参数作用域（宿主/平台 · Agent 运行 · 基因），
 > 与仓库 L1–L4 **物理层**不是一回事。物理层归属仍以 `scripts/arch/layer_matrix.py` 为唯一事实源。
+>
+> **批 0 口径更新（2026-12-25）**：实时盘点数字以
+> `tests/baselines/config_layers.json` 为**唯一口径**（由
+> `scripts/arch/check_config_layers.py` 与 `tests/test_config_three_layers.py` 双处锚定）。
+> 当前快照：**总数 147** = platform **103** · agent **39** · gene **5**
+> （ENV 84 / LLM 27 / Compact 23 / Platform 9 / MCP 2 / 资产 schema 1 / 静态预算 1）。
+> 相对此前复核的 143 项（ENV 84 + LLM 27 + Compact 23 + Platform 9），批 0 新增 4 项：
+> MCP 顶层键 2 项（platform）、治理 frontmatter `paths:` 资产字段 1 项（gene）、
+> `DEFAULT_SESSION_BUDGET` 1 项（agent）。下文 2026-12-07/08 的
+> 85 / 40 / 4 / 129 是当时时点的历史口径，保留作决策记录，不再作为现行盘点数字。
 
 ---
 
@@ -22,12 +32,12 @@
 
 一句话的层级语义：
 
-- **宿主/平台域**：**进程级**固定、进程内不变、不可提案（39 env + 18 LLMConfig 调用级字段 + 9 PlatformConfig + **19 资源轴 CompactConfig 字段** = **85 项**；资源轴中 7 项运行期不读，见 §4.7）
-- **Agent 运行域**：决定"这次 agent 怎么跑"（32 env + 4 LLMConfig 字段〔`max_iterations` / `agent_max_iterations` / `model` / `provider`〕+ **4 模型能力字段** = **40 项**）；
+- **宿主/平台域**：**进程级**固定、进程内不变、不可提案（54 env + 19 LLMConfig 调用级字段 + 9 PlatformConfig + **19 资源轴 CompactConfig 字段** + 2 MCP 顶层键 = **103 项**；资源轴中 7 项运行期不读，见 §4.7）
+- **Agent 运行域**：决定"这次 agent 怎么跑"（30 env + 8 LLMConfig 字段〔`max_iterations` / `agent_max_iterations` / `model` / `provider` + 4 模型能力字段〕+ 1 静态默认预算 = **39 项**）；
   粒度是**装配级**（每次 AgentLoop 装配时求值）+ **请求级**（per-turn 覆盖），**不是**启动期固定 —— 见 §11.1
-- **基因域**：**运行期可变 · 可版本化 · 可回滚 · 唯一可提案**（30 locus + 2 结构块 + 23 + 26 正文资产 + **4 行为轴 CompactConfig 字段** + 版本链 + 提案门 + 装配口）
+- **基因域**：**运行期可变 · 可版本化 · 可回滚 · 唯一可提案**（30 locus + 2 结构块 + 23 + 26 正文资产 + **4 行为轴 CompactConfig 字段** + 1 治理 frontmatter `paths:` 资产字段 + 版本链 + 提案门 + 装配口 = **5 项**）
 
-（模型能力 4 字段已归 Agent 运行域 —— 2026-12-08 修正，见 §1.3；三域项数 2026-12-08 晚按分轴裁决回填为 **85 + 40 + 基因域 4**，合计 **129** 项，见讨论纪要裁决 11。）
+（模型能力 4 字段已归 Agent 运行域 —— 2026-12-08 修正，见 §1.3；**现行盘点口径（批 0 快照）为 103 + 39 + 5 = 147 项**，以 `tests/baselines/config_layers.json` 为准；2026-12-08 裁决 11 的 85 + 40 + 4 = 129 为历史口径。）
 
 ---
 
@@ -79,7 +89,7 @@
   `compaction_buffer_tokens=20000`、vision / reasoning = `False`）。
 
 
-即：**三层 = 85 + 40 + 基因域（行为轴 4 项）**，合计 **129** 项参数声明（外部供给一栏取消；130 → 129 的差额是 `compact_config` 容器字段的重复计数，见讨论纪要裁决 11）。
+即：**三层 = 103 + 39 + 基因域 5 项（行为轴 4 项 + 治理 frontmatter `paths:` 资产字段 1 项）**，合计 **147** 项盘点条目（批 0 快照口径，以 `tests/baselines/config_layers.json` 为准；旧口径 85 + 40 + 4 = 129 为 2026-12-08 时点，其中 `compact_config` 容器字段不重复计项，差值来自 ENV/LLM 演进与批 0 新增的 MCP 2 项、资产字段 1 项、默认预算 1 项）。
 
 三词消歧仍然成立：**gene 层**（第三层整体）/ **locus**（层内可寻址单元 30+2）/
 **genome**（某版本上的 gene 集合）。
@@ -90,9 +100,9 @@
 
 | 域 | 物理位置 | 项数 | 写入权 | 时机 |
 |----|----------|------|--------|------|
-| 宿主 / 平台 | foundation (L4) | **85** | 部署者（env / 配置文件） | 启动期固定 |
-| Agent 运行 | **foundation (L4) 声明 · kernel (L3) / apps (L2) 消费** | **40** | 部署者 + 运行期覆盖 | 装配级 / 请求级 |
-| 基因 | kernel (L3) + 定义源 L0/L1 + 存储 L4 | 30 locus + 2 结构块 + 49 正文文件 + **4 行为轴** | **仅 RSI 提案 → 门 → 版本链** | 运行期可变 |
+| 宿主 / 平台 | foundation (L4) | **103** | 部署者（env / 配置文件） | 启动期固定 |
+| Agent 运行 | **foundation (L4) 声明 · kernel (L3) / apps (L2) 消费** | **39** | 部署者 + 运行期覆盖 | 装配级 / 请求级 |
+| 基因 | kernel (L3) + 定义源 L0/L1 + 存储 L4 | 30 locus + 2 结构块 + 49 正文文件 + **5**（4 行为轴 + 1 资产字段） | **仅 RSI 提案 → 门 → 版本链** | 运行期可变 |
 
 **两把尺子**：上表的「物理位置」按**治理对象**（谁声明 / 谁有权改）记；实际**消费层**可能跨层 ——
 例如 `compact_config` 声明在 L4、消费在 kernel (L3) 与 apps (L2)。页面的「消费结构」一节按消费层另列，
@@ -512,7 +522,8 @@ G-1 第 2 条说的「装配期一次」不是「进程一次」，而是「**�
 
 ## 10. 证据索引（2026-12-07 实测，分支 `refactor/session-lifecycle-kernel`）
 
-- ENV_TABLE **71** 项 · LLMConfig **27** 字段 · CompactConfig **23** 字段 · PlatformConfig **9** 字段 · locus **30 + 2** 结构块
+- **批 0 盘点（2026-12-25 快照）**：总数 **147** · platform **103** · agent **39** · gene **5**（ENV 84 / LLM 27 / Compact 23 / Platform 9 / MCP 2 / 资产 schema 1 / 静态预算 1），锚点 `tests/baselines/config_layers.json`
+- ENV_TABLE **71** 项（2026-12-07 时点；批 0 实跑为 84 项）· LLMConfig **27** 字段 · CompactConfig **23** 字段 · PlatformConfig **9** 字段 · locus **30 + 2** 结构块
 - `templates/`：49 md + 2 json，**0 个 .py**
 - `config_hub.py`：实现 211 行（+ 位置说明 docstring 后 220 行）现位于 `foundation/config/`；kernel 侧兼容壳已删（2026-12-07）
 - 层体量（裁决 4/5 + 归属四条全部落地后实测，2026-12-07 工作树）：L1 121/23287 · L2 51/11980 · L3 240/58659 · L4 67/13216 · 合计 479/107142

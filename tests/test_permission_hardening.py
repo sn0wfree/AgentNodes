@@ -73,6 +73,7 @@ class TestHardDeny:
             ("read", {"path": ".ssh/id_rsa"}),
             ("read", {"path": "home/user/.aws/credentials"}),
             ("write", {"path": "configs/.env"}),
+            ("grep", {"pattern": "KEY", "path": ".env"}),
             ("web_fetch", {"url": "http://169.254.169.254/latest/meta-data/"}),
         ]:
             d = ev.evaluate(tool, args)

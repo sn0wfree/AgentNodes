@@ -13,8 +13,10 @@
 - 默认预算由本模块的 DEFAULT_SESSION_BUDGET 常量给出。
   **订正（2026-12-13）**：原文写的「可被 ConfigHub 覆盖」是早期设计残留——
   仓内**没有**任何「缺省预算提供方」实现；组合式 facade
-  （``agentnodes.foundation.config.hub.ConfigHub``）也**不接管**预算域
-  （预算不在三层参数 129 项里，见 remaining-work-plan §6 Q5）。
+  （``agentnodes.foundation.config.hub.ConfigHub``）也**不接管**预算域。
+  **批 0（三层配置盘点）**：DEFAULT_SESSION_BUDGET 已登记为 **Agent 运行层**
+  （盘点条目 ``static:DEFAULT_SESSION_BUDGET``，见
+  ``foundation/config/layers.py``）；本批不开放 env 覆盖，默认值不变。
 """
 from __future__ import annotations
 
@@ -46,6 +48,9 @@ class BudgetDecision:
     def deny(reason: str) -> "BudgetDecision":
         return BudgetDecision(allowed=False, reason=reason)
 
+
+#: 三层配置归属（批 0）：会话缺省预算归 Agent 运行层（盘点静态项）。
+DEFAULT_SESSION_BUDGET_LAYER = "agent"
 
 DEFAULT_SESSION_BUDGET = BudgetSpec(
     max_tokens=200_000,

@@ -20,7 +20,7 @@ def _messages_for_stream(host: Any, messages: list[dict[str, Any]]) -> list[dict
     return fn(messages)
 
 
-class LoopStreamMixin:
+class AgentLoopStreamMixin:
 # ── Host surface (provided by AgentLoop / AutoresearchRunner) ──
     _effective_tools: Any
     _emit: Any

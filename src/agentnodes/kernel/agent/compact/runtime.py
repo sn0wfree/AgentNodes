@@ -1,6 +1,6 @@
 """可注入的上下文压缩器（B1-c）。
 
-背景：压缩逻辑原本长在 ``LoopCompactionMixin`` 上（依赖 ``self.cc`` /
+背景：压缩逻辑原本长在 ``AgentLoopCompactionMixin`` 上（依赖 ``self.cc`` /
 ``self.config`` / ``self.client`` / ``self._persist_compaction_event``）。
 消费方（AgentLoop / 图节点适配器）在平台层，不能反向 import 域实现
 （域）——架构门禁会拒绝反向依赖。
@@ -41,7 +41,7 @@ def make_compactor(
 ) -> Compactor:
     """Build a ``messages -> (messages, applied_layers)`` compressor.
 
-    **批次 13 S3-b2 起这是唯一实现**：``LoopCompactionMixin`` 原先手写的
+    **批次 13 S3-b2 起这是唯一实现**：``AgentLoopCompactionMixin`` 原先手写的
     等价版本（``_maybe_compact_impl``，58 行）已删除，mixin 现在直接调用
     本函数——压缩语义不可能再漂移（此前是「两份实现靠注释约定一致」）。
 

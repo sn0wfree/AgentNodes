@@ -137,7 +137,7 @@ footer b{color:var(--body);font-weight:600}
   <header>
     <p class="eyebrow">AgentNodes · Foundation 参数体系 · 裁决定稿</p>
     <h1>三层参数体系：宿主 / 平台侧 · Agent 运行侧 · gene 层</h1>
-    <p class="lead">把 foundation 层散落的 <b>129 项配置</b>按<b>作用域</b>分成三层：宿主 / 平台侧、Agent 运行侧、<b>gene 层（基因域）</b>。第三层不是参数层，而是 <b>RSI 唯一可提案、可版本化、可回滚</b>的主战场。五条接缝已于 2026-12-07 定下方向，其中第 3 条（CompactConfig 真值源归属）已于 <b>2026-12-08 拍板：分轴</b>——行为轴 4 项归 gene 侧，资源 / 预算 / 测量 / 护栏轴 19 项归宿主侧。本文给出既定口径、物理位置、导入契约与施工边界。</p>
+    <p class="lead">把 foundation 层的 <b>147 项配置盘点条目</b>（批 0 快照口径：platform 103 / agent 39 / gene 5）按<b>作用域</b>分成三层：宿主 / 平台侧、Agent 运行侧、<b>gene 层（基因域）</b>。第三层不是参数层，而是 <b>RSI 唯一可提案、可版本化、可回滚</b>的主战场。五条接缝已于 2026-12-07 定下方向，其中第 3 条（CompactConfig 真值源归属）已于 <b>2026-12-08 拍板：分轴</b>——行为轴 4 项归 gene 侧，资源 / 预算 / 测量 / 护栏轴 19 项归宿主侧。本文给出既定口径、物理位置、导入契约与施工边界。</p>
     <div class="hero-rule"></div>
     <div class="chips">
       <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17-4.16a2 2 0 0 0-1.66 0L2 17.65"/><path d="m22 12.65-9.17-4.16a2 2 0 0 0-1.66 0L2 12.65"/></svg><b>71</b> 环境变量声明</span>
@@ -187,7 +187,7 @@ footer b{color:var(--body);font-weight:600}
         <text x="232" y="259" class="ft">Agent 运行侧</text>
         <text x="916" y="259" text-anchor="end" class="ft3">装配级 / 请求级</text>
 
-        <text x="118" y="288" class="ft2">40 项</text>
+        <text x="118" y="288" class="ft2">39 项</text>
         <text x="132" y="307" class="ft3">32 环境变量 + 4 LLMConfig 字段（max_iterations / agent_max_iterations / model / provider）+ 4 模型能力字段</text>
         <text x="132" y="326" class="ft3">消费：kernel/agent/compact/core.py · kernel/session/state/cache.py · kernel/agent/loop/core.py</text>
         <text x="132" y="345" class="ft3">apps/chat/policy.py · kernel/agent/prompt/governance.py · kernel/permission/rules_io.py</text>
@@ -200,7 +200,7 @@ footer b{color:var(--body);font-weight:600}
         <text x="232" y="461" class="ft">宿主 / 平台侧</text>
         <text x="916" y="461" text-anchor="end" class="ft3">进程级固定</text>
 
-        <text x="118" y="490" class="ft2">85 项</text>
+        <text x="118" y="490" class="ft2">103 项</text>
         <text x="132" y="509" class="ft3">39 环境变量 + 18 LLMConfig 调用级字段 + 9 PlatformConfig + 19 资源轴 CompactConfig 字段</text>
         <text x="132" y="528" class="ft3">声明表 settings.ENV_TABLE（唯一）· 路径 settings/paths.py · 平台组件 foundation/config/config_hub.py</text>
         <text x="132" y="547" class="ft3">消费：interfaces/api · interfaces/cli · foundation/observability · foundation/llm</text>
@@ -246,11 +246,11 @@ footer b{color:var(--body);font-weight:600}
       <div class="mh">装配级热更新（版本链）</div>
 
       <div class="ml">宿主 / 平台侧</div>
-      <div class="hit"><b>85 项</b><span class="note">路径、凭据、平台组件、日志。装载即校验、进程内不变</span></div>
+      <div class="hit"><b>103 项</b><span class="note">路径、凭据、平台组件、日志、MCP 顶层键。装载即校验、进程内不变</span></div>
       <div class="miss">—<span class="note">无。平台配置不参与运行期可变</span></div>
 
       <div class="ml">Agent 运行侧</div>
-      <div class="hit"><b>40 项</b><span class="note">缓存、权限、隔离、引擎、迭代上限、治理注入 + model/provider + 4 模型能力字段（压缩 23 项已按分轴归宿主 19 / gene 4）</span></div>
+      <div class="hit"><b>39 项</b><span class="note">缓存、权限、隔离、引擎、迭代上限、治理注入 + model/provider + 4 模型能力字段 + 静态默认预算 1 项（压缩 23 项已按分轴归宿主 19 / gene 4）</span></div>
       <div class="miss">仅覆盖值<span class="note">基线在运行侧，覆盖值来自 gene 层 → 交界面</span></div>
 
       <div class="ml">gene 层（基因域）</div>
@@ -262,7 +262,7 @@ footer b{color:var(--body);font-weight:600}
   </section>
 
   <section>
-    <h2>三、宿主 / 平台侧（85 项 · foundation L4）</h2>
+    <h2>三、宿主 / 平台侧（103 项 · foundation L4）</h2>
     <p class="sub">最底层、最稳定、启动期一次性装载并校验。进程内不变，可快照、可指纹、可审计。</p>
 
     <div class="grid2">
@@ -292,11 +292,11 @@ footer b{color:var(--body);font-weight:600}
     <div class="bench"><span class="bench-label">apps / evals 专用</span><div class="bench-track"><div class="bench-fill alt" style="width:3%"></div></div><span class="bench-val">2</span></div>
     <div class="bench"><span class="bench-label">src 内无消费点</span><div class="bench-track"><div class="bench-fill" style="width:4%;background:var(--risk)"></div></div><span class="bench-val">3</span></div>
 
-    <p class="sub" style="margin-top:10px">上方「组成」按<b>参数治理对象</b>分（宿主 39 / Agent 32 个环境变量），下方「消费结构」按<b>实际消费层</b>分——两把尺子，结论不同：例如 <code>AGENTNODES_WORKSPACE</code> 属宿主参数却跨 L1/L3/L4 三层共用。<br><b>LLMConfig 同理</b>：AST 实测 27 字段中 <b>11 个被两侧同时消费</b>（<code>model</code>、<code>api_key</code>、<code>provider</code>、<code>max_tokens</code>、<code>stop</code>、<code>timeout_s</code>、<code>max_retries</code>、<code>stream</code>、<code>model_context_tokens</code>、<code>model_max_output_tokens</code>、<code>compact_config</code>），仅 <code>max_iterations</code> 一项为纯 agent 侧。所以 18/4 这个划分是<b>治理判断</b>（<code>compact_config</code> 容器不计项；2026-12-08 晚裁决 11/13），不是消费事实——真正决定归属的是「谁有权改它」。<br>那 3 项无 src 消费点的环境变量成因各不相同：<code>AGENTNODES_EVENT_LOG_READ</code> 是 2026-11-18 C4 裁决<b>主动退役</b>（只留诊断层）；<code>AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY</code> 是被门禁抓到的<b>死声明</b>；<code>AGENTNODES_BLOB_TTL_DAYS</code> 则是<b>真在用</b>——消费方在 <code>scripts/</code> 内、直读 <code>os.environ</code> 绕过 settings（scripts 不在门禁扫描范围）。</p>
+    <p class="sub" style="margin-top:10px">上方「组成」按<b>参数治理对象</b>分（批 0 快照：宿主 54 / Agent 30 个环境变量），下方「消费结构」按<b>实际消费层</b>分——两把尺子，结论不同：例如 <code>AGENTNODES_WORKSPACE</code> 属宿主参数却跨 L1/L3/L4 三层共用。<br><b>LLMConfig 同理</b>：AST 实测 27 字段中 <b>11 个被两侧同时消费</b>（<code>model</code>、<code>api_key</code>、<code>provider</code>、<code>max_tokens</code>、<code>stop</code>、<code>timeout_s</code>、<code>max_retries</code>、<code>stream</code>、<code>model_context_tokens</code>、<code>model_max_output_tokens</code>、<code>compact_config</code>），仅 <code>max_iterations</code> 一项为纯 agent 侧。所以 18/4 这个划分是<b>治理判断</b>（<code>compact_config</code> 容器不计项；2026-12-08 晚裁决 11/13），不是消费事实——真正决定归属的是「谁有权改它」。<br>那 3 项无 src 消费点的环境变量成因各不相同：<code>AGENTNODES_EVENT_LOG_READ</code> 是 2026-11-18 C4 裁决<b>主动退役</b>（只留诊断层）；<code>AGENTNODES_ENFORCE_STUDY_IDOR_LEGACY</code> 是被门禁抓到的<b>死声明</b>；<code>AGENTNODES_BLOB_TTL_DAYS</code> 则是<b>真在用</b>——消费方在 <code>scripts/</code> 内、直读 <code>os.environ</code> 绕过 settings（scripts 不在门禁扫描范围）。</p>
   </section>
 
   <section>
-    <h2>四、Agent 运行侧（40 项 · foundation L4 声明 · kernel L3 / apps L2 消费）</h2>
+    <h2>四、Agent 运行侧（39 项 · foundation L4 声明 · kernel L3 / apps L2 消费）</h2>
     <p class="sub">决定「这一次 agent 怎么跑」：缓存策略、压缩阈值、权限模式、隔离开关、引擎选择、迭代上限、治理注入。粒度是<b>装配级</b>（每次 AgentLoop 装配时求值）+ <b>请求级</b>覆盖（per-turn），但语义上属 agent 行为域。</p>
 
     <div class="grid2">

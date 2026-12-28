@@ -1968,7 +1968,7 @@ export interface components {
             /** Agent Id */
             agent_id?: string | null;
             /** Mode */
-            mode?: string | null;
+            mode?: ("plan" | "build") | null;
             /** Model */
             model?: string | null;
             /** Thinking */

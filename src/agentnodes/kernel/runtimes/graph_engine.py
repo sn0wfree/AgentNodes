@@ -1,7 +1,7 @@
 """engine —— 执行面核心（阶段 B1-a：阶段图）。
 
 GraphEngine：把「一张图」跑起来，节点间传递 state dict。
-langgraph StateGraph 承载（原生支持环）；事件经注入 sink 发出。
+纯 Python 循环承载（支持环）；事件经注入 sink 发出，不再依赖 langgraph。
 
 图语义（B1-a，详见 docs/archive/2026-10/stage-b1a-graph-engine-design-20261027.md）：
 - add_node 只注册；默认出边 = 指向下一个注册节点（末节点 → END），
@@ -10,8 +10,8 @@ langgraph StateGraph 承载（原生支持环）；事件经注入 sink 发出�
   每个节点一条出边（固定或条件）。
 - 中断：节点抛 GraphInterrupt → state 写入 ``__interrupt__`` 并在
   节点边界停图（全边守卫，固定边同样受守卫）；已完成节点的结果保留。
-- max_hops：跃点计数超限以协作中断停止（langgraph recursion_limit
-  仅作硬兜底）。
+- max_hops：跃点计数超限以协作中断停止（每步只跑一个节点，跃点即步数，
+  无需额外 recursion_limit 兜底）。
 
 约定：
 - 节点签名 `fn(state: dict) -> dict`，返回**完整更新后的 state**（自行合并）。
@@ -27,9 +27,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from langgraph.graph import END as _LG_END
-from langgraph.graph import StateGraph
-
 from agentnodes.kernel.runtimes.cancel_scope import RunCancelled
 from agentnodes.kernel.runtimes.run_budget import RunBudget
 
@@ -38,10 +35,9 @@ NodeFn = Callable[[dict], dict]
 RouterFn = Callable[[dict], str]
 WorkerFn = Callable[[Any, dict], dict]
 
-# langgraph 的 END 是 "__end__" 字符串常量；re-export 给 router/mapping 用。
-END: str = _LG_END
+# END 沿用 "__end__" 字符串常量（router/mapping 公开契约）。
+END: str = "__end__"
 INTERRUPT_KEY = "__interrupt__"
-_MAX_HOPS_BACKSTOP = 5
 
 
 @dataclass(frozen=True)
@@ -237,29 +233,38 @@ class GraphEngine:
 
         start：本次运行的入口节点（恢复场景），不影响后续默认边。
         """
+        return self._run_python(state, start=start)
+
+    def _run_python(self, state: dict, *, start: str | None = None) -> dict:
+        """纯 Python 图驱动（复刻原 langgraph ``StateGraph(dict)`` 的可观察语义）。
+
+        对照测试见 tests/test_graph_engine_driver_parity.py。
+        完整承载 ``run`` 的语义：入参校验、已中断 state 短路，然后逐步执行：
+        - 每步只跑当前节点一个（每条出边都是单目标，不存在并行超步）；
+        - 状态更新沿用 ``StateGraph(dict)`` 语义：节点返回 ``None`` 表示不更新
+          （保留原 state），其余返回值（含 dict / 非 dict）整份替换 state、
+          不按键合并；
+        - 出边走 ``_router_for``（全边守卫：中断即 END；声明覆盖默认直线）；
+        - 跳数上限由 ``_wrap`` 的跃点计数协作中断先行触发（先于原 langgraph
+          路径的 ``recursion_limit`` 兜底）。
+        """
         if not self._order:
             raise ValueError("GraphEngine 至少需要一个节点")
         if start is not None:
             self._require_node(start, "run start")
         if INTERRUPT_KEY in state:
-            # 已中断的 state 不可执行：守卫在出边上，拦不住首跳，
-            # 这里直接短路。恢复 = 调用方 pop 标记（可能配合 start=）。
             return dict(state)
-
         hops = {"n": 0}
-        graph = StateGraph(dict)
-        for name in self._order:
-            graph.add_node(name, self._wrap(name, self._fns[name], hops))
-        graph.set_entry_point(start or self._entry or self._order[0])
-        for name in self._order:
-            graph.add_conditional_edges(name, self._router_for(name), None)
-        app = graph.compile()
-
-        result = app.invoke(
-            dict(state),
-            config={"recursion_limit": self._max_hops + _MAX_HOPS_BACKSTOP},
-        )
-        return dict(result)
+        wrapped = {name: self._wrap(name, self._fns[name], hops) for name in self._order}
+        routers = {name: self._router_for(name) for name in self._order}
+        current = start or self._entry or self._order[0]
+        current_state: Any = dict(state)
+        while current != END:
+            updated = wrapped[current](current_state)
+            if updated is not None:
+                current_state = updated
+            current = routers[current](current_state)
+        return dict(current_state)
 
     # ── 内部 ─────────────────────────────────────────────
 

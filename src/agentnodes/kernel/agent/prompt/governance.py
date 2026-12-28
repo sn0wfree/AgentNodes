@@ -190,6 +190,33 @@ def _split_frontmatter(text: str) -> tuple[tuple[str, ...] | None, str]:
     return tuple(patterns), text[match.end():]
 
 
+def _warn_unknown_frontmatter_keys(path: Path, text: str) -> None:
+    """识别到的 frontmatter 里出现 schema 未登记的顶层键 → 仅告警（不改解析行为）。
+
+    资产 schema 登记表在 ``foundation/config/layers.py``（基因层，批 0）；
+    本批只要求「未知键只告警」，文件格式与装载/渲染行为保持不变。
+    """
+    match = _FRONTMATTER_RE.match(text)
+    if not match:
+        return
+    from agentnodes.foundation.config.layers import unknown_asset_keys
+
+    keys: list[str] = []
+    for raw in match.group(1).splitlines():
+        if not raw or raw[0].isspace() or raw.lstrip().startswith("#"):
+            continue
+        if ":" not in raw:
+            continue
+        keys.append(raw.split(":", 1)[0].strip())
+    unknown = unknown_asset_keys("governance_frontmatter", keys)
+    if unknown:
+        _warn_once(
+            f"unknown-frontmatter:{path}:{','.join(unknown)}",
+            "[governance] AGENTS.md %s frontmatter has unknown keys (ignored): %s",
+            path, ", ".join(unknown),
+        )
+
+
 def _read_layer(path: Path, *, layer: str, depth: int) -> GovernanceLayer | None:
     try:
         if not path.is_file():
@@ -222,6 +249,8 @@ def _read_layer(path: Path, *, layer: str, depth: int) -> GovernanceLayer | None
     # 提示词正文不应随平台变化；哈希仍按原始字节计算。
     text = raw_text.replace("\r\n", "\n").replace("\r", "\n")
     patterns, body = _split_frontmatter(text)
+    if patterns is not None:
+        _warn_unknown_frontmatter_keys(path, text)
     actual_layer = LAYER_SCOPED if patterns is not None else layer
     return GovernanceLayer(
         path=path,

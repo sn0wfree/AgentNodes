@@ -23,7 +23,10 @@ from agentnodes.kernel.agent.builtin_tools.subagent_tool import (
     SubAgentTool,
 )
 from agentnodes.kernel.agent.loop.core import AgentLoop
-from agentnodes.kernel.agent.tools.core import BaseTool, ToolRegistry
+from agentnodes.kernel.agent.loop.spec import LoopSpec, PermissionSpec
+from agentnodes.kernel.agent.tools.core import BaseTool, ToolContext, ToolRegistry
+from agentnodes.kernel.permission.evaluator import PermissionEvaluator
+from agentnodes.kernel.permission.schema import PermissionAction, PermissionRule
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
@@ -67,6 +70,27 @@ def text_resp(content: str) -> LLMResponse:
 def delegate_resp(task: str, call_id: str) -> LLMResponse:
     tc = ToolCall(id=call_id, name="task", arguments={"task": task})
     return LLMResponse(content="", tool_calls=[tc], finish_reason="tool_calls")
+
+
+def _permission_evaluator() -> PermissionEvaluator:
+    evaluator = PermissionEvaluator()
+    evaluator.add_rule(PermissionRule(
+        permission="task", pattern="*", action=PermissionAction.ALLOW,
+    ))
+    return evaluator
+
+
+def _permission_spec() -> LoopSpec:
+    return LoopSpec(permission=PermissionSpec(
+        permission_evaluator=_permission_evaluator(),
+    ))
+
+
+def _execute_task(tool: SubAgentTool, **kwargs: Any) -> str:
+    kwargs.setdefault(
+        "ctx", ToolContext(permission_evaluator=_permission_evaluator()),
+    )
+    return tool.execute(**kwargs)
 
 
 @pytest.fixture
@@ -171,6 +195,7 @@ class TestChatGeneratesSubagents:
             workspace=workspace,
             stream_mode=False,
             max_iterations=5,
+            spec=_permission_spec(),
         )
         events = _collect_events(loop)
         loop.client.achat = parent.achat
@@ -217,6 +242,7 @@ class TestChatGeneratesSubagents:
             workspace=workspace,
             stream_mode=False,
             max_iterations=5,
+            spec=_permission_spec(),
         )
         events = _collect_events(loop)
         loop.client.achat = parent.achat
@@ -253,7 +279,10 @@ class TestSubAgentCountLimit:
         count_ref = [0]
 
         for i in range(MAX_SUBAGENTS):
-            out = tool.execute(task=f"task {i}", _subagent_count_ref=count_ref, emit_event=None)
+            out = _execute_task(
+                tool, task=f"task {i}", _subagent_count_ref=count_ref,
+                emit_event=None,
+            )
             assert count_ref[0] == i + 1
             parsed = json.loads(out)
             assert parsed["status"] == "ok"
@@ -261,7 +290,9 @@ class TestSubAgentCountLimit:
 
         # 6th delegation is refused BEFORE any child client is built —
         # the actionable error directs the user to the workflow path.
-        out = tool.execute(task="overflow", _subagent_count_ref=count_ref, emit_event=None)
+        out = _execute_task(
+            tool, task="overflow", _subagent_count_ref=count_ref, emit_event=None,
+        )
         parsed = json.loads(out)
         assert parsed["status"] == "error"
         assert "最多委派" in parsed["error"]
@@ -283,7 +314,7 @@ class TestSubAgentCountLimit:
         monkeypatch.setattr(executor_mod.AgentExecutor, "execute", _fake_exec)
         tool = SubAgentTool()
         count_ref = [0]
-        tool.execute(task="x", _subagent_count_ref=count_ref, emit_event=None)
+        _execute_task(tool, task="x", _subagent_count_ref=count_ref, emit_event=None)
         assert count_ref[0] == 1
 
 
@@ -355,6 +386,7 @@ class TestChildToolCallsForwarded:
             workspace=workspace,
             stream_mode=False,
             max_iterations=5,
+            spec=_permission_spec(),
         )
         events = _collect_events(loop)
         loop.client.achat = parent.achat
@@ -385,6 +417,7 @@ class TestChildToolCallsForwarded:
             workspace=workspace,
             stream_mode=False,
             max_iterations=5,
+            spec=_permission_spec(),
         )
         events = _collect_events(loop)
         loop.client.achat = parent.achat
@@ -416,6 +449,7 @@ class TestChildToolCallsForwarded:
             workspace=workspace,
             stream_mode=False,
             max_iterations=5,
+            spec=_permission_spec(),
         )
         events = _collect_events(loop)
         loop.client.achat = parent.achat
@@ -452,6 +486,7 @@ class TestCountLimitIntegration:
             workspace=workspace,
             stream_mode=False,
             max_iterations=10,
+            spec=_permission_spec(),
         )
         events = _collect_events(loop)
         loop.client.achat = parent.achat
@@ -485,6 +520,7 @@ class TestCountLimitIntegration:
             workspace=workspace,
             stream_mode=False,
             max_iterations=5,
+            spec=_permission_spec(),
         )
         loop.client.achat = parent.achat
         r1 = await loop.arun("round 1")
@@ -508,14 +544,14 @@ class TestCountLimitIntegration:
 class TestExecuteParamHandling:
     def test_missing_task_returns_error(self, monkeypatch):
         tool = SubAgentTool()
-        out = tool.execute(_subagent_count_ref=[0], emit_event=None)
+        out = _execute_task(tool, _subagent_count_ref=[0], emit_event=None)
         parsed = json.loads(out)
         assert parsed["status"] == "error"
         assert "task" in parsed["error"]
 
     def test_empty_task_returns_error(self, monkeypatch):
         tool = SubAgentTool()
-        out = tool.execute(task="", _subagent_count_ref=[0], emit_event=None)
+        out = _execute_task(tool, task="", _subagent_count_ref=[0], emit_event=None)
         parsed = json.loads(out)
         assert parsed["status"] == "error"
 
@@ -545,7 +581,10 @@ class TestExecuteParamHandling:
         # max_iterations=100 is clamped to 20, so the worker still runs and
         # completes on the first text response.
         tool = SubAgentTool()
-        out = tool.execute(task="x", max_iterations=100, _subagent_count_ref=[0], emit_event=None)
+        out = _execute_task(
+            tool, task="x", max_iterations=100,
+            _subagent_count_ref=[0], emit_event=None,
+        )
         parsed = json.loads(out)
         assert parsed["status"] == "ok"
         assert parsed["answer"] == "ok"
@@ -569,7 +608,8 @@ class TestExecuteParamHandling:
             )
         monkeypatch.setattr(executor_mod.AgentExecutor, "execute", _fake_exec)
         tool = SubAgentTool()
-        tool.execute(
+        _execute_task(
+            tool,
             task="这是一个较长的子任务描述", message_id="msg-1",
             _subagent_count_ref=[0], emit_event=_emit,
         )
@@ -596,7 +636,7 @@ class TestExecuteParamHandling:
 
         monkeypatch.setattr(executor_mod.AgentExecutor, "execute", _fake)
         tool = SubAgentTool()
-        out = tool.execute(task="x", _subagent_count_ref=[0], emit_event=None)
+        out = _execute_task(tool, task="x", _subagent_count_ref=[0], emit_event=None)
         parsed = json.loads(out)
         assert parsed["status"] == "ok"
         assert parsed["answer"] == "the final answer"
@@ -626,7 +666,8 @@ class TestWhitelistAtExecute:
         monkeypatch.setattr(executor_mod.AgentExecutor, "execute", _fake)
         tool = SubAgentTool()
         parent = build_default_registry()
-        out = tool.execute(
+        out = _execute_task(
+            tool,
             task="x", tools=["read"], _parent_registry=parent,
             _subagent_count_ref=[0], emit_event=None,
         )
@@ -655,7 +696,8 @@ class TestMultiIterationChild:
         tool = SubAgentTool()
         parent = build_default_registry()
         parent.register(NoopTool())
-        out = tool.execute(
+        out = _execute_task(
+            tool,
             task="multi-step", _parent_registry=parent,
             _subagent_count_ref=[0], emit_event=None,
         )
@@ -694,6 +736,7 @@ class TestBatchOfDelegates:
             workspace=workspace,
             stream_mode=False,
             max_iterations=5,
+            spec=_permission_spec(),
         )
         events = _collect_events(loop)
         loop.client.achat = parent.achat

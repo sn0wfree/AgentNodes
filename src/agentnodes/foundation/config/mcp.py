@@ -175,6 +175,11 @@ class MCPConfig:
     范式一致）。
     """
 
+    #: 三层配置归属（批 0）：MCP 配置域归宿主/平台层（用户级与工作区级同层）。
+    LAYER: ClassVar[str] = "platform"
+    #: 顶层 YAML 键（盘点口径：servers 按顶层键算 1 项列表，与容器只算一次一致）。
+    TOP_LEVEL_KEYS: ClassVar[tuple[str, ...]] = ("allow_workspace_servers", "servers")
+
     _instance: ClassVar["MCPConfig | None"] = None
 
     @classmethod

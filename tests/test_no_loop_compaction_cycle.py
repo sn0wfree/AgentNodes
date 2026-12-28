@@ -4,11 +4,11 @@
 > ``compact/core.py`` / ``compact/loop_compaction.py``（见
 > docs/design/agent-dir-structuring-plan-20261117.md）；下文保留当时的路径叙述。
 
-背景：``loop.py`` 在模块顶层 ``from .loop_compaction import LoopCompactionMixin``，
+背景：``loop.py`` 在模块顶层 ``from .loop_compaction import AgentLoopCompactionMixin``，
 而 ``loop_compaction.py`` 曾 ``from . import loop as _loop_mod`` 只为读取
 ``_compaction_persister`` 这一个注册变量。两者构成真环：先导入
 ``loop_compaction`` 会抛 ``ImportError: cannot import name
-'LoopCompactionMixin' from partially initialized module``。
+'AgentLoopCompactionMixin' from partially initialized module``。
 
 修法：把注册机制（变量 + register/get + 上下文管理器）下沉到 ``compact.py``
 （双方都已依赖的中立落点），``loop.py`` 改为 re-export。
@@ -64,11 +64,11 @@ def test_import_order_does_not_matter(first: str, second: str) -> None:
 def test_loop_compaction_importable_first() -> None:
     """直接 import ``loop_compaction``（断环前会 ImportError）。"""
     result = _run(
-        f"from {AGENT}.compact.loop_compaction import LoopCompactionMixin\n"
-        "print(LoopCompactionMixin.__name__)"
+        f"from {AGENT}.compact.loop_compaction import AgentLoopCompactionMixin\n"
+        "print(AgentLoopCompactionMixin.__name__)"
     )
     assert result.returncode == 0, result.stderr
-    assert "LoopCompactionMixin" in result.stdout
+    assert "AgentLoopCompactionMixin" in result.stdout
 
 
 def test_registration_is_shared_across_modules() -> None:

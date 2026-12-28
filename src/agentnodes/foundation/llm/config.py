@@ -45,7 +45,7 @@ import logging
 import math
 import os
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping
 
 from agentnodes.foundation.compact_config import PROPOSABLE_COMPACTION_FIELDS, RUNTIME_IGNORED_FIELDS, CompactConfig
 from agentnodes.foundation.config.paths import PathsConfig
@@ -149,6 +149,22 @@ class LLMConfig:
     Construct directly, or use LLMConfig.load() to apply 4-layer merge.
     Use .with_config(**kwargs) to derive a tweaked instance.
     """
+
+    #: 三层配置归属（批 0）：域级层 platform；8 个例外归 Agent 运行层
+    #: （model/provider + 迭代上限 2 项 + 模型能力 4 字段）。
+    LAYER: ClassVar[str] = "platform"
+    LAYER_EXCEPTIONS: ClassVar[dict[str, str]] = {
+        "model": "agent",
+        "provider": "agent",
+        "max_iterations": "agent",
+        "agent_max_iterations": "agent",
+        "model_context_tokens": "agent",
+        "model_max_output_tokens": "agent",
+        "model_supports_vision": "agent",
+        "model_supports_reasoning": "agent",
+    }
+    #: 容器字段：不计入 LLM 27 项（其内 CompactConfig 字段在 compact 域计数）。
+    CONTAINER_FIELDS: ClassVar[frozenset[str]] = frozenset({"compact_config"})
 
     # ── Endpoint ─────────────────────────────────
     base_url: str = "https://api.openai.com/v1"

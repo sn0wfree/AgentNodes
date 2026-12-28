@@ -161,6 +161,44 @@ class TestLLMExec:
         import agentnodes.kernel.agent.loop.core as loop_mod
         loop_mod.AgentLoop.__init__ = orig
 
+    def test_permission_spec_from_context_reaches_agent_loop(
+        self, workspace, executor, monkeypatch
+    ):
+        from types import SimpleNamespace
+
+        import agentnodes.kernel.agent.loop.core as loop_mod
+        from agentnodes.kernel.agent.loop.spec import LoopSpec, PermissionSpec
+        from agentnodes.kernel.agent.plugins.plugin import AgentPlugin
+
+        captured = {}
+
+        class CapturingLoop:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+            def run(self, task, history=None):
+                return SimpleNamespace(
+                    success=True, answer="child complete", error=None,
+                    iterations=1, tool_calls_made=0, finished_reason="complete",
+                )
+
+        monkeypatch.setattr(loop_mod, "AgentLoop", CapturingLoop)
+        spec = LoopSpec(permission=PermissionSpec(
+            permission_evaluator=object(),
+            permission_gateway=object(),
+        ))
+        plugin = AgentPlugin(
+            id="spec-forward", name="SpecForward", category="execution",
+            description="", system_prompt="test prompt",
+        )
+
+        result = executor.execute(
+            plugin, "task", workspace, context={"spec": spec},
+        )
+
+        assert result.success
+        assert captured["spec"] is spec
+
     def test_llm_success_and_summary(self, workspace, executor):
         plugin = PLUGINS["researcher"]
         captured: dict = {}

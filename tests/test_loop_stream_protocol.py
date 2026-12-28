@@ -31,7 +31,7 @@ from typing import Any
 import pytest
 
 from agentnodes.foundation.llm import LLMResponse, StreamChunk, ToolCall
-from agentnodes.kernel.agent.loop.stream import LoopStreamMixin
+from agentnodes.kernel.agent.loop.stream import AgentLoopStreamMixin
 
 
 class _FakeClient:
@@ -70,7 +70,7 @@ class _FakeClient:
         )
 
 
-class _StreamHost(LoopStreamMixin):
+class _StreamHost(AgentLoopStreamMixin):
     """最小宿主：提供 ``_emit`` / ``_effective_tools`` / ``client``。"""
 
     def __init__(self, chunks: list[StreamChunk]) -> None:
