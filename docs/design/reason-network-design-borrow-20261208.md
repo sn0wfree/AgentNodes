@@ -65,7 +65,7 @@ Cursor 的 `todo_write`、opencode 的会话标题与 todos）。
 | todo 工具直接发事件 | `src/agentnodes/kernel/agent/builtin_tools/todo_tools.py:207`（`emit_event("todo_updated", ...)`） |
 | todo 快照进上下文 | `src/agentnodes/kernel/agent/context/providers.py:161`（`TodoContextProvider`，产出 `kind="todo"` 贡献） |
 | 上下文装配点 | `src/agentnodes/kernel/gateway/singleton.py:264`（`hub.register(TodoContextProvider())`） |
-| 标题自动生成 | `src/agentnodes/kernel/session/service.py:2011`（`auto_title_session`，首个用户消息起标题） |
+| 标题自动生成 | `src/agentnodes/kernel/session/service.py:408`（`auto_title_session`，首个用户消息起标题） |
 | 标题落库 | `src/agentnodes/kernel/session/db.py:78`（`title TEXT NOT NULL DEFAULT '新会话'`） |
 
 **差距不是「缺采集」，是「缺目录类消费者能读到的一行摘要」**：
@@ -94,7 +94,7 @@ Cursor 的 `todo_write`、opencode 的会话标题与 todos）。
    用 `_format_todos_snapshot`（`todo_tools.py:64`）渲染——与
    `TodoContextProvider`（`kernel/agent/context/providers.py:161`）**同一 formatter**，
    **杜绝第二套渲染口径**。`kernel/session` → `kernel/agent` 的跨模块引用已有先例
-   （如 `kernel/session/service.py:26`），**不新增接缝**。
+   （如 `kernel/session/service.py:25`），**不新增接缝**。
 2. **忙闲复用既有枚举**：用 `AgentStatus`（`src/agentnodes/kernel/swarm/types.py:26`，
    已有 PENDING / RUNNING / SUCCESS / ERROR / SKIPPED / AWAITING 六态）
    **派生**，**不新造状态枚举**。
@@ -125,7 +125,7 @@ Cursor 的 `todo_write`、opencode 的会话标题与 todos）。
 | swarm fan-out | `src/agentnodes/kernel/swarm/runtime.py:219`（`mode="t1", max_parallel=self._max_workers`） | 同进程线程池并发 |
 | ExecutorBridge | `src/agentnodes/kernel/runtimes/executor_bridge.py:118` | **常驻子进程池**，四通道 dispatch / events / cancel / **heartbeat**（`:6-8`） |
 | 会话并发三件套 | `CapacityGate` `gateway/capacity.py:72` · `SessionExecutionLease` `gateway/session_lease.py:49` · `FenceToken` `gateway/fencing.py:23` | 同机资源准入、租约、fence |
-| fork 忙碌检查 | `src/agentnodes/kernel/session/service.py:313`（`busy_check: Optional[Callable[[], None]]`） | 注入式忙碌探测 |
+| fork 忙碌检查 | `src/agentnodes/kernel/session/service_fork.py:137`（`busy_check: Optional[Callable[[], None]]`） | 注入式忙碌探测 |
 
 **差距**：每个机制各自定义「忙」怎么办，**没有一个跨机制统一的投递语义标签**。
 外部的贡献不是「多一个通道」，而是把「投递可达性」变成**会话侧自己宣告的契约**。
@@ -169,7 +169,7 @@ Cursor 的 `todo_write`、opencode 的会话标题与 todos）。
   `list_swarm_presets` / `read_document` / `run_swarm` / `search_memory` /
   `search_messages` / `skill` / `webfetch` / `websearch`——**无一有收件人参数**）。
   仓内确有 `send_message`，但它是**聊天入口**而非寻址工具：
-  `src/agentnodes/kernel/session/service.py:526` 的签名是 `session_id` + `content`
+  `src/agentnodes/kernel/session/service_queue.py:33` 的签名是 `session_id` + `content`
   （会话是**已知目标**，不是被选出来的），且**不在 MCP 工具面内**。
 
 **差距**：无当前差距。**但将来若有**——一旦引入「让 Agent 选收件人」的工具

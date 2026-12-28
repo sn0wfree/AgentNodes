@@ -134,7 +134,7 @@ isinstance(r, Sub) -> False      # 子类自定义方法丢失
 | 2 | per-session 锁映射归一 | 新增 `foundation/utils/locks.py::KeyedLockMap`（L4 通用技术件）；`SessionLockMap` 改为继承、`_CompactLockMap` 删除 | 不变（同属性名 `_locks`/`_meta_lock`、同 get/clear 语义） |
 | 3 | 通用基类自身修 | `Registry.restricted()` 改用 `copy.copy(self)` 保留子类类型，并**逐个拷贝容器属性**（`dict/list/set`）避免副本与原对象共享可变状态；docstring 订正为实测事实 | 新增：子类化后 `restricted()` 返回**子类**（此前返回基类）；副本的容器属性与原对象**不共享**（此前硬编码 `Registry()` 时虽不共享，但也丢了子类属性） |
 
-**为什么锁映射落 L4**：`kernel/agent/compact/core.py` 依赖 `kernel/session/state/cache.py` 会**成环**——`agent.compact.core` → `kernel.session`(包 `__init__`) → `session.service` → `kernel.agent.compact.core`（`service.py:1653` 正 import `_compact_locks`）⇒ **模块级 import 环**，会被 `check_kernel_scc.py` 硬拦。放 L4（`foundation/utils/`）两侧均合法下行依赖，无环。
+**为什么锁映射落 L4**：`kernel/agent/compact/core.py` 依赖 `kernel/session/state/cache.py` 会**成环**——`agent.compact.core` → `kernel.session`(包 `__init__`) → `session.service` → `kernel.agent.compact.core`（`service.py:274` 正 import `_compact_locks`）⇒ **模块级 import 环**，会被 `check_kernel_scc.py` 硬拦。放 L4（`foundation/utils/`）两侧均合法下行依赖，无环。
 
 **L4 放 `SessionId` 类名词有先例**：`foundation/utils/ids.py` 已定义 `SessionId`/`AttemptId`，L4 并非禁止领域词。
 

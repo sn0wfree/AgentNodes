@@ -41,14 +41,14 @@ PR #8 已把 `_run_attempt` 从 322 行降到 84 行，但**主题边界**仍挤
 
 ## 3. 目标模块划分（同包 `kernel/session/`，均 L3）
 
-| 模块 | 内容 | 行数（预估） |
+| 模块 | 内容 | 行数（实测） |
 |---|---|---|
-| `service.py`（保留门面） | `SessionService(SessionForkMixin, SessionQueueMixin, SessionAttemptMixin, SessionRunnerMixin, SessionHistoryMixin)`：`__init__`、`create_session`、`auto_title_and_emit`、`_run_attempt_agent`、`compact_history`；模块级 `available_actions` / `_utc_now_iso` / `auto_title_session` / `_friendly_error_text`、常量、`compact_messages` 导入、既有 W-split re-export、`__all__` | ≈ 550（5 方法） |
-| `service_fork.py`（新） | `SessionForkMixin`：`_FORK_BOUNDARY_TYPES`、`resolve_fork_boundary`、`fork_session`、`recover_stale_forks` | ≈ 365（3 方法） |
-| `service_queue.py`（新） | `SessionQueueMixin`：`send_message`、`cancel`、`cancel_session`、`resume_queue`、`is_session_processing`、`get_available_actions`、`mark_session_processing`、`_process_session_queue` | ≈ 430（8 方法） |
-| `service_attempt.py`（新） | `SessionAttemptMixin`：`_run_attempt`、`_fail_attempt`、`_load_attempt_history`、`_persist_attempt_result`、`_emit_attempt_terminal`、`_signal_attempt_done`、`_plan_gateway`、`_resolve_plan_review`、`list_active_attempts`、`wait_for_attempt`、`update_attempt_status` | ≈ 485（11 方法） |
-| `service_runner.py`（新） | `SessionRunnerMixin`：`_run_with_agent`、`_run_with_guard`、`_run_test_script` | ≈ 285（3 方法） |
-| `service_history.py`（新） | `SessionHistoryMixin`：`load_history`、`_extract_summary`、`_build_fallback_summary`、`_convert_messages_to_history` | ≈ 245（4 方法） |
+| `service.py`（保留门面） | `SessionService(SessionForkMixin, SessionQueueMixin, SessionAttemptMixin, SessionRunnerMixin, SessionHistoryMixin)`：`__init__`、`create_session`、`auto_title_and_emit`、`_run_attempt_agent`、`compact_history`；模块级 `available_actions` / `_utc_now_iso` / `auto_title_session` / `_friendly_error_text`、常量、`compact_messages` 导入、既有 W-split re-export、`__all__` | 472（5 方法） |
+| `service_fork.py`（新） | `SessionForkMixin`：`_FORK_BOUNDARY_TYPES`、`resolve_fork_boundary`、`fork_session`、`recover_stale_forks` | 346（3 方法） |
+| `service_queue.py`（新） | `SessionQueueMixin`：`send_message`、`cancel`、`cancel_session`、`resume_queue`、`is_session_processing`、`get_available_actions`、`mark_session_processing`、`_process_session_queue` | 417（8 方法） |
+| `service_attempt.py`（新） | `SessionAttemptMixin`：`_run_attempt`、`_fail_attempt`、`_load_attempt_history`、`_persist_attempt_result`、`_emit_attempt_terminal`、`_signal_attempt_done`、`_plan_gateway`、`_resolve_plan_review`、`list_active_attempts`、`wait_for_attempt`、`update_attempt_status` | 472（11 方法） |
+| `service_runner.py`（新） | `SessionRunnerMixin`：`_run_with_agent`、`_run_with_guard`、`_run_test_script` | 278（3 方法） |
+| `service_history.py`（新） | `SessionHistoryMixin`：`load_history`、`_extract_summary`、`_build_fallback_summary`、`_convert_messages_to_history` | 229（4 方法） |
 
 职责边界：
 - **fork**：事件级分叉边界解析、前缀复制、两段式 pending 残留自愈——独立于队列/执行。
@@ -109,10 +109,10 @@ PR #8 已把 `_run_attempt` 从 322 行降到 84 行，但**主题边界**仍挤
 
 ### 4.3 跨模块符号引用（避免顶层循环 import）
 
-mixin 需要 `service.py` 顶层符号的 3 处，在方法内 lazy import `from agentnodes.kernel.session.service import ...`
+mixin 需要 `service.py` 顶层符号的 4 处（`send_message` 同时需要 `_QUEUE_LIMIT` 与 `_utc_now_iso`），在方法内 lazy import `from agentnodes.kernel.session.service import ...`
 （模块已加载，运行时安全；reload 后取到新对象）：
 
-- `service_queue.py::send_message` → `_utc_now_iso`（原 L631）；
+- `service_queue.py::send_message` → `_QUEUE_LIMIT` / `_utc_now_iso`（原 L609 / L631）；
 - `service_queue.py::get_available_actions` → `available_actions`（原 L787）；
 - `service_attempt.py::_persist_attempt_result` → `_friendly_error_text`（原 L1269）。
 
@@ -158,6 +158,22 @@ mixin 需要 `service.py` 顶层符号的 3 处，在方法内 lazy import `from
 
 单笔 src commit（`refactor(session): ...`），`git revert <sha>` 即回退；纯搬移，无 schema/数据/调用点改动。
 
-## 7. 实测结果（回填）
+## 7. 实测结果（回填，2026-12-28）
 
-（实施后回填：各模块行数与方法数、方法集合核对、定向测试数、门禁读数。）
+| 项 | 实施前 | 实施后 |
+|---|---|---|
+| `kernel/session/service.py` | 2,075 行 / 34 方法 | 472 行 / 5 方法 |
+| 新增模块 | — | `service_fork.py` 346（3 方法）· `service_queue.py` 417（8 方法）· `service_attempt.py` 472（11 方法）· `service_runner.py` 278（3 方法）· `service_history.py` 229（4 方法） |
+| 拆分后总行数 | 2,075 行（单文件） | 2,214 行（6 文件，+139 行来自新文件头/import/host-surface/lazy import） |
+| 方法集合核对（AST） | 34 方法 | 34 方法：missing 0 / extra 0 / 签名与装饰器 diff 0 |
+| 最长方法 | `send_message` 172 行 | `send_message` 172 行（移入 `service_queue.py:33-206`，函数体未改） |
+
+验证（本地实测）：
+- 定向测试（设计文档 §5 的 36 个文件）：**549 passed**（54.17s）。
+- ruff（`src/agentnodes/kernel/session`）：干净。
+- pyright：errors=**216**（基线 219，Δ−3）、warnings=15、files=540（+5）；mixin host-surface 注解后类型债未增反降。
+- 门禁：C901 0/0、broad-except 101/101、`check_dangling_imports --layers` 上行违规 0 / 悬空 0、`check_kernel_scc` 无环、`check_semantics_placement` 20/20、`check_collect_anchor` 11,551（anchor min 11,083，不变，未新增测试）、`check_doc_links` 1,063、`check_doc_code_refs` 2,352（27 处 NEW 漂移 + 相关引用已重锚）。
+- 体量回填：src **538 文件 / 122,153 行**（+5 文件 / +139 行；L3 kernel 262→267 文件 / 66,652→66,791 行，L1/L2/L4 不变）；`check_framework_numbers --strict` 与 `test_guardrail_anchors.py` + `test_scripts_arch.py` 全绿。
+- 实施中补充的真实契约：`send_message` 除 `_utc_now_iso` 外还需 `_QUEUE_LIMIT`（同在方法内 lazy import，见 §4.3）；`_run_with_agent` 的 `cfg: LLMConfig` 注解在 `service_runner.py` 用 `TYPE_CHECKING` 导入保留。
+
+回滚：src commit `cb8bf056` 单笔可 `git revert`；设计文档与重锚/回填单独一笔。

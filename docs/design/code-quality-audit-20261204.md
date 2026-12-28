@@ -72,7 +72,7 @@
 
 ### P1-5 单轮 chat 请求重复加载 LLM 配置 3 次
 
-- **位置**：`interfaces/api/routers/chat.py:167`（`_build_llm_config`）、`apps/chat/send_turn.py:451`（`_precheck_history` 内）、`send_turn.py:519`（`_admit_images`）、`kernel/session/service.py:1020`（`_run_attempt`）。正常路径 `prevalidated_history` 虽跳过一次，仍有 **3 次** `LLMConfig.load()`。
+- **位置**：`interfaces/api/routers/chat.py:167`（`_build_llm_config`）、`apps/chat/send_turn.py:451`（`_precheck_history` 内）、`send_turn.py:519`（`_admit_images`）、`kernel/session/service_attempt.py:133`（`_run_attempt`）。正常路径 `prevalidated_history` 虽跳过一次，仍有 **3 次** `LLMConfig.load()`。
 - **现状**：每次 `load()`（`foundation/llm/config.py:279`）都会 `_try_load_dotenv()` + 读 bridge JSON + 合并环境变量 + 4 层 merge。
 - **影响范围**：所有 chat 请求；子 agent 每调用一次还会在 `kernel/agent/builtin_tools/subagent_tool.py:258` 再加载一次。单次成本不高（毫秒级），但乘以轮数和并发很明显，且每次读取的结果本应一致。
 - **执行步骤**：
@@ -89,9 +89,9 @@
 | 编号 | 问题 | 位置 | 影响范围 | 执行要点 | 预期效果 |
 |---|---|---|---|---|---|
 | P2-1 | 149 处 `except: pass` / 447 处宽泛 `except Exception` | 全仓；重点 `kernel/session/state/event_store.py:284-289`（投影失败只 warning） | 投影失败时 `messages` 表缺 assistant 消息，前端刷新后丢消息；失败不可观测 | 给投影失败加计数与 rate-limited 告警；对 `run.answer` 的投影失败引入一次重试；禁止新增裸 `pass` | 失败从"静默"变"可发现"，R-009 的正向前提得到满足 |
-| P2-2 | `create_task` 未持有引用 | `apps/goal/completion_strategy.py:122`、`interfaces/api/app.py:187`（局部变量） | 任务可能被 GC 中断；无异常出口 | 用 `self._bg_tasks: set[Task]` 持有 + `add_done_callback(discard)`（参照 `session/service.py:675-678` 的写法） | 消除 fire-and-forget 的生命周期不确定性 |
-| P2-3 | `_run_attempt` 的 `cfg is None` 出口缺终态信号 | `kernel/session/service.py:1025-1032` | 该分支标记 failed 并 emit `ATTEMPT_FAILED`，但**没有** `agent_done` 和 `_signal_attempt_done`；对比 `:1096-1121`、`:1238-1253`、`:1255-1270` 都做了。`wait=true` 请求会挂到超时 | 补齐两步；或删掉该分支（`LLMConfig.load()` 注解为 `-> LLMConfig` 且恒返回实例，当前不可达） | 所有终态出口一致，消除潜在的 300s 挂起 |
-| P2-4 | 110 个 ≥80 行函数，合计 13,488 行（17% 代码在 3% 函数里） | 分布见 `loop/core.py`、`apps/goal/store.py`、`session/service.py` | 复杂度集中，与 P1-1/P1-4 重叠 | 不全面铺开；只处理 `session/service.py:991 _run_attempt`(281) 与 `session_controller.py:327 _execute`(244) | 单文件认知负荷下降，为后续重构腾出空间 |
+| P2-2 | `create_task` 未持有引用 | `apps/goal/completion_strategy.py:122`、`interfaces/api/app.py:187`（局部变量） | 任务可能被 GC 中断；无异常出口 | 用 `self._bg_tasks: set[Task]` 持有 + `add_done_callback(discard)`（参照 `session/service_queue.py:193` 的写法） | 消除 fire-and-forget 的生命周期不确定性 |
+| P2-3 | `_run_attempt` 的 `cfg is None` 出口缺终态信号 | `kernel/session/service_attempt.py:167-171` | 该分支标记 failed 并 emit `ATTEMPT_FAILED`，但**没有** `agent_done` 和 `_signal_attempt_done`；对比 `:1096-1121`、`:1238-1253`、`:1255-1270` 都做了。`wait=true` 请求会挂到超时 | 补齐两步；或删掉该分支（`LLMConfig.load()` 注解为 `-> LLMConfig` 且恒返回实例，当前不可达） | 所有终态出口一致，消除潜在的 300s 挂起 |
+| P2-4 | 110 个 ≥80 行函数，合计 13,488 行（17% 代码在 3% 函数里） | 分布见 `loop/core.py`、`apps/goal/store.py`、`session/service.py` | 复杂度集中，与 P1-1/P1-4 重叠 | 不全面铺开；只处理 `session/service_attempt.py:133 _run_attempt`(281) 与 `session_controller.py:327 _execute`(244) | 单文件认知负荷下降，为后续重构腾出空间 |
 | P2-5 | 8 个测试文件锚定已退役实现 | 见 P1-3 | 删除动作被测试阻塞 | 与 P1-3 同批执行，不单独列为任务 | — |
 
 ---
@@ -145,7 +145,7 @@
 | P2 修补 | 投影失败计数 + 只读属性 `projection_failure_count`；`complete_goal` 持有后台任务引用；`_run_attempt` 的 `cfg is None` 出口补 `agent_done` 与等待者信号 | 全量 8995 passed；门禁 ALL GREEN |
 | P1-3 测试锚迁移（**未删除**） | 新增 `tests/bridge_anchor.py`；6 个测试文件、16 处锚点迁到 `apps.chat.send_turn` 真实 seam | 相关用例 77 passed；全量 8995 passed；门禁 ALL GREEN；生产侧 297 行**仍未删除**，等待维护者确认 |
 
-**实测修正**：报告中 P1-5 原写「service.py:1020 也参与单轮加载」——经复核，当前 chat 走 gateway → SessionController，`SessionService._run_attempt` 不在热路径；实际是预检 1 次 + 图片准入 1 次，已收敛为 1 次。gateway 的配置加载是进程级，未改。
+**实测修正**：报告中 P1-5 原写「service_attempt.py:133 也参与单轮加载」——经复核，当前 chat 走 gateway → SessionController，`SessionService._run_attempt` 不在热路径；实际是预检 1 次 + 图片准入 1 次，已收敛为 1 次。gateway 的配置加载是进程级，未改。
 
 **未执行 / 需另立批次**：
 - 297 行 DEPRECATED 代码删除（等确认；测试锚已迁完，删除动作本身尚未执行）。

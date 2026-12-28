@@ -173,14 +173,14 @@
 | 147 | `kernel/session/projection_handlers.py:85` | 2_log | 单个投影 handler 失败不阻断事件流 | 补 noqa+理由 |
 | 148 | `kernel/session/projection_store.py:297` | 清理+裸抛 | 事务失败必须 ROLLBACK 再抛 | 补 noqa+理由 |
 | 149 | `kernel/session/projection_store.py:300` | 1_pass | 回滚本身失败已无补救 | 补 noqa+理由 |
-| 150 | `kernel/session/service.py:189` | 2_log | 自动标题是可选增强 | 补 noqa+理由 |
-| 151 | `kernel/session/service.py:955` | 2_log | 队列单条 attempt 失败不终止消费 | 补 noqa+理由 |
-| 152 | `kernel/session/service.py:1263` | 2_log+状态 | AgentLoop 失败转 attempt failed 状态 + 事件 | 补 noqa+理由 |
-| 153 | `kernel/session/service.py:1433` | 2_log+转译 | 转译 RuntimeError（**已有 from**） | 补 noqa+理由 |
-| 154 | `kernel/session/service.py:1563` | 1_pass | parts_json 解析失败跳过该条 | 补 noqa+理由 |
-| 155 | `kernel/session/service.py:1675` | 1_pass | 无 LLM 时跳过压缩 | 补 noqa+理由 |
-| 156 | `kernel/session/service.py:1742` | 2_log | 观测事件 emit 失败不阻断压缩 | 补 noqa+理由 |
-| 157 | `kernel/session/service.py:1948` | 2_log+值 | 标题生成失败 → None | 补 noqa+理由 |
+| 150 | `kernel/session/service.py:194` | 2_log | 自动标题是可选增强 | 补 noqa+理由 |
+| 151 | `kernel/session/service_queue.py:384` | 2_log | 队列单条 attempt 失败不终止消费 | 补 noqa+理由 |
+| 152 | `kernel/session/service_attempt.py:212` | 2_log+状态 | AgentLoop 失败转 attempt failed 状态 + 事件 | 补 noqa+理由 |
+| 153 | `kernel/session/service_runner.py:182` | 2_log+转译 | 转译 RuntimeError（**已有 from**） | 补 noqa+理由 |
+| 154 | `kernel/session/service_history.py:61` | 1_pass | parts_json 解析失败跳过该条 | 补 noqa+理由 |
+| 155 | `kernel/session/service.py:296` | 1_pass | 无 LLM 时跳过压缩 | 补 noqa+理由 |
+| 156 | `kernel/session/service.py:363` | 2_log | 观测事件 emit 失败不阻断压缩 | 补 noqa+理由 |
+| 157 | `kernel/session/service.py:443` | 2_log+值 | 标题生成失败 → None | 补 noqa+理由 |
 | 158 | `kernel/session/state/cache.py:151` | 2_log | Layer 1 估算失败降级到下一层 | 补 noqa+理由 |
 | 159 | `kernel/session/state/cache.py:331` | 5_other | 估算器逐层降级 + 记失败计数 | 补 noqa+理由 |
 | 160 | `kernel/session/state/event_store.py:268` | log+裸抛 | 持久化失败必须可见并传播 | 补 noqa+理由；**log+raise 重复记录候选** |

@@ -25,7 +25,7 @@
 | 来源 | 证据 | 语义 |
 |---|---|---|
 | 原方案 | `session-fork-turn-navigation-plan-20261128.md:36` | 「**复制到该消息之前**」，S′ 打开即用 |
-| 后端实现 | `kernel/session/service.py:270-278` | `after` = 复制前缀**含**该消息**及其整个回合**（下一回合起点前；已是末回合则到 `last_seq`） |
+| 后端实现 | `kernel/session/service_fork.py:115-127` | `after` = 复制前缀**含**该消息**及其整个回合**（下一回合起点前；已是末回合则到 `last_seq`） |
 | 前端实现 | `components/chat/MessageActions.tsx:124` | `forkFromHere` 传 `'after'` |
 
 即：方案要「之前」，实现给「含本回合」。**这不是实现 bug，是方案与实现的语义分叉**，必须由用户裁决（见 §7 第一项）。
@@ -61,17 +61,17 @@
 1. `:388` 查 `query_live_attempts` → 有 running/queued 则 409；
 2. `:401` 才调用 `service.fork_session`。
 
-两步之间**无锁、无事务、无二次校验**。`fork_session` 内部（`service.py:329`）的 `event_bus.fork` 是锁内快照，但「会话是否在运行」这个判断与复制动作不原子。
+两步之间**无锁、无事务、无二次校验**。`fork_session` 内部（`service_fork.py:203`）的 `event_bus.fork` 是锁内快照，但「会话是否在运行」这个判断与复制动作不原子。
 
 ### F7 源会话并非逐字节不变 —— **已证实**
 
-`service.py:368` 在**源会话**追加 `fork.created` 审计事件（含 `new_session_id` / `at_seq` / `copied_events`）。另 `:336-339` 在源 seq 空间有缺口时会对**新会话**做 compact marker 重映射（源会话不改写）。
+`service_fork.py:257` 在**源会话**追加 `fork.created` 审计事件（含 `new_session_id` / `at_seq` / `copied_events`）。另 `service_fork.py:213-220` 在源 seq 空间有缺口时会对**新会话**做 compact marker 重映射（源会话不改写）。
 
 → 「源会话原有消息/事件不被改写」成立；「源会话逐字节不变」**不成立**（多了一条审计事件）。这是审计需求与「不变」表述的差异，需在用户可见契约中区分。
 
 ### F5 原子性 —— **部分证实（代码结构）**
 
-`fork_session`（`service.py:316-386`）的操作序列：查源会话行 → `event_bus.fork`（锁内快照）→ 可能的 marker 重映射 → **独立** `INSERT sessions` + commit → `materialize_projection` → **再次** `UPDATE message_count` + commit → 追加源会话审计事件。
+`fork_session`（`service_fork.py:129-275`）的操作序列：查源会话行 → `event_bus.fork`（锁内快照）→ 可能的 marker 重映射 → **独立** `INSERT sessions` + commit → `materialize_projection` → **再次** `UPDATE message_count` + commit → 追加源会话审计事件。
 
 **至少三次独立提交**，不在单一事务内。→ 中途失败可留下：新会话行已建但投影未物化、或投影已物化但 message_count 未回填、或新会话已建但审计事件未发。这与计划「原方案称编号和写入在同一事务」的描述不符。
 

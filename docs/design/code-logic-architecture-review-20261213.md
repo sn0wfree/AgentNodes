@@ -42,7 +42,7 @@
 
 | 编号 | 问题 | 位置 | 置信 |
 |---|---|---|---|
-| P1-01 | 长会话给 LLM 的历史取**最旧** 100 条。数据库直读路径早已修成最新 N，投影路径漏修；压缩只加标记不删旧消息，会话总消息超过 100 即触发 | `src/agentnodes/kernel/session/service.py:1059`、`src/agentnodes/kernel/session/projector.py:305-308`、`src/agentnodes/kernel/session/store.py:119-126` | 已复核 |
+| P1-01 | 长会话给 LLM 的历史取**最旧** 100 条。数据库直读路径早已修成最新 N，投影路径漏修；压缩只加标记不删旧消息，会话总消息超过 100 即触发 | `src/agentnodes/kernel/session/service_attempt.py:252`、`src/agentnodes/kernel/session/projector.py:305-308`、`src/agentnodes/kernel/session/store.py:119-126` | 已复核 |
 | P1-02 | 已吊销的 token 可经查询串换新：版本补检只看请求头，而中间件接受查询串里的 token | `src/agentnodes/interfaces/api/routers/auth.py:139-152`、`src/agentnodes/interfaces/api/middleware.py:79-88` | 已复核 |
 | P1-03 | 权限闸另有两个放行口子：工具调用 id 为空时需审批的工具直接执行；evaluator 构造失败即完全不设防 | `src/agentnodes/kernel/agent/tools/core.py:745-751`、`src/agentnodes/kernel/gateway/singleton.py:107-116` | 已复核 |
 | P1-04 | Windows 上 `.ENV`、`.env.`、`.env ` 不命中 hard_deny（匹配纯大小写敏感） | `src/agentnodes/kernel/permission/evaluator.py:827-850` | 已复核代码链，未上机 |
@@ -79,7 +79,7 @@
 
 | 编号 | 问题 | 位置 |
 |---|---|---|
-| P2-01 | 会话队列消费者对读库调用没有异常处理：出错时该条消息已被取走，静默丢失，attempt 永留非终态 | `src/agentnodes/kernel/session/service.py:890-988` |
+| P2-01 | 会话队列消费者对读库调用没有异常处理：出错时该条消息已被取走，静默丢失，attempt 永留非终态 | `src/agentnodes/kernel/session/service_queue.py:310-417` |
 | P2-02 | SSE 遇 404 自动重建会话行时，属主取「全库会话最多的用户」而非请求者 | `src/agentnodes/kernel/session/db.py:818-830` |
 | P2-03 | 草稿 upsert 不校验属主，可覆盖他人草稿（读隐藏、删拒绝，三者不对称） | `src/agentnodes/interfaces/api/routers/workflow.py:484-500` |
 | P2-04 | CORS 中间件在鉴权中间件内层，跨域预检请求必然 401 | `src/agentnodes/interfaces/api/app.py:269-281` |
