@@ -215,6 +215,10 @@ def _start_workflow(
         console.print(f"[red]Failed to load workflow:[/red] {exc}")
         return 1
 
+    from agentnodes.kernel.agent.factory.chat_loop import (
+        build_default_permission_evaluator,
+        build_default_permission_gateway,
+    )
     from agentnodes.kernel.gateway import get_gateway
 
     runner = GoalWorkflowRunner(
@@ -224,6 +228,8 @@ def _start_workflow(
         workspace=Path.cwd(),
         # B3（裁决 2）：与 chat 执行同一 Gateway 的执行租约（互斥迁移）。
         execution_lease=get_gateway().execution_lease,
+        permission_evaluator=build_default_permission_evaluator(),
+        permission_gateway=build_default_permission_gateway(),
     )
 
     console.print(

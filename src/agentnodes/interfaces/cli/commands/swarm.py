@@ -83,7 +83,15 @@ def cmd_swarm_run(args) -> int:
     workspace = Path(args.workspace)
     task = args.task or f"执行 swarm preset: {preset.name}"
 
-    runtime = SwarmRuntime()
+    from agentnodes.kernel.agent.factory.chat_loop import (
+        build_default_permission_evaluator,
+        build_default_permission_gateway,
+    )
+
+    runtime = SwarmRuntime(
+        permission_evaluator=build_default_permission_evaluator(),
+        permission_gateway=build_default_permission_gateway(),
+    )
     result = runtime.execute(preset, workspace, task)
 
     print("=== Swarm 执行完成 ===")

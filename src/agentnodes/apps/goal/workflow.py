@@ -253,6 +253,8 @@ class GoalWorkflowRunner:
         workspace: Path | None = None,
         session_service: Any = None,
         execution_lease: Any = None,
+        permission_evaluator: Any = None,
+        permission_gateway: Any = None,
     ) -> None:
         """Initialize the runner.
 
@@ -271,6 +273,9 @@ class GoalWorkflowRunner:
                 与 Gateway chat 互斥；组合根从 ``gateway.execution_lease``
                 注入同一实例。``None`` = 无互斥（直构测试路径，行为与
                 ``session_service=None`` 时一致）。kernel 不 import apps。
+            permission_evaluator: LLM 子 agent 的权限 evaluator；None 时
+                SwarmRuntime 对 LLM agent fail-closed（生产入口须注入）。
+            permission_gateway: 与 evaluator 配对的审批通道。
         """
         # P1.6: Deprecation warnings for dead parameters (v0.5.3)
         if agent_runner is not None:
@@ -302,6 +307,8 @@ class GoalWorkflowRunner:
         self._session_service = session_service
         # 顺序③-B3（裁决 2）：会话执行互斥租约——组合根注入 Gateway 同一实例。
         self._execution_lease = execution_lease
+        self._permission_evaluator = permission_evaluator
+        self._permission_gateway = permission_gateway
         # Phase 1.4: directive store for mid-execution user commands
         self._directives: list[dict] = []
         # Phase 1.5: background monitor task
@@ -613,7 +620,11 @@ class GoalWorkflowRunner:
 
         # 5. Build SwarmRuntime
         from agentnodes.kernel.swarm.runtime import SwarmRuntime
-        runtime = SwarmRuntime(on_event=self._agent_event_bridge())
+        runtime = SwarmRuntime(
+            on_event=self._agent_event_bridge(),
+            permission_evaluator=self._permission_evaluator,
+            permission_gateway=self._permission_gateway,
+        )
 
         # 6. Execute via SwarmRuntime (in thread since it's sync)
         try:
@@ -758,7 +769,11 @@ class GoalWorkflowRunner:
 
         # Convert config → SwarmPreset (same as start)
         preset = self._config.to_swarm_preset()
-        runtime = SwarmRuntime(on_event=self._agent_event_bridge())
+        runtime = SwarmRuntime(
+            on_event=self._agent_event_bridge(),
+            permission_evaluator=self._permission_evaluator,
+            permission_gateway=self._permission_gateway,
+        )
 
         try:
             # Need the original objective for prompts; reload from goal
@@ -872,7 +887,11 @@ class GoalWorkflowRunner:
 
         preset = self._config.to_swarm_preset()
         from agentnodes.kernel.swarm.runtime import SwarmRuntime
-        runtime = SwarmRuntime(on_event=self._agent_event_bridge())
+        runtime = SwarmRuntime(
+            on_event=self._agent_event_bridge(),
+            permission_evaluator=self._permission_evaluator,
+            permission_gateway=self._permission_gateway,
+        )
 
         try:
             result = await asyncio.to_thread(
