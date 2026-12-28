@@ -235,7 +235,9 @@ def build_chat_agent_loop(
     # 显式参数 > AGENTNODES_PERMISSION_MODE env > 路径默认。
     # CLI/TUI 无提问通道 → 默认 L2（批次 7 设计 §4）；
     # web 路由自行传 L1 evaluator + SSE gateway。
-    if permission_evaluator is None and permission_gateway is None:
+    if permission_evaluator is None:
+        # D2 第一步：工厂层强制生产聊天路径必须有 evaluator；
+        # 构造失败直接上抛，不允许构造出无权限闸的 loop。
         # **W5 提取**：默认选型逻辑原内联于此——现在与 gateway /send 路径
         # 共享同一实现（两路同构，漂移即测试失败）。
         permission_evaluator = build_default_permission_evaluator()
@@ -250,7 +252,8 @@ def build_chat_agent_loop(
         # 这里装默认 gateway（无 on_request 钩子时 ASK 仍走 fail-closed，
         # 但**有**通道可用）；web 路由会传入带 SSE 推送钩子的进程级
         # gateway（``composition.get_permission_gateway``）。
-        permission_gateway = build_default_permission_gateway()
+        if permission_gateway is None:
+            permission_gateway = build_default_permission_gateway()
     # 防御式挂载：测试/子类可能传入不接受任意属性的 loop 替身。
     for _attr, _val in (
         ("_permission_evaluator", permission_evaluator),

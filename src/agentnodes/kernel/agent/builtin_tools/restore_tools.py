@@ -163,6 +163,7 @@ class RestoreFileTool(BaseTool):
     repeatable = True
     category = "文件"
     effects = frozenset({EFFECT_FS})
+    path_params = ("path",)
 
     @edit_backups.workspace_locked
     def execute(

@@ -581,6 +581,10 @@ class BaseTool(ABC):
     # ── paradigm v2 ─────────────────────────────────────────────
     category: str = "other"       # 领域分类: 文件/回测/因子/行情/分析/技能/Web/Goal/Shell
     effects: frozenset[str] = frozenset()  # {EFFECT_DB, EFFECT_FS, EFFECT_NET}
+    #: 执行参数中取值为文件系统路径的参数名（1-3 路径边界声明）。
+    #: 权限目标提取按本声明泛化；带路径类参数却未声明的工具由
+    #: scripts/arch/check_tool_path_params.py 门禁判红。
+    path_params: tuple[str, ...] = ()
     brief: str = ""               # 注册时由 ToolRegistry 自动填充
     # 超时能力声明（批 4a）：四级机制属性（非强弱排序），默认最保守——
     # 未声明不承诺可中断。声明 ≠ 事实：事件按每次调用的实际状态记录。
@@ -748,7 +752,13 @@ class BaseTool(ABC):
         evaluator = ctx.permission_evaluator
         if evaluator is None:
             return
-        decision = evaluator.evaluate(self.name, kwargs)
+        path_params = getattr(self, "path_params", ())
+        if path_params:
+            decision = evaluator.evaluate(
+                self.name, kwargs, path_params=path_params
+            )
+        else:
+            decision = evaluator.evaluate(self.name, kwargs)
         if decision.action == PermissionAction.ALLOW:
             return
         if decision.action == PermissionAction.DENY:
@@ -796,13 +806,16 @@ class BaseTool(ABC):
                 target=decision.target,
             )
 
-        tool_call_id = ctx.tool_call_id or ""
+        tool_call_id = str(ctx.tool_call_id or "").strip()
         if not tool_call_id:
-            logger.warning(
-                "tool %s ASK without tool_call_id — failing allow",
-                self.name,
+            # P1-03：ASK 没有 tool_call_id 无法配对审批 future，必须
+            # fail-closed 拒绝，不能“记警告后放行”。
+            raise PermissionDeniedError(
+                f"Permission required: {self.name} needs user approval (ASK) "
+                "but the tool call has no tool_call_id; refusing to fail open.",
+                rule=decision.rule,
+                target=decision.target,
             )
-            return
 
         # Stash session_id on ctx for the SSE hook — the gateway's
         # ``on_request`` callback runs without any reference to ctx,
@@ -845,7 +858,13 @@ class BaseTool(ABC):
         evaluator = getattr(ctx, "permission_evaluator", None)
         if evaluator is None:
             return
-        decision = evaluator.evaluate(self.name, kwargs)
+        path_params = getattr(self, "path_params", ())
+        if path_params:
+            decision = evaluator.evaluate(
+                self.name, kwargs, path_params=path_params
+            )
+        else:
+            decision = evaluator.evaluate(self.name, kwargs)
         if decision.action == PermissionAction.ALLOW:
             return
         if decision.action == PermissionAction.DENY:

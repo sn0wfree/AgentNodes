@@ -190,6 +190,7 @@ class ReadDocumentTool(BaseTool):
     repeatable = True
     strict = True
     category = "Web"
+    path_params = ("path",)
 
     @classmethod
     def check_available(cls) -> bool:
@@ -211,6 +212,15 @@ class ReadDocumentTool(BaseTool):
                 "missing required parameter 'path'",
                 expected="absolute path to a PDF file",
                 fix="pass an absolute path, e.g. path='/home/user/papers/momentum.pdf'",
+                tool="read_document",
+            )
+        from agentnodes.kernel.permission.evaluator import credential_path_denied
+
+        if credential_path_denied(path):
+            return err_actionable(
+                f"credential paths are not allowed: {path}",
+                received=path,
+                fix="choose a non-credential PDF path",
                 tool="read_document",
             )
         return read_document(path=path, max_pages=max_pages)

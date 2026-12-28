@@ -56,6 +56,7 @@ class GitDiffTool(BaseTool):
     )
     repeatable = True
     category = "文件"
+    path_params = ("pathspec",)
 
     def execute(
         self,
@@ -88,6 +89,33 @@ class GitDiffTool(BaseTool):
                     f"pathspec must not start with '-': {pathspec}",
                     received=pathspec,
                     fix="pass a relative path, e.g. pathspec='strategies/momentum_20d/'",
+                    tool="git_diff",
+                )
+            from agentnodes.kernel.agent.sandbox import (
+                PathValidationError,
+                PathWhitelist,
+            )
+            from agentnodes.kernel.permission.evaluator import credential_path_denied
+
+            wl = PathWhitelist(
+                workspace=workspace,
+                write_roots=getattr(ctx, "write_roots", None),
+                read_roots=getattr(ctx, "read_roots", None),
+            )
+            try:
+                wl.resolve_read(pathspec)
+            except PathValidationError as exc:
+                return err_actionable(
+                    str(exc),
+                    received=pathspec,
+                    fix="use a workspace-relative path inside allowed read roots",
+                    tool="git_diff",
+                )
+            if credential_path_denied(pathspec):
+                return err_actionable(
+                    f"credential paths are not allowed: {pathspec}",
+                    received=pathspec,
+                    fix="omit the credential path from pathspec",
                     tool="git_diff",
                 )
             cmd.extend(["--", pathspec])

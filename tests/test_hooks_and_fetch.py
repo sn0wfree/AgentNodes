@@ -21,6 +21,15 @@ from agentnodes.kernel.hooks.composite import (
 )
 from agentnodes.kernel.hooks.context import AgentHookContext
 
+
+@pytest.fixture(autouse=True)
+def _public_dns_for_fetch(monkeypatch):
+    """出口校验会解析主机名；单测打桩为公网 IP，避免触网。"""
+    monkeypatch.setattr(
+        web_fetch, "_resolve_host_ips", lambda host: ["93.184.216.34"]
+    )
+
+
 # ── CompositeHook ───────────────────────────────────────────
 
 
