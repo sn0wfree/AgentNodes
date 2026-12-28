@@ -51,6 +51,18 @@ _TOOL_ALIASES: dict[str, str] = {
     "restore_file": Permission.EDIT.value,
 }
 
+#: 直接调用 evaluate(tool, args)（未传工具声明）时按通用参数名提取路径目标。
+#: 真实工具调用经 BaseTool.path_params 传入声明；声明完整性由路径参数门禁把守。
+_DEFAULT_PATH_PARAM_NAMES: tuple[str, ...] = (
+    "path",
+    "file_path",
+    "filepath",
+    "source_file",
+    "cwd",
+    "log",
+    "pathspec",
+)
+
 
 class PermissionDeniedError(StrategyResearchError):
     """Raised when the evaluator returns ``action == DENY`` or the
@@ -614,6 +626,8 @@ class PermissionEvaluator:
         self,
         tool_name: str,
         args: dict[str, Any] | None = None,
+        *,
+        path_params: tuple[str, ...] | None = None,
     ) -> PermissionDecision:
         """Resolve the verdict for ``tool_name(**args)``.
 
@@ -635,9 +649,11 @@ class PermissionEvaluator:
         if paths:
             decision = self._evaluate_many(tool_name, paths)
         else:
-            decision = self._decide(
-                tool_name, self._extract_target(tool_name, args)
-            )
+            targets = self._extract_targets(tool_name, args, path_params)
+            if len(targets) == 1:
+                decision = self._decide(tool_name, targets[0])
+            else:
+                decision = self._evaluate_many(tool_name, targets)
         self._audit(decision, tool_name, decision.target)
         return decision
 
@@ -784,13 +800,14 @@ class PermissionEvaluator:
     def _match_hard_deny(
         self, tool_name: str, target: str
     ) -> HardDenyRule | None:
-        """hard_deny 双匹配：raw 与 normpath 形态，任一命中即拒。"""
-        candidates = {target, _norm_target(target)}
+        """hard_deny 多形态匹配：raw / normpath / Windows 归一化，任一命中即拒。"""
+        candidates = _hard_deny_candidates(target)
         for hd in self._hard_deny:
             if hd.permission != tool_name and hd.permission != "*":
                 continue
+            pattern = hd.pattern.casefold()
             for cand in candidates:
-                if _glob_match(hd.pattern, cand):
+                if _glob_match(pattern, cand.casefold()):
                     return hd
         return None
 
@@ -832,12 +849,17 @@ class PermissionEvaluator:
         raw_cand = target
         norm_cand = _norm_target(target)
         out: list[PermissionRule] = []
+        win_cand = _windows_norm_target(target)
         for rule in self._rules:
             if rule.permission != tool_name and rule.permission != "*":
                 continue
             raw_hit = _glob_match(rule.pattern, raw_cand)
             if rule.action == PermissionAction.DENY:
-                if raw_hit or _glob_match(rule.pattern, norm_cand):
+                if (
+                    raw_hit
+                    or _glob_match(rule.pattern, norm_cand)
+                    or _glob_match(rule.pattern, win_cand)
+                ):
                     out.append(rule)
                 continue
             if raw_hit and _glob_match(rule.pattern, norm_cand):
@@ -865,51 +887,51 @@ class PermissionEvaluator:
         return paths
 
     @staticmethod
-    def _extract_target(tool_name: str, args: dict[str, Any]) -> str:
-        """Derive the rule-pattern target from the call args.
+    def _extract_targets(
+        tool_name: str,
+        args: dict[str, Any],
+        path_params: tuple[str, ...] | None = None,
+    ) -> list[str]:
+        """按工具声明的路径参数提取权限目标（1-3 泛化）。
 
-        - file-path tools: ``args["path"]``
-        - grep:              search root ``args["path"]``
-        - shell / run_command: **整条命令串**（批次 13 附录 P0 修）
-        - web_fetch:       URL
-        - everything else: tool name itself (so a rule keyed on
-          ``run_backtest`` still matches when the path glob doesn't
-          apply).
+        - 执行面（shell / run_bg_command）：整条命令串 + 声明的路径参数
+          （cwd / log）。命令串必须整体作为目标，旧实现取首词会让
+          ``**/.ssh/**`` 对 ``cat ~/.ssh/id_rsa`` 失效。
+        - web_fetch：URL（云 metadata hard deny 需要看到 URL）。
+        - 其它工具：按 ``path_params``（缺省用通用路径参数名）逐个取
+          非空值；没有路径值时回退工具名（保持 ``pattern="*"`` 规则可用）。
 
-        When the relevant arg is missing or empty, fall back to the
-        tool name so the rule still matches via a ``pattern="*"``.
-
-        **为什么 shell 用整条命令串而不是首词**（批次 13 附录 §1 实测）：
-        旧实现对 shell 取 ``cmd.split()[0]``，于是 hard_deny 的
-        ``**/.ssh/**`` 对 ``cat ~/.ssh/id_rsa`` **永远不匹配**——两条路径
-        都放行（原则七：检查信号必须看见真实操作对象）。
-
-        代价：``sudo`` 这类**首词规则**需要 ``sudo *`` 形态在整串上匹配。
-        ``_glob_match`` 已把 ``*`` 当任意非空串，因此
-        ``fnmatch("sudo echo x", "sudo*")`` → True，
-        ``DEFAULT_HARD_DENY`` 里的 ``sudo *`` / ``pkexec*`` 仍然命中。
+        返回多个目标时由 evaluate 走聚合判定；单目标保持原 target。
         """
-        if tool_name in {
-            Permission.WRITE_FILE.value,
-            Permission.EDIT.value,
-            Permission.DELETE_FILE.value,
-            Permission.READ_FILE.value,
-        }:
-            return str(args.get("path") or args.get("file_path") or "") or tool_name
-        if tool_name == "grep":
-            return str(args.get("path") or tool_name)
-        if tool_name in (Permission.RUN_COMMAND.value, Permission.RUN_BG_COMMAND.value):
-            # run_bg_command 与 shell 同为执行面（缺陷 3）：旧实现不认识它，
-            # target 落回工具名——H3 的 `*` 路径规则与 H2 提权规则全部失效。
-            # command 仅 action=start 时有意义；status/wait/log/kill 无命令，
-            # target 落回工具名（无命令 = 无路径/提权可判）。
-            cmd = str(args.get("command") or "").strip()
-            return cmd or tool_name
-        # web_fetch：target = URL（批次 6）——H3 的云 metadata hard deny
-        # （169.254.169.254）需要看到 URL 才能拦。
+        declared = (
+            tuple(path_params)
+            if path_params is not None
+            else _DEFAULT_PATH_PARAM_NAMES
+        )
+        targets: list[str] = []
+
+        def _add(value: Any) -> None:
+            if isinstance(value, str):
+                val = value.strip()
+                if val and val not in targets:
+                    targets.append(val)
+
+        if tool_name in (
+            Permission.RUN_COMMAND.value,
+            Permission.RUN_BG_COMMAND.value,
+        ):
+            _add(args.get("command"))
+            for key in declared:
+                _add(args.get(key))
+            return targets or [tool_name]
         if tool_name == Permission.WEB_FETCH.value:
-            return str(args.get("url") or args.get("u") or "") or tool_name
-        return tool_name
+            _add(args.get("url"))
+            if not targets:
+                _add(args.get("u"))
+            return targets or [tool_name]
+        for key in declared:
+            _add(args.get(key))
+        return targets or [tool_name]
 
 
 def _norm_target(target: str) -> str:
@@ -928,6 +950,51 @@ def _norm_target(target: str) -> str:
     except (ValueError, TypeError):  # pragma: no cover — 防御
         return target
     return normalized or target
+
+
+def _windows_norm_target(target: str) -> str:
+    """Windows 路径等价变体（大小写折叠 + 每段去尾随点/空格）。
+
+    Win32 文件名大小写不敏感且忽略末尾的点与空格：.ENV / .env. / .env␠
+    都指向 .env。hard_deny 与 deny 规则用本变体做追加匹配，避免这些形态
+    绕过凭据/自我配置规则。
+    """
+    if not target:
+        return target
+    base = _norm_target(target)
+    parts: list[str] = []
+    for segment in base.split("/"):
+        if segment and segment not in (".", ".."):
+            segment = segment.rstrip(" .") or segment
+        parts.append(segment)
+    return "/".join(parts).casefold()
+
+
+def _hard_deny_candidates(target: str) -> set[str]:
+    return {target, _norm_target(target), _windows_norm_target(target)}
+
+
+def credential_path_denied(path: str) -> bool:
+    """凭据路径判定（复用 DEFAULT_HARD_DENY 的 credential paths 规则源）。
+
+    读类工具与路径白名单用它拒绝凭据文件名（含 Windows 大小写/尾点/
+    尾空格变体），不另抄一份凭据名清单，避免与 hard_deny 漂移。
+    目录形态（.ssh/.aws/.kube）用追加子路径探针匹配其 ``/**`` 规则。
+    """
+    if not path:
+        return False
+    candidates = _hard_deny_candidates(path)
+    probes = {cand.rstrip("/") + "/__credential_probe__" for cand in candidates}
+    patterns = [
+        hd.pattern.casefold()
+        for hd in DEFAULT_HARD_DENY
+        if hd.permission == "*" and hd.reason == "credential paths"
+    ]
+    for pattern in patterns:
+        for cand in candidates | probes:
+            if _glob_match(pattern, cand.casefold()):
+                return True
+    return False
 
 
 def _glob_match(pattern: str, target: str) -> bool:

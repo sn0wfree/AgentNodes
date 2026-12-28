@@ -18,6 +18,7 @@ import pytest
 from agentnodes.kernel.agent.tools.core import BaseTool
 from agentnodes.kernel.permission import (
     PermissionAction,
+    PermissionDeniedError,
     PermissionGateway,
     PermissionResponse,
 )
@@ -160,16 +161,15 @@ def test_ainvoke_without_ctx_runs_sync(gateway: PermissionGateway):
     assert result == "ok:sync"
 
 
-# ── ASK without tool_call_id falls open (logged warning) ───────────
+# ── ASK without tool_call_id fails closed (P1-03) ─────────────────
 
 
-def test_ask_without_tool_call_id_falls_open(gateway: PermissionGateway, caplog):
+def test_ask_without_tool_call_id_denied(gateway: PermissionGateway):
     tool = _EchoTool()
     ctx = _Ctx(
         permission_evaluator=gateway.evaluator,
         permission_gateway=gateway,
         tool_call_id=None,  # missing key
     )
-    result = asyncio.run(tool.ainvoke({"msg": "open"}, ctx=ctx))
-    # Falls open to allow (with a warning) instead of blocking.
-    assert result == "ok:open"
+    with pytest.raises(PermissionDeniedError, match="tool_call_id"):
+        asyncio.run(tool.ainvoke({"msg": "open"}, ctx=ctx))

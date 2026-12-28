@@ -215,6 +215,14 @@ class PathWhitelist:
                 f"read path '{rel_path}' is not under any allowed read root "
                 f"({allowed})"
             )
+        # 读类工具统一拒绝凭据文件名（含 Windows 大小写/尾点/空格变体）。
+        from agentnodes.kernel.permission.evaluator import credential_path_denied
+
+        rel_resolved = resolved.relative_to(self.workspace).as_posix()
+        if credential_path_denied(rel_path) or credential_path_denied(rel_resolved):
+            raise PathValidationError(
+                f"credential paths are not allowed: {rel_path!r}"
+            )
         return resolved
 
     def is_safe_write(self, rel_path: str) -> bool:

@@ -812,6 +812,7 @@ class ReadFileTool(BaseTool):
     )
     repeatable = True
     category = "文件"
+    path_params = ("path",)
 
     def execute(
         self,
@@ -961,6 +962,7 @@ class ListFilesTool(BaseTool):
     )
     repeatable = True
     category = "文件"
+    path_params = ("path",)
 
     def execute(
         self,
@@ -979,7 +981,22 @@ class ListFilesTool(BaseTool):
 
         rel_path = path or "."
 
-        target = (workspace / rel_path).resolve()
+        wl = PathWhitelist(
+            workspace=workspace,
+            write_roots=ctx.write_roots,
+            read_roots=ctx.read_roots,
+        )
+        try:
+            target = wl.resolve_read(rel_path)
+        except PathValidationError as exc:
+            return err_actionable(
+                str(exc),
+                received=path,
+                expected="a relative directory path inside the workspace",
+                fix="use a workspace-relative path (e.g. 'strategies' or '.'); "
+                    "absolute paths and '..' escapes are rejected",
+                tool="list",
+            )
         if not target.exists():
             return err_actionable(
                 f"path not found: {rel_path}",
@@ -1068,6 +1085,7 @@ class WriteFileTool(BaseTool):
     strict = True  # All params required, no dict-shape → strict-safe
     category = "文件"
     effects = frozenset({EFFECT_FS})
+    path_params = ("path",)
 
     @edit_backups.workspace_locked
     def execute(self, ctx: ToolContext, path: str, content: str) -> str:
@@ -1227,6 +1245,7 @@ class EditFileTool(BaseTool):
     strict = False
     category = "文件"
     effects = frozenset({EFFECT_FS})
+    path_params = ("path",)
 
     @edit_backups.workspace_locked
     def execute(

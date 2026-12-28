@@ -113,9 +113,11 @@ def get_gateway(
                 )
 
                 permission_evaluator = build_default_permission_evaluator()
-            except Exception:  # noqa: BLE001 —— evaluator 不可用不拒启
-                # （registry 已被 _gate_shell_tools 收紧，降级安全）
-                pass
+            except Exception as exc:  # noqa: BLE001 —— evaluator 构造失败转 RuntimeError fail-closed：网关不得无权限闸启动
+                raise RuntimeError(
+                    "无法构造默认 permission evaluator，网关拒绝启动（fail-closed）："
+                    f"{exc}"
+                ) from exc
         if permission_gateway is None:
             try:
                 from agentnodes.kernel.agent.factory.chat_loop import (

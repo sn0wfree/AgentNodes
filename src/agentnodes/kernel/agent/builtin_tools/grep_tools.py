@@ -69,6 +69,36 @@ def _read_permission_action(
     return evaluator.evaluate("read", args).action
 
 
+def _read_text_candidate(path: Path) -> str | None:
+    """读文本候选；二进制或读失败返回 None。"""
+    try:
+        with path.open("rb") as fh:
+            if b"\0" in fh.read(4096):
+                return None
+    except OSError:
+        return None
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _find_line_matches(
+    relative: Path, text: str, rx: re.Pattern[str], limit: int,
+) -> list[dict]:
+    matches: list[dict] = []
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if rx.search(line):
+            matches.append({
+                "file": str(relative),
+                "line": line_no,
+                "text": line[:_LINE_CLIP],
+            })
+            if len(matches) >= limit:
+                break
+    return matches
+
+
 class GrepTool(BaseTool):
     """工作区内容搜索（正则，行级结果，只读）。
 
@@ -107,6 +137,7 @@ class GrepTool(BaseTool):
     )
     repeatable = True
     category = "文件"
+    path_params = ("path",)
 
     def _validate(
         self, pattern: str, path: str, max_results: int, case_sensitive: bool
@@ -129,15 +160,20 @@ class GrepTool(BaseTool):
                 fix="check the pattern (unbalanced bracket/quantifier)",
                 tool="grep",
             )
-        workspace_root = self._ws.resolve()
-        root = (workspace_root / (path or ".")).resolve()
+        from agentnodes.kernel.agent.sandbox import PathValidationError, PathWhitelist
+
+        wl = PathWhitelist(
+            workspace=self._ws,
+            write_roots=getattr(self, "_write_roots", None),
+            read_roots=getattr(self, "_read_roots", None),
+        )
         try:
-            root.relative_to(workspace_root)
-        except ValueError:
+            root = wl.resolve_read(path or ".")
+        except PathValidationError as exc:
             return err_actionable(
-                "search path must stay within the workspace",
+                f"search path must stay within the workspace: {exc}",
                 received=path,
-                fix="use a workspace-relative directory",
+                fix="use a workspace-relative directory inside allowed read roots",
                 tool="grep",
             )
         if not root.exists() or not root.is_dir():
@@ -171,12 +207,17 @@ class GrepTool(BaseTool):
                 tool="grep",
             )
         self._ws = ctx.workspace
+        self._write_roots = getattr(ctx, "write_roots", None)
+        self._read_roots = getattr(ctx, "read_roots", None)
         checked = self._validate(pattern, path, max_results, case_sensitive)
         if isinstance(checked, str):
             return checked
         rx, root, cap = checked
         glob_rx = self._glob_regex(glob) if glob else None
-        from agentnodes.kernel.permission.evaluator import PermissionEvaluator
+        from agentnodes.kernel.permission.evaluator import (
+            PermissionEvaluator,
+            credential_path_denied,
+        )
         from agentnodes.kernel.permission.schema import PermissionAction
 
         default_evaluator = PermissionEvaluator()
@@ -188,13 +229,14 @@ class GrepTool(BaseTool):
         files_skipped = 0
         workspace_root = self._ws.resolve()
         for f in sorted(root.rglob("*")):
-            if truncated:
-                break
             relative, outside_workspace = _contained_file(f, workspace_root)
             if relative is None:
                 files_skipped += int(outside_workspace)
                 continue
             if not _matches_file_filter(relative, f, glob_rx):
+                continue
+            if credential_path_denied(relative.as_posix()):
+                files_skipped += 1
                 continue
             action = _read_permission_action(
                 relative, default_evaluator, evaluator,
@@ -208,31 +250,16 @@ class GrepTool(BaseTool):
                     fix="search an approved workspace path or use read after approval",
                     tool="grep",
                 )
-            try:
-                head = (workspace_root / relative).open("rb").read(4096)
-            except OSError:
+            text = _read_text_candidate(workspace_root / relative)
+            if text is None:
                 continue
-            if b"\0" in head:
-                continue  # binary
             files_scanned += 1
-            try:
-                text = (workspace_root / relative).read_text(
-                    encoding="utf-8", errors="replace",
-                )
-            except OSError:
-                continue
-            for line_no, line in enumerate(
-                text.splitlines(), start=1
-            ):
-                if rx.search(line):
-                    results.append({
-                        "file": str(relative),
-                        "line": line_no,
-                        "text": line[:_LINE_CLIP],
-                    })
-                    if len(results) >= cap:
-                        truncated = True
-                        break
+            results.extend(_find_line_matches(
+                relative, text, rx, cap - len(results),
+            ))
+            if len(results) >= cap:
+                truncated = True
+                break
 
         return tool_ok({
             "pattern": pattern,

@@ -153,6 +153,7 @@ class ShowChartTool(BaseTool):
     description = "从工作区文件渲染图表到聊天流与右侧面板 (数据不进上下文)。"
     repeatable = True
     category = "展示"
+    path_params = ("source_file",)
 
     def execute(
         self,
@@ -185,10 +186,18 @@ class ShowChartTool(BaseTool):
                 tool="show_chart",
             )
 
-        path = _resolve_workspace_file(ctx, source_file)
-        if path is None:
+        from agentnodes.kernel.agent.sandbox import PathValidationError, PathWhitelist
+
+        wl = PathWhitelist(
+            workspace=ctx.workspace,
+            write_roots=getattr(ctx, "write_roots", None),
+            read_roots=getattr(ctx, "read_roots", None),
+        )
+        try:
+            path = wl.resolve_read(source_file)
+        except PathValidationError as exc:
             return err_actionable(
-                "path escapes the workspace (traversal blocked)",
+                f"path escapes the workspace (traversal blocked): {exc}",
                 received=source_file,
                 expected="a path inside the workspace",
                 fix="use a relative path under the workspace root",

@@ -139,6 +139,7 @@ class RunBgCommandTool(BaseTool):
     repeatable = True
     category = "后台任务"
     effects = frozenset({EFFECT_FS, EFFECT_NET})
+    path_params = ("cwd", "log")
 
     def execute(
         self,
@@ -223,12 +224,26 @@ class RunBgCommandTool(BaseTool):
                     "error": f"command blocked for safety: contains '{blocked}'",
                 }, ensure_ascii=False)
 
+        from agentnodes.kernel.agent.sandbox import PathValidationError, PathWhitelist
+
+        wl = PathWhitelist(
+            workspace=Path(str(ctx.workspace)).resolve(),
+            write_roots=getattr(ctx, "write_roots", None),
+            read_roots=getattr(ctx, "read_roots", None),
+        )
+        try:
+            workdir = wl.resolve_write(cwd) if cwd else wl.workspace
+            log_rel = log if log else f"bg_tasks/{uuid.uuid4().hex[:8]}.log"
+            log_path = wl.resolve_write(log_rel)
+        except PathValidationError as exc:
+            return json.dumps({
+                "status": "error",
+                "error": str(exc),
+                "fix": "cwd/log must be workspace-relative paths inside the write whitelist",
+            }, ensure_ascii=False)
+
         from agentnodes.foundation.utils.bg_proc import run_bg, shell_command
 
-        ws = Path(str(ctx.workspace)).resolve()
-        workdir = Path(cwd).resolve() if cwd else ws
-        log_path = Path(log).resolve() if log else \
-            ws / "bg_tasks" / f"{uuid.uuid4().hex[:8]}.log"
         proc = run_bg(shell_command(command), log_path, cwd=workdir)
         task_id = register_task(proc, log_path, command)
         return json.dumps({

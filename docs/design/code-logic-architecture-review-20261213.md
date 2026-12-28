@@ -46,9 +46,9 @@
 |---|---|---|---|---|
 | P1-01 | 长会话给 LLM 的历史取**最旧** 100 条。数据库直读路径早已修成最新 N，投影路径漏修；压缩只加标记不删旧消息，会话总消息超过 100 即触发 | `src/agentnodes/kernel/session/service_attempt.py:252`、`src/agentnodes/kernel/session/projector.py:305-308`、`src/agentnodes/kernel/session/store.py:119-126` | 已复核 | ❌ 仍存在（部分修复） |
 | P1-02 | 已吊销的 token 可经查询串换新：版本补检只看请求头，而中间件接受查询串里的 token | `src/agentnodes/interfaces/api/routers/auth.py:139-152`、`src/agentnodes/interfaces/api/middleware.py:79-88` | 已复核 | ❌ 仍存在 |
-| P1-03 | 权限闸另有两个放行口子：工具调用 id 为空时需审批的工具直接执行；evaluator 构造失败即完全不设防 | `src/agentnodes/kernel/agent/tools/core.py:745-751`、`src/agentnodes/kernel/gateway/singleton.py:107-116` | 已复核 | ❌ 仍存在 |
-| P1-04 | Windows 上 `.ENV`、`.env.`、`.env ` 不命中 hard_deny（匹配纯大小写敏感） | `src/agentnodes/kernel/permission/evaluator.py:827-850` | 已复核代码链，未上机 | ❌ 仍存在 |
-| P1-05 | 网页抓取工具无条件关闭证书校验并跟随重定向；权限层只对原始 URL 里的元数据地址字面量做 hard_deny，重定向到内网可绕过 | `src/agentnodes/foundation/web/fetch.py:55-61`、`src/agentnodes/kernel/permission/schema.py:148` | 已复核 | ❌ 仍存在 |
+| P1-03 | 权限闸另有两个放行口子：工具调用 id 为空时需审批的工具直接执行；evaluator 构造失败即完全不设防 | `src/agentnodes/kernel/agent/tools/core.py:809-817`、`src/agentnodes/kernel/gateway/singleton.py:115-120` | 已复核 | ✅ 已修复（1-2，2026-12-28） |
+| P1-04 | Windows 上 `.ENV`、`.env.`、`.env ` 不命中 hard_deny（匹配纯大小写敏感） | `src/agentnodes/kernel/permission/evaluator.py:800-811`、`src/agentnodes/kernel/permission/evaluator.py:955-970` | 已复核代码链，未上机 | ✅ 已修复（1-3，2026-12-28） |
+| P1-05 | 网页抓取工具无条件关闭证书校验并跟随重定向；权限层只对原始 URL 里的元数据地址字面量做 hard_deny，重定向到内网可绕过 | `src/agentnodes/foundation/web/fetch.py:100-135`、`src/agentnodes/kernel/permission/schema.py:148` | 已复核 | ✅ 已修复（1-4，2026-12-28） |
 | P1-06 | 引擎主循环没有 try/finally：取消时跳过收尾、后置钩子与 done 事件 | `src/agentnodes/kernel/agent/loop/engine.py:641-695` | 已复核 | ❌ 仍存在 |
 | P1-07 | 续跑标志置 True 后全仓无清除点，判定器读到即续跑 | `src/agentnodes/kernel/agent/loop/engine_adapters.py:131`、`src/agentnodes/kernel/agent/policy/deciders.py:296-297` | 标志读写已复核；控制流后果部分复核 | ❌ 仍存在 |
 | P1-08 | 流式响应在结束理由处直接返回，其后的用量帧被丢弃 | `src/agentnodes/foundation/llm/openai_client.py:425-438` | 客户端已复核；消费侧后果部分复核 | ❌ 仍存在 |
@@ -146,7 +146,7 @@
 | | 5-4 | 未接线清单逐项处置：先满足 R-015 四项，删除作为最后工序并单独提交 | 清单逐项有结论 |
 | | 5-5 | 文档与口径失真修正（可提前）：R-005 文本、日志里的路径、过时的教训条目 | 文档门禁绿 |
 
-**执行状态（2026-12-28 复核）**：P0-1 / P0-2 已修复（`7a0a0c73`）；P1 中 P1-14 已修复（`89f16b04`）、P1-22 部分修复，其余 20 条仍存在；逐条证据见 §13。
+**执行状态（2026-12-28 复核 + 第 1 批 1-1~1-4 修复）**：P0-1 / P0-2 已修复（`7a0a0c73`）；1-1 按 §8 验收口径写真实父 loop→task→子 shell 钉子，实测父规则 DENY 时子 shell 未执行（D4 父 evaluator/gateway 继承，直接绿；`tests/test_p1_security_nails.py::test_1_1_child_shell_denied_by_parent_rule`）；1-2 已修复（D2 工厂层：`src/agentnodes/kernel/agent/factory/chat_loop.py:238-256` 即使传入 gateway 也装配 evaluator；`src/agentnodes/kernel/gateway/singleton.py:115-120` 构造失败抛 RuntimeError；`src/agentnodes/kernel/agent/tools/core.py:809-817` 空 tool_call_id 改拒）；1-3 已修复（`path_params` 声明 + 目标提取泛化 + Windows 归一化 + list/grep/后台命令白名单 + 读类工具拒凭据；新增门禁 `scripts/arch/check_tool_path_params.py` 接入 batch_gate 第 22 步）；1-4 已修复（`src/agentnodes/foundation/web/fetch.py:100-135` 逐跳校验 URL 与解析 IP、`verify=True`、`follow_redirects=False`）；P1-14 已修复（`89f16b04`）、P1-22 部分修复，其余 P1 未动；逐条证据见 §13。
 
 ## 9. 待裁决事项
 
@@ -187,13 +187,13 @@
 
 | 编号 | 状态 | 当前证据（2026-12-28） |
 |---|---|---|
-| P0-1 | ✅ 已修复 | `7a0a0c73`：`src/agentnodes/kernel/agent/builtin_tools/subagent_tool.py:293-302` 父 evaluator 缺失 fail-closed；`:447-450` 传 `LoopSpec(permission=PermissionSpec(...))`；`src/agentnodes/kernel/agent/plugins/executor.py:35,396-398` 将 `spec` 转发给 AgentLoop |
+| P0-1 | ✅ 已修复 | `7a0a0c73`：`src/agentnodes/kernel/agent/builtin_tools/subagent_tool.py:293-302` 父 evaluator 缺失 fail-closed；`:447-450` 传 `LoopSpec(permission=PermissionSpec(...))`；`src/agentnodes/kernel/agent/plugins/executor.py:35,396-398` 将 `spec` 转发给 AgentLoop；1-1 复核钉子 `tests/test_p1_security_nails.py::test_1_1_child_shell_denied_by_parent_rule` 实测绿 |
 | P0-2 | ✅ 已修复 | `7a0a0c73`：`src/agentnodes/kernel/agent/builtin_tools/grep_tools.py:132-142` 工作区 containment；`:193-210` 逐文件 read 权限判定（DENY 跳过 / ASK 拒绝）；`src/agentnodes/kernel/permission/evaluator.py:899-900` grep 目标取 `path`；`src/agentnodes/kernel/permission/schema.py:146-147` `.env`/`.env.*` hard deny |
 | P1-01 | ❌ 仍存在（部分修复） | `src/agentnodes/kernel/session/store.py:119-126` DB 直读已改 DESC+reverse 取最新 N；但 `:104` 恒走 event_log 投影路径（`src/agentnodes/kernel/session/store.py:171`）→ `src/agentnodes/kernel/session/projector.py:305-308` 仍 `messages[:limit]` 取最旧 N；`src/agentnodes/kernel/session/service_attempt.py:252` 调 `get_messages(limit=100)` |
 | P1-02 | ❌ 仍存在 | `src/agentnodes/interfaces/api/middleware.py:129-137` `_extract_token` 接受 `?token=`；public prefix 分支 `:79-88` 直接 `_extract_user_id`（仅 `verify_token`，无 epoch 校验）；`src/agentnodes/interfaces/api/routers/auth.py:139-152` 版本补检只读 `Authorization` 头 |
-| P1-03 | ❌ 仍存在 | `src/agentnodes/kernel/agent/tools/core.py:748-750` evaluator None 直接 return；`:799-805` 空 `tool_call_id` 仍 `return`（日志写 "failing allow"）；`src/agentnodes/kernel/gateway/singleton.py:109-118` evaluator 构造失败 `except Exception: pass` |
-| P1-04 | ❌ 仍存在 | `src/agentnodes/kernel/permission/evaluator.py:933-956` `_glob_match` 用 `fnmatch.fnmatchcase`（大小写敏感）；`:915-930` `_norm_target` 只 normpath，无 casefold / 尾点空格归一 |
-| P1-05 | ❌ 仍存在 | `src/agentnodes/foundation/web/fetch.py:55-61` 仍 `follow_redirects=True, verify=False`；`src/agentnodes/kernel/permission/schema.py:148` 仅字面量 `*169.254.169.254*` hard deny，无逐跳/解析 IP 校验 |
+| P1-03 | ✅ 已修复（1-2） | `src/agentnodes/kernel/agent/tools/core.py:809-817` 空 `tool_call_id` 抛 `PermissionDeniedError`；`src/agentnodes/kernel/gateway/singleton.py:115-120` evaluator 构造失败抛 `RuntimeError`；`src/agentnodes/kernel/agent/factory/chat_loop.py:238-256` 工厂层即使传入 gateway 也装配 evaluator（D2）；钉子 `test_1_2_*` / `test_d2_*` 全部转绿 |
+| P1-04 | ✅ 已修复（1-3） | `src/agentnodes/kernel/permission/evaluator.py:800-811` hard_deny 用归一化候选 + casefold 匹配；`src/agentnodes/kernel/permission/evaluator.py:955-970` `_windows_norm_target` 做大小写折叠与逐段去尾点/空格；`:977-996` 凭据路径判定复用规则源；`src/agentnodes/kernel/agent/sandbox/legacy.py:204-225` resolve_read 拒绝凭据；`src/agentnodes/kernel/agent/builtin_tools/grep_tools.py:238-240` 跳过凭据文件；`src/agentnodes/kernel/agent/builtin_tools/file_tools.py:965-990` list 走 resolve_read；`src/agentnodes/kernel/agent/builtin_tools/bg_tools.py:142,233-240` cwd/log 走白名单；门禁 `scripts/arch/check_tool_path_params.py` + `tests/test_tool_path_params_gate.py` 注入未声明工具实测红；钉子 `test_1_3_*` 转绿 |
+| P1-05 | ✅ 已修复（1-4） | `src/agentnodes/foundation/web/fetch.py:100-135` 手动逐跳重定向并校验 URL 与解析 IP（仅公网）；`follow_redirects=False`、`verify=True`；字面量 IP 先直接校验；钉子 `test_1_4_*` 全部转绿 |
 | P1-06 | ❌ 仍存在 | `src/agentnodes/kernel/agent/loop/engine.py:648-695` 有 try/except（`AttemptTimeoutError`/`Exception`）但无 `finally`；`CancelledError`（BaseException）仍跳过 FINALIZE / `after_run` / `done` |
 | P1-07 | ❌ 仍存在 | `src/agentnodes/kernel/agent/loop/engine_adapters.py:179` 置 `ctx.metadata["injector_continued"] = True`；`src/agentnodes/kernel/agent/policy/deciders.py:297-298` 读到即 CONTINUE；全仓 grep 无清除点 |
 | P1-08 | ❌ 仍存在 | `src/agentnodes/foundation/llm/openai_client.py:550-553`（sync）与 `:690-692`（async）`yield chunk; if chunk.finish_reason: return`，finish_reason 后的 usage 帧仍被丢弃 |
