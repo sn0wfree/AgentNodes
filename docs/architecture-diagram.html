@@ -28,7 +28,7 @@
   <h1>架构 v10.3 · 四层堆叠 · 功能模块化 · Loop step 化</h1>
   <p class="sub">
     依赖只向下流：<b>L1 interfaces → L2 apps → L3 kernel → L4 foundation</b>。
-    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（533 文件 / 121,932 行，层体量 <b>2026-12-10</b> AST 实测；L2/L3 簇内容仍按 2026-12-02 实测刷新，簇内计数 2026-12-10 复验一致）。
+    每层内部按<b>功能域</b>分模块，模块边界取自真实包结构（533 文件 / 121,937 行，层体量 <b>2026-12-10</b> AST 实测；L2/L3 簇内容仍按 2026-12-02 实测刷新，簇内计数 2026-12-10 复验一致）。
     违规仅剩 0 条（<code>L3→L1</code> 0 · <code>L2→L1</code> 0），<code>L3→L2</code> 已清零。
     <b>2026-11-05 做减法批次 5</b>：移除数据域（data_source · compute_factor · db ·
     tools · data_import · data_readiness · preflight，22 文件 6,822 行），
@@ -234,7 +234,7 @@
   <rect x="630" y="1004" width="392" height="56" rx="6" class="mod"/>
   <text x="642" y="1024" class="st" font-weight="600">runtimes · GraphEngine（唯一 runtime）</text>
   <text x="642" y="1042" class="sm">prepare/run/settle · llm + react 节点</text>
-  <text x="642" y="1056" class="loc">10 文件 1,756</text>
+  <text x="642" y="1056" class="loc">10 文件 1,761</text>
   <rect x="630" y="1066" width="392" height="56" rx="6" class="mod"/>
   <text x="642" y="1086" class="st" font-weight="600">workflow · 工作流编译器</text>
   <text x="642" y="1104" class="sm">compiler · resume_from_store · replan 环</text>
@@ -597,7 +597,7 @@
 </table>
 
 <footer>
-  数据：层体量 <b>2026-12-10</b> AST 实测（533 文件 / 121,932 行）· L2/L3 簇内容仍按 2026-12-02 实测刷新 · 矩阵边数 2026-12-10 复验 · 门禁：<code>check_dangling_imports.py --layers</code> ·
+  数据：层体量 <b>2026-12-10</b> AST 实测（533 文件 / 121,937 行）· L2/L3 簇内容仍按 2026-12-02 实测刷新 · 矩阵边数 2026-12-10 复验 · 门禁：<code>check_dangling_imports.py --layers</code> ·
   版本史：<code>docs/architecture-diagram-changelog.md</code> · 设计：<code>docs/layered-skeleton-design-20261103.md</code>
 </footer>
 </div>
