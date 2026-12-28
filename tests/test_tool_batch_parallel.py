@@ -28,16 +28,26 @@ from agentnodes.kernel.agent.builtin_tools.subagent_tool import (
     _reserve_slot,
 )
 from agentnodes.kernel.agent.loop.core import AgentLoop, LoopResult
+from agentnodes.kernel.agent.loop.spec import LoopSpec, PermissionSpec
 from agentnodes.kernel.agent.tools.core import EFFECT_FS, BaseTool, ToolRegistry
+from agentnodes.kernel.permission.evaluator import PermissionEvaluator
+from agentnodes.kernel.permission.schema import PermissionAction, PermissionRule
 
 
 def _loop(repo) -> AgentLoop:
+    evaluator = PermissionEvaluator()
+    evaluator.add_rule(PermissionRule(
+        permission="task", pattern="*", action=PermissionAction.ALLOW,
+    ))
     return AgentLoop(
         config=LLMConfig(api_key="sk-test"),
         registry=build_default_registry(),
         workspace=repo,
         stream_mode=False,
         max_iterations=8,
+        spec=LoopSpec(permission=PermissionSpec(
+            permission_evaluator=evaluator,
+        )),
     )
 
 
