@@ -330,6 +330,7 @@ export default {
         // 状态色：warning/success/danger/thinking/info 及 -fill/-fg/-surface/-border
         warning: 'rgb(var(--warning-rgb) / <alpha-value>)',
         'warning-fill': 'rgb(var(--warning-fill-rgb) / calc(var(--warning-fill-alpha) * <alpha-value>))',
+        'warning-fill-hover': 'var(--warning-fill-hover)',
         'warning-fg': 'rgb(var(--warning-foreground-rgb) / <alpha-value>)',
         'warning-border': 'rgb(var(--warning-border-rgb) / calc(var(--warning-border-alpha) * <alpha-value>))',
         success: 'rgb(var(--success-rgb) / <alpha-value>)',

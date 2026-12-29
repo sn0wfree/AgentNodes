@@ -456,6 +456,8 @@ describe('批 7：颜色收尾令牌与原生色清零', () => {
     expect(tw).toMatch(/'danger-solid':\s*'rgb\(var\(--danger-solid-rgb\) \/ <alpha-value>\)'/)
     expect(tw).toMatch(/'danger-hover-solid':\s*'rgb\(var\(--danger-hover-solid-rgb\) \/ <alpha-value>\)'/)
     expect(tw).toMatch(/'on-danger':\s*'rgb\(var\(--on-danger-rgb\) \/ <alpha-value>\)'/)
+    // 警告色 tonal 按钮的 hover 底色：globals.css 已有双主题 --warning-fill-hover 变量
+    expect(tw).toContain("'warning-fill-hover': 'var(--warning-fill-hover)'")
   })
 
   it('uses semantic tokens everywhere outside tests (only inline-code emerald-300 kept by A3 decision)', () => {
