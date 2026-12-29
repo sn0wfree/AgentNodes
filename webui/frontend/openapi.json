@@ -3870,6 +3870,26 @@
         }
       }
     },
+    "/api/system/ui-config": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Get Ui Config",
+        "description": "界面样式配置（原始 JSON；默认值在前端代码中兜底）。",
+        "operationId": "get_ui_config_api_system_ui_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/info": {
       "get": {
         "tags": [
