@@ -52,7 +52,7 @@ def _evaluator(action: str):
         rule=None,
         target="danger",
     )
-    return SimpleNamespace(evaluate=lambda name, kwargs: decision)
+    return SimpleNamespace(evaluate=lambda name, kwargs, **_: decision)
 
 
 # ── registry.execute 同步闸门 ─────────────────────────────

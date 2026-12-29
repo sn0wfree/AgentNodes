@@ -34,6 +34,7 @@ from agentnodes.kernel.session.db import (  # noqa: F401
     _run_schema_migrations,
     _validate_identifier,
     ensure_session_row,
+    get_session_owner,
     logger,
     recover_unfinished_attempts,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "_run_schema_migrations",
     "_validate_identifier",
     "ensure_session_row",
+    "get_session_owner",
     "logger",
     "recover_unfinished_attempts",
 ]
