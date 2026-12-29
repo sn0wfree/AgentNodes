@@ -140,10 +140,11 @@ class TestToolHelp:
         assert "available" in result
 
     def test_missing_name(self):
-        """缺必填参数由框架拦截 (TypeError → loop 重试/兜底)。"""
+        """缺必填参数：P1-13 后 TypeError 不再当瞬时错误重试，转结构化错误 JSON。"""
         reg = build_default_registry()
-        with pytest.raises(TypeError):
-            reg.get("tool_help").execute(ctx=None)
+        result = json.loads(reg.get("tool_help").execute(ctx=None))
+        assert result["status"] == "error"
+        assert "TypeError" in result["error"]
 
     def test_self_referential(self):
         reg = build_default_registry()

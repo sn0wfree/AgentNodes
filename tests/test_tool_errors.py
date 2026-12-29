@@ -4,7 +4,8 @@ docs/archive/undated/run-backtest-data-gate.md:
 - 工具内部业务错误一律 raise ToolError → 自动注入 tool 名 → 确定性 JSON
 - 非 transient 意外异常 → 结构化兜底（带 tool + step）
 - dict 返回值 → 统一 JSON 序列化；str 原样
-- transient 异常 (ValueError 等) → re-raise 交给框架重试
+- transient 异常 (ConnectionError/TimeoutError) → re-raise 交给框架重试；
+  ValueError/TypeError 等契约错误（P1-13）→ 结构化错误 JSON，不重试
 - __init_subclass__ 自动包装子类 execute（零遗漏、防重包）
 """
 from __future__ import annotations
@@ -45,7 +46,14 @@ class _TransientTool(BaseTool):
     name = "transient_tool"
 
     def execute(self, ctx: ToolContext) -> dict:
-        raise ValueError("transient")
+        raise ConnectionError("transient")
+
+
+class _ValueErrorTool(BaseTool):
+    name = "value_error_tool"
+
+    def execute(self, ctx: ToolContext) -> dict:
+        raise ValueError("bad argument")
 
 
 class _StrTool(BaseTool):
@@ -97,8 +105,15 @@ def test_unexpected_exception_structured_fallback():
 
 
 def test_transient_error_reraised_for_framework_retry():
-    with pytest.raises(ValueError):
+    with pytest.raises(ConnectionError):
         _TransientTool().execute(ctx=ToolContext())
+
+
+def test_value_error_becomes_structured_not_retried():
+    """P1-13：ValueError 是契约错误，不再作为瞬时错误 re-raise 重试。"""
+    out = json.loads(_ValueErrorTool().execute(ctx=ToolContext()))
+    assert out["status"] == "error"
+    assert "ValueError" in out["error"]
 
 
 def test_str_return_passthrough():
