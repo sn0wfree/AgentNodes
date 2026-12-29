@@ -273,3 +273,43 @@ describe('HANDLERS — SSE dispatch registry contract', () => {
     })
   })
 })
+
+describe('forkCreated — replay suppression (fork toast regression)', () => {
+  function makeCtx(replay: (() => boolean) | undefined) {
+    const toasts: Array<[string, string]> = []
+    return {
+      toasts,
+      ctx: {
+        addToast: (kind: 'error' | 'info' | 'success', msg: string) => {
+          toasts.push([kind, msg])
+        },
+        isReplay: replay,
+      } as never,
+    }
+  }
+
+  it('does not toast while replaying historical events (page refresh / reconnect)', () => {
+    const { toasts, ctx } = makeCtx(() => true)
+    forkCreated({ new_session_id: 's-new', new_session_title: '分叉 16' }, ctx)
+    forkCreated({ new_session_id: 's-new2', new_session_title: '分叉 17' }, ctx)
+    expect(toasts).toEqual([])
+  })
+
+  it('still toasts in real time with the new session title', () => {
+    const { toasts, ctx } = makeCtx(() => false)
+    forkCreated({ new_session_id: 's-new', new_session_title: '分叉 18' }, ctx)
+    expect(toasts).toEqual([['info', '已分叉到「分叉 18」']])
+  })
+
+  it('falls back to the generic message when no title is provided in real time', () => {
+    const { toasts, ctx } = makeCtx(() => false)
+    forkCreated({ new_session_id: 's-new' }, ctx)
+    expect(toasts).toEqual([['info', '已分叉到新会话']])
+  })
+
+  it('treats an omitted isReplay (legacy context) as real time', () => {
+    const { toasts, ctx } = makeCtx(undefined)
+    forkCreated({ new_session_title: '分叉 19' }, ctx)
+    expect(toasts).toEqual([['info', '已分叉到「分叉 19」']])
+  })
+})

@@ -86,7 +86,11 @@ export const sessionMetaUpdated: SSEHandler = (data, { patchSessionMeta }) => {
  * 发射，携带新会话 id 与标题——这里只做源会话侧提示；打开新会话标签由
  * 发起分叉的 UI 动作负责（forkActions.openForkedSession），避免双开。
  */
-export const forkCreated: SSEHandler = (data, { addToast }) => {
+export const forkCreated: SSEHandler = (data, { addToast, isReplay }) => {
+  // 刷新/重连时 SSE 会全量回放历史事件；历史 fork.created 若每次都弹 toast，
+  // 用户会看到一串早已过时的分叉提示。与 controlHandlers.errorEvent 同款守卫：
+  // 回放期（replay.done 哨兵到达前）静默，实时分叉照常提示。
+  if (isReplay?.()) return
   const title = typeof data.new_session_title === 'string' ? data.new_session_title : ''
   addToast('info', title ? `已分叉到「${title}」` : '已分叉到新会话')
 }
