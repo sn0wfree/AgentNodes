@@ -31,6 +31,7 @@ from agentnodes.interfaces.api.session.projector import (
     Projector,
 )
 from agentnodes.kernel.events.event_v2 import EventType, EventV2
+from agentnodes.kernel.session.store import SessionStore
 from tests._fixtures.legacy_event_bus_v2 import EventBusV2
 from tests._fixtures.legacy_events import EventBus
 
@@ -503,6 +504,81 @@ class TestProjectorIntegration(unittest.TestCase):
             self.assertEqual(count, 1)
         finally:
             conn.close()
+
+
+class TestProjectorHistoryWindow(unittest.TestCase):
+    """P1-01 回归：投影路径按「最新 N 条」返回（时间顺序），不再取最旧 N。
+
+    2026-12-29 修复前 ``project_to_messages`` 用 ``messages[:limit]``，长会话
+    超过 limit 时把最新消息挡在窗口外；DB 直读路径早已是 DESC + reverse。
+    这里钉住投影路径与 SessionStore.get_messages 公共读路径都返回最新 N。
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        self.tmp.close()
+        self.db_path = Path(self.tmp.name)
+        _setup_db(self.db_path)
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            conn.execute(
+                "INSERT INTO sessions (id, user_id, title, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                ("s1", "u1", "test", 1.0, 1.0),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        self.bus = EventBus()
+        self.v2 = EventBusV2(self.bus, self.db_path)
+        self.projector = Projector(self.db_path)
+
+    def tearDown(self) -> None:
+        try:
+            self.db_path.unlink(missing_ok=True)
+        except OSError:
+            pass  # Windows may still hold sqlite handles
+
+    def _publish_messages(self, count: int) -> None:
+        for i in range(count):
+            self.v2.publish(EventV2.create("s1", i + 1, EventType.MESSAGE_RECEIVED, {
+                "message_id": f"m{i}",
+                "user_message_id": f"m{i}",
+                "role": "user",
+                "content": f"msg {i}",
+            }))
+
+    def test_project_to_messages_returns_latest_n_chronological(self) -> None:
+        self._publish_messages(120)
+        msgs = self.projector.project_to_messages("s1", limit=100)
+        self.assertEqual(len(msgs), 100)
+        self.assertEqual(
+            [m.content for m in msgs],
+            [f"msg {i}" for i in range(20, 120)],
+        )
+
+    def test_project_to_messages_small_limit_returns_latest(self) -> None:
+        self._publish_messages(12)
+        msgs = self.projector.project_to_messages("s1", limit=5)
+        self.assertEqual(
+            [m.content for m in msgs],
+            [f"msg {i}" for i in range(7, 12)],
+        )
+
+    def test_project_to_messages_limit_above_total_returns_all(self) -> None:
+        self._publish_messages(8)
+        msgs = self.projector.project_to_messages("s1", limit=100)
+        self.assertEqual(len(msgs), 8)
+        self.assertEqual([m.content for m in msgs], [f"msg {i}" for i in range(8)])
+
+    def test_session_store_get_messages_projection_path_returns_latest_n(self) -> None:
+        self._publish_messages(120)
+        store = SessionStore(self.db_path)
+        msgs = store.get_messages("s1", limit=100)
+        self.assertEqual(
+            [m.content for m in msgs],
+            [f"msg {i}" for i in range(20, 120)],
+        )
 
 
 if __name__ == "__main__":
