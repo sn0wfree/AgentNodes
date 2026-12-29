@@ -1,8 +1,7 @@
 """工具级自动重试：同步与异步路径行为一致。
 
-loop.py 对 transient 错误（ValueError/TypeError/KeyError/ConnectionError/
-TimeoutError/OSError/IOError）最多重试 _TOOL_MAX_RETRIES 次；其他异常
-立即失败；重试耗尽返回带 hint 的错误 JSON。
+P1-13：loop 只对只读工具的瞬时错误（ConnectionError/TimeoutError）最多
+重试 _TOOL_MAX_RETRIES 次；其他异常立即失败；重试耗尽返回带 hint 的错误 JSON。
 """
 from __future__ import annotations
 
@@ -22,7 +21,7 @@ class FlakyTool(BaseTool):
 
     name = "flaky"
 
-    def __init__(self, fail_times: int = 1, exc_cls: type[Exception] = ValueError):
+    def __init__(self, fail_times: int = 1, exc_cls: type[Exception] = ConnectionError):
         self.fail_times = fail_times
         self.exc_cls = exc_cls
         self.calls = 0

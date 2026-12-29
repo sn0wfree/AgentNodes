@@ -165,9 +165,10 @@ class TestShellExecSafety:
 
 class TestShellExecParameters:
     def test_missing_command(self, tool, tmp_workspace):
-        """缺必填参数由框架拦截 (TypeError → loop 重试/兜底)。"""
-        with pytest.raises(TypeError):
-            tool.execute(ctx=ToolContext(workspace=str(tmp_workspace)))
+        """缺必填参数：P1-13 后 TypeError 转结构化错误 JSON（不再当瞬时错误重试）。"""
+        result = json.loads(tool.execute(ctx=ToolContext(workspace=str(tmp_workspace))))
+        assert result["status"] == "error"
+        assert "TypeError" in result["error"]
 
     def test_empty_command(self, tool, tmp_workspace):
         result = json.loads(tool.execute(ctx=ToolContext(workspace=str(tmp_workspace)), command=""))
