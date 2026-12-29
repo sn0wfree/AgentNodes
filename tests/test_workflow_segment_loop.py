@@ -197,9 +197,14 @@ class TestAutoFlow:
             if role == "evaluator":
                 return '{"verdict": "stop"}'
             raise RuntimeError("执行失败")
-        runner = make_runner("plan_execute_auto", tmp_path, loop_factory=fake)
+        events = []
+        runner = make_runner("plan_execute_auto", tmp_path, loop_factory=fake,
+                             emit_event=lambda t, d: events.append(t))
         runner.start()
-        assert runner.status == "completed"
+        # P1-10：步骤失败停止不再写 completed，统一落 failed + run_failed 事件
+        assert runner.status == "failed"
+        assert runner.store.get_run(runner.run_id)["status"] == "failed"
+        assert "run_failed" in events
         assert any("连续 2 步失败" in f for f in runner.failures)
 
     def test_evaluator_loop_failure_defaults_continue(self, tmp_path: Path):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -230,13 +230,17 @@ async def goal_complete(req: GoalCompleteRequest, request: Request):
             current = store.get_current_goal(req.session_id)
             if current is None:
                 raise HTTPException(status_code=404, detail="No active goal for this session")
-            updated = store.update_status(
-                session_id=req.session_id,
-                goal_id=current.goal_id,
-                expected_goal_id=current.goal_id,
-                status=target_status,
-                recap=req.summary,
-            )
+            if target_status is GoalStatus.COMPLETE:
+                # P1-11：outcome=complete 走完成策略（合成审计行），不再必然 400。
+                updated = await _complete_goal_via_strategy(store, req, current.goal_id)
+            else:
+                updated = store.update_status(
+                    session_id=req.session_id,
+                    goal_id=current.goal_id,
+                    expected_goal_id=current.goal_id,
+                    status=target_status,
+                    recap=req.summary,
+                )
             _emit_goal_updated(
                 request, store, req.session_id, CHANGE_TYPE_COMPLETE,
             )
@@ -253,6 +257,37 @@ async def goal_complete(req: GoalCompleteRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:  # noqa: BLE001  goal_complete 边界：任意领域异常转 HTTP 500（已 from e）；HTTPException 由前置分支原样放行
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+async def _complete_goal_via_strategy(store: Any, req: GoalCompleteRequest, goal_id: str) -> Any:
+    """P1-11：outcome=complete 走完成策略（AutoCompleteStrategy 合成审计行）。
+
+    此前直接 update_status 不传 audit，而完成闸要求每个 required criterion
+    都有审计行 → outcome=complete 必然 400。策略内部仍走同一完成闸：
+    证据不足抛 ValueError（→ 400），stale 抛 StaleGoalError（→ 409）。
+    """
+    from agentnodes.apps.goal.completion_strategy import (
+        AutoCompleteStrategy,
+        CompletionContext,
+    )
+
+    snapshot = store.get_current_snapshot(req.session_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="No active goal for this session")
+    context = CompletionContext(
+        store=store,
+        session_id=req.session_id,
+        goal_id=goal_id,
+        snapshot=snapshot,
+        mode="auto",
+        workflow_name="api",
+        recap=req.summary,
+    )
+    await AutoCompleteStrategy().complete(context)
+    updated = store.get_goal(goal_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="No active goal for this session")
+    return updated
 
 
 def _goal_evidence_truncate_chars() -> int:

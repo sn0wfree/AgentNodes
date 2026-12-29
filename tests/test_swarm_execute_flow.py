@@ -134,6 +134,8 @@ def test_hook_should_stop_halts_pipeline(tmp_path: Path):
     # 第一层完成后被停：c 未执行
     assert "c" not in result.agent_results
     assert "a" in result.agent_results
+    # should_stop 是正常提前收尾（非中断），已执行子集全成功仍算成功
+    assert result.success is True
 
 
 # ── 预算熔断 ─────────────────────────────────────────────
@@ -142,9 +144,8 @@ def test_hook_should_stop_halts_pipeline(tmp_path: Path):
 def test_budget_turn_exhaustion_stops_pipeline(tmp_path: Path):
     """budget_turn=1：第一层后预算耗尽，第二层不执行。
 
-    锁定实际语义：success 只统计**已执行**的 agent——被预算挡住的
-    agent 不参与判定（这与直觉相悖但为现行为；若将来改为
-    「未跑完即失败」，这里应同步更新）。
+    P1-10：层边界中断（budget_exceeded）不再按已执行子集判成功——
+    未跑完即失败（此前 success 只看跑过的 agent）。
     """
     rt = SwarmRuntime()
     result = rt.execute(
@@ -152,7 +153,7 @@ def test_budget_turn_exhaustion_stops_pipeline(tmp_path: Path):
     )
     assert "a" in result.agent_results
     assert "b" not in result.agent_results
-    assert result.success is True  # 只看跑过的
+    assert result.success is False  # 中断：未跑完即失败
     assert result.final_output.startswith("[stub] a")
 
 
@@ -174,7 +175,7 @@ def test_budget_time_zero_blocks_first_layer(tmp_path: Path):
         tmp_path, "task",
     )
     assert result.agent_results == {}
-    assert result.success is True  # 空 results 的 all() 为真（现行为）
+    assert result.success is False  # P1-10：层边界中断（budget_exceeded）→ 失败
 
 
 # ── cancel ───────────────────────────────────────────────
@@ -209,5 +210,6 @@ def test_cancel_before_layer_stops_execution(tmp_path: Path):
     # 第一层照常执行（cancel 发生在其 layer_start 时），第二层被取消挡住
     assert "a" in result.agent_results
     assert "b" not in result.agent_results
+    assert result.success is False  # P1-10：取消中断 → 失败
     # run 结束后活跃表已清理
     assert rt._active_runs == {}

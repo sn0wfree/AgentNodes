@@ -293,3 +293,31 @@ class TestDAGValidation:
         from agentnodes.kernel.dag import validate_dag
         with pytest.raises(ValueError, match="cycle"):
             validate_dag({"a": ["b"], "b": ["a"]})
+
+
+# ── P1-10：终态口径 ──────────────────────────────────────────
+
+
+class TestGoalWorkflowTerminalStatus:
+    """P1-10：取消的 goal 工作流不得仅凭 result.success 记 completed。"""
+
+    @pytest.mark.asyncio
+    async def test_cancelled_workflow_is_not_marked_completed(self):
+        from agentnodes.kernel.swarm.types import SwarmResult
+
+        config = GoalWorkflowConfig(
+            name="t",
+            description="",
+            goal=GoalWorkflowGoalConfig(default_criteria=["c1"]),
+            agents=[GoalAgentConfig(id="a", prompt_file=".prompts/a.md")],
+            dag={"a": []},
+        )
+        runner = GoalWorkflowRunner(config, session_id="s1", store=mock_store())
+        runner._state.cancelled = True  # 模拟 pause(immediate=True)
+        fake_result = SwarmResult(run_id="r", preset_name="t", success=True)
+        with mock.patch(
+            "agentnodes.kernel.swarm.runtime.SwarmRuntime.execute",
+            return_value=fake_result,
+        ):
+            await runner.start("objective")
+        assert runner._state.status == "cancelled"

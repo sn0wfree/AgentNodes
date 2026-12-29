@@ -638,7 +638,11 @@ class GoalWorkflowRunner:
 
             # 7. Sync state back from hook
             self._state.evidence_count = self._hook.evidence_count
-            if self._hook.completed:
+            if self._state.cancelled:
+                # P1-10：取消（pause(immediate=True)）后 should_stop 让 swarm 正常
+                # 收尾，result.success 仍可能为 True——不得仅凭成功标志记 completed。
+                self._state.status = "cancelled"
+            elif self._hook.completed:
                 self._state.status = "completed"
             elif result.success:
                 self._state.status = "completed"
@@ -794,7 +798,10 @@ class GoalWorkflowRunner:
             )
 
             self._state.evidence_count = self._hook.evidence_count
-            if self._hook.completed:
+            if self._state.cancelled:
+                # P1-10：同 start——取消的恢复运行不得记 completed。
+                self._state.status = "cancelled"
+            elif self._hook.completed:
                 self._state.status = "completed"
             elif result.success:
                 self._state.status = "completed"
@@ -902,9 +909,16 @@ class GoalWorkflowRunner:
                 [self._hook],
             )
             self._state.evidence_count = self._hook.evidence_count
-            self._state.status = "completed" if (
-                self._hook.completed or result.success
-            ) else "error"
+            if self._state.cancelled:
+                # P1-10：同 start——取消的子工作流不得记 completed。
+                self._state.status = "cancelled"
+            elif self._hook.completed:
+                self._state.status = "completed"
+            elif result.success:
+                self._state.status = "completed"
+            else:
+                self._state.status = "error"
+                self._state.error_message = "One or more agents failed"
 
             self._event_bus.emit(
                 "sub_workflow_complete",

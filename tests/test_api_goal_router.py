@@ -304,6 +304,58 @@ class TestComplete:
         assert data["status"] == "ok"
         assert data["new_status"] == "cancelled"
 
+    def test_complete_outcome_complete_with_verified_evidence_succeeds(self, app, client):
+        """P1-11：outcome=complete 走完成策略（合成审计行），不再必然 400。"""
+        import hashlib
+        from pathlib import Path
+
+        from agentnodes.apps.goal import GoalStore
+        from agentnodes.apps.goal.models import EvidenceInput
+
+        with GoalStore(db_path=app.state.goal_db_path) as store:
+            goal = store.replace_goal(
+                session_id="sess-done", objective="Test", criteria=["c1"],
+            )
+            crit = store.list_criteria(goal.goal_id)[0]
+            artifact = Path(app.state.goal_db_path).parent / "ev.txt"
+            artifact.write_text("verified content", encoding="utf-8")
+            ev = store.append_evidence(
+                session_id="sess-done",
+                goal_id=goal.goal_id,
+                expected_goal_id=goal.goal_id,
+                evidence=EvidenceInput(
+                    text="evidence for c1",
+                    criterion_id=crit.criterion_id,
+                    artifact_path=str(artifact),
+                    artifact_hash="sha256:" + hashlib.sha256(artifact.read_bytes()).hexdigest(),
+                ),
+            )
+            assert ev.verification_status == "verified"
+
+        res = client.post(
+            "/api/goal/complete",
+            headers=auth_header(),
+            json={"session_id": "sess-done", "outcome": "complete", "summary": "done"},
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["new_status"] == "complete"
+
+    def test_complete_outcome_complete_without_evidence_returns_400(self, client):
+        """证据不足时完成闸仍拦（400，而不是 500/200）。"""
+        client.post(
+            "/api/goal/start",
+            headers=auth_header(),
+            json={"session_id": "sess-empty", "objective": "Test", "criteria": ["c1"]},
+        )
+        res = client.post(
+            "/api/goal/complete",
+            headers=auth_header(),
+            json={"session_id": "sess-empty", "outcome": "complete"},
+        )
+        assert res.status_code == 400
+        detail = res.json()["detail"]
+        assert "verified evidence" in detail or "missing audit row" in detail
+
 
 # ────────────────────────── Auth required ──────────────────────────
 
@@ -477,6 +529,8 @@ class TestErrorBranches:
                     protocol="thesis_review",
                     risk_tier=RiskTier.RESEARCH_GENERAL,
                 )
+            def get_current_snapshot(self, session_id):
+                return {"goal": {"goal_id": "current-goal"}, "criteria": [], "evidence": []}
             def update_status(self, *a, **k):
                 raise StaleGoalError("expected current-goal but caller passed stale-goal")
 
