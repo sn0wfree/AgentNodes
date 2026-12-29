@@ -247,6 +247,53 @@ class TestAPIServe:
         assert kwargs["port"] == 8765
 
 
+class TestGracefulShutdownTimeout:
+    """All uvicorn.run() call sites set a finite graceful-shutdown timeout.
+
+    Without it, Ctrl+C waits forever when an SSE stream (/api/chat/events) is
+    still open (uvicorn#2525). Keep every webui/api × reload/non-reload path
+    covered.
+    """
+
+    @pytest.mark.parametrize(
+        ("command", "reload"),
+        [
+            ("cmd_webui_serve", True),
+            ("cmd_webui_serve", False),
+            ("cmd_api_serve", True),
+            ("cmd_api_serve", False),
+        ],
+    )
+    def test_uvicorn_run_sets_graceful_shutdown_timeout(self, command, reload, monkeypatch):
+        from agentnodes.interfaces.cli.commands import server as server_mod
+
+        fake_run = MagicMock()
+        monkeypatch.setattr("uvicorn.run", fake_run)
+        monkeypatch.setattr(
+            "agentnodes.interfaces.api.app.create_app",
+            MagicMock(return_value=MagicMock()),
+        )
+        monkeypatch.setattr(
+            "agentnodes.interfaces.api.app.configure_from_env",
+            MagicMock(return_value={"static_dir": None, "cors_origins": ["*"]}),
+        )
+        args = argparse.Namespace(
+            host="127.0.0.1",
+            port=18766,
+            reload=reload,
+            workspace=".",
+            static_dir=None,
+            goal_db=None,
+            hypotheses_path=None,
+        )
+
+        rc = getattr(server_mod, command)(args)
+
+        assert rc == 0
+        fake_run.assert_called_once()
+        assert fake_run.call_args.kwargs["timeout_graceful_shutdown"] == 5
+
+
 class TestFrontendDevServe:
     def test_runs_frontend_with_backend_proxy_and_stops_backend_on_failure(self, monkeypatch, capsys):
         from agentnodes.interfaces.cli import _build_parser
