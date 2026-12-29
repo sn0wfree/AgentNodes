@@ -55,6 +55,25 @@ def _first_existing_dotenv_path() -> Path | None:
     return None
 
 
+def _has_llm_config() -> bool:
+    """P1-19：已落盘的 LLM 配置存在性（llm.json 可解析出 provider/model）。
+
+    只看 .env 会让选 Ollama / LM Studio 等无密钥 provider 的用户每次启动都被
+    向导拦截：向导不写 .env，但会写 llm.json。坏文件按未配置处理（重跑向导）。
+    """
+    path = _QUANTNODES_LLM_JSON_PATH
+    if not path.exists():
+        return False
+    try:
+        import json
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+        llm = data.get("llm") if isinstance(data, dict) else None
+        return isinstance(llm, dict) and bool(llm.get("model") or llm.get("provider"))
+    except Exception:  # noqa: BLE001 — 坏配置按未配置处理（启动向导重配）
+        return False
+
+
 def _migrate_legacy_env() -> None:
     """Silently copy legacy dotenv files into the new location.
 
@@ -106,6 +125,8 @@ def _maybe_run_onboarding(console) -> bool:
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return True  # non-TTY → let the user use --init manually
     if _first_existing_dotenv_path() is not None:
+        return True
+    if _has_llm_config():
         return True
 
     written = run_onboarding()

@@ -10,12 +10,16 @@ A2 会把这里升级为正式生命周期管理（start/stop、worker 自检、
 """
 from __future__ import annotations
 
+import threading
 from typing import Any, Callable
 
 from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 
 _singleton: dict[str, Any] = {}
+
+#: P1-12：单例构造锁（先检查后构造的无锁实现并发首调可产生两个实例）。
+_singleton_lock = threading.Lock()
 
 #: 构造后置钩子。L1 组装根（``interfaces/gateway_wiring.py``）在自身 import
 #: 时注册一个 ``gw -> None`` 可调用，把 Ticket/容量闸/基因组接上去。
@@ -71,95 +75,99 @@ def get_gateway(
     """
     gw = _singleton.get("gw")
     if gw is None:
-        from agentnodes.kernel.gateway.gateway import Gateway
+        with _singleton_lock:
+            # 双重检查：并发首调只有一个线程构造，其余等锁后复用同一实例。
+            gw = _singleton.get("gw")
+            if gw is None:
+                from agentnodes.kernel.gateway.gateway import Gateway
 
-        if client is None:
-            # R5：ModelHub 是 provider/model 解析的唯一入口（解析序集中 +
-            # 非法 provider 拒绝而非静默降级）。等价于原来的
-            # OpenAICompatClient(LLMConfig.load())。
-            from agentnodes.foundation.llm.model_hub import get_client
+                if client is None:
+                    # R5：ModelHub 是 provider/model 解析的唯一入口（解析序集中 +
+                    # 非法 provider 拒绝而非静默降级）。等价于原来的
+                    # OpenAICompatClient(LLMConfig.load())。
+                    from agentnodes.foundation.llm.model_hub import get_client
 
-            try:
-                client = get_client()
-            except Exception as exc:  # noqa: BLE001 —— 渠道解析失败转 RuntimeError 并附已注册 provider 清单：失败要可操作，不静默降级
-                from agentnodes.foundation.llm.provider import _REGISTRY  # noqa: PLC2701
+                    try:
+                        client = get_client()
+                    except Exception as exc:  # noqa: BLE001 —— 渠道解析失败转 RuntimeError 并附已注册 provider 清单：失败要可操作，不静默降级
+                        from agentnodes.foundation.llm.provider import _REGISTRY  # noqa: PLC2701
 
-                raise RuntimeError(
-                    f"LLM provider/model 解析失败：{exc}。"
-                    f"请检查 {PathsConfig.current().display_llm_json_path()} "
-                    "的 provider 是否为已注册值"
-                    f"（{'/'.join(sorted(_REGISTRY))}）。"
-                ) from exc
-        # P5-1b：默认装配内置工具链（shell 工具需显式 opt-in，见
-        # build_default_registry 的注释）。无 workspace 时用只读工具集。
-        if registry is None:
-            try:
-                from agentnodes.kernel.agent.builtin_tools import (
-                    build_default_registry,
+                        raise RuntimeError(
+                            f"LLM provider/model 解析失败：{exc}。"
+                            f"请检查 {PathsConfig.current().display_llm_json_path()} "
+                            "的 provider 是否为已注册值"
+                            f"（{'/'.join(sorted(_REGISTRY))}）。"
+                        ) from exc
+                # P5-1b：默认装配内置工具链（shell 工具需显式 opt-in，见
+                # build_default_registry 的注释）。无 workspace 时用只读工具集。
+                if registry is None:
+                    try:
+                        from agentnodes.kernel.agent.builtin_tools import (
+                            build_default_registry,
+                        )
+
+                        registry = build_default_registry()
+                        # **W5**：shell / run_bg_command 按同一 env 闸 opt-in（与
+                        # /send_async 的 ``shell_tools_enabled`` 同判据）。此前
+                        # gateway 注册表无条件含这两个工具 + evaluator=None——
+                        # 不设防组合。
+                        _gate_shell_tools(registry)
+                    except Exception:  # noqa: BLE001 —— 工具链不可用则退化为纯 LLM
+                        registry = None
+                if permission_evaluator is None:
+                    try:
+                        from agentnodes.kernel.agent.factory.chat_loop import (
+                            build_default_permission_evaluator,
+                        )
+
+                        permission_evaluator = build_default_permission_evaluator()
+                    except Exception as exc:  # noqa: BLE001 —— evaluator 构造失败转 RuntimeError fail-closed：网关不得无权限闸启动
+                        raise RuntimeError(
+                            "无法构造默认 permission evaluator，网关拒绝启动（fail-closed）："
+                            f"{exc}"
+                        ) from exc
+                if permission_gateway is None:
+                    try:
+                        from agentnodes.kernel.agent.factory.chat_loop import (
+                            build_default_permission_gateway,
+                        )
+
+                        # **W5**：进程级默认审批通道（kernel 不 import L1 的
+                        # routers/chat——那是接口层；L1 装配根会把自己那个带 SSE
+                        # 钩子的实例传进来覆盖它）。
+                        permission_gateway = build_default_permission_gateway()
+                    except Exception:  # noqa: BLE001 —— 无通道时 ASK fail-closed
+                        pass
+                # B5 R-1（选项 A）：组装 ContextHub 并注入 Gateway。此前生产 chat
+                # 的 controller._context_hub 恒为 None——B1-b 的上下文注入只在旧
+                # /send_async 路径活着。失败降级 None（与 registry 降级同款）。
+                context_hub = _build_context_hub()
+                ws = _resolve_workspace()
+                gw = Gateway(
+                    client=client, system=system, sink=sink,
+                    registry=registry, stream=stream,
+                    context_hub=context_hub,
+                    context_policy=_build_context_policy(),
+                    # R4：PlatformStore + artifact 通道（P-3 登记）。
+                    # AGENTNODES_PLATFORM_STORE=0 可关闭（灰度回退位）；构造失败降级 None。
+                    data_dir=_platform_data_dir(ws),
+                    workspace=ws,
+                    # **W4**（V3 §8.2）：/send 此前恒为 controller 默认 1 轮——
+                    # 工具轮走不完（实跑抓到：写文件成功但无最终答复）。与
+                    # /send_async（chat.py 的 LLMConfig.max_iterations）取同一值。
+                    max_iterations=_resolve_max_iterations(),
+                    # **W5**：Tier 1 权限闸门（默认 = chat 默认 evaluator）。
+                    permission_evaluator=permission_evaluator,
+                    # **W5**：审批通道（ASK 判定需要它）。
+                    permission_gateway=permission_gateway,
+                    rule_observer_for_session=_rule_observer_provider(),
                 )
-
-                registry = build_default_registry()
-                # **W5**：shell / run_bg_command 按同一 env 闸 opt-in（与
-                # /send_async 的 ``shell_tools_enabled`` 同判据）。此前
-                # gateway 注册表无条件含这两个工具 + evaluator=None——
-                # 不设防组合。
-                _gate_shell_tools(registry)
-            except Exception:  # noqa: BLE001 —— 工具链不可用则退化为纯 LLM
-                registry = None
-        if permission_evaluator is None:
-            try:
-                from agentnodes.kernel.agent.factory.chat_loop import (
-                    build_default_permission_evaluator,
-                )
-
-                permission_evaluator = build_default_permission_evaluator()
-            except Exception as exc:  # noqa: BLE001 —— evaluator 构造失败转 RuntimeError fail-closed：网关不得无权限闸启动
-                raise RuntimeError(
-                    "无法构造默认 permission evaluator，网关拒绝启动（fail-closed）："
-                    f"{exc}"
-                ) from exc
-        if permission_gateway is None:
-            try:
-                from agentnodes.kernel.agent.factory.chat_loop import (
-                    build_default_permission_gateway,
-                )
-
-                # **W5**：进程级默认审批通道（kernel 不 import L1 的
-                # routers/chat——那是接口层；L1 装配根会把自己那个带 SSE
-                # 钩子的实例传进来覆盖它）。
-                permission_gateway = build_default_permission_gateway()
-            except Exception:  # noqa: BLE001 —— 无通道时 ASK fail-closed
-                pass
-        # B5 R-1（选项 A）：组装 ContextHub 并注入 Gateway。此前生产 chat
-        # 的 controller._context_hub 恒为 None——B1-b 的上下文注入只在旧
-        # /send_async 路径活着。失败降级 None（与 registry 降级同款）。
-        context_hub = _build_context_hub()
-        ws = _resolve_workspace()
-        gw = Gateway(
-            client=client, system=system, sink=sink,
-            registry=registry, stream=stream,
-            context_hub=context_hub,
-            context_policy=_build_context_policy(),
-            # R4：PlatformStore + artifact 通道（P-3 登记）。
-            # AGENTNODES_PLATFORM_STORE=0 可关闭（灰度回退位）；构造失败降级 None。
-            data_dir=_platform_data_dir(ws),
-            workspace=ws,
-            # **W4**（V3 §8.2）：/send 此前恒为 controller 默认 1 轮——
-            # 工具轮走不完（实跑抓到：写文件成功但无最终答复）。与
-            # /send_async（chat.py 的 LLMConfig.max_iterations）取同一值。
-            max_iterations=_resolve_max_iterations(),
-            # **W5**：Tier 1 权限闸门（默认 = chat 默认 evaluator）。
-            permission_evaluator=permission_evaluator,
-            # **W5**：审批通道（ASK 判定需要它）。
-            permission_gateway=permission_gateway,
-            rule_observer_for_session=_rule_observer_provider(),
-        )
-        # 阶段一/二/三：L1 组装根的后置接线（Ticket/Assignment、容量闸、
-        # 基因组版本链）。**在 verify_invariants 之前**——自检要看到已接线
-        # 的真实形态，否则自检的是个没接线的空壳。
-        _run_wiring_hooks(gw)
-        gw.verify_invariants()  # A5：不变量违反即拒启
-        _singleton["gw"] = gw
+                # 阶段一/二/三：L1 组装根的后置接线（Ticket/Assignment、容量闸、
+                # 基因组版本链）。**在 verify_invariants 之前**——自检要看到已接线
+                # 的真实形态，否则自检的是个没接线的空壳。
+                _run_wiring_hooks(gw)
+                gw.verify_invariants()  # A5：不变量违反即拒启
+                _singleton["gw"] = gw
     return gw
 
 
@@ -302,4 +310,5 @@ def _build_context_policy() -> Any | None:
 
 def reset_gateway() -> None:
     """测试用：清空单例（生产不调用）。"""
-    _singleton.clear()
+    with _singleton_lock:
+        _singleton.clear()

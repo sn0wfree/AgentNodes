@@ -85,10 +85,11 @@ _EFFECT_LABELS = {
 # 此处先排除以免误入必填)。
 _INJECTED_PARAMS = {"self", "ctx", "workspace", "session_id", "_progress_callback"}
 
-# transient 错误: loop 对工具调用自动重试; 业务/容错失败不重试。
+# transient 错误: loop 对**只读**工具的调用自动重试; 业务/容错失败不重试。
+# P1-13：此前含 ValueError/TypeError/KeyError/OSError/IOError——值/类型/键错误
+# 是调用契约 bug 而非瞬时故障，重试只会重复副作用且掩盖真实错误。
 TRANSIENT_TOOL_ERRORS = (
-    ValueError, TypeError, KeyError, ConnectionError, TimeoutError,
-    OSError, IOError,
+    ConnectionError, TimeoutError,
 )
 
 

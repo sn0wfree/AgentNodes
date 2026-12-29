@@ -94,6 +94,64 @@ def test_empty_queue_run_returns_nothing():
     assert events.kinds() == []  # 无工单不产生事件
 
 
+def test_get_gateway_concurrent_first_call_builds_single_instance(monkeypatch):
+    """P1-12：并发首调只构造一个 Gateway 实例（双重检查加锁）。"""
+    import threading
+    import time
+
+    from agentnodes.kernel.gateway import singleton as sg
+
+    reset_gateway()
+    built: list = []
+    gate = threading.Event()
+
+    class _SlowGateway:
+        def __init__(self, **kwargs):
+            gate.wait(2.0)
+            built.append(self)
+            self.kwargs = kwargs
+
+        def verify_invariants(self):
+            pass
+
+    monkeypatch.setattr(sg, "_build_context_hub", lambda: None)
+    monkeypatch.setattr(sg, "_resolve_workspace", lambda: None)
+    monkeypatch.setattr(sg, "_platform_data_dir", lambda ws: None)
+    monkeypatch.setattr(sg, "_build_context_policy", lambda: None)
+    monkeypatch.setattr(sg, "_run_wiring_hooks", lambda gw: None)
+    monkeypatch.setattr(sg, "_resolve_max_iterations", lambda: 5)
+    monkeypatch.setattr(sg, "_rule_observer_provider", lambda: None)
+    monkeypatch.setattr(
+        "agentnodes.kernel.agent.factory.chat_loop.build_default_permission_evaluator",
+        lambda: object(),
+    )
+    monkeypatch.setattr(
+        "agentnodes.kernel.agent.factory.chat_loop.build_default_permission_gateway",
+        lambda: object(),
+    )
+    monkeypatch.setattr("agentnodes.kernel.gateway.gateway.Gateway", _SlowGateway)
+
+    results: list = []
+    barrier = threading.Barrier(6)
+
+    def worker():
+        barrier.wait(2.0)
+        results.append(sg.get_gateway(client=object(), registry=object()))
+
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    for t in threads:
+        t.start()
+    time.sleep(0.1)  # 让第一个线程进入构造并持锁
+    gate.set()
+    for t in threads:
+        t.join(5.0)
+
+    assert len(built) == 1
+    assert len(results) == 6
+    assert all(r is results[0] for r in results)
+    reset_gateway()
+
+
 def test_chat_session_state_combines_gateway_activity_and_mailbox_state():
     gw, _, _ = make_gateway()
     assert gw.chat_session_state("s1") == {

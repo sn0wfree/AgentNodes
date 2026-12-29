@@ -382,7 +382,7 @@ async def test_expired_deadline_stops_tool_retry(monkeypatch):
         def execute(self, **kwargs):
             calls.append("started")
             time.sleep(0.6)
-            raise OSError("transient probe failure")
+            raise ConnectionError("transient probe failure")
 
     monkeypatch.setattr(loop_tools, "_TOOL_RETRY_DELAY", 0)
     loop = _make_loop(timeout_s=0.2, max_iterations=1, stream_mode=False)

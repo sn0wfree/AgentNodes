@@ -228,3 +228,31 @@ class TestRunDispatcher:
         rc = run(None, "wat")
         # Fallback to help
         assert rc == 0
+
+
+# ── P1-18：运行中事件循环里的工作流命令 ─────────────────────────────
+
+
+def test_run_coro_blocking_inside_running_loop():
+    """P1-18：TUI 在运行中的事件循环里调用 slash 工作流命令不得抛 RuntimeError。"""
+    import asyncio
+
+    from agentnodes.interfaces.cli.commands.slash_goal import _run_coro_blocking
+
+    async def _value():
+        await asyncio.sleep(0)
+        return "ok"
+
+    async def _caller():
+        return _run_coro_blocking(_value())
+
+    assert asyncio.run(_caller()) == "ok"
+
+
+def test_run_coro_blocking_without_running_loop():
+    from agentnodes.interfaces.cli.commands.slash_goal import _run_coro_blocking
+
+    async def _value():
+        return 42
+
+    assert _run_coro_blocking(_value()) == 42

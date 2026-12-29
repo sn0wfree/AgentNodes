@@ -101,6 +101,9 @@ async def _run_tool_attempts(
     """
 
     last_exc = None
+    # P1-13：只有只读（无副作用）工具才重试——写/删除/网络副作用工具重放
+    # 可能重复执行（is_readonly 缺省按 False 处理，安全侧）。
+    retryable = bool(getattr(tool, "is_readonly", False))
     for _attempt in range(max_attempts):
         if _attempt and async_mode and callable(check):
             check(getattr(self, "_current_iter", 0), result, finalize=False)
@@ -158,6 +161,19 @@ async def _run_tool_attempts(
             raise
         except TRANSIENT_TOOL_ERRORS as exc:
             last_exc = exc
+            if not retryable:
+                # P1-13：非只读工具不重试——副作用可能已发生，重放会重复执行。
+                logger.warning(
+                    "tool %s raised %s (non-idempotent, no retry): %s",
+                    tc.name, type(exc).__name__, exc,
+                )
+                output = json.dumps(
+                    {"status": "error",
+                     "error": f"{type(exc).__name__}: {exc}"},
+                    ensure_ascii=False,
+                )
+                last_exc = None
+                break
             logger.warning("tool %s raised %s (attempt %d/%d): %s",
                            tc.name, type(exc).__name__, _attempt + 1,
                            max_attempts, exc)

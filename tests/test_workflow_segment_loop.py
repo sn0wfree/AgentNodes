@@ -180,6 +180,29 @@ class TestAutoFlow:
         assert runner.replan_count == runner.params["exec"]["max_segments"]
         assert calls["plan"] >= runner.replan_count
 
+    def test_replan_reruns_evaluator_and_stops_on_fresh_stop(self, tmp_path: Path):
+        """P1-23：重规划后 evaluator 重新评估——给出 stop 后不再重跑计划。"""
+        calls = {"plan": 0, "eval": 0}
+
+        def fake(**kwargs):
+            role = kwargs.get("role")
+            if role == "planner":
+                calls["plan"] += 1
+                return PLAN_2
+            if role == "evaluator":
+                calls["eval"] += 1
+                if calls["eval"] == 1:
+                    return '{"verdict": "replan", "reason": "数据不足"}'
+                return '{"verdict": "stop"}'
+            return "ok"
+
+        runner = make_runner("plan_execute_auto", tmp_path, loop_factory=fake)
+        runner.start()
+        assert runner.status == "completed"
+        assert runner.replan_count == 1
+        assert calls["plan"] == 2
+        assert calls["eval"] == 2
+
     def test_max_segments_hard_limit(self, tmp_path: Path):
         runner = make_runner("plan_execute_auto", tmp_path,
                              loop_factory=FakeLoop(planner=PLAN_2,
