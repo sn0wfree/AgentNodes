@@ -870,7 +870,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
             }
             disabled={!currentSessionId}
             rows={1}
-            className="min-w-0 flex-1 resize-none bg-transparent pr-10 text-sm text-foreground placeholder-slate-500 outline-none disabled:opacity-50"
+            className="min-w-0 flex-1 resize-none bg-transparent pr-10 text-sm text-foreground placeholder:text-muted outline-none disabled:opacity-50"
           />
           {/* 发送/停止绝对定位卡片右下角（trailing），不占 DOM 行空间 */}
           {isStreaming ? (

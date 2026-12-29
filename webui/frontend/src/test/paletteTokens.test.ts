@@ -26,6 +26,10 @@ const traceViewer = readFileSync(traceViewerPath, 'utf-8')
 const indexHtml = readFileSync(indexHtmlPath, 'utf-8')
 const toolCallBlock = readFileSync(toolCallBlockPath, 'utf-8')
 
+// 批 7 补漏：原生色扫描必须覆盖 placeholder-*（旧式）、ring-offset-*、shadow-* 前缀，
+// 以及带变体的 placeholder:text-slate-500 形式，避免 0 残留的假阴性。
+const NATIVE_PALETTE_CLASS_RE = /(?<![\w-])(?:(?:hover|focus|active|disabled|group-hover|dark|placeholder|focus-visible):)*!?(?:bg|text|border|ring-offset|ring|divide|from|via|to|fill|stroke|outline|decoration|placeholder|shadow)-(?:slate|gray|zinc|neutral|stone|white|black|red|rose|pink|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia)(?:-\d+)?(?:\/\d+)?/g
+
 // §9 批 7：语义角色 → 色族（槽命名用：--<role>-<family>-<shade>-rgb）。
 // 配置按色族独立控制，保留 red 错误红 / rose 玫瑰红 的色相区分。
 const ROLE_FAMILIES: Record<string, string[]> = {
@@ -476,20 +480,29 @@ describe('批 7：颜色收尾令牌与原生色清零', () => {
       }
     }
     walk(srcRoot)
-    const paletteClass = /(?<![\w-])(?:(?:hover|focus|active|disabled|group-hover|dark|placeholder|focus-visible):)*!?(?:bg|text|border|ring|divide|from|via|to|fill|stroke|outline|decoration)-(?:slate|gray|zinc|neutral|stone|white|black|red|rose|pink|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia)(?:-\d+)?(?:\/\d+)?/g
     const offenders: string[] = []
     for (const file of files) {
       const rel = relative(srcRoot, file).replace(/\\/g, '/')
       const content = readFileSync(file, 'utf-8')
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/^\s*\/\/.*$/gm, '')
-      const matches = content.match(paletteClass) ?? []
+      const matches = content.match(NATIVE_PALETTE_CLASS_RE) ?? []
       for (let token of matches) {
         if (rel === 'components/chat/MarkdownRenderer.tsx' && token === 'text-emerald-300') continue
         offenders.push(`${rel}: ${token}`)
       }
     }
     expect(offenders, `仍有原生色类：${offenders.join(' | ')}`).toEqual([])
+  })
+
+  it('palette scanner catches placeholder-/ring-offset-/shadow- native color utilities', () => {
+    const sample = 'placeholder-slate-500 ring-offset-slate-900 hover:shadow-black/40 placeholder:text-slate-500 bg-muted text-info-fg'
+    expect(sample.match(NATIVE_PALETTE_CLASS_RE)).toEqual([
+      'placeholder-slate-500',
+      'ring-offset-slate-900',
+      'hover:shadow-black/40',
+      'placeholder:text-slate-500',
+    ])
   })
 })
 

@@ -76,9 +76,9 @@ export function SearchModal() {
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' })
           // Brief highlight
-          el.classList.add('ring-2', 'ring-primary-500', 'ring-offset-2', 'ring-offset-slate-900')
+          el.classList.add('ring-2', 'ring-primary-500', 'ring-offset-2', 'ring-offset-background')
           setTimeout(() => {
-            el.classList.remove('ring-2', 'ring-primary-500', 'ring-offset-2', 'ring-offset-slate-900')
+            el.classList.remove('ring-2', 'ring-primary-500', 'ring-offset-2', 'ring-offset-background')
           }, 1500)
         }
       }, 300)
@@ -126,7 +126,7 @@ export function SearchModal() {
             }}
             onKeyDown={handleKeyDown}
             placeholder="搜索消息内容（支持中文/英文）..."
-            className="flex-1 bg-transparent text-sm text-foreground placeholder-slate-500 outline-none"
+            className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted outline-none"
           />
           {query.trim() && isSearching && (
             <Loader2

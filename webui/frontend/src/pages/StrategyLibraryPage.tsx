@@ -145,7 +145,7 @@ export function StrategyLibraryPage() {
               return (
                 <div
                   key={s.name}
-                  className="cursor-pointer rounded-lg border border-subtle bg-surface-raised px-4 py-3.5 transition-all hover:-translate-y-px hover:border-strong hover:shadow-lg hover:shadow-black/40"
+                  className="cursor-pointer rounded-lg border border-subtle bg-surface-raised px-4 py-3.5 transition-all hover:-translate-y-px hover:border-strong hover:shadow-elevated"
                   onClick={() => {
                     const run = s.runs[0]
                     if (run) navigate(`/run/${s.name}/${run.name}`)

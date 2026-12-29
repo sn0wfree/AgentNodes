@@ -125,7 +125,7 @@ export function InterruptApprovalCard({
         <button
           onClick={handleReject}
           disabled={loading}
-          className="flex items-center gap-1 rounded-md bg-danger-solid px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-danger-hover-solid disabled:opacity-50"
+          className="flex items-center gap-1 rounded-md bg-danger-solid px-3 py-1.5 text-xs font-medium text-on-danger transition-colors hover:bg-danger-hover-solid disabled:opacity-50"
         >
           {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
           拒绝

@@ -142,7 +142,7 @@ export function PermissionRequestDialog({
               onChange={(e) => setReason(e.target.value)}
               disabled={submitting}
               placeholder="例如：会覆盖现有策略文件"
-              className="mt-1 w-full rounded border border-strong bg-surface-raised px-2 py-1.5 text-xs text-foreground placeholder-slate-500 outline-none focus:border-warning"
+              className="mt-1 w-full rounded border border-strong bg-surface-raised px-2 py-1.5 text-xs text-foreground placeholder:text-muted outline-none focus:border-warning"
               data-testid="permission-reason-input"
             />
           </label>

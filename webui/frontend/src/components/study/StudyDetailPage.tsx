@@ -264,7 +264,7 @@ export function StudyDetailPage() {
             }
           }}
           disabled={busy}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-danger-solid px-2.5 py-1.5 text-xs text-accent-foreground transition-all hover:bg-danger-hover-solid active:scale-95 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-danger-solid px-2.5 py-1.5 text-xs text-on-danger transition-all hover:bg-danger-hover-solid active:scale-95 disabled:opacity-50"
         >
           <X className="h-3.5 w-3.5" /> 中止
         </button>

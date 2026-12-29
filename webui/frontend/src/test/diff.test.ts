@@ -163,6 +163,60 @@ describe('utils/diff — unified diff 解析边界', () => {
     expect(parsed.lines.every((l) => l.type === 'meta')).toBe(true)
     expect(parsed.lines.some((l) => l.type === 'context')).toBe(false)
   })
+
+  it('renders "Binary file …" as meta outside and inside a hunk (not context, not counted)', () => {
+    const outside = parseUnifiedDiff([
+      'diff --git a/a.bin b/a.bin',
+      'Binary file a.bin matches',
+    ].join('\n'))
+    expect(outside.added).toBe(0)
+    expect(outside.removed).toBe(0)
+    expect(outside.lines).toEqual([
+      { type: 'meta', content: 'diff --git a/a.bin b/a.bin' },
+      { type: 'meta', content: 'Binary file a.bin matches' },
+    ])
+
+    const inside = parseUnifiedDiff([
+      '--- a/a.bin',
+      '+++ b/a.bin',
+      '@@ -1,2 +1,2 @@',
+      'Binary file a.bin matches',
+    ].join('\n'))
+    expect(inside.added).toBe(0)
+    expect(inside.removed).toBe(0)
+    expect(inside.lines.filter((l) => l.type === 'context')).toEqual([])
+    expect(inside.lines[inside.lines.length - 1]).toEqual({
+      type: 'meta',
+      content: 'Binary file a.bin matches',
+    })
+  })
+
+  it('renders "GIT binary patch" as meta outside and inside a hunk (not context, not counted)', () => {
+    const outside = parseUnifiedDiff([
+      'diff --git a/a.bin b/a.bin',
+      'GIT binary patch',
+    ].join('\n'))
+    expect(outside.added).toBe(0)
+    expect(outside.removed).toBe(0)
+    expect(outside.lines).toEqual([
+      { type: 'meta', content: 'diff --git a/a.bin b/a.bin' },
+      { type: 'meta', content: 'GIT binary patch' },
+    ])
+
+    const inside = parseUnifiedDiff([
+      '--- a/a.bin',
+      '+++ b/a.bin',
+      '@@ -1,2 +1,2 @@',
+      'GIT binary patch',
+    ].join('\n'))
+    expect(inside.added).toBe(0)
+    expect(inside.removed).toBe(0)
+    expect(inside.lines.filter((l) => l.type === 'context')).toEqual([])
+    expect(inside.lines[inside.lines.length - 1]).toEqual({
+      type: 'meta',
+      content: 'GIT binary patch',
+    })
+  })
 })
 
 describe('utils/diff — 超大文件近似值标记（批 7，不改算法）', () => {

@@ -179,7 +179,7 @@ export function SessionSidebar() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索会话..."
-            className="relative z-10 w-full rounded-md bg-transparent py-1.5 pl-8 pr-2 text-sm text-foreground placeholder-slate-500 outline-none focus:border-primary-500"
+            className="relative z-10 w-full rounded-md bg-transparent py-1.5 pl-8 pr-2 text-sm text-foreground placeholder:text-muted outline-none focus:border-primary-500"
           />
         </div>
       </div>
