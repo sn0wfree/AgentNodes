@@ -3956,15 +3956,33 @@
         "summary": "Update Llm Config",
         "description": "Update LLM configuration (profile-aware, atomic writes).\n\n- Sets ``active_profile`` and upserts the matching profile in\n  ``llm.json[\"llm\"][\"profiles\"]``.\n- Legacy configs (top-level provider/model, no profiles) are\n  auto-migrated into the profile structure on first save.\n- A new API key is stored in the ``.env`` of the active profile\n  (default profile: ``~/.agentnodes/.env``; resolved by\n  ``foundation.config.paths``, follows ``AGENTNODES_PROFILE``)\n  under the ``<PROVIDER>_API_KEY`` convention; masked values are\n  never written back.",
         "operationId": "update_llm_config_api_system_llm_put",
+        "parameters": [
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LLMConfigUpdate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {

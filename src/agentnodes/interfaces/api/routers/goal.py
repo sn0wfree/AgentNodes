@@ -140,6 +140,10 @@ async def goal_list(
     try:
         from agentnodes.apps.goal import GoalStatus, GoalStore
 
+        if session_id is not None:
+            # P1-22：按会话列目标必须校验会话归属（此前只靠 user_id 过滤，
+            # 传他人 session_id 仍可列出）。
+            _session_owned(request, session_id)
         db_path = getattr(request.app.state, "goal_db_path", None)
         status_filter = GoalStatus(status) if status else None
         with GoalStore(db_path=db_path) as store:
@@ -163,7 +167,9 @@ async def goal_list(
                 for g in goals
             ],
         }
-    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 HTTP 500（已补 from e）；本端点 try 内不调 _session_owned，不会抛 HTTPException
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001  router 边界把任意领域异常转 HTTP 500（已补 from e）；HTTPException 由前置分支原样放行
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 

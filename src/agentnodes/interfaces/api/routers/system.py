@@ -9,12 +9,13 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.foundation.config.settings import EnvConfig
 from agentnodes.foundation.utils import io_utils
+from agentnodes.interfaces.api.routers.admin_users import require_admin
 
 logger = logging.getLogger(__name__)
 
@@ -410,7 +411,10 @@ async def get_llm_config():
 
 
 @router.put("/llm")
-async def update_llm_config(body: LLMConfigUpdate):
+async def update_llm_config(
+    body: LLMConfigUpdate,
+    admin: str = Depends(require_admin),
+):
     """Update LLM configuration (profile-aware, atomic writes).
 
     - Sets ``active_profile`` and upserts the matching profile in

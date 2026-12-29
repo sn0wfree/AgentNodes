@@ -107,6 +107,47 @@ def isolated(tmp_path: Path, monkeypatch):
 # ── GET /api/system/llm ─────────────────────────────────────────────
 
 
+class TestPutLLMRequiresAdmin:
+    """P1-21：PUT /llm 必须管理员（普通登录用户 403，匿名 401）。"""
+
+    def test_non_admin_forbidden(self, tmp_path, monkeypatch):
+        import agentnodes.interfaces.api.user_db as user_db
+        from agentnodes.interfaces.api.app import create_app
+        from agentnodes.interfaces.api.routers import auth as auth_router
+
+        monkeypatch.setattr(auth_router, "_DEFAULT_ITERATIONS", 1000)
+        real_get = user_db.get_user_db
+        monkeypatch.setattr(user_db, "get_user_db", lambda *a, **k: real_get(tmp_path))
+        monkeypatch.setattr(auth_router, "_user_db", None)
+        tc = TestClient(create_app())
+
+        admin_tok = tc.post(
+            "/api/auth/login", json={"username": "admin", "password": "admin"}
+        ).json()["access_token"]
+        admin_headers = {"Authorization": f"Bearer {admin_tok}"}
+        created = tc.post(
+            "/api/admin/users",
+            headers=admin_headers,
+            json={"username": "bob", "password": "pw", "display_name": "Bob"},
+        )
+        assert created.status_code == 201, created.text
+        bob_tok = tc.post(
+            "/api/auth/login", json={"username": "bob", "password": "pw"}
+        ).json()["access_token"]
+        bob_headers = {"Authorization": f"Bearer {bob_tok}"}
+
+        resp = tc.put(
+            "/api/system/llm",
+            headers=bob_headers,
+            json={"provider": "openai", "model": "x"},
+        )
+        assert resp.status_code == 403
+        anon = tc.put(
+            "/api/system/llm", json={"provider": "openai", "model": "x"}
+        )
+        assert anon.status_code == 401
+
+
 class TestGetLLM:
     def test_returns_effective_profile_config(self, client, isolated):
         llm_json, _ = isolated
