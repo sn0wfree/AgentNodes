@@ -95,7 +95,7 @@ export function FactorLibraryPage() {
                   </span>
                 ))}
               </div>
-              <div className="mt-2 rounded-md border border-subtle bg-slate-950/60 px-3 py-2 font-mono text-[10.5px] leading-relaxed text-muted">
+              <div className="mt-2 rounded-md border border-subtle bg-background/60 px-3 py-2 font-mono text-[10.5px] leading-relaxed text-muted">
                 {f.formula_latex}
               </div>
               <div className="mt-2.5 flex flex-wrap gap-1.5">

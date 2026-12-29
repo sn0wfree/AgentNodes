@@ -23,9 +23,9 @@ const EVENT_ICON = {
 
 const EVENT_DOT = {
   evidence: 'bg-success',
-  iteration: 'bg-amber-500',
-  message: 'bg-blue-500',
-  system: 'bg-slate-500',
+  iteration: 'bg-warning',
+  message: 'bg-info',
+  system: 'bg-muted-foreground',
 }
 
 export function GoalTimeline({ events }: GoalTimelineProps) {
@@ -49,7 +49,7 @@ export function GoalTimeline({ events }: GoalTimelineProps) {
         {sorted.map((event) => (
           <div key={event.id} className="relative flex gap-3">
             {/* Dot */}
-            <div className={`relative z-10 mt-1 h-2.5 w-2.5 rounded-full ${EVENT_DOT[event.type]} flex-shrink-0 ring-2 ring-slate-900`} />
+            <div className={`relative z-10 mt-1 h-2.5 w-2.5 rounded-full ${EVENT_DOT[event.type]} flex-shrink-0 ring-2 ring-background`} />
 
             {/* Content */}
             <div className="flex-1 min-w-0">

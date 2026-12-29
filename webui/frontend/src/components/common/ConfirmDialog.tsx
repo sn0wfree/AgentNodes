@@ -41,8 +41,8 @@ export function ConfirmDialog({
             </Dialog.Close>
             <button
               onClick={onConfirm}
-              className={`rounded-lg px-4 py-2 text-sm font-medium text-white
-                ${variant === 'danger' ? 'bg-red-600 hover:bg-red-700' : 'bg-accent-solid text-accent-foreground hover:bg-accent-hover-solid'}
+              className={`rounded-lg px-4 py-2 text-sm font-medium
+                ${variant === 'danger' ? 'bg-danger-solid text-on-danger hover:bg-danger-hover-solid' : 'bg-accent-solid text-accent-foreground hover:bg-accent-hover-solid'}
               `}
             >
               {confirmLabel}

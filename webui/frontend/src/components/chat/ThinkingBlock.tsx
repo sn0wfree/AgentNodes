@@ -69,7 +69,7 @@ export function ThinkingBlock({
   }
 
   return (
-    <div className="my-1 border-l-2 border-violet-500/30 bg-violet-950/5 rounded-r-md overflow-hidden transition-colors duration-300">
+    <div className="my-1 border-l-2 border-thinking-border bg-thinking-surface rounded-r-md overflow-hidden transition-colors duration-300">
       {/* Single-line header */}
       <div
         role="button"

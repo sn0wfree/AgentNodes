@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeDiff, fileEditStats, parseUnifiedDiff } from '../utils/diff'
+import { computeDiff, computeDiffWithMeta, fileEditStats, parseUnifiedDiff } from '../utils/diff'
 
 const stats = (oldContent: string, newContent: string) => {
   const lines = computeDiff(oldContent, newContent)
@@ -51,10 +51,12 @@ describe('utils/diff — FileEdit 行统计（真实 LCS）', () => {
     expect(fileEditStats({ old_content: 'a\nb', new_content: 'a\nx\nb' })).toEqual({
       added: 1,
       removed: 0,
+      approximate: false,
     })
     expect(fileEditStats({ old_content: '', new_content: 'x\ny\nz' })).toEqual({
       added: 3,
       removed: 0,
+      approximate: false,
     })
   })
 })
@@ -107,5 +109,85 @@ describe('utils/diff — unified diff 解析边界', () => {
     const parsed = parseUnifiedDiff(text)
     expect(parsed.added).toBe(3)
     expect(parsed.removed).toBe(3)
+  })
+
+  it('does not count the next file headers as content when a malformed hunk overstates its line counts', () => {
+    // 批 7：hunk 声明 5,5 但实际只有 3 行 → 原实现把下一文件 ---/+++ 头当内容行（+3 -3）
+    const text = [
+      '--- a/f1',
+      '+++ b/f1',
+      '@@ -1,5 +1,5 @@',
+      ' a',
+      '-b',
+      '+c',
+      '--- a/f2',
+      '+++ b/f2',
+      '@@ -1,1 +1,1 @@',
+      '-x',
+      '+y',
+    ].join('\n')
+    const parsed = parseUnifiedDiff(text)
+    expect(parsed.added).toBe(2)
+    expect(parsed.removed).toBe(2)
+    const secondHeaderLines = parsed.lines.filter(
+      (l) => l.type !== 'meta' && /a\/f2|b\/f2/.test(l.content),
+    )
+    expect(secondHeaderLines).toEqual([])
+  })
+
+  it('exits an overstated hunk when the next hunk header appears', () => {
+    const text = [
+      '--- a/f1',
+      '+++ b/f1',
+      '@@ -1,5 +1,5 @@',
+      ' a',
+      '-b',
+      '+c',
+      '@@ -10,1 +10,1 @@',
+      '-x',
+      '+y',
+    ].join('\n')
+    const parsed = parseUnifiedDiff(text)
+    expect(parsed.added).toBe(2)
+    expect(parsed.removed).toBe(2)
+  })
+
+  it('renders binary diff declarations as meta (not context) without counting them', () => {
+    const text = [
+      'diff --git a/a.png b/a.png',
+      'Binary files a/a.png and b/a.png differ',
+    ].join('\n')
+    const parsed = parseUnifiedDiff(text)
+    expect(parsed.added).toBe(0)
+    expect(parsed.removed).toBe(0)
+    expect(parsed.lines.every((l) => l.type === 'meta')).toBe(true)
+    expect(parsed.lines.some((l) => l.type === 'context')).toBe(false)
+  })
+})
+
+describe('utils/diff — 超大文件近似值标记（批 7，不改算法）', () => {
+  it('marks normal diffs as exact', () => {
+    const meta = computeDiffWithMeta('a\nb', 'a\nx\nb')
+    expect(meta.approximate).toBe(false)
+    expect(meta.lines.filter((l) => l.type === 'add')).toHaveLength(1)
+  })
+
+  it('flags the oversized middle-section fallback as approximate', () => {
+    // 复现失真场景：3000 行，首尾各改 1 行 + 中间插 1 行；
+    // 中间段两侧都 > 2000 行且含共同行 → 触发逐行对齐兜底，应标记近似值。
+    const base = Array.from({ length: 3000 }, (_, i) => `line ${i + 1}`)
+    const oldContent = base.join('\n')
+    const newContent = [
+      'line 1 changed',
+      ...base.slice(1, 1500),
+      'inserted line',
+      ...base.slice(1500, 2999),
+      'line 3000 changed',
+    ].join('\n')
+    const meta = computeDiffWithMeta(oldContent, newContent)
+    expect(meta.approximate).toBe(true)
+    expect(meta.lines.length).toBeGreaterThan(0)
+    const stats = fileEditStats({ old_content: oldContent, new_content: newContent })
+    expect(stats.approximate).toBe(true)
   })
 })

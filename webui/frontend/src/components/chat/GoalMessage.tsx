@@ -133,7 +133,7 @@ export function GoalMessage({ message }: { message: Message }) {
             )}
             {recap && (
               <div className="rounded bg-success/5 p-2 text-success-fg">
-                <span className="mb-1 block text-[10px] uppercase tracking-wider text-emerald-500/70">
+                <span className="mb-1 block text-[10px] uppercase tracking-wider text-success-fg">
                   总结
                 </span>
                 {recap}

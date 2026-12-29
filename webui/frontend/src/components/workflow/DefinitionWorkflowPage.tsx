@@ -508,7 +508,7 @@ export function DefinitionWorkflowPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {error && (
-        <div className="mx-4 mt-2 rounded border border-rose-800 bg-rose-950/50 px-3 py-1.5 text-xs text-rose-300">
+        <div className="mx-4 mt-2 rounded border border-danger-border bg-danger-surface px-3 py-1.5 text-xs text-danger-fg">
           {error}
         </div>
       )}
@@ -571,7 +571,7 @@ export function DefinitionWorkflowPage() {
           <button
             onClick={() => saveRef.current?.()}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2.5 py-1 text-xs text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded bg-accent-solid px-2.5 py-1 text-xs text-accent-foreground hover:bg-accent-hover-solid disabled:opacity-50"
           >
             <Save className="h-3 w-3" /> {saving ? '保存中…' : '保存'}
           </button>
@@ -581,7 +581,7 @@ export function DefinitionWorkflowPage() {
             onClick={() => setRunOpen(true)}
             disabled={!editing.name || !sessionId}
             title={!sessionId ? '需要先打开一个会话' : '启动运行'}
-            className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs text-white hover:bg-emerald-500 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded bg-accent-solid px-2.5 py-1 text-xs text-accent-foreground hover:bg-accent-hover-solid disabled:opacity-40"
           >
             <Play className="h-3 w-3" /> 运行
           </button>
@@ -589,7 +589,7 @@ export function DefinitionWorkflowPage() {
         {run && runStatus === 'awaiting' && (
           <button
             onClick={() => setApprovalOpen(true)}
-            className="rounded bg-warning px-2 py-1 text-xs text-white hover:bg-warning"
+            className="rounded border border-warning-border bg-warning-fill px-2 py-1 text-xs text-warning-fg hover:bg-warning-fill-hover"
           >
             待审批
           </button>
@@ -611,7 +611,7 @@ export function DefinitionWorkflowPage() {
             <div className="wf-panel flex items-center gap-2 border-b px-3 py-1.5">
               <button
                 onClick={closeViewing}
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-sky-300 hover:bg-hover"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-info-fg hover:bg-hover"
               >
                 <ArrowLeft className="h-3 w-3" /> 返回编辑
               </button>
@@ -627,7 +627,7 @@ export function DefinitionWorkflowPage() {
               {viewingStatus === 'running' && (
                 <button
                   onClick={onPauseViewing}
-                  className="rounded bg-warning px-2 py-0.5 text-[11px] text-white hover:bg-warning"
+                  className="rounded border border-warning-border bg-warning-fill px-2 py-0.5 text-[11px] text-warning-fg hover:bg-warning-fill-hover"
                 >
                   暂停
                 </button>
@@ -635,7 +635,7 @@ export function DefinitionWorkflowPage() {
               {viewingStatus === 'paused' && (
                 <button
                   onClick={onResumeViewing}
-                  className="rounded bg-emerald-600 px-2 py-0.5 text-[11px] text-white hover:bg-emerald-500"
+                  className="rounded bg-accent-solid px-2 py-0.5 text-[11px] text-accent-foreground hover:bg-accent-hover-solid"
                 >
                   恢复
                 </button>
@@ -709,7 +709,7 @@ export function DefinitionWorkflowPage() {
             <button
               onClick={startRun}
               disabled={starting || !editing?.name || !objective.trim() || !sessionId}
-              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded bg-accent-solid px-3 py-1.5 text-xs text-accent-foreground hover:bg-accent-hover-solid disabled:opacity-40"
             >
               <Play className="h-3 w-3" />
               {starting ? <Loader2 className="h-3 w-3 animate-spin" /> : '启动运行'}
@@ -733,7 +733,7 @@ export function DefinitionWorkflowPage() {
               <span className="wf-text-sub">重规划：{run.replan_count}/{run.replan_max}</span>
               <span className="wf-text-sub">已完成节点：{run.completed_nodes.length}</span>
               {run.failures.length > 0 && (
-                <span className="text-rose-400">失败：{run.failures.join('；')}</span>
+                <span className="text-danger-fg">失败：{run.failures.join('；')}</span>
               )}
             </div>
           )}
@@ -743,7 +743,7 @@ export function DefinitionWorkflowPage() {
                 <div key={o.node_id} className="wf-panel w-52 shrink-0 rounded border px-2 py-1.5">
                   <div className="flex items-center gap-1.5">
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                      o.status === 'success' ? 'bg-emerald-400' : o.status === 'error' ? 'bg-rose-400' : 'bg-slate-500'
+                      o.status === 'success' ? 'bg-success' : o.status === 'error' ? 'bg-danger' : 'bg-muted-foreground'
                     }`} />
                     <span className="wf-text-main truncate text-[10px]">{o.node_id}</span>
                     <span className="wf-text-sub ml-auto text-[10px]">{o.elapsed_s}s</span>
@@ -779,16 +779,16 @@ export function DefinitionWorkflowPage() {
                           onClick={() => openHistoryGoal(g)}
                           className={`wf-panel w-full rounded border px-2 py-1 text-left transition-colors ${
                             viewingGoal?.goal_id === g.goal_id
-                              ? 'border-sky-500/40 bg-sky-500/10'
+                              ? 'border-info-border bg-info-surface'
                               : 'hover:border-strong'
                           }`}
                         >
                           <div className="flex items-center gap-1.5">
                             <span className={`rounded px-1 py-0.5 text-[9px] font-medium ${
                               g.goal_status === 'complete'
-                                ? 'bg-emerald-900/50 text-emerald-400'
+                                ? 'bg-success-surface text-success-fg'
                                 : g.goal_status === 'active'
-                                  ? 'bg-sky-900/50 text-sky-300'
+                                  ? 'bg-info-surface text-info-fg'
                                   : 'bg-surface-raised text-muted'
                             }`}>
                               {GOAL_STATUS_LABELS[g.goal_status] ?? g.goal_status}

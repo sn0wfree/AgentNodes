@@ -81,7 +81,7 @@ function RoundItem({
       <div className="flex flex-col items-center">
         <div
           className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full border-2 ${verdictStyle.dot} ${
-            isCurrent ? 'animate-pulse ring-2 ring-sky-500/40' : ''
+            isCurrent ? 'animate-pulse ring-2 ring-accent/40' : ''
           }`}
           title={verdictStyle.label}
         />
@@ -92,7 +92,7 @@ function RoundItem({
       <div className="min-w-0 flex-1 pb-3">
         <div
           className={`flex items-center gap-1 rounded-lg transition-colors hover:bg-hover ${
-            isCurrent ? 'bg-surface ring-1 ring-slate-700' : ''
+            isCurrent ? 'bg-surface ring-1 ring-strong' : ''
           }`}
         >
           <button

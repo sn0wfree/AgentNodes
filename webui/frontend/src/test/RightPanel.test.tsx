@@ -216,4 +216,62 @@ describe('RightPanel (merged panel)', () => {
     fireEvent.click(screen.getByLabelText('关闭只读 diff'))
     useChatStore.setState({ messages: new Map() } as never)
   })
+
+  it('shows the approximate-counts hint when the latest file edit triggers the oversized fallback', () => {
+    applyUiConfig({})
+    const base = Array.from({ length: 3000 }, (_, i) => `line ${i + 1}`)
+    const oldContent = base.join('\n')
+    const newContent = [
+      'line 1 changed',
+      ...base.slice(1, 1500),
+      'inserted line',
+      ...base.slice(1500, 2999),
+      'line 3000 changed',
+    ].join('\n')
+    useChatStore.setState({
+      messages: new Map([
+        [
+          'm-cs',
+          {
+            id: 'm-cs',
+            session_id: 's-1',
+            role: 'assistant',
+            created_at: 1,
+            parts: [
+              {
+                type: 'change_set',
+                set_id: 'cs-1',
+                source: 'patch',
+                status: 'applied',
+                files: [{ path: 'src/old.py', op: 'update', status: 'applied', diff_text: '+old\n' }],
+              },
+            ],
+          },
+        ],
+        [
+          'm-fe',
+          {
+            id: 'm-fe',
+            session_id: 's-1',
+            role: 'assistant',
+            created_at: 2,
+            parts: [
+              {
+                type: 'file_edit',
+                file_path: 'src/huge.ts',
+                old_content: oldContent,
+                new_content: newContent,
+              },
+            ],
+          },
+        ],
+      ]),
+    } as never)
+    render(<RightPanel />)
+    expect(screen.getByTestId('right-changes-approx').textContent).toContain('近似值')
+    fireEvent.click(screen.getByTestId('right-open-diff'))
+    expect(screen.getByTestId('diff-approx-notice').textContent).toContain('超大文件：增删行数为近似值')
+    fireEvent.click(screen.getByLabelText('关闭只读 diff'))
+    useChatStore.setState({ messages: new Map() } as never)
+  })
 })

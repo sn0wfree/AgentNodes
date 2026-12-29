@@ -35,7 +35,7 @@ export function TracePage() {
             ← 返回会话
           </button>
         </div>
-        <div className="h-[calc(100vh-220px)] min-h-[420px] rounded-lg border border-subtle bg-slate-950">
+        <div className="h-[calc(100vh-220px)] min-h-[420px] rounded-lg border border-subtle bg-background">
           {selectedId ? (
             <TraceViewer sessionId={selectedId} onClose={() => navigate('/chat')} />
           ) : (

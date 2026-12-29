@@ -74,6 +74,14 @@ function DiffItemView({ item, showLineCounts }: { item: DiffViewerItem; showLine
           </span>
         )}
       </header>
+      {item.approximate && (
+        <p
+          className="border-b border-subtle bg-warning-fill px-3 py-1.5 text-[11px] text-warning-fg"
+          data-testid="diff-approx-notice"
+        >
+          超大文件：增删行数为近似值（LCS 兜底，算法未改）
+        </p>
+      )}
       {item.error && (
         <p className="border-b border-subtle px-3 py-1.5 text-[11px] text-danger-fg">{item.error}</p>
       )}
@@ -161,6 +169,11 @@ export function DiffViewerDialog({
               <p className="mt-1 text-[11px] text-muted" data-testid="diff-total-counts">
                 {items.length} 个文件 · <span className="text-success-fg">+{totals.added}</span>{' '}
                 <span className="text-danger-fg">-{totals.removed}</span>
+                {totals.approximate && (
+                  <span className="ml-1 text-warning-fg" data-testid="diff-total-approx">
+                    （超大文件为近似值）
+                  </span>
+                )}
               </p>
             )}
           </div>

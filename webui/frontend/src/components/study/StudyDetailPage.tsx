@@ -242,7 +242,7 @@ export function StudyDetailPage() {
         <button
           onClick={() => onAction('pause')}
           disabled={busy}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-warning px-2.5 py-1.5 text-xs text-white transition-all hover:bg-warning-fill active:scale-95 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-warning-border bg-warning-fill px-2.5 py-1.5 text-xs text-warning-fg transition-all hover:bg-warning-fill-hover active:scale-95 disabled:opacity-50"
         >
           <Pause className="h-3.5 w-3.5" /> 暂停
         </button>
@@ -251,7 +251,7 @@ export function StudyDetailPage() {
         <button
           onClick={() => setContinueDialogOpen(true)}
           disabled={busy}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs text-white transition-all hover:bg-success active:scale-95 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-accent-solid px-2.5 py-1.5 text-xs text-accent-foreground transition-all hover:bg-accent-hover-solid active:scale-95 disabled:opacity-50"
         >
           <Play className="h-3.5 w-3.5" /> 继续
         </button>
@@ -264,7 +264,7 @@ export function StudyDetailPage() {
             }
           }}
           disabled={busy}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-700 px-2.5 py-1.5 text-xs text-white transition-all hover:bg-rose-600 active:scale-95 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-danger-solid px-2.5 py-1.5 text-xs text-accent-foreground transition-all hover:bg-danger-hover-solid active:scale-95 disabled:opacity-50"
         >
           <X className="h-3.5 w-3.5" /> 中止
         </button>
@@ -277,7 +277,7 @@ export function StudyDetailPage() {
             }
           }}
           disabled={busy}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border/40 bg-surface-raised/20 px-2.5 py-1.5 text-xs text-secondary transition-all hover:bg-amber-700/40 hover:text-amber-50 active:scale-95 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border/40 bg-surface-raised/20 px-2.5 py-1.5 text-xs text-secondary transition-all hover:bg-warning-fill-hover hover:text-foreground active:scale-95 disabled:opacity-50"
         >
           <Archive className="h-3.5 w-3.5" /> 归档
         </button>
@@ -290,7 +290,7 @@ export function StudyDetailPage() {
             }
           }}
           disabled={busy}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-600/40 bg-sky-700/20 px-2.5 py-1.5 text-xs text-sky-200 transition-all hover:bg-sky-700/40 hover:text-sky-50 active:scale-95 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-info-border bg-info-surface px-2.5 py-1.5 text-xs text-info-fg transition-all hover:bg-info-surface hover:text-foreground active:scale-95 disabled:opacity-50"
         >
           <ArchiveRestore className="h-3.5 w-3.5" /> 取消归档
         </button>
@@ -299,7 +299,7 @@ export function StudyDetailPage() {
         <button
           onClick={() => setEditObjectiveOpen(true)}
           disabled={busy}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs text-indigo-200 transition-all hover:bg-indigo-500/30 hover:text-indigo-50 active:scale-95 disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-thinking-border bg-thinking-surface px-2.5 py-1.5 text-xs text-thinking-fg transition-all hover:bg-thinking-surface hover:text-foreground active:scale-95 disabled:opacity-50"
         >
           <Edit3 className="h-3.5 w-3.5" /> 修改目标
         </button>
@@ -316,7 +316,7 @@ export function StudyDetailPage() {
     >
       {/* Error banner */}
       {error && (
-        <div className="mb-4 rounded-xl border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <div className="mb-4 rounded-xl border border-danger-border bg-danger-surface px-3 py-2 text-xs text-danger-fg">
           {error}
         </div>
       )}

@@ -28,7 +28,7 @@ describe('statusLabel', () => {
 describe('statusBadgeClass', () => {
   it('returns the matching semantic pill for known statuses', () => {
     // 语义色统一 C2：断言语义令牌类而非 Tailwind 色阶（单点可调）。
-    expect(statusBadgeClass('pending')).toMatch(/slate/)
+    expect(statusBadgeClass('pending')).toMatch(/muted/)
     expect(statusBadgeClass('running')).toMatch(/info/)
     expect(statusBadgeClass('completed')).toMatch(/success/)
     expect(statusBadgeClass('failed')).toMatch(/danger/)
@@ -36,8 +36,8 @@ describe('statusBadgeClass', () => {
     expect(statusBadgeClass('active')).toMatch(/success/)
   })
 
-  it('falls back to a neutral slate class for unknown statuses', () => {
-    expect(statusBadgeClass('weird-key')).toMatch(/slate/)
+  it('falls back to a neutral muted class for unknown statuses', () => {
+    expect(statusBadgeClass('weird-key')).toMatch(/muted/)
   })
 
   it('treats "done" and "success" the same as "completed" (success token)', () => {

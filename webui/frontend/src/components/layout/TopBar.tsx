@@ -151,7 +151,7 @@ export function TopBar() {
           className={`density-control flex items-center gap-1.5 rounded-lg border px-1.5 sm:px-2.5 text-xs transition-colors ${
             thinkingCollapsed
               ? 'border-strong bg-surface text-muted hover:border-strong hover:text-secondary'
-              : 'border-violet-500/50 bg-thinking-surface text-thinking-fg hover:bg-violet-500/20'
+              : 'border-thinking-border bg-thinking-surface text-thinking-fg hover:bg-thinking-surface'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />

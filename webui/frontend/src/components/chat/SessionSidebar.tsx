@@ -373,7 +373,7 @@ function SessionRow({
               />
             )}
             {sess.starred && (
-              <Star className="h-3 w-3 flex-shrink-0 fill-yellow-400 text-warning-fg" />
+              <Star className="h-3 w-3 flex-shrink-0 fill-warning-fg text-warning-fg" />
             )}
             <span className="flex-1 truncate text-sm">{sess.title}</span>
             {/* B4 D2: message_count was removed from this row. It is
@@ -400,7 +400,7 @@ function SessionRow({
                 className="rounded p-0.5 text-muted hover:text-warning-fg disabled:cursor-not-allowed disabled:opacity-40"
                 title={sess.starred ? '取消星标' : '星标'}
               >
-                <Star className={`h-3 w-3 ${sess.starred ? 'fill-yellow-400' : ''}`} />
+                <Star className={`h-3 w-3 ${sess.starred ? 'fill-warning-fg' : ''}`} />
               </button>
               <button
                 onClick={(e) => {

@@ -151,7 +151,7 @@ export function StudyTaskSummary({ studyId }: Props) {
           <div className="h-20 rounded-lg bg-surface" />
         </div>
       ) : error ? (
-        <div className="rounded-xl border border-rose-800 bg-rose-950/50 p-3 text-xs text-rose-300">
+        <div className="rounded-xl border border-danger-border bg-danger-surface p-3 text-xs text-danger-fg">
           {error}
         </div>
       ) : !summary ? (

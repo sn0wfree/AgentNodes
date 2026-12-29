@@ -14,16 +14,16 @@ export const STUDY_STATUS_LABELS: Record<string, string> = {
 }
 
 export const STUDY_STATUS_COLORS: Record<string, string> = {
-  queued: 'bg-slate-700 text-slate-200',
-  running: 'bg-sky-700 text-sky-100',
+  queued: 'bg-muted text-secondary',
+  running: 'bg-info-surface text-info-fg',
   paused: 'bg-warning-fill text-warning-fg',
-  interrupted: 'bg-orange-700 text-orange-100',
-  error: 'bg-rose-700 text-rose-100',
-  complete: 'bg-emerald-700 text-emerald-100',
-  cancelled: 'bg-slate-700 text-slate-300',
-  budget_limited: 'bg-orange-700 text-orange-100',
-  monitoring: 'bg-indigo-700 text-indigo-100',
-  needs_refresh: 'bg-rose-800 text-rose-100',
-  early_stopped: 'bg-rose-800 text-rose-100',
-  archived: 'bg-slate-800 text-slate-500 line-through',
+  interrupted: 'bg-warning-fill text-warning-fg',
+  error: 'bg-danger-surface text-danger-fg',
+  complete: 'bg-success-surface text-success-fg',
+  cancelled: 'bg-muted text-secondary',
+  budget_limited: 'bg-warning-fill text-warning-fg',
+  monitoring: 'bg-thinking-surface text-thinking-fg',
+  needs_refresh: 'bg-danger-surface text-danger-fg',
+  early_stopped: 'bg-danger-surface text-danger-fg',
+  archived: 'bg-surface-raised text-muted line-through',
 }

@@ -73,7 +73,7 @@ export function InterruptApprovalCard({
 
   if (status === 'rejected') {
     return (
-      <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3">
+      <div className="rounded-lg border border-danger-border bg-danger-surface p-3">
         <div className="flex items-center gap-2 text-xs text-danger-fg">
           <X className="h-4 w-4" />
           <span>已拒绝</span>
@@ -84,11 +84,11 @@ export function InterruptApprovalCard({
 
   if (status === 'error') {
     return (
-      <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3">
+      <div className="rounded-lg border border-danger-border bg-danger-surface p-3">
         <div className="text-xs text-danger-fg">操作失败，请重试</div>
         <button
           onClick={() => setStatus('pending')}
-          className="mt-1 text-[10px] text-danger-fg hover:text-rose-200"
+          className="mt-1 text-[10px] text-danger-fg hover:text-danger-fg"
         >
           重试
         </button>
@@ -117,7 +117,7 @@ export function InterruptApprovalCard({
         <button
           onClick={handleApprove}
           disabled={loading}
-          className="flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-success disabled:opacity-50"
+          className="flex items-center gap-1 rounded-md bg-accent-solid px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent-hover-solid disabled:opacity-50"
         >
           {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
           批准
@@ -125,7 +125,7 @@ export function InterruptApprovalCard({
         <button
           onClick={handleReject}
           disabled={loading}
-          className="flex items-center gap-1 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-rose-500 disabled:opacity-50"
+          className="flex items-center gap-1 rounded-md bg-danger-solid px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-danger-hover-solid disabled:opacity-50"
         >
           {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
           拒绝

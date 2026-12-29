@@ -79,7 +79,7 @@ export function SessionTabs() {
               />
             )}
             {sess.starred && (
-              <Star className="h-3 w-3 fill-slate-300 text-secondary flex-shrink-0" />
+              <Star className="h-3 w-3 fill-secondary text-secondary flex-shrink-0" />
             )}
             <span className="max-w-[160px] truncate" title={sess.title}>{sess.title}</span>
             <button

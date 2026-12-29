@@ -407,7 +407,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
               }}
               onDragEnd={() => { dragTypeRef.current = null }}
               onClick={() => addNode(p.type)}
-              className="group flex items-center gap-2.5 rounded-lg border border-subtle bg-slate-900 px-2.5 py-2 text-left transition-colors hover:border-slate-500 hover:bg-hover dark-mode-card"
+              className="group flex items-center gap-2.5 rounded-lg border border-subtle bg-surface px-2.5 py-2 text-left transition-colors hover:border-strong hover:bg-hover dark-mode-card"
               title={`${p.desc}\n点击添加，或拖拽到画布指定位置`}
             >
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--wf-node-1-soft)', color: p.color, boxShadow: 'inset 0 0 0 1px var(--wf-node-1-soft)' }}>
@@ -479,7 +479,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
           <Background variant={BackgroundVariant.Dots} gap={26} size={1.2} color="var(--canvas-dot)" />
           <Background variant={BackgroundVariant.Lines} gap={130} size={0.6} color="var(--canvas-line)" />
           <Controls />
-          <MiniMap pannable zoomable className="!bg-slate-900 wf-minimap" nodeColor={(n) => {
+          <MiniMap pannable zoomable className="!bg-surface wf-minimap" nodeColor={(n) => {
             const d = n.data as DAGNodeData
             return d.agentColor ?? 'var(--viz-series-fallback)'
           }} />
@@ -559,7 +559,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
             )}
             <button
               onClick={() => removeNode(selected.id)}
-              className="inline-flex w-full items-center justify-center gap-1 rounded border border-rose-800 bg-rose-950/40 px-2 py-1 text-xs text-rose-300 hover:bg-rose-950"
+              className="inline-flex w-full items-center justify-center gap-1 rounded border border-danger-border bg-danger-surface px-2 py-1 text-xs text-danger-fg hover:bg-danger-surface"
             >
               <Trash2 className="h-3 w-3" /> 删除节点
             </button>
@@ -574,7 +574,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
           <button
             onClick={handleSave}
             disabled={saving}
-            className="w-full rounded bg-indigo-600 px-2 py-1.5 text-xs text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="w-full rounded bg-accent-solid px-2 py-1.5 text-xs text-accent-foreground hover:bg-accent-hover-solid disabled:opacity-50"
           >
             {saving ? '保存中...' : '保存定义'}
           </button>

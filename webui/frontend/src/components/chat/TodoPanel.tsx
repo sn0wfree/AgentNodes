@@ -121,7 +121,7 @@ function TodoList({ todos, hidden }: { todos: TodoItem[]; hidden: boolean }) {
         ))}
       </div>
       <div
-        className="pointer-events-none absolute top-0 right-0 left-0 h-4 bg-gradient-to-b from-slate-900 to-transparent transition-opacity duration-150"
+        className="pointer-events-none absolute top-0 right-0 left-0 h-4 bg-gradient-to-b from-surface to-transparent transition-opacity duration-150"
         style={{ opacity: stuck ? 1 : 0 }}
       />
     </div>
@@ -146,14 +146,14 @@ function TodoRow({ todo }: { todo: TodoItem }) {
       <span
         className={`mt-0.5 inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border ${
           checked
-            ? 'border-slate-500 bg-surface-raised'
+            ? 'border-strong bg-surface-raised'
             : inProgress
-              ? 'border-slate-500 bg-surface-raised'
+              ? 'border-strong bg-surface-raised'
               : 'border bg-transparent'
         }`}
         aria-hidden="true"
       >
-        {checked && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
+        {checked && <Check className="h-3 w-3 text-accent-foreground" strokeWidth={3} />}
         {inProgress && (
           <span className="block h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />
         )}

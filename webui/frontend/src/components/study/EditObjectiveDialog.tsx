@@ -92,7 +92,7 @@ export function EditObjectiveDialog({
           <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-muted">
             当前目标
           </label>
-          <div className="rounded-lg border border-subtle bg-slate-950/50 px-2.5 py-2 text-xs leading-relaxed text-muted">
+          <div className="rounded-lg border border-subtle bg-background/50 px-2.5 py-2 text-xs leading-relaxed text-muted">
             {currentObjective}
           </div>
         </div>
@@ -114,7 +114,7 @@ export function EditObjectiveDialog({
             onChange={(e) => setText(e.target.value)}
             rows={4}
             placeholder="例：低估值反转因子选股 + 限制 top_n ≤ 30"
-            className="w-full rounded-lg border border-strong bg-slate-950 px-2.5 py-2 text-xs leading-relaxed text-foreground outline-none transition-shadow focus:border-primary-500 focus:ring-2 focus:ring-primary-500/40"
+            className="w-full rounded-lg border border-strong bg-background px-2.5 py-2 text-xs leading-relaxed text-foreground outline-none transition-shadow focus:border-primary-500 focus:ring-2 focus:ring-primary-500/40"
           />
           {!lengthOk && trimmed.length > 0 && (
             <p className="mt-1 text-[10px] text-danger-fg">
@@ -133,7 +133,7 @@ export function EditObjectiveDialog({
             onChange={(e) => setReason(e.target.value)}
             maxLength={512}
             placeholder="例：最近回测显示动量失效，反转更稳"
-            className="w-full rounded-lg border border-strong bg-slate-950 px-2.5 py-1.5 text-xs text-foreground outline-none transition-shadow focus:border-primary-500 focus:ring-2 focus:ring-primary-500/40"
+            className="w-full rounded-lg border border-strong bg-background px-2.5 py-1.5 text-xs text-foreground outline-none transition-shadow focus:border-primary-500 focus:ring-2 focus:ring-primary-500/40"
           />
         </div>
 
@@ -144,7 +144,7 @@ export function EditObjectiveDialog({
 
         {/* Error */}
         {error && (
-          <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-[11px] text-rose-300">
+          <div className="rounded-lg border border-danger-border bg-danger-surface px-3 py-2 text-[11px] text-danger-fg">
             {error}
           </div>
         )}

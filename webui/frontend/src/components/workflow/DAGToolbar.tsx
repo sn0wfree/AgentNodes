@@ -49,7 +49,7 @@ export function DAGToolbar({
         {status === 'idle' && (
           <button
             onClick={onStart}
-            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 transition-colors"
+            className="flex items-center gap-1.5 rounded-lg bg-accent-solid px-3 py-1.5 text-xs font-medium text-accent-foreground hover:bg-accent-hover-solid transition-colors"
           >
             <Play className="h-3.5 w-3.5" />
             启动
@@ -67,7 +67,7 @@ export function DAGToolbar({
         {status === 'paused' && (
           <button
             onClick={onResume}
-            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 transition-colors"
+            className="flex items-center gap-1.5 rounded-lg bg-accent-solid px-3 py-1.5 text-xs font-medium text-accent-foreground hover:bg-accent-hover-solid transition-colors"
           >
             <Play className="h-3.5 w-3.5" />
             恢复

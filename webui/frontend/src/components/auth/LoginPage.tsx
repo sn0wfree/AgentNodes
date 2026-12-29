@@ -55,7 +55,7 @@ export function LoginPage() {
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded-lg border border-strong bg-background px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              className="w-full rounded-lg border border-strong bg-background px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               required
             />
           </div>
@@ -67,7 +67,7 @@ export function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-strong bg-background px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              className="w-full rounded-lg border border-strong bg-background px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               required
             />
           </div>
@@ -84,7 +84,7 @@ export function LoginPage() {
         </form>
         <p className="mt-4 text-center text-sm text-muted">
           没有账号？{' '}
-          <Link to="/register" className="text-sky-500 hover:underline">
+          <Link to="/register" className="text-info-fg hover:underline">
             注册
           </Link>
         </p>

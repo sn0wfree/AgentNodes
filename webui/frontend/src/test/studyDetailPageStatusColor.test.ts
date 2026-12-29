@@ -14,23 +14,23 @@ import { STUDY_STATUS_COLORS, STUDY_STATUS_LABELS } from '../components/study/co
 function extractTextClass(status: string): string {
   return (
     STUDY_STATUS_COLORS[status]?.split(' ').find((c: string) => c.startsWith('text-')) ??
-    'text-slate-100'
+    'text-foreground'
   )
 }
 
 describe('StudyDetailPage status color extraction (P1-5 regression)', () => {
-  it('returns the actual text-* class for known statuses', () => {
-    expect(extractTextClass('running')).toBe('text-sky-100')
+  it('returns the actual semantic text-* class for known statuses', () => {
+    expect(extractTextClass('running')).toBe('text-info-fg')
     expect(extractTextClass('paused')).toBe('text-warning-fg')
-    expect(extractTextClass('error')).toBe('text-rose-100')
-    expect(extractTextClass('complete')).toBe('text-emerald-100')
-    expect(extractTextClass('monitoring')).toBe('text-indigo-100')
-    expect(extractTextClass('cancelled')).toBe('text-slate-300')
+    expect(extractTextClass('error')).toBe('text-danger-fg')
+    expect(extractTextClass('complete')).toBe('text-success-fg')
+    expect(extractTextClass('monitoring')).toBe('text-thinking-fg')
+    expect(extractTextClass('cancelled')).toBe('text-secondary')
   })
 
-  it('falls back to text-slate-100 for unknown status', () => {
-    expect(extractTextClass('unknown_status')).toBe('text-slate-100')
-    expect(extractTextClass('')).toBe('text-slate-100')
+  it('falls back to text-foreground for unknown status', () => {
+    expect(extractTextClass('unknown_status')).toBe('text-foreground')
+    expect(extractTextClass('')).toBe('text-foreground')
   })
 
   it('handles every STATUS_LABELS key without crashing', () => {
@@ -54,10 +54,10 @@ describe('StudyDetailPage status color extraction (P1-5 regression)', () => {
 
   it('archived status includes line-through (non-text class coexists)', () => {
     // The archived color string has 3 classes:
-    //   'bg-slate-800 text-slate-500 line-through'
-    // extractTextClass should still find text-slate-500, not the bg- or
+    //   'bg-surface-raised text-muted line-through'
+    // extractTextClass should still find text-muted, not the bg- or
     // line-through class.
-    expect(extractTextClass('archived')).toBe('text-slate-500')
+    expect(extractTextClass('archived')).toBe('text-muted')
     expect(STUDY_STATUS_COLORS['archived'].split(' ')).toContain('line-through')
   })
 })

@@ -148,7 +148,7 @@ export const stories: Story[] = [
           title="暂无会话"
           description="点击下方按钮创建你的第一个会话"
           action={
-            <button className="rounded-lg bg-primary-600 px-4 py-2 text-sm text-white hover:bg-primary-700">
+            <button className="rounded-lg bg-primary-600 px-4 py-2 text-sm text-accent-foreground hover:bg-primary-700">
               创建会话
             </button>
           }
@@ -178,14 +178,14 @@ export const stories: Story[] = [
       <div className="flex h-32 items-start gap-2 p-4">
         <NavPopover
           trigger={
-            <button className="rounded-lg bg-slate-800 p-2 text-slate-400 hover:bg-slate-700">
+            <button className="rounded-lg bg-muted p-2 text-muted hover:bg-hover">
               <Workflow className="h-5 w-5" />
             </button>
           }
           side="right"
         >
-          <div className="text-sm font-medium text-slate-100">工作流</div>
-          <div className="mt-1 text-xs text-slate-400">
+          <div className="text-sm font-medium text-foreground">工作流</div>
+          <div className="mt-1 text-xs text-muted">
             DAG 视图与节点详情
           </div>
         </NavPopover>
@@ -248,7 +248,7 @@ export const stories: Story[] = [
     category: 'chat',
     icon: MessageSquare,
     render: () => (
-      <div className="w-96 bg-slate-950 p-4">
+      <div className="w-96 bg-background p-4">
         <MessageBubble message={userMessage} layout="bubble" />
       </div>
     ),
@@ -260,7 +260,7 @@ export const stories: Story[] = [
     category: 'chat',
     icon: Bot,
     render: () => (
-      <div className="w-[600px] bg-slate-950 p-4">
+      <div className="w-[600px] bg-background p-4">
         <AssistantMessage message={assistantMessage} isStreaming={false} layout="bubble" />
       </div>
     ),
@@ -271,7 +271,7 @@ export const stories: Story[] = [
     description: '流式文本渲染（带光标）',
     category: 'chat',
     render: () => (
-      <div className="w-96 bg-slate-950 p-4 text-sm text-slate-200">
+      <div className="w-96 bg-background p-4 text-sm text-foreground">
         <StreamingText text="正在计算 alpha 因子..." isDone={false} />
       </div>
     ),
@@ -282,7 +282,7 @@ export const stories: Story[] = [
     description: '流式完成状态（无光标）',
     category: 'chat',
     render: () => (
-      <div className="w-96 bg-slate-950 p-4 text-sm text-slate-200">
+      <div className="w-96 bg-background p-4 text-sm text-foreground">
         <StreamingText text="流式响应已完成。" isDone={true} />
       </div>
     ),
@@ -293,7 +293,7 @@ export const stories: Story[] = [
     description: 'Markdown 渲染（标题+列表+代码+表格）',
     category: 'chat',
     render: () => (
-      <div className="w-[600px] rounded-lg border border-slate-700 bg-slate-900 p-4 text-slate-200">
+      <div className="w-[600px] rounded-lg border border-strong bg-surface p-4 text-foreground">
         <MarkdownRenderer
           content={
             '# 分析报告\n\n## 数据概览\n\n- 总样本数：**30**\n- IC = 0.08\n\n```python\nprint("hello")\n```\n\n| Metric | Value |\n|---|---|\n| Sharpe | 1.42 |'
@@ -308,7 +308,7 @@ export const stories: Story[] = [
     description: '工具调用（运行中）',
     category: 'chat',
     render: () => (
-      <div className="w-[500px] bg-slate-950 p-4">
+      <div className="w-[500px] bg-background p-4">
         <ToolCallBlock
           toolCall={{
             type: 'tool_call',
@@ -328,7 +328,7 @@ export const stories: Story[] = [
     description: '工具调用（已完成 + 结果）',
     category: 'chat',
     render: () => (
-      <div className="w-[500px] bg-slate-950 p-4">
+      <div className="w-[500px] bg-background p-4">
         <ToolCallBlock
           toolCall={{
             type: 'tool_call',
@@ -349,7 +349,7 @@ export const stories: Story[] = [
     description: '工具调用（失败）',
     category: 'chat',
     render: () => (
-      <div className="w-[500px] bg-slate-950 p-4">
+      <div className="w-[500px] bg-background p-4">
         <ToolCallBlock
           toolCall={{
             type: 'tool_call',
@@ -370,7 +370,7 @@ export const stories: Story[] = [
     description: '文件编辑 diff（统一 diff）',
     category: 'chat',
     render: () => (
-      <div className="w-[700px] bg-slate-950 p-4">
+      <div className="w-[700px] bg-background p-4">
         <FileEditBlock
           fileEdit={{
             type: 'file_edit',
@@ -390,7 +390,7 @@ export const stories: Story[] = [
     description: '表格渲染（截断 + CSV 下载）',
     category: 'chat',
     render: () => (
-      <div className="w-[600px] bg-slate-950 p-4">
+      <div className="w-[600px] bg-background p-4">
         <TableBlock
           table={{
             type: 'table',
@@ -413,7 +413,7 @@ export const stories: Story[] = [
     description: '柱状图',
     category: 'chat',
     render: () => (
-      <div className="h-64 w-[500px] bg-slate-950 p-4">
+      <div className="h-64 w-[500px] bg-background p-4">
         <ChartBlock
           chart={{
             type: 'chart',
@@ -438,7 +438,7 @@ export const stories: Story[] = [
     description: '折线图',
     category: 'chat',
     render: () => (
-      <div className="h-64 w-[500px] bg-slate-950 p-4">
+      <div className="h-64 w-[500px] bg-background p-4">
         <ChartBlock
           chart={{
             type: 'chart',
@@ -465,7 +465,7 @@ export const stories: Story[] = [
     description: '思考块（可折叠）',
     category: 'chat',
     render: () => (
-      <div className="w-[500px] bg-slate-950 p-4">
+      <div className="w-[500px] bg-background p-4">
         <ThinkingBlock
           text={
             '1. 分析用户问题 → 检索相关策略\n2. 加载 AAPL 历史数据\n3. 计算 30 日动量\n4. 评估 IC / Sharpe'
@@ -481,7 +481,7 @@ export const stories: Story[] = [
     description: '图片块（SVG placeholder）',
     category: 'chat',
     render: () => (
-      <div className="w-80 bg-slate-950 p-4">
+      <div className="w-80 bg-background p-4">
         <ImageBlock
           src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'><rect width='400' height='200' fill='%23334155'/><text x='200' y='110' fill='%23cbd5e1' text-anchor='middle' font-size='24'>Sample Chart</text></svg>"
           alt="Sample data visualization"
@@ -498,7 +498,7 @@ export const stories: Story[] = [
     category: 'agent',
     icon: Bot,
     render: () => (
-      <div className="w-96 bg-slate-900 p-4">
+      <div className="w-96 bg-surface p-4">
         <AgentItem agent={makeAgent('a-1', 'Data Loader', 'pending', 'Loads market data from Tushare / Eastmoney')} />
       </div>
     ),
@@ -510,7 +510,7 @@ export const stories: Story[] = [
     category: 'agent',
     icon: Bot,
     render: () => (
-      <div className="w-96 bg-slate-900 p-4">
+      <div className="w-96 bg-surface p-4">
         <AgentItem agent={makeAgent('a-2', 'Alpha Researcher', 'running', 'Computes alpha factors and evaluates IC')} />
       </div>
     ),
@@ -522,7 +522,7 @@ export const stories: Story[] = [
     category: 'agent',
     icon: Bot,
     render: () => (
-      <div className="w-96 bg-slate-900 p-4">
+      <div className="w-96 bg-surface p-4">
         <AgentItem agent={makeAgent('a-3', 'Backtest Engine', 'completed', 'Runs vectorized backtest over historical data')} />
       </div>
     ),
@@ -629,19 +629,19 @@ export const stories: Story[] = [
 // Catalog 中没有 context — 用简化版复制视觉风格，绕开 Handle 报错
 function DAGNodeCard({ status, label }: { status: 'pending' | 'running' | 'completed' | 'failed'; label: string }) {
   const STATUS_CONFIG: Record<string, { borderColor: string; bgColor: string; textColor: string; iconColor: string; label: string; emoji: string }> = {
-    pending: { borderColor: 'border-slate-600', bgColor: 'bg-slate-800/50', textColor: 'text-slate-500', iconColor: 'text-slate-500', label: 'Pending', emoji: '○' },
-    running: { borderColor: 'border-blue-500', bgColor: 'bg-blue-500/10', textColor: 'text-blue-400', iconColor: 'text-blue-400 animate-spin', label: 'Running', emoji: '⟳' },
-    completed: { borderColor: 'border-emerald-500', bgColor: 'bg-emerald-500/10', textColor: 'text-emerald-400', iconColor: 'text-emerald-400', label: 'Completed', emoji: '✓' },
-    failed: { borderColor: 'border-red-500', bgColor: 'bg-red-500/10', textColor: 'text-red-400', iconColor: 'text-red-400', label: 'Failed', emoji: '✗' },
+    pending: { borderColor: 'border-strong', bgColor: 'bg-muted/50', textColor: 'text-muted', iconColor: 'text-muted', label: 'Pending', emoji: '○' },
+    running: { borderColor: 'border-info-border', bgColor: 'bg-info-surface', textColor: 'text-info-fg', iconColor: 'text-info-fg animate-spin', label: 'Running', emoji: '⟳' },
+    completed: { borderColor: 'border-success-border', bgColor: 'bg-success-surface', textColor: 'text-success-fg', iconColor: 'text-success-fg', label: 'Completed', emoji: '✓' },
+    failed: { borderColor: 'border-danger-border', bgColor: 'bg-danger-surface', textColor: 'text-danger-fg', iconColor: 'text-danger-fg', label: 'Failed', emoji: '✗' },
   }
   const c = STATUS_CONFIG[status]
   return (
-    <div className="rounded-lg border-2 border-slate-700 bg-slate-800 p-3 min-w-[180px]">
+    <div className="rounded-lg border-2 border-strong bg-muted p-3 min-w-[180px]">
       <div className="flex items-center gap-2 mb-1">
         <span className={`text-base ${c.iconColor}`}>{c.emoji}</span>
         <span className={`text-xs font-medium ${c.textColor}`}>{c.label}</span>
       </div>
-      <div className="text-sm font-medium text-slate-100 truncate">{label}</div>
+      <div className="text-sm font-medium text-foreground truncate">{label}</div>
     </div>
   )
 }

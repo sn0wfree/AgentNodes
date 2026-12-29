@@ -38,7 +38,7 @@ function MetricBox({ label, value, tone }: { label: string; value: string; tone:
     : tone === 'neg' ? 'text-danger-fg'
     : 'text-info-fg'
   return (
-    <div className="min-w-[92px] flex-1 rounded-md border border-subtle bg-slate-950/60 px-3 py-2 text-center">
+    <div className="min-w-[92px] flex-1 rounded-md border border-subtle bg-background/60 px-3 py-2 text-center">
       <div className={`font-mono text-sm font-semibold ${value === '—' ? 'text-muted' : color}`}>{value}</div>
       <div className="mt-0.5 text-[9px] text-muted">{label}</div>
     </div>

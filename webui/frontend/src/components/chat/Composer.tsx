@@ -676,7 +676,9 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
         >
           <div className="mb-1 flex items-center justify-between px-1 text-[10px] uppercase tracking-wider text-muted">
             <span>排队消息（{currentQueue.length}）</span>
-            <span>当前轮结束后依次发送</span>
+            <span>
+              {queuePaused ? '暂停中，点「继续下一条」后依次发送' : '当前轮结束后依次发送'}
+            </span>
           </div>
           <p className="mb-1.5 px-1 text-[10px] text-muted">
             未发送的排队消息仅保存在当前页面，刷新页面会丢失

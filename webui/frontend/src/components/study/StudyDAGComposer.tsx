@@ -104,10 +104,10 @@ export function StudyDAGComposer({ objective, onGraphReady }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded border border-slate-200 bg-slate-50/60 p-3">
+    <div className="flex flex-col gap-3 rounded border border-subtle bg-surface p-3">
       <div className="flex items-center gap-2">
-        <Sparkles className="h-4 w-4 text-sky-500" />
-        <span className="text-sm font-medium text-slate-800">AI 自动编排</span>
+        <Sparkles className="h-4 w-4 text-info-fg" />
+        <span className="text-sm font-medium text-foreground">AI 自动编排</span>
       </div>
       <p className="text-xs text-muted">
         基于研究目标自动选择合适的 agent 流水线，生成 DAG 写入 graph.json
@@ -117,7 +117,7 @@ export function StudyDAGComposer({ objective, onGraphReady }: Props) {
           type="button"
           onClick={handlePlan}
           disabled={planning || !objective.trim()}
-          className="flex items-center gap-1 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-sky-700 disabled:bg-slate-400"
+          className="flex items-center gap-1 rounded bg-accent-solid px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent-hover-solid disabled:bg-muted"
         >
           {planning ? (
             <Loader2 className="h-3 w-3 animate-spin" />
@@ -132,9 +132,9 @@ export function StudyDAGComposer({ objective, onGraphReady }: Props) {
           </span>
         )}
       </div>
-      {error && <p className="text-xs text-rose-500">{error}</p>}
+      {error && <p className="text-xs text-danger-fg">{error}</p>}
       {reasoning && (
-        <p className="rounded bg-white px-2 py-1.5 text-xs text-muted">
+        <p className="rounded bg-surface px-2 py-1.5 text-xs text-muted">
           {reasoning}
         </p>
       )}

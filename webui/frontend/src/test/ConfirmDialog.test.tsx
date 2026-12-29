@@ -47,12 +47,16 @@ describe('ConfirmDialog', () => {
     expect(screen.getAllByText('取消').length).toBeGreaterThan(0)
   })
 
-  it('applies danger styling when variant=danger', () => {
+  it('applies danger solid tokens when variant=danger (no native Tailwind palette)', () => {
     render(<ConfirmDialog {...defaultProps} variant="danger" />)
     const confirmBtn = screen.getAllByText('确认').find(
       (el) => el.tagName === 'BUTTON'
     ) as HTMLButtonElement
-    expect(confirmBtn.className).toContain('bg-red-600')
+    expect(confirmBtn.className).toContain('bg-danger-solid')
+    expect(confirmBtn.className).toContain('text-on-danger')
+    expect(confirmBtn.className).toContain('hover:bg-danger-hover-solid')
+    expect(confirmBtn.className).not.toContain('bg-red-')
+    expect(confirmBtn.className).not.toContain('text-white')
   })
 
   it('applies default (primary) styling when variant=default', () => {
@@ -61,7 +65,8 @@ describe('ConfirmDialog', () => {
       (el) => el.tagName === 'BUTTON'
     ) as HTMLButtonElement
     expect(confirmBtn.className).toContain('bg-accent-solid')
-    expect(confirmBtn.className).not.toContain('bg-red-600')
+    expect(confirmBtn.className).not.toContain('bg-danger-solid')
+    expect(confirmBtn.className).not.toContain('bg-red-')
   })
 
   it('does not render content when closed', () => {

@@ -6,7 +6,7 @@ import { useUiConfig } from '../../hooks/useUiConfig'
 import { DiffViewerDialog } from './DiffViewerDialog'
 import {
   MAX_DIFF_RENDER_LINES,
-  computeDiff,
+  computeDiffWithMeta,
   fileEditToViewerItem,
 } from '../../utils/diff'
 
@@ -27,8 +27,8 @@ export function FileEditBlock({ fileEdit }: FileEditBlockProps) {
   const uiConfig = useUiConfig()
   const showLineCounts = uiConfig.changeSet.card.showLineCounts
 
-  const diffLines = useMemo(
-    () => computeDiff(fileEdit.old_content ?? '', fileEdit.new_content ?? ''),
+  const { lines: diffLines, approximate } = useMemo(
+    () => computeDiffWithMeta(fileEdit.old_content ?? '', fileEdit.new_content ?? ''),
     [fileEdit.old_content, fileEdit.new_content],
   )
   const added = useMemo(
@@ -112,6 +112,15 @@ export function FileEditBlock({ fileEdit }: FileEditBlockProps) {
             </button>
           </span>
         </div>
+
+        {approximate && (
+          <p
+            className="border-t border-subtle bg-warning-fill px-3 py-1.5 text-[11px] text-warning-fg"
+            data-testid="file-edit-approx"
+          >
+            超大文件：增删行数为近似值（LCS 兜底，算法未改）
+          </p>
+        )}
 
         {/* Diff content */}
         {expanded && (

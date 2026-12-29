@@ -170,6 +170,43 @@ describe('JsonActionCard schema-driven rendering', () => {
     expect(screen.getByText('Red')).toBeInTheDocument()
   })
 
+  it('keeps 5 semantic action groups while each of the 9 actions has a distinct icon (batch 7)', () => {
+    const actions = [
+      'optimize_param', 'blocker', 'keep', 'discard', 'report_progress',
+      'request_data', 'risk_assessment', 'portfolio', 'overfit',
+    ]
+    const groups = new Set<string>()
+    const iconMarkup = new Set<string>()
+    for (const action of actions) {
+      const { container, unmount } = render(
+        <JsonActionCard action={action} fullJson={{ action }} />,
+      )
+      const badge = container.querySelector(`[data-action="${action}"]`) as HTMLElement
+      expect(badge, action).toBeTruthy()
+      const group = badge.getAttribute('data-action-group')
+      expect(group).toBeTruthy()
+      groups.add(group!)
+      const svg = badge.querySelector('svg')
+      expect(svg, action).toBeTruthy()
+      iconMarkup.add(svg!.innerHTML)
+      unmount()
+    }
+    expect(groups).toEqual(new Set(['info', 'warning', 'success', 'danger', 'thinking']))
+    expect(iconMarkup.size).toBe(9)
+  })
+
+  it('styles action badges via semantic CSS-variable tokens (not native palette classes)', () => {
+    const { container } = render(
+      <JsonActionCard action="discard" fullJson={{ action: 'discard' }} />,
+    )
+    const badge = container.querySelector('[data-action="discard"]') as HTMLElement
+    expect(badge.getAttribute('data-action-group')).toBe('danger')
+    expect(badge.className).toContain('bg-[var(--json-action-danger-bg)]')
+    expect(badge.className).toContain('text-[var(--json-action-danger-fg)]')
+    expect(badge.className).toContain('border-[color:var(--json-action-danger-border)]')
+    expect(badge.className).not.toMatch(/bg-(?:red|rose|emerald|sky|amber|orange|indigo)-/)
+  })
+
   it('keeps schema field order (schema order, not JSON order)', () => {
     __setSchemaCacheForTest({ risk_controller: RISK_SCHEMA })
     const { container } = render(

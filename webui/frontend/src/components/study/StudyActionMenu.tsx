@@ -127,7 +127,7 @@ export function StudyActionMenu({ study, onAction, onRefresh }: StudyActionMenuP
                     }}
                     role="menuitem"
                     className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] transition-colors hover:bg-hover ${
-                      a.destructive ? 'text-danger-fg hover:text-rose-200' : 'text-foreground hover:text-slate-50'
+                      a.destructive ? 'text-danger-fg hover:text-danger-fg' : 'text-foreground hover:text-foreground'
                     }`}
                   >
                     {Icon && <Icon className={`h-3.5 w-3.5 ${ICON_CLS[a.name] ?? ''}`} />}

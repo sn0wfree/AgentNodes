@@ -43,14 +43,14 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  interrupted: 'bg-orange-700 text-orange-100',
+  interrupted: 'bg-warning-fill text-warning-fg',
   paused: 'bg-warning-fill text-warning-fg',
-  error: 'bg-rose-700 text-rose-100',
-  budget_limited: 'bg-orange-700 text-orange-100',
-  early_stopped: 'bg-rose-800 text-rose-100',
-  needs_refresh: 'bg-rose-800 text-rose-100',
+  error: 'bg-danger-surface text-danger-fg',
+  budget_limited: 'bg-warning-fill text-warning-fg',
+  early_stopped: 'bg-danger-surface text-danger-fg',
+  needs_refresh: 'bg-danger-surface text-danger-fg',
   cancelled: 'bg-surface-raised text-secondary',
-  complete: 'bg-emerald-700 text-emerald-100',
+  complete: 'bg-success-surface text-success-fg',
 }
 
 export function ContinueDialog({ open, summary, onClose, onContinue }: ContinueDialogProps) {
@@ -122,7 +122,7 @@ export function ContinueDialog({ open, summary, onClose, onContinue }: ContinueD
           <label
             className={`flex cursor-pointer items-center gap-2 rounded-lg border p-2.5 transition-colors ${
               mode === 'resume' && !useCustom
-                ? 'border-success-fg/50 bg-emerald-900/20'
+                ? 'border-success-fg/50 bg-success-surface'
                 : 'border-strong bg-surface hover:border'
             }`}
           >
@@ -131,7 +131,7 @@ export function ContinueDialog({ open, summary, onClose, onContinue }: ContinueD
               name="mode"
               checked={mode === 'resume' && !useCustom}
               onChange={() => { setMode('resume'); setUseCustom(false) }}
-              className="accent-emerald-500"
+              className="accent-success-fg"
             />
             <Play className="h-3.5 w-3.5 text-success-fg" />
             <span className="text-xs text-foreground">从当前轮次继续 (Round {currentRound})</span>
@@ -163,7 +163,7 @@ export function ContinueDialog({ open, summary, onClose, onContinue }: ContinueD
               resumableOnly
                 ? 'cursor-not-allowed border-subtle bg-surface-raised/30 opacity-40'
                 : useCustom
-                  ? 'border-info-fg/50 bg-sky-900/20'
+                  ? 'border-info-fg/50 bg-info-surface'
                   : 'cursor-pointer border-strong bg-surface hover:border'
             }`}
           >
@@ -173,7 +173,7 @@ export function ContinueDialog({ open, summary, onClose, onContinue }: ContinueD
               disabled={resumableOnly}
               checked={useCustom}
               onChange={() => setUseCustom(true)}
-              className="accent-sky-500"
+              className="accent-info"
             />
             <span className="text-xs text-foreground">从指定轮次开始:</span>
             <input
@@ -202,7 +202,7 @@ export function ContinueDialog({ open, summary, onClose, onContinue }: ContinueD
           </button>
           <button
             onClick={handleSubmit}
-            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-success"
+            className="rounded-lg bg-accent-solid px-3 py-1.5 text-xs font-medium text-accent-foreground hover:bg-accent-hover-solid"
           >
             继续执行
           </button>

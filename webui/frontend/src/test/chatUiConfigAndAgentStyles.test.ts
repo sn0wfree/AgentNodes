@@ -36,15 +36,15 @@ describe('getAgentStyle', () => {
     expect(style.text.startsWith('text-')).toBe(true)
   })
 
-  it('each color in COLOR_MAP produces valid Tailwind classes', () => {
+  it('each color in COLOR_MAP produces semantic token classes', () => {
     const agentIds = ['researcher', 'data_quality', 'factor_analyst',
       'strategist', 'portfolio_construction', 'risk_controller',
       'attribution_analyst', 'anti_overfit_analyst']
     for (const id of agentIds) {
       const style = getAgentStyle(id)
-      expect(style.text).toMatch(/^text-\w+-\d+$/)
-      expect(style.bg).toMatch(/^bg-\w+-500\/10$/)
-      expect(style.border).toMatch(/^border-\w+-500\/30$/)
+      expect(style.text).toMatch(/^text-(?:(?:info|thinking|success|warning|danger)-fg|muted)$/)
+      expect(style.bg).toMatch(/^bg-(?:(?:info|thinking|success|danger)-surface|warning-fill|surface-raised)$/)
+      expect(style.border).toMatch(/^border-(?:(?:info|thinking|success|warning|danger)-border|strong)$/)
     }
   })
 })

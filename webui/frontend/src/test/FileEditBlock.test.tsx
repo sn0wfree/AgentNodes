@@ -65,9 +65,29 @@ describe('FileEditBlock — A-05', () => {
     expect(screen.getByTestId('file-edit-removed').textContent).toBe('-800')
     expect(container.querySelectorAll('pre > div')).toHaveLength(500)
     expect(screen.getByTestId('file-edit-truncated-notice').textContent).toContain('前 500 行')
+    expect(screen.queryByTestId('file-edit-approx')).toBeNull()
 
     fireEvent.click(screen.getByTestId('file-edit-open-diff'))
     expect(screen.getAllByTestId('diff-viewer-line').length).toBeLessThanOrEqual(500)
     expect(screen.getByTestId('diff-truncated-notice').textContent).toContain('共 1600 行')
+    expect(screen.queryByTestId('diff-approx-notice')).toBeNull()
+  })
+
+  it('shows the approximate-counts notice for oversized file edits (fallback, algorithm unchanged)', () => {
+    const base = Array.from({ length: 3000 }, (_, i) => `line ${i + 1}`)
+    const oldContent = base.join('\n')
+    const newContent = [
+      'line 1 changed',
+      ...base.slice(1, 1500),
+      'inserted line',
+      ...base.slice(1500, 2999),
+      'line 3000 changed',
+    ].join('\n')
+    render(<FileEditBlock fileEdit={edit({ old_content: oldContent, new_content: newContent })} />)
+    expect(screen.getByTestId('file-edit-approx').textContent).toContain('超大文件：增删行数为近似值')
+
+    fireEvent.click(screen.getByTestId('file-edit-open-diff'))
+    expect(screen.getByTestId('diff-approx-notice').textContent).toContain('超大文件：增删行数为近似值')
+    expect(screen.getByTestId('diff-total-approx').textContent).toContain('超大文件为近似值')
   })
 })

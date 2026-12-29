@@ -105,7 +105,7 @@ export function DAGPage() {
                     label="待启动"
                     value={String(pendingCount)}
                     color="text-muted"
-                    bg="border border-strong bg-slate-500/10 text-muted"
+                    bg="border border-strong bg-surface-raised text-muted"
                   />
                 </div>
 
