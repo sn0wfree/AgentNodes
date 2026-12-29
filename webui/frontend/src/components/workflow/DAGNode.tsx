@@ -29,14 +29,14 @@ const STATUS_CONFIG = {
   },
   completed: {
     icon: CheckCircle,
-    borderColor: 'border-emerald-500/70',
+    borderColor: 'border-success-border',
     iconColor: 'dag-status-completed',
     dotColor: 'dag-status-completed',
     label: '已完成',
   },
   failed: {
     icon: XCircle,
-    borderColor: 'border-red-500/70',
+    borderColor: 'border-danger-border',
     iconColor: 'dag-status-failed',
     dotColor: 'dag-status-failed',
     label: '失败',
@@ -128,12 +128,12 @@ export const DAGNode = memo(function DAGNode({ data, selected }: NodeProps) {
       <Handle
         type="target"
         position={Position.Left}
-        className="!w-2 !h-2 !bg-slate-600 !border-2 !border-subtle"
+        className="!w-2 !h-2 !bg-strong !border-2 !border-subtle"
       />
       <Handle
         type="source"
         position={Position.Right}
-        className="!w-2 !h-2 !bg-slate-600 !border-2 !border-subtle"
+        className="!w-2 !h-2 !bg-strong !border-2 !border-subtle"
       />
     </div>
   )

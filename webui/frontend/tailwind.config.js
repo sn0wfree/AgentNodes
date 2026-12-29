@@ -330,6 +330,7 @@ export default {
         // 状态色：warning/success/danger/thinking/info 及 -fill/-fg/-surface/-border
         warning: 'rgb(var(--warning-rgb) / <alpha-value>)',
         'warning-fill': 'rgb(var(--warning-fill-rgb) / calc(var(--warning-fill-alpha) * <alpha-value>))',
+        'warning-fill-hover': 'var(--warning-fill-hover)',
         'warning-fg': 'rgb(var(--warning-foreground-rgb) / <alpha-value>)',
         'warning-border': 'rgb(var(--warning-border-rgb) / calc(var(--warning-border-alpha) * <alpha-value>))',
         success: 'rgb(var(--success-rgb) / <alpha-value>)',
@@ -342,6 +343,9 @@ export default {
         'danger-fg-muted': 'rgb(var(--danger-fg-muted-rgb) / calc(var(--danger-fg-muted-alpha) * <alpha-value>))',
         'danger-surface': 'rgb(var(--danger-surface-rgb) / calc(var(--danger-surface-alpha) * <alpha-value>))',
         'danger-border': 'rgb(var(--danger-border-rgb) / calc(var(--danger-border-alpha) * <alpha-value>))',
+        'danger-solid': 'rgb(var(--danger-solid-rgb) / <alpha-value>)',
+        'danger-hover-solid': 'rgb(var(--danger-hover-solid-rgb) / <alpha-value>)',
+        'on-danger': 'rgb(var(--on-danger-rgb) / <alpha-value>)',
         thinking: 'rgb(var(--thinking-rgb) / <alpha-value>)',
         'thinking-fg': 'rgb(var(--thinking-fg-rgb) / <alpha-value>)',
         'thinking-fg-muted': 'rgb(var(--thinking-fg-muted-rgb) / calc(var(--thinking-fg-muted-alpha) * <alpha-value>))',

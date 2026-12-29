@@ -26,21 +26,21 @@ export function statusLabel(status: string): string {
 }
 
 const BADGE_CLASSES: Record<string, string> = {
-  pending: 'bg-slate-500/20 text-slate-400',
+  pending: 'bg-muted text-muted',
   running: 'bg-info-surface text-info-fg',
   completed: 'bg-success-surface text-success-fg',
   done: 'bg-success-surface text-success-fg',
   success: 'bg-success-surface text-success-fg',
   failed: 'bg-danger-surface text-danger-fg',
   error: 'bg-danger-surface text-danger-fg',
-  skipped: 'bg-slate-600/20 text-slate-500',
+  skipped: 'bg-muted text-muted',
   aborted: 'bg-warning-fill text-warning-fg',
   active: 'bg-success-surface text-success-fg',
 }
 
 /** Tailwind pill classes for a status key. */
 export function statusBadgeClass(status: string): string {
-  return BADGE_CLASSES[status] ?? 'bg-slate-500/20 text-slate-400'
+  return BADGE_CLASSES[status] ?? 'bg-muted text-muted'
 }
 
 /**

@@ -130,7 +130,7 @@ export function OrchestratorChat({ dagId, getSnapshot, onApplyDag }: Orchestrato
       </div>
 
       {initError && (
-        <div className="border-b border-rose-800 bg-rose-950/40 px-3 py-2 text-[11px] text-rose-300">
+        <div className="border-b border-danger-border bg-danger-surface px-3 py-2 text-[11px] text-danger-fg">
           {initError}
         </div>
       )}
@@ -143,7 +143,7 @@ export function OrchestratorChat({ dagId, getSnapshot, onApplyDag }: Orchestrato
             <button
               onClick={continuePush}
               title="让助手继续推进，不询问你"
-              className="ml-auto flex items-center gap-1 rounded-md bg-primary-600/80 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-primary-500"
+              className="ml-auto flex items-center gap-1 rounded-md bg-primary-600/80 px-2 py-1 text-[11px] font-medium text-accent-foreground transition-colors hover:bg-primary-500"
             >
               <Play className="h-3 w-3" />
               继续推进

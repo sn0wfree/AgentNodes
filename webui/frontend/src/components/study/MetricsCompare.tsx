@@ -69,7 +69,7 @@ export function MetricsCompare({ rounds, onOpenRun }: Props) {
               {onOpenRun && <th className="pb-1 pl-1" />}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60">
+          <tbody className="divide-y divide-subtle">
             {sorted.map((r) => {
               const verdict = r.verdict ?? null
               return (
@@ -92,7 +92,7 @@ export function MetricsCompare({ rounds, onOpenRun }: Props) {
                         }`}
                         title={isBest ? '本轮最佳' : undefined}
                       >
-                        {isBest && <span className="mr-0.5 text-emerald-500">◆</span>}
+                        {isBest && <span className="mr-0.5 text-success-fg">◆</span>}
                         {fmt(v)}
                       </td>
                     )
@@ -108,7 +108,7 @@ export function MetricsCompare({ rounds, onOpenRun }: Props) {
                               : 'border-strong bg-surface-raised/70 text-muted'
                         }`}
                       >
-                        <span className={`h-1 w-1 rounded-full ${VERDICT_DOT[verdict] ?? 'bg-slate-500'}`} />
+                        <span className={`h-1 w-1 rounded-full ${VERDICT_DOT[verdict] ?? 'bg-muted-foreground'}`} />
                         {verdict}
                       </span>
                     ) : (

@@ -58,20 +58,20 @@ export function StudyAgentPalette({ selected, onChange, required = [] }: Props) 
     return <div className="text-xs text-muted">加载 agent catalog…</div>
   }
   if (error) {
-    return <div className="text-xs text-rose-500">agent 加载失败: {error}</div>
+    return <div className="text-xs text-danger-fg">agent 加载失败: {error}</div>
   }
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-700">
+        <span className="text-xs font-medium text-secondary">
           可用 Agents ({agents.length})
         </span>
         <div className="flex gap-2">
           <button
             type="button"
             onClick={selectAll}
-            className="text-xs text-sky-600 hover:underline"
+            className="text-xs text-info-fg hover:underline"
           >
             全选
           </button>
@@ -93,8 +93,8 @@ export function StudyAgentPalette({ selected, onChange, required = [] }: Props) 
               key={a.id}
               className={`flex cursor-pointer items-start gap-2 rounded border px-2 py-1.5 text-xs transition-colors ${
                 checked
-                  ? 'border-sky-300 bg-sky-50'
-                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                  ? 'border-info-border bg-info-surface'
+                  : 'border-subtle bg-surface hover:bg-hover'
               }`}
             >
               <input
@@ -106,12 +106,12 @@ export function StudyAgentPalette({ selected, onChange, required = [] }: Props) 
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-medium text-slate-800">{a.name}</span>
-                  <span className="rounded bg-slate-100 px-1 text-[10px] text-muted">
+                  <span className="font-medium text-foreground">{a.name}</span>
+                  <span className="rounded bg-surface-raised px-1 text-[10px] text-muted">
                     {a.category}
                   </span>
                   {isRequired && (
-                    <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-700">
+                    <span className="rounded bg-surface-raised px-1 text-[10px] text-secondary">
                       必选
                     </span>
                   )}

@@ -40,8 +40,8 @@ function Stat({
   tone?: 'up' | 'down' | 'flat'
 }) {
   const Icon = tone === 'up' ? TrendingUp : tone === 'down' ? TrendingDown : null
-  const color = tone === 'up' ? 'text-emerald-400'
-    : tone === 'down' ? 'text-red-400'
+  const color = tone === 'up' ? 'text-success-fg'
+    : tone === 'down' ? 'text-danger-fg'
     : 'text-foreground'
   return (
     <div className="rounded border border-subtle bg-surface px-2 py-1.5">
@@ -76,7 +76,7 @@ export function EquityCurveCard({ curve, metrics }: Props) {
     )
     if (!hasMetrics) {
       return (
-        <div className="rounded-lg border border-subtle bg-slate-900/30 p-3">
+        <div className="rounded-lg border border-subtle bg-surface/30 p-3">
           <div className="mb-2 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted">
             <LineChartIcon className="h-3 w-3" />
             <span>表现曲线</span>
@@ -93,7 +93,7 @@ export function EquityCurveCard({ curve, metrics }: Props) {
       ? `${metrics.strategy}${metrics.run ? ` · ${metrics.run}` : ''}`
       : metrics?.run ?? '最近回测'
     return (
-      <div className="rounded-lg border border-subtle bg-slate-900/30 p-3">
+      <div className="rounded-lg border border-subtle bg-surface/30 p-3">
         <div className="mb-2 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted">
           <LineChartIcon className="h-3 w-3" />
           <span className="truncate">{subtitle}</span>
@@ -132,7 +132,7 @@ export function EquityCurveCard({ curve, metrics }: Props) {
   const color = up ? 'var(--success)' : 'var(--danger)'
 
   return (
-    <div className="rounded-lg border border-subtle bg-slate-900/30 p-3">
+    <div className="rounded-lg border border-subtle bg-surface/30 p-3">
       {/* Header */}
       <div className="mb-2 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted">
         <LineChartIcon className="h-3 w-3" />

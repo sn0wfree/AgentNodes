@@ -41,7 +41,7 @@ export function IconNav() {
         onClick={() => navigate('/')}
         title="AgentNodes · 首页"
         className={`group relative mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-surface-raised transition-colors hover:bg-hover ${
-          isHome ? 'ring-2 ring-sky-500' : ''
+          isHome ? 'ring-2 ring-accent' : ''
         }`}
       >
         {isHome && (

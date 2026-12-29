@@ -79,8 +79,8 @@ describe('SessionTabs', () => {
       currentSessionId: 'a',
     })
     const { container } = render(<SessionTabs />)
-    // lucide Star renders as svg with fill-slate-300
-    const starSvg = container.querySelector('svg.fill-slate-300')
+    // lucide Star renders as svg with semantic fill token
+    const starSvg = container.querySelector('svg.fill-secondary')
     expect(starSvg).toBeInTheDocument()
   })
 

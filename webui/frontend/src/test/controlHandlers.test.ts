@@ -205,6 +205,14 @@ describe('errorEvent', () => {
     expect(toasts).toEqual([])
   })
 
+  it('clears askedUserSessions so the session does not fall back to waiting_for_you', () => {
+    useChatStore.getState().setAskedUser('sess-1', true)
+    expect(useChatStore.getState().askedUserSessions.get('sess-1')).toBe(true)
+    errorEvent({ error: 'fatal' }, ctx())
+    expect(useChatStore.getState().askedUserSessions.get('sess-1')).toBe(false)
+    expect(useChatStore.getState().sessionStatuses.get('sess-1')).toBeUndefined()
+  })
+
   it('dedupes historical error events by message_id (§9: SSE replay must not re-toast)', () => {
     // 用真实去重逻辑（Set）而非透传 mock，验证同一 message_id 的回放不重复提示
     const seen = new Set<string>()

@@ -72,7 +72,7 @@ function QueuedIndicator({
       className="inline-flex items-center gap-2 rounded-md border border-subtle bg-surface px-3 py-2 text-xs text-muted animate-pulse"
       aria-label={`消息排队中，第 ${pos} 位，共 ${len} 条`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+      <span className="h-1.5 w-1.5 rounded-full bg-muted" />
       <span>
         等待中... {pos}/{len}
       </span>
@@ -545,7 +545,7 @@ export function AssistantMessage({
     <div className="group relative flex gap-3 density-msg">
       <div className="absolute right-2 top-2.5">{actions}</div>
       <div
-        className="flex shrink-0 items-center justify-center rounded-full text-white text-xs font-medium"
+        className="flex shrink-0 items-center justify-center rounded-full text-accent-foreground text-xs font-medium"
         style={{
           width: chatConfig.avatar.size,
           height: chatConfig.avatar.size,

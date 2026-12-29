@@ -80,11 +80,11 @@ export function ImportDefinitionDialog({
   ],
   "edges": [{"source": "p", "target": "e"}]
 }'
-            className="mt-3 w-full rounded border border-strong bg-slate-950 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary-500"
+            className="mt-3 w-full rounded border border-strong bg-background px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary-500"
           />
 
           {error && (
-            <div className="mt-2 rounded border border-rose-800 bg-rose-950/50 px-2 py-1 text-[11px] text-rose-300">
+            <div className="mt-2 rounded border border-danger-border bg-danger-surface px-2 py-1 text-[11px] text-danger-fg">
               {error}
             </div>
           )}
@@ -108,7 +108,7 @@ export function ImportDefinitionDialog({
             <button
               onClick={handleSave}
               disabled={busy || !text.trim()}
-              className="inline-flex items-center gap-1 rounded bg-indigo-600 px-3 py-1.5 text-xs text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded bg-accent-solid px-3 py-1.5 text-xs text-accent-foreground hover:bg-accent-hover-solid disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
               校验并保存

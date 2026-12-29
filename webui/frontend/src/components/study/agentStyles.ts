@@ -36,16 +36,16 @@ export interface AgentStyle extends AgentStyleConfig {
 // ── 颜色映射 ───────────────────────────────────────────────────
 
 const COLOR_MAP: Record<string, { text: string; bg: string; border: string }> = {
-  blue:    { text: 'text-blue-400',    bg: 'bg-blue-500/10',    border: 'border-blue-500/30' },
-  violet:  { text: 'text-violet-400',  bg: 'bg-violet-500/10',  border: 'border-violet-500/30' },
-  emerald: { text: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30' },
-  cyan:    { text: 'text-cyan-400',    bg: 'bg-cyan-500/10',    border: 'border-cyan-500/30' },
-  amber:   { text: 'text-amber-400',   bg: 'bg-amber-500/10',   border: 'border-amber-500/30' },
-  red:     { text: 'text-red-400',     bg: 'bg-red-500/10',     border: 'border-red-500/30' },
-  yellow:  { text: 'text-yellow-400',  bg: 'bg-yellow-500/10',  border: 'border-yellow-500/30' },
-  pink:    { text: 'text-pink-400',    bg: 'bg-pink-500/10',    border: 'border-pink-500/30' },
-  orange:  { text: 'text-orange-400',  bg: 'bg-orange-500/10',  border: 'border-orange-500/30' },
-  slate:   { text: 'text-slate-400',   bg: 'bg-slate-500/10',   border: 'border-slate-500/30' },
+  blue:    { text: 'text-info-fg',     bg: 'bg-info-surface',     border: 'border-info-border' },
+  violet:  { text: 'text-thinking-fg', bg: 'bg-thinking-surface', border: 'border-thinking-border' },
+  emerald: { text: 'text-success-fg',  bg: 'bg-success-surface',  border: 'border-success-border' },
+  cyan:    { text: 'text-info-fg',     bg: 'bg-info-surface',     border: 'border-info-border' },
+  amber:   { text: 'text-warning-fg',  bg: 'bg-warning-fill',     border: 'border-warning-border' },
+  red:     { text: 'text-danger-fg',   bg: 'bg-danger-surface',   border: 'border-danger-border' },
+  yellow:  { text: 'text-warning-fg',  bg: 'bg-warning-fill',     border: 'border-warning-border' },
+  pink:    { text: 'text-danger-fg',   bg: 'bg-danger-surface',   border: 'border-danger-border' },
+  orange:  { text: 'text-warning-fg',  bg: 'bg-warning-fill',     border: 'border-warning-border' },
+  slate:   { text: 'text-muted',       bg: 'bg-surface-raised',   border: 'border-strong' },
 }
 
 // ── 导出配置 ───────────────────────────────────────────────────

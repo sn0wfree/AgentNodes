@@ -262,7 +262,7 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
                 <div className="flex justify-center py-2">
                   <button
                     onClick={() => currentSessionId && loadMoreMessages(currentSessionId)}
-                    className="rounded-full border border-strong px-3 py-1 text-xs text-muted transition-colors hover:border-slate-500 hover:text-foreground"
+                    className="rounded-full border border-strong px-3 py-1 text-xs text-muted transition-colors hover:border-strong hover:text-foreground"
                   >
                     {config.labels.loadMore}
                   </button>

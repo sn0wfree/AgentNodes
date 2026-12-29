@@ -35,7 +35,7 @@ export function ApprovalDialog({
             run: <span className="text-secondary">{runId}</span> — 计划已生成，执行已暂停。
           </Dialog.Description>
 
-          <div className="mt-3 max-h-40 overflow-y-auto rounded border border-subtle bg-slate-950 p-2.5 text-[11px] leading-relaxed text-secondary">
+          <div className="mt-3 max-h-40 overflow-y-auto rounded border border-subtle bg-background p-2.5 text-[11px] leading-relaxed text-secondary">
             {planPreview || '（无计划摘要）'}
           </div>
 
@@ -48,7 +48,7 @@ export function ApprovalDialog({
               onChange={(e) => setEdits(e.target.value)}
               rows={2}
               placeholder="例：换一个方向，先验证数据覆盖再回测"
-              className="w-full rounded border border-strong bg-slate-950 px-2 py-1 text-xs text-foreground outline-none focus:border-primary-500"
+              className="w-full rounded border border-strong bg-background px-2 py-1 text-xs text-foreground outline-none focus:border-primary-500"
             />
           </div>
 
@@ -56,7 +56,7 @@ export function ApprovalDialog({
             <button
               onClick={() => onReject(edits.trim() || undefined)}
               disabled={busy}
-              className="inline-flex items-center gap-1 rounded border border-rose-800 bg-rose-950/40 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-950 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded border border-danger-border bg-danger-surface px-3 py-1.5 text-xs text-danger-fg hover:bg-danger-surface disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
               拒绝并重规划
@@ -64,7 +64,7 @@ export function ApprovalDialog({
             <button
               onClick={() => onApprove(edits.trim() || undefined)}
               disabled={busy}
-              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-success disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded bg-accent-solid px-3 py-1.5 text-xs text-accent-foreground hover:bg-accent-hover-solid disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
               批准执行

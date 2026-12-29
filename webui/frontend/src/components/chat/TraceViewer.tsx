@@ -42,7 +42,7 @@ function SensitiveRaw({ label, value, meta }: { label: string; value: string; me
   const [revealed, setRevealed] = useState(false);
   return (
     <div>
-      <div className="mb-0.5 flex items-center gap-2 text-[9px] uppercase tracking-wide text-blue-400">
+      <div className="mb-0.5 flex items-center gap-2 text-[9px] uppercase tracking-wide text-info-fg">
         <span>{label}</span>
         {meta && <span className="normal-case tracking-normal text-muted">{meta}</span>}
         <button
@@ -71,15 +71,15 @@ interface TraceViewerProps {
 }
 
 const EVENT_COLORS: Record<string, string> = {
-  llm_request: "border-blue-500/60 bg-blue-950/30",
-  llm_response: "border-green-500/60 bg-green-950/30",
-  tool_result: "border-violet-500/60 bg-violet-950/30",
-  tool_error: "border-red-500/60 bg-red-950/30",
-  loop_start: "border-purple-500/60 bg-purple-950/30",
-  loop_end: "border-purple-500/60 bg-purple-950/30",
-  iter_start: "border-slate-500/60 bg-slate-950/30",
-  compression: "border-cyan-500/60 bg-cyan-950/30",
-  error: "border-red-500/60 bg-red-950/30",
+  llm_request: "border-info-border bg-info-surface",
+  llm_response: "border-success-border bg-success-surface",
+  tool_result: "border-thinking-border bg-thinking-surface",
+  tool_error: "border-danger-border bg-danger-surface",
+  loop_start: "border-thinking-border bg-thinking-surface",
+  loop_end: "border-thinking-border bg-thinking-surface",
+  iter_start: "border-strong bg-background/30",
+  compression: "border-info-border bg-info-surface",
+  error: "border-danger-border bg-danger-surface",
   heartbeat: "border-strong bg-surface/30",
   tool_heartbeat: "border-strong bg-surface/30",
 };
@@ -201,9 +201,9 @@ function DiffSection({ title, a, b }: DiffSectionProps) {
             key={i}
             className={
               l.type === "add"
-                ? "bg-green-900/40 text-green-300"
+                ? "bg-success-surface text-success-fg"
                 : l.type === "del"
-                  ? "bg-red-900/40 text-red-300"
+                  ? "bg-danger-surface text-danger-fg"
                   : "text-secondary"
             }
           >
@@ -474,7 +474,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
             onClick={() => setShowDiff((v) => !v)}
             className={`rounded border px-1.5 py-0.5 text-[10px] ${
               showDiff
-                ? "border-blue-500 bg-blue-900/40 text-blue-200"
+                ? "border-info-fg bg-info-surface text-info-fg"
                 : "border-strong text-secondary hover:bg-hover"
             }`}
           >
@@ -512,7 +512,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
                     : Array.from(new Set([...cur, ...g.types])));
                 }}
                 className={`rounded px-1.5 py-0.5 text-[9px] ${
-                  active ? "bg-blue-900/50 text-blue-200" : "bg-surface-raised/60 text-muted hover:text-foreground"
+                  active ? "bg-info-surface text-info-fg" : "bg-surface-raised/60 text-muted hover:text-foreground"
                 }`}
               >
                 {g.label}
@@ -530,7 +530,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
           <div className="py-4 text-center text-xs text-muted">Loading...</div>
         )}
         {error && (
-          <div className="py-4 text-center text-xs text-red-400">{error}</div>
+          <div className="py-4 text-center text-xs text-danger-fg">{error}</div>
         )}
         {!loading && !error && filtered.length === 0 && (
           <div className="py-4 text-center text-xs text-muted">

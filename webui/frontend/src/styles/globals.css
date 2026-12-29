@@ -435,6 +435,9 @@
   --accent-solid: #0369a1; --accent-solid-rgb: 3 105 161;
   --accent-hover-solid: #075985; --accent-hover-solid-rgb: 7 89 133;
   --on-accent: #ffffff; --on-accent-rgb: 255 255 255;
+  --danger-solid: #b91c1c; --danger-solid-rgb: 185 28 28;
+  --danger-hover-solid: #991b1b; --danger-hover-solid-rgb: 153 27 27;
+  --on-danger: #ffffff; --on-danger-rgb: 255 255 255;
   --warning-rgb: 250 204 21;
   --warning-fill-rgb: 250 204 21; --warning-fill-alpha: 0.10;
   --warning-foreground-rgb: 250 204 21;
@@ -459,6 +462,13 @@
   --info-fg-muted-rgb: 56 189 248; --info-fg-muted-alpha: 0.7;
   --info-surface-rgb: 56 189 248; --info-surface-alpha: 0.10;
   --info-border: rgba(56,189,248,0.35); --info-border-rgb: 56 189 248; --info-border-alpha: 0.35;
+  --html-frame-bg: #ffffff;
+  /* 批 7：JsonActionCard 五类语义动作样式（默认引用状态令牌，可被 theme.json 覆盖） */
+  --json-action-info-bg: var(--info-surface); --json-action-info-fg: var(--info-fg); --json-action-info-border: var(--info-border);
+  --json-action-warning-bg: var(--warning-fill); --json-action-warning-fg: var(--warning-foreground); --json-action-warning-border: var(--warning-border);
+  --json-action-success-bg: var(--success-surface); --json-action-success-fg: var(--success-fg); --json-action-success-border: var(--success-border);
+  --json-action-danger-bg: var(--danger-surface); --json-action-danger-fg: var(--danger-fg); --json-action-danger-border: var(--danger-border);
+  --json-action-thinking-bg: var(--thinking-surface); --json-action-thinking-fg: var(--thinking-fg); --json-action-thinking-border: var(--thinking-border);
   color-scheme: dark;
   color: var(--foreground);
   background-color: var(--background);
@@ -889,6 +899,9 @@
   --accent-solid: #0369a1; --accent-solid-rgb: 3 105 161;
   --accent-hover-solid: #075985; --accent-hover-solid-rgb: 7 89 133;
   --on-accent: #ffffff; --on-accent-rgb: 255 255 255;
+  --danger-solid: #b91c1c; --danger-solid-rgb: 185 28 28;
+  --danger-hover-solid: #991b1b; --danger-hover-solid-rgb: 153 27 27;
+  --on-danger: #ffffff; --on-danger-rgb: 255 255 255;
   --warning-rgb: 202 138 4;
   --warning-fill-rgb: 202 138 4; --warning-fill-alpha: 0.10;
   --warning-foreground-rgb: 146 64 14;
@@ -913,6 +926,13 @@
   --info-fg-muted-rgb: 3 105 161; --info-fg-muted-alpha: 1;
   --info-surface-rgb: 3 105 161; --info-surface-alpha: 0.08;
   --info-border: rgba(3,105,161,0.25); --info-border-rgb: 3 105 161; --info-border-alpha: 0.25;
+  --html-frame-bg: #ffffff;
+  /* 批 7：JsonActionCard 五类语义动作样式（默认引用状态令牌，可被 theme.json 覆盖） */
+  --json-action-info-bg: var(--info-surface); --json-action-info-fg: var(--info-fg); --json-action-info-border: var(--info-border);
+  --json-action-warning-bg: var(--warning-fill); --json-action-warning-fg: var(--warning-foreground); --json-action-warning-border: var(--warning-border);
+  --json-action-success-bg: var(--success-surface); --json-action-success-fg: var(--success-fg); --json-action-success-border: var(--success-border);
+  --json-action-danger-bg: var(--danger-surface); --json-action-danger-fg: var(--danger-fg); --json-action-danger-border: var(--danger-border);
+  --json-action-thinking-bg: var(--thinking-surface); --json-action-thinking-fg: var(--thinking-fg); --json-action-thinking-border: var(--thinking-border);
   color-scheme: light;
   color: var(--foreground);
   background-color: var(--background);

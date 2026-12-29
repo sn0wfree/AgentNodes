@@ -92,7 +92,7 @@ export function StrategyNameInput({
           placeholder="输入研究目标后自动生成"
           className={`flex-1 rounded border px-2 py-1 text-sm font-mono ${
             error
-              ? 'border-rose-500 bg-background'
+              ? 'border-danger-fg bg-background'
               : 'border-strong bg-background'
           }`}
         />
@@ -100,7 +100,7 @@ export function StrategyNameInput({
           type="button"
           onClick={handleRegenerate}
           disabled={!parts}
-          className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-2 py-1 text-xs text-muted hover:border-slate-500 hover:text-foreground disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-2 py-1 text-xs text-muted hover:border-strong hover:text-foreground disabled:opacity-50"
           title="重新生成"
         >
           <RefreshCw className="h-3 w-3" />

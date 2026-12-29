@@ -35,7 +35,7 @@ export function HtmlBlock({ htmlPart }: HtmlBlockProps) {
             title={title}
             sandbox=""
             srcDoc={htmlPart.content}
-            className="h-[320px] w-full rounded border border-subtle bg-white"
+            className="h-[320px] w-full rounded border border-subtle bg-[var(--html-frame-bg)]"
           />
         </div>
       )}

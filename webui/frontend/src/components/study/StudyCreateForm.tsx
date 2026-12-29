@@ -180,16 +180,16 @@ export function StudyCreateForm({ sessionId, workspacePath, onCreated, compact }
         className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-muted hover:text-foreground"
       >
         {showAICompose ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-        <Sparkles className="h-3 w-3 text-sky-500" />
+        <Sparkles className="h-3 w-3 text-info-fg" />
         AI 编排（可选）
         {composedAgents.length > 0 && (
-          <span className="rounded bg-sky-900/60 px-1.5 py-0.5 text-[9px] text-sky-300">
+          <span className="rounded bg-info-surface px-1.5 py-0.5 text-[9px] text-info-fg">
             {composedAgents.length} 个 agent
           </span>
         )}
       </button>
       {showAICompose && (
-        <Section icon={<Sparkles className="h-3 w-3 text-sky-500" />} title="AI 编排 Agent 流水线" compact={compact}>
+        <Section icon={<Sparkles className="h-3 w-3 text-info-fg" />} title="AI 编排 Agent 流水线" compact={compact}>
           <StudyDAGComposer
             objective={objective}
             onGraphReady={(graph, agents) => {
@@ -312,7 +312,7 @@ export function StudyCreateForm({ sessionId, workspacePath, onCreated, compact }
       )}
 
       {error && (
-        <p className="rounded-lg border border-rose-800 bg-rose-950/50 px-2.5 py-1.5 text-xs text-rose-300">
+        <p className="rounded-lg border border-danger-border bg-danger-surface px-2.5 py-1.5 text-xs text-danger-fg">
           {error}
         </p>
       )}

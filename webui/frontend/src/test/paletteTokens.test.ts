@@ -3,8 +3,8 @@
 // 组件迁移（阶段 2）依赖这些类名，此测试是契约锚点。
 
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
 
 const cssPath = resolve(__dirname, '../../src/styles/globals.css')
 const twPath = resolve(__dirname, '../../tailwind.config.js')
@@ -25,6 +25,10 @@ const assistantMessage = readFileSync(assistantMessagePath, 'utf-8')
 const traceViewer = readFileSync(traceViewerPath, 'utf-8')
 const indexHtml = readFileSync(indexHtmlPath, 'utf-8')
 const toolCallBlock = readFileSync(toolCallBlockPath, 'utf-8')
+
+// 批 7 补漏：原生色扫描必须覆盖 placeholder-*（旧式）、ring-offset-*、shadow-* 前缀，
+// 以及带变体的 placeholder:text-slate-500 形式，避免 0 残留的假阴性。
+const NATIVE_PALETTE_CLASS_RE = /(?<![\w-])(?:(?:hover|focus|active|disabled|group-hover|dark|placeholder|focus-visible):)*!?(?:bg|text|border|ring-offset|ring|divide|from|via|to|fill|stroke|outline|decoration|placeholder|shadow)-(?:slate|gray|zinc|neutral|stone|white|black|red|rose|pink|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia)(?:-\d+)?(?:\/\d+)?/g
 
 // §9 批 7：语义角色 → 色族（槽命名用：--<role>-<family>-<shade>-rgb）。
 // 配置按色族独立控制，保留 red 错误红 / rose 玫瑰红 的色相区分。
@@ -402,8 +406,103 @@ describe('批 3：气泡/密度/字号令牌', () => {
     expect(tw).toMatch(/sm:\s*\['var\(--font-size-sm\)'/)
   })
 
+  it('batch 7: ConfirmDialog danger button and study/workflow components use semantic tokens only', () => {
+    const confirmDialog = readFileSync(resolve(__dirname, '../../src/components/common/ConfirmDialog.tsx'), 'utf-8')
+    expect(confirmDialog).toContain('bg-danger-solid')
+    expect(confirmDialog).toContain('text-on-danger')
+    expect(confirmDialog).toContain('hover:bg-danger-hover-solid')
+    expect(confirmDialog).not.toMatch(/bg-red-600|hover:bg-red-700|text-white/)
+    const studyFiles = [
+      'src/components/study/constants.ts',
+      'src/components/study/StudyAgentPalette.tsx',
+      'src/components/study/StudyDAGComposer.tsx',
+      'src/components/study/ContinueDialog.tsx',
+      'src/components/workflow/DAGToolbar.tsx',
+      'src/components/workflow/WorkflowEditor.tsx',
+    ]
+    for (const f of studyFiles) {
+      const text = readFileSync(resolve(__dirname, '../..', f), 'utf-8')
+      expect(text, f).not.toMatch(/(?:bg|text|border)-(?:slate|red|rose|sky|emerald|amber|indigo|orange|yellow|blue|green|violet|purple|cyan|pink)-\d+/)
+    }
+  })
+
   it('TraceViewer has no gray-* hardcoded classes (69 cleared)', () => {
     expect(traceViewer).not.toMatch(/gray-/)
+  })
+})
+
+describe('批 7：颜色收尾令牌与原生色清零', () => {
+  it('declares danger solid, JsonActionCard group and HTML frame tokens in both themes', () => {
+    const required = [
+      '--danger-solid', '--danger-solid-rgb',
+      '--danger-hover-solid', '--danger-hover-solid-rgb',
+      '--on-danger', '--on-danger-rgb',
+      '--html-frame-bg',
+      '--json-action-info-bg', '--json-action-info-fg', '--json-action-info-border',
+      '--json-action-warning-bg', '--json-action-warning-fg', '--json-action-warning-border',
+      '--json-action-success-bg', '--json-action-success-fg', '--json-action-success-border',
+      '--json-action-danger-bg', '--json-action-danger-fg', '--json-action-danger-border',
+      '--json-action-thinking-bg', '--json-action-thinking-fg', '--json-action-thinking-border',
+    ]
+    for (const theme of ['dark', 'light'] as const) {
+      const vars = varsOf(theme)
+      for (const token of required) {
+        expect(vars.has(token), `${theme} ${token}`).toBe(true)
+      }
+    }
+  })
+
+  it('maps danger solid tokens at the top level in tailwind config', () => {
+    // 必须在 colors 顶层（放进 accent 会生成 bg-accent-danger-solid，类名失效）
+    expect(tw).toContain("'danger-solid': 'rgb(var(--danger-solid-rgb) / <alpha-value>)'")
+    expect(tw).toContain("'danger-hover-solid': 'rgb(var(--danger-hover-solid-rgb) / <alpha-value>)'")
+    expect(tw).toContain("'on-danger': 'rgb(var(--on-danger-rgb) / <alpha-value>)'")
+    expect(tw).toMatch(/'danger-solid':\s*'rgb\(var\(--danger-solid-rgb\) \/ <alpha-value>\)'/)
+    expect(tw).toMatch(/'danger-hover-solid':\s*'rgb\(var\(--danger-hover-solid-rgb\) \/ <alpha-value>\)'/)
+    expect(tw).toMatch(/'on-danger':\s*'rgb\(var\(--on-danger-rgb\) \/ <alpha-value>\)'/)
+    // 警告色 tonal 按钮的 hover 底色：globals.css 已有双主题 --warning-fill-hover 变量
+    expect(tw).toContain("'warning-fill-hover': 'var(--warning-fill-hover)'")
+  })
+
+  it('uses semantic tokens everywhere outside tests (only inline-code emerald-300 kept by A3 decision)', () => {
+    const srcRoot = resolve(__dirname, '../../src')
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = resolve(dir, entry)
+        const st = statSync(full)
+        if (st.isDirectory()) {
+          if (entry === 'test') continue
+          walk(full)
+        } else if (/\.(tsx?|jsx?)$/.test(entry) && !/\.(test|spec)\./.test(entry)) {
+          files.push(full)
+        }
+      }
+    }
+    walk(srcRoot)
+    const offenders: string[] = []
+    for (const file of files) {
+      const rel = relative(srcRoot, file).replace(/\\/g, '/')
+      const content = readFileSync(file, 'utf-8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '')
+      const matches = content.match(NATIVE_PALETTE_CLASS_RE) ?? []
+      for (let token of matches) {
+        if (rel === 'components/chat/MarkdownRenderer.tsx' && token === 'text-emerald-300') continue
+        offenders.push(`${rel}: ${token}`)
+      }
+    }
+    expect(offenders, `仍有原生色类：${offenders.join(' | ')}`).toEqual([])
+  })
+
+  it('palette scanner catches placeholder-/ring-offset-/shadow- native color utilities', () => {
+    const sample = 'placeholder-slate-500 ring-offset-slate-900 hover:shadow-black/40 placeholder:text-slate-500 bg-muted text-info-fg'
+    expect(sample.match(NATIVE_PALETTE_CLASS_RE)).toEqual([
+      'placeholder-slate-500',
+      'ring-offset-slate-900',
+      'hover:shadow-black/40',
+      'placeholder:text-slate-500',
+    ])
   })
 })
 

@@ -12,6 +12,18 @@
  * academic paper / lab-notebook aesthetic.
  */
 import { useState } from 'react'
+import {
+  Activity,
+  Briefcase,
+  Check,
+  Database,
+  OctagonAlert,
+  ScanSearch,
+  ShieldAlert,
+  SlidersHorizontal,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react'
 import { getSchemaFor, type FieldHints } from '../../api/agentSchemas'
 
 export interface JsonActionCardProps {
@@ -30,19 +42,37 @@ export interface JsonActionCardProps {
   agentId?: string
 }
 
-const ACTION_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  optimize_param:  { bg: 'bg-info-surface',    text: 'text-info-fg',     label: '参数优化' },
-  blocker:         { bg: 'bg-warning-fill',    text: 'text-warning-fg',  label: '阻塞' },
-  keep:            { bg: 'bg-success-surface', text: 'text-success-fg',  label: '保留' },
-  discard:         { bg: 'bg-danger-surface',  text: 'text-danger-fg',   label: '丢弃' },
-  report_progress: { bg: 'bg-thinking-surface', text: 'text-thinking-fg', label: '进度报告' },
-  request_data:    { bg: 'bg-info-surface',    text: 'text-info-fg',     label: '数据请求' },
-  risk_assessment: { bg: 'bg-warning-fill',    text: 'text-warning-fg',  label: '风险评估' },
-  portfolio:       { bg: 'bg-info-surface',    text: 'text-info-fg',     label: '组合配置' },
-  overfit:         { bg: 'bg-thinking-surface', text: 'text-thinking-fg', label: '过拟合检查' },
+/**
+ * 批 7：保持 5 类语义分组（底色/文字/描边走 CSS 变量令牌，可被 theme.json 覆盖），
+ * 同时用「每动作独立图标」恢复组内 9 种动作在暗色下的区分度（不退回 9 套色）。
+ */
+type ActionGroup = 'info' | 'warning' | 'success' | 'danger' | 'thinking'
+
+interface ActionStyle {
+  group: ActionGroup
+  label: string
+  icon: LucideIcon
 }
 
-const GENERIC_STYLE = { bg: 'bg-surface', text: 'text-secondary', label: 'JSON 输出' }
+const ACTION_STYLES: Record<string, ActionStyle> = {
+  optimize_param:  { group: 'info',     label: '参数优化',     icon: SlidersHorizontal },
+  blocker:         { group: 'warning',  label: '阻塞',         icon: OctagonAlert },
+  keep:            { group: 'success',  label: '保留',         icon: Check },
+  discard:         { group: 'danger',   label: '丢弃',         icon: Trash2 },
+  report_progress: { group: 'thinking', label: '进度报告',     icon: Activity },
+  request_data:    { group: 'info',     label: '数据请求',     icon: Database },
+  risk_assessment: { group: 'warning',  label: '风险评估',     icon: ShieldAlert },
+  portfolio:       { group: 'info',     label: '组合配置',     icon: Briefcase },
+  overfit:         { group: 'thinking', label: '过拟合检查',   icon: ScanSearch },
+}
+
+const GROUP_STYLES: Record<ActionGroup, { badge: string }> = {
+  info:     { badge: 'border-[color:var(--json-action-info-border)] bg-[var(--json-action-info-bg)] text-[var(--json-action-info-fg)]' },
+  warning:  { badge: 'border-[color:var(--json-action-warning-border)] bg-[var(--json-action-warning-bg)] text-[var(--json-action-warning-fg)]' },
+  success:  { badge: 'border-[color:var(--json-action-success-border)] bg-[var(--json-action-success-bg)] text-[var(--json-action-success-fg)]' },
+  danger:   { badge: 'border-[color:var(--json-action-danger-border)] bg-[var(--json-action-danger-bg)] text-[var(--json-action-danger-fg)]' },
+  thinking: { badge: 'border-[color:var(--json-action-thinking-border)] bg-[var(--json-action-thinking-bg)] text-[var(--json-action-thinking-fg)]' },
+}
 
 /** Fields used as "hypothesis"-equivalent (highlighted above the field list). */
 const HYPOTHESIS_LIKE = ['hypothesis', 'interpretation', 'summary', 'description', 'reason', 'message']
@@ -145,9 +175,11 @@ function renderValue(v: unknown, hints?: FieldHints | null): React.ReactNode {
 export function JsonActionCard({ action, hypothesis, fullJson, agentId }: JsonActionCardProps) {
   const [expanded, setExpanded] = useState(false)
   const isActionMode = !!action && action in ACTION_STYLES
-  const style = isActionMode
-    ? ACTION_STYLES[action!]
-    : (action ? { bg: 'bg-surface', text: 'text-secondary', label: action } : GENERIC_STYLE)
+  const style = isActionMode ? ACTION_STYLES[action!] : null
+  const groupStyle = style ? GROUP_STYLES[style.group] : null
+  const ActionIcon = style ? style.icon : null
+  const badgeLabel = style ? action : (action ?? 'json')
+  const hintLabel = style ? style.label : (action ? action : 'JSON 输出')
   const hyp = hypothesis ?? (isActionMode ? undefined : pickHypothesis(fullJson))
 
   // ── Field selection ─────────────────────────────────────────────
@@ -191,13 +223,26 @@ export function JsonActionCard({ action, hypothesis, fullJson, agentId }: JsonAc
     <div className="my-1 rounded border border-subtle bg-surface text-[12px] leading-relaxed overflow-hidden">
       {/* Header — badge */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-strong/30">
-        <span
-          className={`inline-block rounded px-2 py-0.5 font-mono font-medium text-[11px] ${style.bg} ${style.text}`}
-        >
-          {action ?? 'json'}
-        </span>
-        {style.label && (
-          <span className="text-[11px] text-muted">{style.label}</span>
+        {style && groupStyle ? (
+          <span
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono font-medium text-[11px] ${groupStyle.badge}`}
+            data-action={action}
+            data-action-group={style.group}
+          >
+            {ActionIcon && <ActionIcon className="h-3 w-3 shrink-0" aria-hidden="true" />}
+            {badgeLabel}
+          </span>
+        ) : (
+          <span
+            className="inline-block rounded border border-subtle bg-surface px-2 py-0.5 font-mono font-medium text-[11px] text-secondary"
+            data-action={action ?? 'json'}
+            data-action-group="neutral"
+          >
+            {badgeLabel}
+          </span>
+        )}
+        {hintLabel && (
+          <span className="text-[11px] text-muted">{hintLabel}</span>
         )}
       </div>
 

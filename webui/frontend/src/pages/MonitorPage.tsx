@@ -148,10 +148,10 @@ export function MonitorPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           icon={<Target className="h-4 w-4" />}
-          iconCls="border border-sky-500/30 bg-sky-500/10 text-sky-400"
+          iconCls="border border-info-border bg-info-surface text-info-fg"
           value={loading ? '…' : error || studyError || !sessionId ? '—' : String(activeStudies.length)}
           label="活跃研究"
-          valueCls="text-sky-400"
+          valueCls="text-info-fg"
         />
         <StatCard
           icon={<Zap className="h-4 w-4" />}
@@ -169,10 +169,10 @@ export function MonitorPage() {
         />
         <StatCard
           icon={<HeartPulse className="h-4 w-4" />}
-          iconCls="border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+          iconCls="border border-success-border bg-success-surface text-success-fg"
           value={loading ? '加载中' : error || studyError || runError ? '异常' : '完成'}
           label="数据加载"
-          valueCls={error || studyError || runError ? 'text-red-400' : 'text-emerald-400'}
+          valueCls={error || studyError || runError ? 'text-danger-fg' : 'text-success-fg'}
         />
       </div>
 
@@ -190,7 +190,7 @@ export function MonitorPage() {
             </span>
           )}
           {error && (
-            <span className="text-red-400">加载异常: {error}</span>
+            <span className="text-danger-fg">加载异常: {error}</span>
           )}
         </div>
       </div>
@@ -207,14 +207,14 @@ export function MonitorPage() {
         <QuickEntry
           to="/trace"
           icon={<Activity className="h-5 w-5" />}
-          iconCls="border border-sky-500/30 bg-sky-500/10 text-sky-400"
+          iconCls="border border-info-border bg-info-surface text-info-fg"
           title="Trace"
           desc="历史运行回放"
         />
         <QuickEntry
           to="/factors"
           icon={<Sigma className="h-5 w-5" />}
-          iconCls="border border-violet-500/30 bg-violet-500/10 text-violet-400"
+          iconCls="border border-thinking-border bg-thinking-surface text-thinking-fg"
           title="因子库"
           desc="305 个因子目录"
         />
@@ -232,7 +232,7 @@ export function MonitorPage() {
         {/* Active studies */}
         <section>
           <h2 className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-muted">
-            <Activity className="h-3.5 w-3.5 text-red-400" />
+            <Activity className="h-3.5 w-3.5 text-danger-fg" />
             进行中的研究
           </h2>
           {loading ? (
@@ -240,7 +240,7 @@ export function MonitorPage() {
               <ShimmerCard /><ShimmerCard />
             </div>
           ) : error || studyError ? (
-            <div role="alert" className="rounded-xl border border-red-500/30 px-4 py-8 text-center text-xs text-red-400">
+            <div role="alert" className="rounded-xl border border-danger-border px-4 py-8 text-center text-xs text-danger-fg">
               研究数据加载失败：{error || studyError}
             </div>
           ) : !sessionId ? (
@@ -268,7 +268,7 @@ export function MonitorPage() {
                       轮次 {s.current_round ?? 0} · {s.updated_at ? new Date(s.updated_at).toLocaleTimeString() : '—'}
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[9px] text-emerald-400">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-success-border bg-success-surface px-2.5 py-1 text-[9px] text-success-fg">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                     {s.execution_status}
                   </span>
@@ -290,7 +290,7 @@ export function MonitorPage() {
               <ShimmerCard /><ShimmerCard /><ShimmerCard />
             </div>
           ) : error || runError ? (
-            <div role="alert" className="rounded-xl border border-red-500/30 px-4 py-8 text-center text-xs text-red-400">
+            <div role="alert" className="rounded-xl border border-danger-border px-4 py-8 text-center text-xs text-danger-fg">
               运行数据加载失败：{error || runError}
             </div>
           ) : runs.length === 0 ? (
@@ -320,13 +320,13 @@ export function MonitorPage() {
                         onClick={() => navigate(`/run/*/${r.name}`)}
                       >
                         <td className="px-3 py-2.5 font-mono text-primary-300">{r.name}</td>
-                        <td className={`px-3 py-2.5 font-mono tabular-nums ${tr >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        <td className={`px-3 py-2.5 font-mono tabular-nums ${tr >= 0 ? 'text-success-fg' : 'text-danger-fg'}`}>
                           {fmtMetric(m, 'total_return')}
                         </td>
-                        <td className="px-3 py-2.5 font-mono tabular-nums text-sky-400">{fmtMetric(m, 'sharpe')}</td>
-                        <td className="px-3 py-2.5 font-mono tabular-nums text-red-400">{fmtMetric(m, 'max_drawdown')}</td>
+                        <td className="px-3 py-2.5 font-mono tabular-nums text-info-fg">{fmtMetric(m, 'sharpe')}</td>
+                        <td className="px-3 py-2.5 font-mono tabular-nums text-danger-fg">{fmtMetric(m, 'max_drawdown')}</td>
                         <td className="px-3 py-2.5">
-                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] text-emerald-400">
+                          <span className="rounded-full border border-success-border bg-success-surface px-2 py-0.5 text-[9px] text-success-fg">
                             ✓
                           </span>
                         </td>
@@ -358,7 +358,7 @@ export function MonitorPage() {
               {agentList.slice(0, 8).map((a) => (
                 <div key={a.id} className="flex items-center gap-3 rounded-xl border border-subtle bg-surface-raised px-4 py-2.5 shadow-soft">
                   <div className="relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: a.color || 'var(--agent-3)' }}>
-                    <Bot className="h-4 w-4 text-white" />
+                    <Bot className="h-4 w-4 text-accent-foreground" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-medium text-foreground">
@@ -368,7 +368,7 @@ export function MonitorPage() {
                       {a.iterations_detail.length} 轮迭代 · {Math.round(a.context_tokens / 1000)}k tokens
                     </div>
                   </div>
-                  <span className={`text-[10px] ${a.status === 'running' ? 'text-warning-fg' : a.status === 'completed' ? 'text-emerald-400' : 'text-muted'}`}>
+                  <span className={`text-[10px] ${a.status === 'running' ? 'text-warning-fg' : a.status === 'completed' ? 'text-success-fg' : 'text-muted'}`}>
                     {statusLabel(a.status)}
                   </span>
                   {a.status === 'running' && <Zap className="h-3.5 w-3.5 animate-pulse text-warning-fg" />}
@@ -395,7 +395,7 @@ export function MonitorPage() {
                   // P10 假状态修复：监控页无 useSSE 订阅，移除 SSEStatus
                   // 以免显示永久误导性「已断开」——连接状态只在 /chat 提供。
                 ].map(([k, v], i) => (
-                  <tr key={String(k)} className={`border-b border-subtle last:border-b-0 ${i % 2 === 0 ? 'bg-surface' : 'bg-slate-900/20'}`}>
+                  <tr key={String(k)} className={`border-b border-subtle last:border-b-0 ${i % 2 === 0 ? 'bg-surface' : 'bg-surface/20'}`}>
                     <td className="w-32 px-3 py-2.5 text-muted">{String(k)}</td>
                     <td className="px-3 py-2.5 text-secondary">{v as React.ReactNode}</td>
                   </tr>

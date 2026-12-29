@@ -75,7 +75,7 @@ export function RunDetailPage() {
 
   if (loading || !workspacePath) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-muted">
+      <div className="flex min-h-screen items-center justify-center bg-background text-muted">
         <div className="flex items-center gap-2">
           <div className="h-4 w-4 animate-spin rounded-full border-2 border-strong border-t-sky-500" />
           加载中...
@@ -86,13 +86,13 @@ export function RunDetailPage() {
 
   if (notFound) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-950">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background">
         <EmptyState
           icon={<FolderOpen className="h-10 w-10" />}
           title="回测产物不存在"
           description="该 run 可能已被删除，或链接不正确。"
         />
-        <Link to="/" className="text-sm text-sky-400 hover:text-sky-300 hover:underline">
+        <Link to="/" className="text-sm text-info-fg hover:text-info-fg hover:underline">
           返回聊天
         </Link>
       </div>
@@ -106,14 +106,14 @@ export function RunDetailPage() {
   const baseline = typeof points[0]?.equity === 'number' ? points[0].equity : undefined
 
   const METRIC_CARDS: Array<{ label: string; key: string; color: string }> = [
-    { label: '总收益', key: 'total_return', color: 'text-emerald-400' },
-    { label: 'Sharpe', key: 'sharpe', color: 'text-sky-400' },
-    { label: 'Calmar', key: 'calmar', color: 'text-indigo-400' },
-    { label: '最大回撤', key: 'max_dd', color: 'text-rose-400' },
+    { label: '总收益', key: 'total_return', color: 'text-success-fg' },
+    { label: 'Sharpe', key: 'sharpe', color: 'text-info-fg' },
+    { label: 'Calmar', key: 'calmar', color: 'text-thinking-fg' },
+    { label: '最大回撤', key: 'max_dd', color: 'text-danger-fg' },
   ]
 
   return (
-    <div className="min-h-screen bg-slate-950 text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <header className="flex items-center gap-3 border-b border-subtle bg-surface-raised px-4 py-2.5">
         <button
           onClick={() => navigate(-1)}
@@ -129,7 +129,7 @@ export function RunDetailPage() {
         {m.status && (
           <span
             className={`ml-auto inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
-              m.status === 'ok' ? 'bg-emerald-900/50 text-emerald-400' : 'bg-rose-900/50 text-rose-400'
+              m.status === 'ok' ? 'bg-success-surface text-success-fg' : 'bg-danger-surface text-danger-fg'
             }`}
           >
             {m.status}
@@ -138,7 +138,7 @@ export function RunDetailPage() {
       </header>
 
       {error && (
-        <div className="mx-4 mt-2 rounded border border-rose-800 bg-rose-950/50 px-3 py-1.5 text-xs text-rose-300">
+        <div className="mx-4 mt-2 rounded border border-danger-border bg-danger-surface px-3 py-1.5 text-xs text-danger-fg">
           {error}
         </div>
       )}
@@ -147,7 +147,7 @@ export function RunDetailPage() {
         {/* Metric cards */}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {METRIC_CARDS.map((c) => (
-            <div key={c.key} className="rounded border border-strong bg-slate-900 p-3">
+            <div key={c.key} className="rounded border border-strong bg-surface p-3">
               <div className="text-[10px] uppercase text-muted">{c.label}</div>
               <div className={`mt-1 font-mono text-lg ${c.color}`}>
                 {fmt(m[c.key])}
@@ -157,7 +157,7 @@ export function RunDetailPage() {
         </div>
 
         {/* Equity curve */}
-        <div className="rounded border border-strong bg-slate-900 p-3">
+        <div className="rounded border border-strong bg-surface p-3">
           <div className="mb-2 text-[10px] uppercase text-muted">净值曲线</div>
           {points.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted">无净值数据</p>
@@ -193,7 +193,7 @@ export function RunDetailPage() {
         </div>
 
         {/* Drawdown */}
-        <div className="rounded border border-strong bg-slate-900 p-3">
+        <div className="rounded border border-strong bg-surface p-3">
           <div className="mb-2 text-[10px] uppercase text-muted">回撤</div>
           {points.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted">无回撤数据</p>

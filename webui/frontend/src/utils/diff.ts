@@ -23,26 +23,42 @@ interface MiddleOp {
   newIdx?: number
 }
 
+interface MiddleDiff {
+  ops: MiddleOp[]
+  /** True when the oversized middle section fell back to positional alignment (approximate counts). */
+  approximate: boolean
+}
+
 /** LCS 对齐后的中间段编辑序列（前缀/后缀相同行已在外层裁掉）。 */
-function diffMiddle(oldLines: string[], newLines: string[]): MiddleOp[] {
+function diffMiddle(oldLines: string[], newLines: string[]): MiddleDiff {
   const n = oldLines.length
   const m = newLines.length
   if (n === 0) {
-    return newLines.map((content, newIdx) => ({ type: 'add', content, newIdx }))
+    return {
+      ops: newLines.map((content, newIdx) => ({ type: 'add', content, newIdx })),
+      approximate: false,
+    }
   }
   if (m === 0) {
-    return oldLines.map((content, oldIdx) => ({ type: 'remove', content, oldIdx }))
+    return {
+      ops: oldLines.map((content, oldIdx) => ({ type: 'remove', content, oldIdx })),
+      approximate: false,
+    }
   }
   // 中间段没有共同行（整段替换/新文件/清空）直接按全部删除+全部新增输出，
   // 避免大文件全改时建 n*m 表（例如 800×800 全改）。
   const oldSet = new Set(oldLines)
   if (!newLines.some((line) => oldSet.has(line))) {
-    return [
-      ...oldLines.map((content, oldIdx) => ({ type: 'remove' as const, content, oldIdx })),
-      ...newLines.map((content, newIdx) => ({ type: 'add' as const, content, newIdx })),
-    ]
+    return {
+      ops: [
+        ...oldLines.map((content, oldIdx) => ({ type: 'remove' as const, content, oldIdx })),
+        ...newLines.map((content, newIdx) => ({ type: 'add' as const, content, newIdx })),
+      ],
+      approximate: false,
+    }
   }
   // 极端大且大量分散改动：退回逐行对齐，避免 DP 表内存/时间爆掉（正常大小走真实 LCS）。
+  // 该兜底会让增删行数退化为近似值（界面用 approximate 标记提示用户）。
   if ((n + 1) * (m + 1) > 4_000_000) {
     const ops: MiddleOp[] = []
     let i = 0
@@ -65,7 +81,7 @@ function diffMiddle(oldLines: string[], newLines: string[]): MiddleOp[] {
         j++
       }
     }
-    return ops
+    return { ops, approximate: true }
   }
   const width = m + 1
   const dp = new Uint32Array((n + 1) * width)
@@ -109,14 +125,26 @@ function diffMiddle(oldLines: string[], newLines: string[]): MiddleOp[] {
     rev.push({ type: 'add', content: newLines[j - 1], newIdx: j - 1 })
     j--
   }
-  return rev.reverse()
+  return { ops: rev.reverse(), approximate: false }
+}
+
+export interface ComputeDiffResult {
+  lines: DiffLine[]
+  /**
+   * True when the oversized middle section (> ~2000 lines on both sides after
+   * trimming the common prefix/suffix, with shared lines) fell back to
+   * positional alignment: rendered lines still work, but added/removed counts
+   * are approximate (not exact LCS).
+   */
+  approximate: boolean
 }
 
 /**
  * FileEdit 逐行 diff（真实 LCS，不是按下标对齐）：
  * 插入/删除/新文件/清空/末尾插行都给出正确的 +x -y；空文本按 0 行。
+ * 超大文件触发 DP 兜底时 approximate=true（算法不变，只把近似态暴露给界面）。
  */
-export function computeDiff(oldContent: string, newContent: string): DiffLine[] {
+export function computeDiffWithMeta(oldContent: string, newContent: string): ComputeDiffResult {
   const oldLines = splitDiffLines(oldContent ?? '')
   const newLines = splitDiffLines(newContent ?? '')
   let prefix = 0
@@ -141,7 +169,8 @@ export function computeDiff(oldContent: string, newContent: string): DiffLine[] 
   for (let k = 0; k < prefix; k++) {
     result.push({ type: 'context', lineNum: k + 1, content: oldLines[k] })
   }
-  for (const op of diffMiddle(oldMid, newMid)) {
+  const { ops, approximate } = diffMiddle(oldMid, newMid)
+  for (const op of ops) {
     if (op.type === 'context') {
       result.push({
         type: 'context',
@@ -167,7 +196,11 @@ export function computeDiff(oldContent: string, newContent: string): DiffLine[] 
     const newIdx = newLines.length - suffix + k
     result.push({ type: 'context', lineNum: newIdx + 1, content: oldLines[oldIdx] })
   }
-  return result
+  return { lines: result, approximate }
+}
+
+export function computeDiff(oldContent: string, newContent: string): DiffLine[] {
+  return computeDiffWithMeta(oldContent, newContent).lines
 }
 
 export interface ParsedDiffLine {
@@ -197,6 +230,27 @@ export function parseUnifiedDiff(diffText: string | null | undefined): UnifiedDi
   let oldRemain = 0
   let newRemain = 0
   const rawLines = diffText.split(/\r?\n/)
+  const isFileHeaderPair = (lines: string[], idx: number): boolean => {
+    // 批 7 畸形 diff 头（hunk 声明的行数比实际多）兜底：仍在 hunk 内却遇到
+    // 下一文件的「--- / +++」头，且其后紧跟 hunk/元信息时，把当前行当文件头，
+    // 不再误计为 hunk 内容行。正常的 hunk 内容行（---/+++）后面不会紧跟 @@。
+    if (!lines[idx].startsWith('--- ')) return false
+    if (!lines[idx + 1]?.startsWith('+++ ')) return false
+    const after = lines[idx + 2]
+    if (after === undefined) return false
+    return (
+      after.startsWith('@@') ||
+      after.startsWith('diff ') ||
+      after.startsWith('index ') ||
+      after.startsWith('new file') ||
+      after.startsWith('deleted file') ||
+      after.startsWith('similarity index') ||
+      after.startsWith('rename ') ||
+      after.startsWith('Binary files ') ||
+      after.startsWith('Binary file ') ||
+      after.startsWith('GIT binary patch')
+    )
+  }
   for (let i = 0; i < rawLines.length; i++) {
     const raw = rawLines[i]
     if (inHunk) {
@@ -204,21 +258,34 @@ export function parseUnifiedDiff(diffText: string | null | undefined): UnifiedDi
         out.push({ type: 'meta', content: raw })
         continue
       }
-      if (raw.startsWith('+')) {
-        added++
-        newRemain--
-        out.push({ type: 'add', content: raw.slice(1) })
-      } else if (raw.startsWith('-')) {
-        removed++
-        oldRemain--
-        out.push({ type: 'remove', content: raw.slice(1) })
+      // 畸形 hunk 头（声明行数大于实际内容）：在 hunk 内遇到新 hunk / 新文件
+      // 头 / 二进制声明时提前结束当前 hunk，交回外层按元信息解析。
+      if (
+        raw.startsWith('@@') ||
+        raw.startsWith('diff ') ||
+        raw.startsWith('Binary files ') ||
+        raw.startsWith('Binary file ') ||
+        raw.startsWith('GIT binary patch') ||
+        isFileHeaderPair(rawLines, i)
+      ) {
+        inHunk = false
       } else {
-        oldRemain--
-        newRemain--
-        out.push({ type: 'context', content: raw.startsWith(' ') ? raw.slice(1) : raw })
+        if (raw.startsWith('+')) {
+          added++
+          newRemain--
+          out.push({ type: 'add', content: raw.slice(1) })
+        } else if (raw.startsWith('-')) {
+          removed++
+          oldRemain--
+          out.push({ type: 'remove', content: raw.slice(1) })
+        } else {
+          oldRemain--
+          newRemain--
+          out.push({ type: 'context', content: raw.startsWith(' ') ? raw.slice(1) : raw })
+        }
+        if (oldRemain <= 0 && newRemain <= 0) inHunk = false
+        continue
       }
-      if (oldRemain <= 0 && newRemain <= 0) inHunk = false
-      continue
     }
     if (raw.startsWith('diff ')) {
       out.push({ type: 'meta', content: raw })
@@ -240,6 +307,9 @@ export function parseUnifiedDiff(diffText: string | null | undefined): UnifiedDi
       raw.startsWith('deleted file') ||
       raw.startsWith('similarity index') ||
       raw.startsWith('rename ') ||
+      raw.startsWith('Binary files ') ||
+      raw.startsWith('Binary file ') ||
+      raw.startsWith('GIT binary patch') ||
       raw.startsWith('\\ No newline')
     ) {
       out.push({ type: 'meta', content: raw })
@@ -267,15 +337,19 @@ export function unifiedDiffStats(diffText?: string | null): { added: number; rem
 export function fileEditStats(edit: Pick<FileEditPart, 'old_content' | 'new_content'>): {
   added: number
   removed: number
+  approximate: boolean
 } {
-  const lines = computeDiff(edit.old_content ?? '', edit.new_content ?? '')
+  const { lines, approximate } = computeDiffWithMeta(
+    edit.old_content ?? '',
+    edit.new_content ?? '',
+  )
   let added = 0
   let removed = 0
   for (const line of lines) {
     if (line.type === 'add') added++
     else if (line.type === 'remove') removed++
   }
-  return { added, removed }
+  return { added, removed, approximate }
 }
 
 /** 只读 diff 查看器的统一数据模型（ChangeSet / FileEdit 共用）。 */
@@ -290,6 +364,8 @@ export interface DiffViewerItem {
   newContent?: string
   added?: number
   removed?: number
+  /** 超大文件 LCS 兜底：增删行数为近似值（算法未改，仅用于界面提示）。 */
+  approximate?: boolean
   error?: string | null
 }
 
@@ -319,15 +395,22 @@ export function fileEditToViewerItem(edit: FileEditPart): DiffViewerItem {
     newContent: edit.new_content ?? '',
     added: stats.added,
     removed: stats.removed,
+    approximate: stats.approximate,
   }
 }
 
-export function summarizeDiffItems(items: DiffViewerItem[]): { added: number; removed: number } {
+export function summarizeDiffItems(items: DiffViewerItem[]): {
+  added: number
+  removed: number
+  approximate: boolean
+} {
   let added = 0
   let removed = 0
+  let approximate = false
   for (const item of items) {
     let a = item.added
     let r = item.removed
+    let itemApprox = item.approximate ?? false
     if (a == null || r == null) {
       if (item.diffText != null) {
         const stats = unifiedDiffStats(item.diffText)
@@ -340,6 +423,7 @@ export function summarizeDiffItems(items: DiffViewerItem[]): { added: number; re
         })
         a = stats.added
         r = stats.removed
+        itemApprox = stats.approximate
       } else {
         a = 0
         r = 0
@@ -347,8 +431,9 @@ export function summarizeDiffItems(items: DiffViewerItem[]): { added: number; re
     }
     added += a
     removed += r
+    approximate = approximate || itemApprox
   }
-  return { added, removed }
+  return { added, removed, approximate }
 }
 
 /** 只读查看器单文件最多渲染行数；超出时截断并提示（统计仍按全文）。 */

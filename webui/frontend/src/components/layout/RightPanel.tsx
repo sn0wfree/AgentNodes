@@ -127,6 +127,11 @@ export function RightPanel() {
                 >
                   <span className="text-success-fg">+{changeTotals.added}</span>
                   <span className="text-danger-fg">-{changeTotals.removed}</span>
+                  {changeTotals.approximate && (
+                    <span className="font-sans text-warning-fg" data-testid="right-changes-approx">
+                      近似值
+                    </span>
+                  )}
                 </span>
               )}
               <span>{changeItems.length} 个文件</span>

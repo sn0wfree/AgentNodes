@@ -184,4 +184,23 @@ describe('A-03 会话状态枚举与既有状态映射', () => {
     agentDone({ status: 'completed', asked_user: false }, makeCtx())
     expect(useChatStore.getState().sessionStatuses.get('sess-1')).toBe('completed')
   })
+
+  it('errorEvent clears askedUserSessions so resolveSessionStatus does not fall back to waiting_for_you', () => {
+    useChatStore.getState().setAskedUser('sess-1', true)
+    expect(
+      resolveSessionStatus('sess-1', {
+        statuses: useChatStore.getState().sessionStatuses,
+        askedUserSessions: useChatStore.getState().askedUserSessions,
+      }),
+    ).toBe('waiting_for_you')
+
+    errorEvent({ error: 'boom' }, makeCtx({ addErrorToastOnce: vi.fn(() => true) }))
+    expect(useChatStore.getState().askedUserSessions.get('sess-1')).toBe(false)
+    expect(
+      resolveSessionStatus('sess-1', {
+        statuses: useChatStore.getState().sessionStatuses,
+        askedUserSessions: useChatStore.getState().askedUserSessions,
+      }),
+    ).toBeNull()
+  })
 })

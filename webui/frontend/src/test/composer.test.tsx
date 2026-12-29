@@ -643,6 +643,10 @@ describe('Composer', () => {
     render(<Composer />)
     expect(textarea()).toHaveAttribute('placeholder', expect.stringContaining('队列已暂停'))
     expect(screen.getByTestId('composer-queue-send')).toBeInTheDocument()
+    // 批 7：暂停态副标题不能仍写「当前轮结束后依次发送」造成歧义
+    const queuePanel = screen.getByTestId('composer-queue')
+    expect(queuePanel).toHaveTextContent('暂停中，点「继续下一条」后依次发送')
+    expect(queuePanel).not.toHaveTextContent('当前轮结束后依次发送')
     expect(screen.queryByTestId('composer-send')).toBeNull()
 
     fireEvent.change(textarea(), { target: { value: '新 1' } })

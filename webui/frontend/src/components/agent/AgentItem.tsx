@@ -14,7 +14,7 @@ interface AgentItemProps {
 }
 
 const STATUS_CONFIG = {
-  pending: { icon: Clock, color: 'text-muted', bg: 'bg-slate-500/10' },
+  pending: { icon: Clock, color: 'text-muted', bg: 'bg-surface-raised' },
   running: { icon: Zap, color: 'text-warning-fg', bg: 'bg-warning-fill' },
   completed: { icon: CheckCircle, color: 'text-success-fg', bg: 'bg-success-surface' },
   failed: { icon: XCircle, color: 'text-danger-fg', bg: 'bg-danger-surface' },
@@ -71,7 +71,7 @@ export function AgentItem({ agent, onSelect, isSelected }: AgentItemProps) {
             className="h-7 w-7 rounded-full flex items-center justify-center"
             style={{ backgroundColor: agent.color || 'var(--agent-1)' }}
           >
-            <Bot className="h-3.5 w-3.5 text-white" />
+            <Bot className="h-3.5 w-3.5 text-accent-foreground" />
           </div>
           <div className={`absolute -bottom-0.5 -right-0.5 rounded-full p-0.5 ${config.bg}`}>
             <Icon className={`h-2.5 w-2.5 ${config.color}`} />

@@ -78,7 +78,7 @@ export function AgentApprovalDialog({ studyId }: AgentApprovalDialogProps) {
           <button
             type="button"
             onClick={() => void respond('reject')}
-            className="inline-flex items-center gap-1 rounded-lg border border-rose-600/40 bg-rose-900/20 px-3 py-1.5 text-xs text-rose-200 transition-colors hover:bg-rose-900/40 hover:text-rose-50 active:scale-95"
+            className="inline-flex items-center gap-1 rounded-lg border border-danger-border bg-danger-surface px-3 py-1.5 text-xs text-danger-fg transition-colors hover:bg-danger-surface hover:text-foreground active:scale-95"
           >
             <X className="h-3.5 w-3.5" />
             中止该 Agent
@@ -86,7 +86,7 @@ export function AgentApprovalDialog({ studyId }: AgentApprovalDialogProps) {
           <button
             type="button"
             onClick={() => void respond('approved')}
-            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs text-white transition-colors hover:bg-success active:scale-95"
+            className="inline-flex items-center gap-1 rounded-lg bg-accent-solid px-3 py-1.5 text-xs text-accent-foreground transition-colors hover:bg-accent-hover-solid active:scale-95"
           >
             <Check className="h-3.5 w-3.5" />
             批准继续

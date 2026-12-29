@@ -192,5 +192,9 @@ export const errorEvent: SSEHandler = (data, ctx) => {
   ctx.setStreamingMessage(null)
   ctx.setActiveAttempt(null)
   // 失败终止不在四态枚举内：清空状态点，避免误显示「运行中」。
-  if (ctx.sessionId) ctx.setSessionStatus(ctx.sessionId, null)
+  // 批 7：同时清掉 askedUserSessions，避免后续状态回退把失败会话重新显示为「等待你」。
+  if (ctx.sessionId) {
+    ctx.setAskedUser(ctx.sessionId, false)
+    ctx.setSessionStatus(ctx.sessionId, null)
+  }
 }

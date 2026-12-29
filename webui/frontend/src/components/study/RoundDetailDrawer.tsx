@@ -155,7 +155,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {error && (
-            <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-2.5 py-1.5 text-[11px] text-rose-300">
+            <div className="rounded-lg border border-danger-border bg-danger-surface px-2.5 py-1.5 text-[11px] text-danger-fg">
               {error}
             </div>
           )}
@@ -175,7 +175,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
           {/* Hypothesis */}
           {hypothesis.text && (
             <Section title="假设">
-              <p className="rounded-lg border border-subtle bg-slate-950/60 px-2.5 py-1.5 text-[11px] text-secondary">
+              <p className="rounded-lg border border-subtle bg-background/60 px-2.5 py-1.5 text-[11px] text-secondary">
                 {hypothesis.text}
               </p>
             </Section>
@@ -188,7 +188,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
                 {changes.map((c: Record<string, unknown>, i: number) => (
                   <div
                     key={i}
-                    className="flex items-start gap-1.5 rounded-lg border border-subtle bg-slate-950/60 px-2.5 py-1.5 text-[11px] text-secondary"
+                    className="flex items-start gap-1.5 rounded-lg border border-subtle bg-background/60 px-2.5 py-1.5 text-[11px] text-secondary"
                   >
                     <GitCompare className="mt-0.5 h-3 w-3 flex-shrink-0 text-info-fg" />
                     <span>{String(c.what ?? c.factor ?? c.param ?? JSON.stringify(c))}</span>
@@ -203,7 +203,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
             <Section title="下一步建议">
               <div className="space-y-1">
                 {next.suggested_focus && (
-                  <div className="rounded-lg border border-sky-800/40 bg-sky-950/30 px-2.5 py-1.5 text-[11px] text-sky-300">
+                  <div className="rounded-lg border border-info-border bg-info-surface px-2.5 py-1.5 text-[11px] text-info-fg">
                     {next.suggested_focus}
                   </div>
                 )}
@@ -222,7 +222,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
               <select
                 value={diffAgainst}
                 onChange={(e) => setDiffAgainst(Number(e.target.value))}
-                className="rounded-lg border border-strong bg-slate-950 px-2 py-1 text-[11px] text-secondary outline-none"
+                className="rounded-lg border border-strong bg-background px-2 py-1 text-[11px] text-secondary outline-none"
               >
                 <option value={0}>vs baseline</option>
                 {Array.from({ length: Math.max(0, round.round_num - 1) }, (_, i) => {
@@ -241,15 +241,15 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
               )}
             </div>
             {diff ? (
-              <div className="max-h-48 overflow-y-auto rounded-lg border border-subtle bg-slate-950/80 font-mono text-[10px] leading-relaxed">
+              <div className="max-h-48 overflow-y-auto rounded-lg border border-subtle bg-background/80 font-mono text-[10px] leading-relaxed">
                 {(diff.diff ?? []).map((d, i) => (
                   <div
                     key={i}
                     className={
                       d.kind === 'add'
-                        ? 'bg-emerald-950/40 text-success-fg px-2'
+                        ? 'bg-success-surface text-success-fg px-2'
                         : d.kind === 'del'
-                          ? 'bg-rose-950/40 text-danger-fg px-2'
+                          ? 'bg-danger-surface text-danger-fg px-2'
                           : 'px-2 text-muted'
                     }
                   >
@@ -268,7 +268,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
           {/* Summary markdown */}
           {summaryMd?.summary_md && (
             <Section title="Summary.md">
-              <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-subtle bg-slate-950/60 px-2.5 py-1.5 text-[10px] leading-relaxed text-muted">
+              <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-subtle bg-background/60 px-2.5 py-1.5 text-[10px] leading-relaxed text-muted">
                 {summaryMd.summary_md}
               </pre>
             </Section>
@@ -281,7 +281,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
                 {(artifacts.artifacts ?? []).map((a) => (
                   <div
                     key={a.path}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-2 py-1 text-[10px]"
+                    className="flex items-center justify-between gap-2 rounded-lg bg-background/60 px-2 py-1 text-[10px]"
                   >
                     <span className="min-w-0 truncate font-mono text-muted" title={a.path}>
                       {a.path}
@@ -299,7 +299,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
               type="button"
               onClick={onRedo}
               disabled={redoing}
-              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-rose-700/50 bg-rose-950/30 px-2.5 py-2 text-[11px] font-medium text-rose-300 transition-colors hover:bg-rose-900/40 disabled:opacity-50"
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-danger-border bg-danger-surface px-2.5 py-2 text-[11px] font-medium text-danger-fg transition-colors hover:bg-danger-surface disabled:opacity-50"
             >
               {redoing ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -317,7 +317,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
           {/* Adopt */}
           <Section title="采用本轮策略">
             {adopted ? (
-              <div className="flex items-center gap-2 rounded-lg border border-emerald-700/40 bg-emerald-950/30 px-2.5 py-2 text-[11px] text-success-fg">
+              <div className="flex items-center gap-2 rounded-lg border border-success-border bg-success-surface px-2.5 py-2 text-[11px] text-success-fg">
                 <Check className="h-3.5 w-3.5 flex-shrink-0" />
                 {adopted.note}
               </div>
@@ -326,7 +326,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
                 type="button"
                 onClick={onAdopt}
                 disabled={adopting}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-700/50 bg-amber-950/30 px-2.5 py-2 text-[11px] font-medium text-amber-300 transition-colors hover:bg-amber-900/40 disabled:opacity-50"
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-warning-border bg-warning-fill px-2.5 py-2 text-[11px] font-medium text-warning-fg transition-colors hover:bg-warning-fill-hover disabled:opacity-50"
               >
                 {adopting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -61,13 +61,13 @@ export function StudyChatComposer({
             }
           }}
           placeholder="输入研究指令（下轮 researcher 生效）..."
-          className="flex-1 resize-none rounded-lg border border-strong bg-slate-950 px-3 py-2 text-xs text-foreground outline-none transition-shadow placeholder:text-muted focus:border-primary-500 focus:ring-2 focus:ring-primary-500/40"
+          className="flex-1 resize-none rounded-lg border border-strong bg-background px-3 py-2 text-xs text-foreground outline-none transition-shadow placeholder:text-muted focus:border-primary-500 focus:ring-2 focus:ring-primary-500/40"
         />
         <button
           type="button"
           onClick={() => void submitDirective()}
           disabled={sending || !directiveText.trim()}
-          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs text-white transition-all hover:bg-indigo-500 active:scale-95 disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded-lg bg-accent-solid px-3 py-2 text-xs text-accent-foreground transition-all hover:bg-accent-hover-solid active:scale-95 disabled:opacity-50"
         >
           <Send className="h-3.5 w-3.5" />
           {sending ? '提交中…' : '提交'}

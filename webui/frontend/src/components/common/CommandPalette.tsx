@@ -239,7 +239,7 @@ export function CommandPalette() {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="搜索命令、视图、操作..."
-              className="flex-1 bg-transparent text-sm text-foreground placeholder-slate-500 outline-none"
+              className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted outline-none"
             />
             <kbd className="rounded border border-strong px-1.5 py-0.5 text-[10px] text-muted">
               ESC
