@@ -83,7 +83,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 if prefix == "/api/system/" and request.method not in ("GET", "HEAD"):
                     break
                 # For session/goal endpoints, extract user from token if present
-                user_id = self._extract_user_id(request)
+                token = self._extract_token(request)
+                # P1-02：把解析到的 token 存到 request.state——auth 路由的版本补检
+                # 必须覆盖查询串 token（此前只回读 Authorization 头，可被 ?token= 绕过）。
+                request.state.auth_token = token
+                user_id = self._verify_token(token) if token else None
                 request.state.user_id = user_id or "anonymous"
                 return await call_next(request)
 
@@ -93,6 +97,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Extract token from header or query
         token = self._extract_token(request)
+        request.state.auth_token = token
         if not token:
             return JSONResponse(
                 status_code=401,

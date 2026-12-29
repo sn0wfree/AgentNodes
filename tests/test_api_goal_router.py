@@ -39,7 +39,7 @@ def app(tmp_path, monkeypatch):
     for sid in (
         "sessions", "sess-0", "sess-1", "sess-2", "sess-3", "sess-bad",
         "sess-status", "sess-A", "sess-B", "sess-ev", "sess-done",
-        "sess-wf", "x", "s", "no-active", "sess-empty", "sess-stale",
+        "sess-wf", "sess-wf2", "x", "s", "no-active", "sess-empty", "sess-stale",
     ):
         now = 1.0
         conn.execute(
@@ -594,6 +594,28 @@ class TestGoalIsolation:
             json={"session_id": "other-sess", "outcome": "complete"},
         )
         assert r4.status_code == 403
+
+    def test_list_with_foreign_session_id_denied(self, app, client):
+        """P1-22：按 session_id 列出目标必须校验会话归属（他人会话 → 403）。"""
+        import sqlite3
+
+        from agentnodes.interfaces.api.routers.web_session import _get_db_path
+
+        with sqlite3.connect(str(_get_db_path())) as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO sessions "
+                "(id, user_id, title, created_at, updated_at, starred, tags_json, message_count, archived) "
+                "VALUES ('other-list-sess', 'other', '', 1.0, 1.0, 0, '[]', 0, 0)"
+            )
+            conn.commit()
+        r = client.get(
+            "/api/goal/list?session_id=other-list-sess", headers=auth_header()
+        )
+        assert r.status_code == 403
+        own = client.get(
+            "/api/goal/list?session_id=sess-1", headers=auth_header()
+        )
+        assert own.status_code == 200
 
     def test_list_scopes_to_owner(self, app, client):
         """无 session_id 的全局 list 只返回本用户的 goals。"""

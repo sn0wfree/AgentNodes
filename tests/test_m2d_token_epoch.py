@@ -161,6 +161,22 @@ class TestAuthEndpoints:
         tc.headers.update({"Authorization": f"Bearer {tok_b}"})
         assert tc.get("/api/auth/me").status_code == 200
 
+    def test_revoked_token_via_query_string_cannot_refresh(self, tmp_path, monkeypatch):
+        """P1-02：已吊销 token 经 ?token= 换新也必须 401（版本补检不能只看请求头）。"""
+        from agentnodes.interfaces.api.user_db import hash_password
+
+        tc, db = self._client(tmp_path, monkeypatch)
+        uid = db.get_user_by_username("carol")["id"]
+        db.update_password(uid, hash_password("pw1"))
+
+        tok = tc.post(
+            "/api/auth/login", json={"username": "carol", "password": "pw1"}
+        ).json()["access_token"]
+        db.bump_token_epoch(uid)  # 吊销旧 token
+
+        res = tc.post("/api/auth/refresh", params={"token": tok})
+        assert res.status_code == 401
+
     def test_refresh_sliding_renewal(self, tmp_path, monkeypatch):
         from agentnodes.interfaces.api.user_db import hash_password
 

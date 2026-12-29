@@ -136,15 +136,23 @@ async def get_current_user_id(request: Request) -> str:
     if user_id == "anonymous":
         return user_id
 
-    token = request.headers.get("Authorization", "")
-    if token.startswith("Bearer "):
+    # P1-02：token 来源必须与 middleware 同源（头或 ?token= 查询串）——
+    # 此前只回读 Authorization 头，已吊销 token 可经查询串调 /refresh 换新。
+    token = getattr(request.state, "auth_token", None) or ""
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[len("Bearer "):]
+    if not token:
+        token = request.query_params.get("token") or ""
+    if token:
         from agentnodes.interfaces.api.auth_tokens import token_version
 
         db = _get_user_db()
         user = db.get_user_by_id(user_id)
         if user is not None and int(
             user.get("token_epoch", 0)
-        ) != token_version(token[len("Bearer "):]):
+        ) != token_version(token):
             from fastapi import HTTPException
 
             raise HTTPException(
