@@ -109,7 +109,7 @@ AST 断言「ConfigError 全仓唯一定义」+ 运行时断言「家族根能�
 | `SendTurnError` | `apps/chat/send_turn.py:74` | 0 | → `StrategyResearchError` |
 | `ModelHubError` | `foundation/llm/model_hub.py:31` | 0 | → `StrategyResearchError` |
 | `ProtocolVersionError` | `foundation/protocol.py:22` | 2 | → `StrategyResearchError` |
-| `ToolError` | `kernel/agent/tools/core.py:145` | 3 | → `StrategyResearchError` |
+| `ToolError` | `kernel/agent/tools/core.py:161` | 3 | → `StrategyResearchError` |
 | `InvariantViolation` | `kernel/gateway/invariants.py:38` | 0 | → `StrategyResearchError` |
 | `PermissionDeniedError` | `kernel/permission/evaluator.py:67` | 0 | → `StrategyResearchError` |
 | `PauseTimeout` | `kernel/agent/signals/pause.py:55` | 0 | → `BaseException`（控制流信号） |
