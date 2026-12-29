@@ -235,10 +235,24 @@ class ChatSession:
 
         gw = _get_cli_gateway()
 
+        # P1-17：从 MemoryManager 取已持久化历史随请求携带（此前载荷只有当前文本，
+        # 多轮对话发往网关零历史）。读取失败降级为空历史，本轮仍可发送。
+        history: list[dict[str, object]] = []
+        if mm is not None:
+            try:
+                prior = await mm.get(session_id)
+                for m in prior:
+                    role = m.get("role") if isinstance(m, dict) else getattr(m, "role", None)
+                    content = m.get("content") if isinstance(m, dict) else getattr(m, "content", None)
+                    if role in ("user", "assistant") and content:
+                        history.append({"role": role, "content": content})
+            except Exception:  # noqa: BLE001  历史读取失败降级为空历史：本轮仍可发送
+                history = []
+
         receipt = gw.entry.submit(
             __import__(
                 "agentnodes.kernel.gateway", fromlist=["cli_request"]
-            ).cli_request(session_id, task)
+            ).cli_request(session_id, task, history=history)
         )
         if not receipt.accepted:
             self.app.write_transcript(f"[入口拒绝: {receipt.reason}]")

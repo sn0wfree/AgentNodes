@@ -169,6 +169,23 @@ class TestRsiLoopAssembles:
         loop = build_rsi_loop(gateway, emit=gateway._combined_sink, seed=42)
         assert loop is not None, "RSI 闭环组装失败（genome/capacity/store 缺一环）"
 
+    def test_heldout_gate_receives_apply_proposal(self, gateway, monkeypatch):
+        """P1-16：held-out 闸必须拿到提案应用器（否则候选跑未改动配置、恒过）。"""
+        import agentnodes.evals.golden_sets as gs
+        from agentnodes.interfaces.rsi_wiring import build_rsi_loop
+
+        captured = {}
+        real = gs.heldout_gate_kwargs
+
+        def spy(**kwargs):
+            captured.update(kwargs)
+            return real(**kwargs)
+
+        monkeypatch.setattr(gs, "heldout_gate_kwargs", spy)
+        loop = build_rsi_loop(gateway, emit=gateway._combined_sink, seed=42)
+        assert loop is not None
+        assert callable(captured.get("apply_proposal"))
+
     def test_loop_runs_a_full_cycle(self, gateway):
         """抽 holdout → 提案 → 验证，全链路可跑。"""
         from agentnodes.interfaces.rsi_wiring import build_rsi_loop

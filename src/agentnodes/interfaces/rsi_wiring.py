@@ -352,7 +352,9 @@ def build_rsi_loop(
             emit=emit,
             replay=replay,
             baseline_metric=_baseline_metric(gw, golden_tasks, seed),
-            **_heldout_kwargs(seed=seed, emit=emit),
+            **_heldout_kwargs(
+                seed=seed, emit=emit, apply_proposal=_make_applier(gw),
+            ),
         )
 
         # D7：提案必须跨进程可查/可批。store 与 genome 同目录；
@@ -425,7 +427,10 @@ def _resolve_seed(
 
 
 def _heldout_kwargs(
-    *, seed: int, emit: Callable[[str, dict], None]
+    *,
+    seed: int,
+    emit: Callable[[str, dict], None],
+    apply_proposal: Callable[[Any], Any] | None = None,
 ) -> dict[str, Any]:
     """C9：构造 ``ValidationGate`` 的 held-out 关键字参数（失败即空 dict）。
 
@@ -435,13 +440,17 @@ def _heldout_kwargs(
 
     ``trip_halt`` 在这里导入并注入：kill-switch 必须落盘（halt.py 已改
     持久化），而 gate 在 L3 不能自己 import L1。
+
+    P1-16：``apply_proposal`` 必须与 held-in 一侧同源传入——不传时候选
+    跑的是未改动的配置，候选分恒等于基线分，held-out 闸恒过。
     """
     try:
         from agentnodes.evals.golden_sets import heldout_gate_kwargs
         from agentnodes.interfaces.cli.halt import trip_halt
 
         return heldout_gate_kwargs(
-            seed=seed, emit=emit, trip_halt=trip_halt,
+            seed=seed, emit=emit, apply_proposal=apply_proposal,
+            trip_halt=trip_halt,
         )
     except Exception as exc:  # noqa: BLE001 —— 装配失败按未接线处理
         logger.warning("held-out gate wiring failed (gate will reject): %s", exc)

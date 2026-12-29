@@ -322,6 +322,27 @@ class ExecutorTestCase(unittest.IsolatedAsyncioTestCase):
         found = self.store.get("legacy_1")
         self.assertEqual(found.status, JobStatus.COMPLETED)
 
+    async def test_legacy_autoresearch_dispatch_runs_off_event_loop(self) -> None:
+        """P1-15：autoresearch 的阻塞 subprocess 派发不得在事件循环线程执行。"""
+        executor = ScheduledResearchExecutor(self.store)
+        job = ScheduledResearchJob(
+            id="legacy_offloop", workspace=self.tmpdir.name, strategy_name="s1",
+            target="autoresearch", next_run_at=time.time() - 1,
+        )
+        self.store.add(job)
+        loop_thread = threading.get_ident()
+        seen: dict = {}
+
+        def fake_sub(j):
+            seen["thread"] = threading.get_ident()
+            seen["job"] = j
+
+        with patch.object(executor, "_default_dispatch_subprocess", side_effect=fake_sub):
+            await executor._tick()
+
+        self.assertEqual(seen["job"].id, "legacy_offloop")
+        self.assertNotEqual(seen["thread"], loop_thread)
+
 
 class ExecutorThreadModeTest(unittest.TestCase):
     """CLI (thread) mode — start() without a loop."""

@@ -94,14 +94,26 @@ def api_chat_request(
     )
 
 
-def cli_request(session_key: str, text: str) -> WorkRequest:
-    """CLI 请求：来源 CLI → 默认 followup（五行表）。"""
+def cli_request(
+    session_key: str,
+    text: str,
+    *,
+    history: list[dict[str, object]] | None = None,
+) -> WorkRequest:
+    """CLI 请求：来源 CLI → 默认 followup（五行表）。
+
+    P1-17：可携带已格式化历史（与 API chat 的 ``payload["history"]`` 同构）；
+    此前载荷只有当前文本，TUI 多轮对话发往网关零历史。
+    """
     key = session_key if ":" in session_key else make_session_key("chat", session_key)
+    payload: dict[str, object] = {"text": text}
+    if history:
+        payload["history"] = list(history)
     return WorkRequest(
         kind=WorkKind.CHAT,
         source=SourceKind.CLI,
         session_key=key,
-        payload={"text": text},
+        payload=payload,
     )
 
 
