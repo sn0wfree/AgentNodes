@@ -313,13 +313,18 @@ class WorkflowRunner:
             self.store.update_run(self.run_id, status="awaiting")
             return
         if reason in ("segment_failures", "node_dispatch_error"):
-            self.status = "completed" if reason == "segment_failures" else "failed"
+            # P1-10：步骤失败停止（segment_failures）此前写 completed——
+            # 失败被记成成功。两种失败原因统一落 failed + run_failed 事件。
+            self.status = "failed"
             self.store.update_run(self.run_id, status=self.status)
-            if reason == "node_dispatch_error":
-                self._emit("run_failed", {
-                    "run_id": self.run_id,
-                    "error": "节点配置错误（NodeDispatchError）",
-                })
+            self._emit("run_failed", {
+                "run_id": self.run_id,
+                "error": (
+                    "节点配置错误（NodeDispatchError）"
+                    if reason == "node_dispatch_error"
+                    else "连续步骤失败，规则层判定停止"
+                ),
+            })
             return
         self.status = "completed"
         self.store.update_run(self.run_id, status="completed",

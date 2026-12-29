@@ -158,6 +158,7 @@ class SwarmRuntime:
                     layer_idx, layer, dict(result.agent_results),
                 )
 
+            interrupted = False
             if layers and start_layer < len(layers):
                 state = self._run_via_graph(
                     preset, workspace, task, hooks, result,
@@ -165,12 +166,15 @@ class SwarmRuntime:
                 )
                 interrupt = state.get(INTERRUPT_KEY)
                 if isinstance(interrupt, dict):
+                    interrupted = True
                     logger.info(
                         "Swarm run %s stopped at layer boundary: %s",
                         run_id, interrupt.get("reason"),
                     )
 
-            result.success = all(
+            # P1-10：层边界中断（cancel / budget_exceeded）不得按已执行子集
+            # 判成功——未跑完即失败（空 results 的 all() 为真同样被拦）。
+            result.success = (not interrupted) and all(
                 r.status == AgentStatus.SUCCESS
                 for r in result.agent_results.values()
             )
