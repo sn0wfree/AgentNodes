@@ -628,6 +628,7 @@ class PermissionEvaluator:
         args: dict[str, Any] | None = None,
         *,
         path_params: tuple[str, ...] | None = None,
+        owner: str | None = None,
     ) -> PermissionDecision:
         """Resolve the verdict for ``tool_name(**args)``.
 
@@ -647,13 +648,13 @@ class PermissionEvaluator:
         args = args or {}
         paths = self._extract_patch_paths(tool_name, args)
         if paths:
-            decision = self._evaluate_many(tool_name, paths)
+            decision = self._evaluate_many(tool_name, paths, owner=owner)
         else:
             targets = self._extract_targets(tool_name, args, path_params)
             if len(targets) == 1:
-                decision = self._decide(tool_name, targets[0])
+                decision = self._decide(tool_name, targets[0], owner=owner)
             else:
-                decision = self._evaluate_many(tool_name, targets)
+                decision = self._evaluate_many(tool_name, targets, owner=owner)
         self._audit(decision, tool_name, decision.target)
         return decision
 
@@ -663,6 +664,7 @@ class PermissionEvaluator:
         paths: Iterable[str],
         *,
         audit: bool = True,
+        owner: str | None = None,
     ) -> dict[str, PermissionDecision]:
         """**逐文件**权限判定入口（Q2 拍板：不能只给一个多路径 target）。
 
@@ -673,21 +675,21 @@ class PermissionEvaluator:
         name = _TOOL_ALIASES.get(tool_name, tool_name)
         out: dict[str, PermissionDecision] = {}
         for path in paths:
-            decision = self._decide(name, path)
+            decision = self._decide(name, path, owner=owner)
             if audit:
                 self._audit(decision, name, path)
             out[path] = decision
         return out
 
     def _evaluate_many(
-        self, tool_name: str, paths: list[str]
+        self, tool_name: str, paths: list[str], *, owner: str | None = None,
     ) -> PermissionDecision:
         """多文件聚合：hard deny / 全 deny → DENY；部分 deny 或 ask → ASK。
 
         hard deny 是**不可覆盖**层（凭据、自我授权）⇒ 整批拒绝、不弹审批；
         规则 deny 允许「该文件不落盘、其余照做」（工具按 ``per_file`` 过滤）。
         """
-        per_file = {path: self._decide(tool_name, path) for path in paths}
+        per_file = {path: self._decide(tool_name, path, owner=owner) for path in paths}
         hard = next(
             (
                 d
@@ -725,7 +727,9 @@ class PermissionEvaluator:
         decision.per_file = per_file
         return decision
 
-    def _decide(self, tool_name: str, target: str) -> PermissionDecision:
+    def _decide(
+        self, tool_name: str, target: str, *, owner: str | None = None,
+    ) -> PermissionDecision:
         """单 target 的完整流水线（第 1'–5 步；**不含审计**）。"""
 
         # 1'. 提权词位扫描（阶段二加严，plan §8.4）：**在 hard_deny 之前**。
@@ -760,7 +764,7 @@ class PermissionEvaluator:
         # 2. 规则匹配（last-match-wins，用户规则 / 模式预设）。
         #    **必须在 R0 之前**（批次 6 修）：旧实现 R0 快路径在规则前
         #    返回 ALLOW，用户对 read 的 deny/allow 规则是死代码。
-        matched = self._matching_rules(tool_name, target)
+        matched = self._matching_rules(tool_name, target, owner=owner)
         if matched:
             last = matched[-1]
             decision = PermissionDecision(
@@ -840,6 +844,8 @@ class PermissionEvaluator:
         self,
         tool_name: str,
         target: str,
+        *,
+        owner: str | None = None,
     ) -> list[PermissionRule]:
         """规则匹配（P2 双匹配语义）。
 
@@ -850,7 +856,12 @@ class PermissionEvaluator:
         norm_cand = _norm_target(target)
         out: list[PermissionRule] = []
         win_cand = _windows_norm_target(target)
+        owner_norm = owner or ""
         for rule in self._rules:
+            # P1-20：带属主的规则只对该用户会话生效；空属主是全局规则（所有人）。
+            rule_owner = getattr(rule, "owner", "") or ""
+            if rule_owner and rule_owner != owner_norm:
+                continue
             if rule.permission != tool_name and rule.permission != "*":
                 continue
             raw_hit = _glob_match(rule.pattern, raw_cand)

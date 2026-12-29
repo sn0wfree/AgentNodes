@@ -38,11 +38,16 @@ SUBS = sorted(p.name for p in KERNEL.iterdir()
 KNOWN_LAZY_SCCS: dict[frozenset, str] = {
     # GoalWorkflow×Gateway 会话协调 + evolution 按需解析 + swarm/workflow
     # 共享契约——全部为**函数内 lazy 协作边**（模块级无环，见 B2/B3/顺序④）。
-    frozenset({"agent", "evolution", "orchestration", "runtimes",
-               "swarm", "workflow"}):
+    # P1-20 追加 permission/session：权限规则按用户隔离，工具与审批落盘时
+    # 需经 sessions.user_id 解析属主（agent→session、permission→session）；
+    # 与既有 session→agent / session→permission 边合成同一 lazy SCC。
+    frozenset({"agent", "evolution", "orchestration", "permission",
+               "runtimes", "session", "swarm", "workflow"}):
         "运行时协作闭环（全函数内 lazy）：goal×chat 经 Gateway lease 协调、"
         "evolution 按需解析 skill_memory、swarm/workflow 经 swarm.types "
-        "共享契约；owner=20261118 计划 §8.3 裁决 2/3 + §11.3 各行判定",
+        "共享契约；permission/session 为 P1-20 永久规则属主解析"
+        "（get_session_owner 查 sessions.user_id，owner=kernel/permission）；"
+        "owner=20261118 计划 §8.3 裁决 2/3 + §11.3 各行判定 + P1-20",
 }
 
 

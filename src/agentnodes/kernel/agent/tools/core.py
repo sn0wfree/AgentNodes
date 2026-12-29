@@ -85,6 +85,22 @@ _EFFECT_LABELS = {
 # 此处先排除以免误入必填)。
 _INJECTED_PARAMS = {"self", "ctx", "workspace", "session_id", "_progress_callback"}
 
+def _session_owner_for_ctx(ctx: Any) -> str:
+    """P1-20：从 ToolContext.session_id 解析用户属主（供按用户隔离的规则判定）。
+
+    无 session_id / 查询失败返回 ""（匿名作用域：仅全局规则生效）。
+    """
+    session_id = getattr(ctx, "session_id", None)
+    if not session_id:
+        return ""
+    try:
+        from agentnodes.kernel.session.db import get_session_owner
+
+        return get_session_owner(str(session_id))
+    except Exception:  # noqa: BLE001 — 属主查询失败按匿名作用域，不阻断工具调用
+        return ""
+
+
 # transient 错误: loop 对**只读**工具的调用自动重试; 业务/容错失败不重试。
 # P1-13：此前含 ValueError/TypeError/KeyError/OSError/IOError——值/类型/键错误
 # 是调用契约 bug 而非瞬时故障，重试只会重复副作用且掩盖真实错误。
@@ -753,13 +769,14 @@ class BaseTool(ABC):
         evaluator = ctx.permission_evaluator
         if evaluator is None:
             return
+        owner = _session_owner_for_ctx(ctx)
         path_params = getattr(self, "path_params", ())
         if path_params:
             decision = evaluator.evaluate(
-                self.name, kwargs, path_params=path_params
+                self.name, kwargs, path_params=path_params, owner=owner
             )
         else:
-            decision = evaluator.evaluate(self.name, kwargs)
+            decision = evaluator.evaluate(self.name, kwargs, owner=owner)
         if decision.action == PermissionAction.ALLOW:
             return
         if decision.action == PermissionAction.DENY:
@@ -859,13 +876,14 @@ class BaseTool(ABC):
         evaluator = getattr(ctx, "permission_evaluator", None)
         if evaluator is None:
             return
+        owner = _session_owner_for_ctx(ctx)
         path_params = getattr(self, "path_params", ())
         if path_params:
             decision = evaluator.evaluate(
-                self.name, kwargs, path_params=path_params
+                self.name, kwargs, path_params=path_params, owner=owner
             )
         else:
-            decision = evaluator.evaluate(self.name, kwargs)
+            decision = evaluator.evaluate(self.name, kwargs, owner=owner)
         if decision.action == PermissionAction.ALLOW:
             return
         if decision.action == PermissionAction.DENY:

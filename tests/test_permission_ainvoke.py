@@ -161,6 +161,40 @@ def test_ainvoke_without_ctx_runs_sync(gateway: PermissionGateway):
     assert result == "ok:sync"
 
 
+# ── P1-20：权限闸按会话属主过滤规则 ──────────────────────────────
+
+
+def test_owner_scoped_rule_applies_to_owner_session_only(tmp_path, monkeypatch):
+    """P1-20：owner=alice 的规则只对 alice 会话生效，bob 会话仍走 ASK/拒绝。"""
+    import agentnodes.kernel.session.db as sess_db
+    from agentnodes.kernel.permission.schema import PermissionRule
+
+    owners = {"s-alice": "alice", "s-bob": "bob"}
+    monkeypatch.setattr(sess_db, "get_session_owner", lambda sid: owners.get(sid, ""))
+    gateway = PermissionGateway(rules_path=tmp_path / "perm.yaml", timeout_s=0.2)
+    gateway.evaluator.add_rule(PermissionRule(
+        permission="echo_tool", pattern="*",
+        action=PermissionAction.ALLOW, owner="alice",
+    ))
+    tool = _EchoTool()
+    ctx_alice = _Ctx(
+        session_id="s-alice",
+        permission_evaluator=gateway.evaluator,
+        permission_gateway=gateway,
+        tool_call_id="tc-alice",
+    )
+    assert asyncio.run(tool.ainvoke({"msg": "hi"}, ctx=ctx_alice)) == "ok:hi"
+
+    ctx_bob = _Ctx(
+        session_id="s-bob",
+        permission_evaluator=gateway.evaluator,
+        permission_gateway=gateway,
+        tool_call_id="tc-bob",
+    )
+    with pytest.raises(PermissionDeniedError):
+        asyncio.run(tool.ainvoke({"msg": "hi"}, ctx=ctx_bob))
+
+
 # ── ASK without tool_call_id fails closed (P1-03) ─────────────────
 
 

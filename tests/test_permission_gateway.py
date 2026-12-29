@@ -219,6 +219,77 @@ def test_request_persists_permanent_deny_rule(tmp_path: Path):
     assert follow_up.action == PermissionAction.DENY
 
 
+def test_permanent_rule_scoped_to_owner(tmp_path: Path, monkeypatch):
+    """P1-20：永久规则带属主，只对属主会话生效；其他用户/无属主上下文不受影响。"""
+    import agentnodes.kernel.session.db as sess_db
+
+    owners = {"s-alice": "alice", "s-bob": "bob"}
+    monkeypatch.setattr(sess_db, "get_session_owner", lambda sid: owners.get(sid, ""))
+    path = tmp_path / "perm.yaml"
+    gw = PermissionGateway(rules_path=path, timeout_s=1.0)
+
+    decision = gw.evaluator.evaluate("shell", {"command": "echo hi"}, owner="alice")
+    assert decision.action == PermissionAction.ASK
+
+    async def run():
+        task = asyncio.create_task(
+            gw.request(
+                tool_call_id="tc-alice",
+                tool_name="shell",
+                args={"command": "echo hi", "__session_id__": "s-alice"},
+                decision=decision,
+            )
+        )
+        await asyncio.sleep(0)
+        gw.respond(
+            "tc-alice",
+            PermissionResponse(action=PermissionAction.ALLOW, permanent=True),
+        )
+        return await task
+
+    asyncio.run(run())
+
+    assert gw.evaluator.evaluate(
+        "shell", {"command": "echo hi"}, owner="alice"
+    ).action == PermissionAction.ALLOW
+    assert gw.evaluator.evaluate(
+        "shell", {"command": "echo hi"}, owner="bob"
+    ).action == PermissionAction.ASK
+    assert gw.evaluator.evaluate(
+        "shell", {"command": "echo hi"}
+    ).action == PermissionAction.ASK
+
+    text = path.read_text(encoding="utf-8")
+    assert "owner: alice" in text
+
+    # 重启（重新加载 YAML）后仍按属主隔离
+    gw2 = PermissionGateway(rules_path=path, timeout_s=1.0)
+    assert gw2.evaluator.evaluate(
+        "shell", {"command": "echo hi"}, owner="alice"
+    ).action == PermissionAction.ALLOW
+    assert gw2.evaluator.evaluate(
+        "shell", {"command": "echo hi"}, owner="bob"
+    ).action == PermissionAction.ASK
+
+
+def test_get_session_owner_reads_sessions_table(tmp_path: Path, monkeypatch):
+    """P1-20：get_session_owner 从 sessions.user_id 解析属主；未知会话返回 ""。"""
+    from agentnodes.kernel.session import db as sess_db
+
+    db_path = tmp_path / "sessions.db"
+    monkeypatch.setattr(sess_db, "_get_db_path", lambda: db_path)
+    conn = sess_db._get_db()
+    conn.execute(
+        "INSERT INTO sessions (id, user_id, title, created_at, updated_at) "
+        "VALUES ('s-alice', 'alice', 't', 1.0, 1.0)"
+    )
+    conn.commit()
+
+    assert sess_db.get_session_owner("s-alice") == "alice"
+    assert sess_db.get_session_owner("missing") == ""
+    assert sess_db.get_session_owner("") == ""
+
+
 def test_history_records_every_handshake(tmp_path: Path):
     gw = PermissionGateway(rules_path=tmp_path / "perm.yaml", timeout_s=1.0)
 

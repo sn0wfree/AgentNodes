@@ -706,6 +706,24 @@ def recover_unfinished_attempts(conn: sqlite3.Connection | None = None) -> int:
             conn.close()
 
 
+def get_session_owner(session_id: str) -> str:
+    """P1-20：返回会话属主 user_id（sessions.user_id）；不存在/查询失败返回 ""。
+
+    权限规则按用户隔离时用它从 session_id 解析属主；取不到按匿名作用域
+    （仅全局规则生效），不阻断权限判定。
+    """
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    try:
+        row = _get_db().execute(
+            "SELECT user_id FROM sessions WHERE id = ?", (sid,)
+        ).fetchone()
+        return str(row["user_id"] or "") if row is not None else ""
+    except Exception:  # noqa: BLE001 — 归属查询失败按匿名作用域（仅全局规则生效），不阻断判定
+        return ""
+
+
 def _row_to_session(row: sqlite3.Row) -> dict:
     """Convert a sessions row to API JSON shape."""
     tags_raw = row["tags_json"] or "[]"
