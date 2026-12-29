@@ -1,0 +1,111 @@
+import { describe, it, expect } from 'vitest'
+import { computeDiff, fileEditStats, parseUnifiedDiff } from '../utils/diff'
+
+const stats = (oldContent: string, newContent: string) => {
+  const lines = computeDiff(oldContent, newContent)
+  return {
+    added: lines.filter((l) => l.type === 'add').length,
+    removed: lines.filter((l) => l.type === 'remove').length,
+    types: lines.map((l) => l.type),
+  }
+}
+
+describe('utils/diff — FileEdit 行统计（真实 LCS）', () => {
+  it('inserting one line in the middle is +1 -0 (not +2 -1)', () => {
+    const r = stats('a\nb', 'a\nx\nb')
+    expect(r).toMatchObject({ added: 1, removed: 0 })
+    expect(r.types).toEqual(['context', 'add', 'context'])
+  })
+
+  it('appending one line at the end is +1 -0', () => {
+    const r = stats('a\nb', 'a\nb\nc')
+    expect(r.added).toBe(1)
+    expect(r.removed).toBe(0)
+  })
+
+  it('new file from empty content is +N -0 (empty text is 0 lines)', () => {
+    const r = stats('', 'x\ny\nz')
+    expect(r.added).toBe(3)
+    expect(r.removed).toBe(0)
+  })
+
+  it('clearing a file to empty content is +0 -N', () => {
+    const r = stats('x\ny', '')
+    expect(r.added).toBe(0)
+    expect(r.removed).toBe(2)
+  })
+
+  it('keeps equal-length replacement at +1 -1', () => {
+    const r = stats('old line', 'new line')
+    expect(r.added).toBe(1)
+    expect(r.removed).toBe(1)
+  })
+
+  it('normalizes CRLF and a single trailing newline', () => {
+    const r = stats('a\r\nb\r\n', 'a\nb\n')
+    expect(r.added).toBe(0)
+    expect(r.removed).toBe(0)
+  })
+
+  it('fileEditStats exposes the same counts for FileEditBlock / RightPanel', () => {
+    expect(fileEditStats({ old_content: 'a\nb', new_content: 'a\nx\nb' })).toEqual({
+      added: 1,
+      removed: 0,
+    })
+    expect(fileEditStats({ old_content: '', new_content: 'x\ny\nz' })).toEqual({
+      added: 3,
+      removed: 0,
+    })
+  })
+})
+
+describe('utils/diff — unified diff 解析边界', () => {
+  it('does not count the second file headers in concatenated diffs without diff --git', () => {
+    const text = [
+      '--- a/f1',
+      '+++ b/f1',
+      '@@ -1,1 +1,1 @@',
+      '-old',
+      '+new',
+      '--- a/f2',
+      '+++ b/f2',
+      '@@ -0,0 +1,2 @@',
+      '+x',
+      '+y',
+    ].join('\n')
+    const parsed = parseUnifiedDiff(text)
+    expect(parsed.added).toBe(3)
+    expect(parsed.removed).toBe(1)
+  })
+
+  it('counts ---/+++ lines inside a hunk as content, not file headers', () => {
+    const text = [
+      '--- a/f1',
+      '+++ b/f1',
+      '@@ -1,1 +1,1 @@',
+      '--- old content',
+      '+++ new content',
+    ].join('\n')
+    const parsed = parseUnifiedDiff(text)
+    expect(parsed.added).toBe(1)
+    expect(parsed.removed).toBe(1)
+  })
+
+  it('parses multi-hunk counts correctly so inHunk exits after each hunk', () => {
+    const text = [
+      '--- a/f1',
+      '+++ b/f1',
+      '@@ -1,1 +1,2 @@',
+      '-a',
+      '+b',
+      '+c',
+      '@@ -5,2 +6,1 @@',
+      '-d',
+      '-e',
+      '+f',
+    ].join('\n')
+    const parsed = parseUnifiedDiff(text)
+    expect(parsed.added).toBe(3)
+    expect(parsed.removed).toBe(3)
+  })
+})

@@ -151,7 +151,7 @@ export function AdminUsersPage({ embedded = false }: { embedded?: boolean }) {
                 <option value="admin">admin</option>
               </select>
               <button onClick={handleCreate}
-                className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700">
+                className="rounded-lg bg-accent-solid px-3 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover-solid">
                 创建
               </button>
             </div>
@@ -178,7 +178,7 @@ export function AdminUsersPage({ embedded = false }: { embedded?: boolean }) {
               {users.map((u) => {
                 const isSelf = u.id === myId
                 return (
-                  <tr key={u.id} className="border-b border-subtle/60 last:border-0 hover:bg-surface-raised/30">
+                  <tr key={u.id} className="border-b border-subtle/60 last:border-0 hover:bg-hover">
                     <td className="px-4 py-2.5">
                       <div className="font-medium text-foreground">{u.display_name || u.username}</div>
                       <div className="font-mono text-xs text-muted">@{u.username}{isSelf && '（当前账号）'}</div>
@@ -196,25 +196,25 @@ export function AdminUsersPage({ embedded = false }: { embedded?: boolean }) {
                     <td className="px-4 py-2.5">
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => viewData(u)} title="查看数据"
-                          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-raised hover:text-foreground">
+                          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-foreground">
                           数据
                         </button>
                         {!isSelf && (
                           <button onClick={() => toggleRole(u)} disabled={isSelf}
                             title={u.role === 'admin' ? '降级为普通用户' : '提升为管理员'}
-                            className="rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-raised hover:text-foreground">
+                            className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-foreground">
                             {u.role === 'admin' ? '降级' : '提升'}
                           </button>
                         )}
                         <button onClick={() => { setResetFor(u); setNewPw('') }} disabled={isSelf}
                           title="重置密码"
-                          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-raised hover:text-foreground">
+                          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-foreground">
                           <KeyRound className="h-3.5 w-3.5" />
                         </button>
                         {!isSelf && (
                           <button onClick={() => toggleActive(u)}
                             title={u.is_active ? '禁用' : '启用'}
-                            className={`rounded-md px-2 py-1 text-xs hover:bg-surface-raised ${u.is_active ? 'text-muted hover:text-danger-fg' : 'text-success-fg'}`}>
+                            className={`rounded-md px-2 py-1 text-xs hover:bg-hover ${u.is_active ? 'text-muted hover:text-danger-fg' : 'text-success-fg'}`}>
                             {u.is_active ? <Ban className="h-3.5 w-3.5" /> : <CircleCheck className="h-3.5 w-3.5" />}
                           </button>
                         )}
@@ -236,11 +236,11 @@ export function AdminUsersPage({ embedded = false }: { embedded?: boolean }) {
               <input value={newPw} onChange={(e) => setNewPw(e.target.value)} type="password" placeholder="新密码"
                 className="flex-1 rounded-lg border border-strong bg-surface-raised px-3 py-2 text-sm text-foreground outline-none focus:border-primary-500" />
               <button onClick={handleReset}
-                className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
+                className="rounded-lg bg-accent-solid px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover-solid">
                 确认
               </button>
               <button onClick={() => setResetFor(null)}
-                className="rounded-lg border border-strong px-4 py-2 text-sm text-muted hover:bg-surface-raised">
+                className="rounded-lg border border-strong px-4 py-2 text-sm text-muted hover:bg-hover">
                 取消
               </button>
             </div>
@@ -262,7 +262,7 @@ export function AdminUsersPage({ embedded = false }: { embedded?: boolean }) {
                 <div className="text-lg font-semibold text-foreground">{dataCounts.studies ?? '—'}</div>
               </div>
               <button onClick={() => setDataFor(null)}
-                className="ml-auto self-end rounded-lg border border-strong px-3 py-1.5 text-xs text-muted hover:bg-surface-raised">
+                className="ml-auto self-end rounded-lg border border-strong px-3 py-1.5 text-xs text-muted hover:bg-hover">
                 关闭
               </button>
             </div>
@@ -284,7 +284,7 @@ export function AdminUsersPage({ embedded = false }: { embedded?: boolean }) {
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
           <button onClick={() => setShowCreate((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg bg-primary-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-primary-700">
+            className="flex items-center gap-1.5 rounded-lg bg-accent-solid px-2.5 py-1.5 text-xs font-medium text-accent-foreground hover:bg-accent-hover-solid">
             <UserPlus className="h-3.5 w-3.5" />
             新建用户
           </button>

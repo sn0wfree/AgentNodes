@@ -60,7 +60,7 @@ describe('ConfirmDialog', () => {
     const confirmBtn = screen.getAllByText('确认').find(
       (el) => el.tagName === 'BUTTON'
     ) as HTMLButtonElement
-    expect(confirmBtn.className).toContain('bg-primary-600')
+    expect(confirmBtn.className).toContain('bg-accent-solid')
     expect(confirmBtn.className).not.toContain('bg-red-600')
   })
 

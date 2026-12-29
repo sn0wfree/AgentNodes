@@ -18,6 +18,8 @@ import type { ChatPersona } from '../../api/client'
 
 interface ComposerStatusBarProps {
   sessionId: string | null
+  /** A-04：当前会话排队消息数量（可选，默认 0 不渲染）。 */
+  queuedCount?: number
 }
 
 const MODE_CONFIG = {
@@ -31,7 +33,7 @@ const THINKING_OPTIONS = [
   { value: 'auto' as const, label: 'Auto', icon: Brain },
 ]
 
-export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
+export function ComposerStatusBar({ sessionId, queuedCount = 0 }: ComposerStatusBarProps) {
   const mode = useModeStore((s) => s.mode)
   const toggleMode = useModeStore((s) => s.toggleMode)
   const providers = useModelStore((s) => s.providers)
@@ -118,7 +120,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
           <button
             type="button"
             onClick={() => !isOrchestrator && setPersonaOpen((o) => !o)}
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-hover hover:text-foreground disabled:opacity-40"
             disabled={!sessionId}
             title={isOrchestrator ? '编排会话固定使用编排助手人设' : '选择对话智能体'}
           >
@@ -133,7 +135,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
             )}
           </button>
           {personaOpen && (
-            <div className="glass absolute left-0 bottom-full z-50 mb-1 w-64 overflow-hidden rounded-xl border border-subtle !bg-[var(--surface-solid)] shadow-2xl">
+            <div className="glass absolute left-0 bottom-full z-50 mb-1 w-64 overflow-hidden rounded-xl border border-subtle !bg-surface-overlay shadow-2xl">
               <ul className="max-h-64 overflow-y-auto py-1">
                 {personas.map((p) => (
                   <li key={p.id}>
@@ -146,7 +148,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
                       className={`flex w-full items-start gap-2 px-3 py-2 text-left transition-colors ${
                         p.id === personaId
                           ? 'bg-surface text-foreground'
-                          : 'text-secondary hover:bg-surface'
+                          : 'text-secondary hover:bg-hover'
                       }`}
                     >
                       <span className="mt-0.5 text-primary-400">
@@ -171,7 +173,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
         <button
           type="button"
           onClick={toggleMode}
-          className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-surface hover:text-foreground"
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-hover hover:text-foreground"
           title={mode === 'plan' ? 'Plan 模式: 只读分析' : 'Build 模式: 完整工具'}
         >
           <ModeIcon className={`h-3 w-3 ${modeCfg.color}`} />
@@ -184,11 +186,20 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
 
       {/* 右组：模型 + 思考（贴近右下角发送按钮）；模型全名在右组右缘 */}
       <div className="ml-auto flex flex-none items-center gap-2">
+        {queuedCount > 0 && (
+          <span
+            className="rounded-md bg-info-surface px-1.5 py-0.5 text-[10px] text-info-fg"
+            data-testid="composer-queue-count"
+            title="排队消息数量"
+          >
+            排队 {queuedCount}
+          </span>
+        )}
         <div className="relative" ref={modelRef}>
           <button
             type="button"
             onClick={() => setModelOpen((o) => !o)}
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-surface hover:text-foreground"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-hover hover:text-foreground"
             title="选择模型"
           >
             <Bot className="h-3 w-3" />
@@ -202,7 +213,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
             )}
           </button>
           {modelOpen && (
-            <div className="glass absolute right-0 bottom-full z-50 mb-1 w-72 overflow-hidden rounded-xl border border-subtle !bg-[var(--surface-solid)] shadow-2xl">
+            <div className="glass absolute right-0 bottom-full z-50 mb-1 w-72 overflow-hidden rounded-xl border border-subtle !bg-surface-overlay shadow-2xl">
               <div className="max-h-64 overflow-y-auto py-1">
               {/* Default option */}
               <button
@@ -212,7 +223,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
                   setModelOpen(false)
                 }}
                 className={`flex w-full items-center gap-2 px-3 py-2 text-left transition-colors ${
-                  !currentModel ? 'bg-surface text-foreground' : 'text-secondary hover:bg-surface'
+                  !currentModel ? 'bg-surface text-foreground' : 'text-secondary hover:bg-hover'
                 }`}
               >
                 <Bot className="h-3.5 w-3.5 text-muted" />
@@ -238,7 +249,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
                         className={`flex w-full items-center gap-2 px-3 py-2 text-left transition-colors ${
                           isSelected
                             ? 'bg-surface text-foreground'
-                            : 'text-secondary hover:bg-surface'
+                            : 'text-secondary hover:bg-hover'
                         }`}
                       >
                         <span className="text-xs font-medium">{p.label || p.name}</span>
@@ -260,7 +271,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
               <button
                 type="button"
                 onClick={() => setThinkingOpen((o) => !o)}
-                className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-surface hover:text-foreground"
+                className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-muted transition-colors hover:bg-hover hover:text-foreground"
                 title="思考模式"
               >
                 {thinkingCfg.icon ? <thinkingCfg.icon className="h-3 w-3" /> : <Zap className="h-3 w-3" />}
@@ -268,7 +279,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
                 <ChevronDown className={`h-2.5 w-2.5 text-muted transition-transform ${thinkingOpen ? 'rotate-180' : ''}`} />
               </button>
               {thinkingOpen && (
-                <div className="glass absolute right-0 bottom-full z-50 mb-1 w-36 overflow-hidden rounded-xl border border-subtle !bg-[var(--surface-solid)] shadow-2xl">
+                <div className="glass absolute right-0 bottom-full z-50 mb-1 w-36 overflow-hidden rounded-xl border border-subtle !bg-surface-overlay shadow-2xl">
                   <ul className="py-1">
                     {THINKING_OPTIONS.map((opt) => (
                       <li key={opt.value}>
@@ -281,7 +292,7 @@ export function ComposerStatusBar({ sessionId }: ComposerStatusBarProps) {
                           className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors ${
                             thinkingMode === opt.value
                               ? 'bg-surface text-foreground'
-                              : 'text-secondary hover:bg-surface'
+                              : 'text-secondary hover:bg-hover'
                           }`}
                         >
                           {opt.icon ? <opt.icon className="h-3 w-3" /> : <Zap className="h-3 w-3" />}

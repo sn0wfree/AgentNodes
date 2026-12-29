@@ -35,11 +35,6 @@
       "timestamp": "slate-600",
       "gradient": ["primary-500", "accent-400"]
     },
-    "sizing": {
-      "maxWidth": "70%",
-      "borderRadius": "2xl",
-      "padding": { "x": 4, "y": 2.5 }
-    },
     "visibility": {
       "allowEdit": true
     }
@@ -129,7 +124,8 @@
     },
     "labels": {
       "themeLightLabel": "切换到浅色模式",
-      "themeDarkLabel": "切换到深色模式"
+      "themeDarkLabel": "切换到深色模式",
+      "themeSystemLabel": "跟随系统"
     },
     "visibility": {
       "showThemeToggle": true

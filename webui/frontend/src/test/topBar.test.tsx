@@ -6,8 +6,22 @@ import { TopBar } from '../components/layout/TopBar'
 import { useSessionStore } from '../stores/session'
 import { useLayoutStore } from '../stores/layout'
 
+const { themeMock } = vi.hoisted(() => ({
+  themeMock: {
+    theme: 'dark' as 'dark' | 'light',
+    themeSetting: 'dark' as 'dark' | 'light' | 'system',
+    setTheme: vi.fn(),
+    toggleTheme: vi.fn(),
+  },
+}))
+
 vi.mock('../stores/theme', () => ({
-  useThemeStore: (sel: any) => sel({ theme: 'dark', toggleTheme: vi.fn() }),
+  useThemeStore: (sel: any) => sel({
+    theme: themeMock.theme,
+    themeSetting: themeMock.themeSetting,
+    setTheme: themeMock.setTheme,
+    toggleTheme: themeMock.toggleTheme,
+  }),
 }))
 vi.mock('../stores/thinkingPref', () => ({
   useThinkingPrefStore: (sel: any) => sel({ collapsed: true, setCollapsed: vi.fn() }),
@@ -25,6 +39,9 @@ vi.mock('../components/common/SSEStatus', () => ({ SSEStatus: () => null }))
 
 describe('TopBar rename signal', () => {
   beforeEach(() => {
+    themeMock.theme = 'dark'
+    themeMock.themeSetting = 'dark'
+    themeMock.setTheme.mockClear()
     useSessionStore.setState({
       sessions: [{ id: 's1', title: 'Alpha', created_at: 1, updated_at: 1,
                    starred: false, tags: [], message_count: 0, archived: false }],
@@ -64,5 +81,32 @@ describe('TopBar rename signal', () => {
     render(<MemoryRouter><TopBar /></MemoryRouter>)
     useLayoutStore.getState().requestRename('other')
     expect(screen.queryByDisplayValue('Alpha')).toBeNull()
+  })
+
+  it('renders three theme states with aria-pressed/selected class and passes the chosen value to setTheme', () => {
+    const { unmount } = render(<MemoryRouter><TopBar /></MemoryRouter>)
+    const darkBtn = screen.getByTitle('暗色')
+    const lightBtn = screen.getByTitle('亮色')
+    const systemBtn = screen.getByTitle('跟随系统')
+
+    expect(darkBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(darkBtn.className).toContain('bg-accent-solid')
+    expect(darkBtn.className).toContain('text-accent-foreground')
+    expect(lightBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(lightBtn.className).not.toContain('bg-accent-solid')
+    expect(systemBtn).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(lightBtn)
+    expect(themeMock.setTheme).toHaveBeenCalledWith('light')
+    fireEvent.click(systemBtn)
+    expect(themeMock.setTheme).toHaveBeenCalledWith('system')
+    unmount()
+
+    themeMock.themeSetting = 'system'
+    render(<MemoryRouter><TopBar /></MemoryRouter>)
+    const systemSelected = screen.getByTitle('跟随系统')
+    expect(systemSelected).toHaveAttribute('aria-pressed', 'true')
+    expect(systemSelected.className).toContain('bg-accent-solid')
+    expect(screen.getByTitle('暗色')).toHaveAttribute('aria-pressed', 'false')
   })
 })

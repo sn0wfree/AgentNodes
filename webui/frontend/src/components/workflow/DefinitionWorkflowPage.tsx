@@ -557,13 +557,13 @@ export function DefinitionWorkflowPage() {
         )}
         <button
           onClick={startNew}
-          className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-2 py-1 text-xs text-foreground hover:bg-surface-raised"
+          className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-2 py-1 text-xs text-foreground hover:bg-hover"
         >
           <Plus className="h-3 w-3" /> 新建
         </button>
         <button
           onClick={() => setImportOpen(true)}
-          className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-2 py-1 text-xs text-foreground hover:bg-surface-raised"
+          className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-2 py-1 text-xs text-foreground hover:bg-hover"
         >
           <FileJson className="h-3 w-3" /> 导入
         </button>
@@ -597,7 +597,7 @@ export function DefinitionWorkflowPage() {
         {run && runStatus !== 'completed' && runStatus !== 'failed' && (
           <button
             onClick={resetRun}
-            className="wf-text-sub inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-surface-raised"
+            className="wf-text-sub inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-hover"
           >
             <RefreshCw className="h-3 w-3" /> 停止追踪
           </button>
@@ -611,7 +611,7 @@ export function DefinitionWorkflowPage() {
             <div className="wf-panel flex items-center gap-2 border-b px-3 py-1.5">
               <button
                 onClick={closeViewing}
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-sky-300 hover:bg-surface-raised"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-sky-300 hover:bg-hover"
               >
                 <ArrowLeft className="h-3 w-3" /> 返回编辑
               </button>
@@ -688,7 +688,7 @@ export function DefinitionWorkflowPage() {
             <div className="wf-text-sub text-[11px] font-medium uppercase tracking-wide">运行面板</div>
             <button
               onClick={() => setRunOpen(false)}
-              className="wf-text-sub ml-auto inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] hover:bg-surface-raised"
+              className="wf-text-sub ml-auto inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] hover:bg-hover"
             >
               <ChevronDown className="h-3 w-3" /> 折叠
             </button>
@@ -717,7 +717,7 @@ export function DefinitionWorkflowPage() {
             {run && (
               <button
                 onClick={resetRun}
-                className="wf-text-sub inline-flex items-center gap-1 rounded border px-2 py-1.5 text-xs hover:bg-surface-raised"
+                className="wf-text-sub inline-flex items-center gap-1 rounded border px-2 py-1.5 text-xs hover:bg-hover"
               >
                 <RefreshCw className="h-3 w-3" /> 停止追踪
               </button>
@@ -760,7 +760,7 @@ export function DefinitionWorkflowPage() {
           <div className="wf-border border-t">
             <button
               onClick={() => setHistoryOpen((v) => !v)}
-              className="wf-text-sub flex w-full items-center gap-2 px-4 py-1.5 text-[10px] hover:bg-surface"
+              className="wf-text-sub flex w-full items-center gap-2 px-4 py-1.5 text-[10px] hover:bg-hover"
             >
               <History className="h-3 w-3" />
               运行记录 {history.length > 0 ? `(${history.length})` : ''}
@@ -812,7 +812,7 @@ export function DefinitionWorkflowPage() {
       {!runOpen && run && (
         <button
           onClick={() => setRunOpen(true)}
-          className="wf-panel wf-text-sub flex items-center gap-2 border-t px-4 py-1.5 text-[10px] hover:bg-surface-raised"
+          className="wf-panel wf-text-sub flex items-center gap-2 border-t px-4 py-1.5 text-[10px] hover:bg-hover"
         >
           <ChevronUp className="h-3 w-3" />
           <span className={`rounded px-1 py-0.5 font-medium ${statusMeta.cls}`}>{statusMeta.text}</span>

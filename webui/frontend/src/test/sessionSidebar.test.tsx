@@ -10,6 +10,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { SessionSidebar } from '../components/chat/SessionSidebar'
 import { useSessionStore, type Session } from '../stores/session'
 import { useLayoutStore } from '../stores/layout'
+import { useChatStore } from '../stores/chat'
+import { applyUiConfig } from '../config/uiConfig'
+import { agentDone } from '../hooks/sse/controlHandlers'
 
 const mkSession = (over: Partial<Session> = {}): Session =>
   ({
@@ -31,6 +34,15 @@ const seed = (sessions: Session[], currentId: string | null = null) =>
 
 beforeEach(() => {
   useLayoutStore.setState({ sidebarOpen: true } as never)
+  useChatStore.setState({
+    sessionStatuses: new Map(),
+    pendingPermission: null,
+    askedUserSessions: new Map(),
+    queueLengths: new Map(),
+    queuePaused: new Map(),
+    streamingMessageId: null,
+  } as never)
+  applyUiConfig({})
   seed([])
 })
 
@@ -236,5 +248,122 @@ describe('SessionSidebar', () => {
     expect(screen.getByText('Beta')).toBeInTheDocument()
     const betaRow = screen.getByText('Beta').closest('[class*="bg-"]')
     expect(betaRow).toBeTruthy()
+  })
+  // ── A-03：会话状态点与运行中只读 ──
+  it('shows status dots mapped from existing session states', () => {
+    seed([
+      mkSession({ id: 'a', title: 'Running' }),
+      mkSession({ id: 'b', title: 'Waiting' }),
+      mkSession({ id: 'c', title: 'Needs input' }),
+      mkSession({ id: 'd', title: 'Done' }),
+    ], 'a')
+    useChatStore.setState({
+      sessionStatuses: new Map([
+        ['a', 'running'],
+        ['b', 'waiting_for_you'],
+        ['c', 'needs_input'],
+        ['d', 'completed'],
+      ]),
+    } as never)
+    renderSidebar()
+    expect(screen.getByTestId('session-status-a')).toHaveAttribute('data-status', 'running')
+    // 当前会话：实时状态，不加“最近已知”提示
+    expect(screen.getByTestId('session-status-a')).toHaveAttribute('title', '运行中')
+    // 非当前会话：title/aria 标明最近已知，切回后更新
+    expect(screen.getByTestId('session-status-b')).toHaveAttribute('data-status', 'waiting_for_you')
+    expect(screen.getByTestId('session-status-b')).toHaveAttribute(
+      'title',
+      '等待你（最近已知，切回该会话后更新）',
+    )
+    expect(screen.getByTestId('session-status-c')).toHaveAttribute('data-status', 'needs_input')
+    expect(screen.getByTestId('session-status-c')).toHaveAttribute(
+      'title',
+      '需输入（最近已知，切回该会话后更新）',
+    )
+    expect(screen.getByTestId('session-status-d')).toHaveAttribute('data-status', 'completed')
+    expect(screen.getByTestId('session-status-d')).toHaveAttribute(
+      'title',
+      '已完成（最近已知，切回该会话后更新）',
+    )
+  })
+
+  it('derives status dots from existing store state when no status map entry exists', () => {
+    seed([
+      mkSession({ id: 'a', title: 'Running' }),
+      mkSession({ id: 'b', title: 'Asked' }),
+      mkSession({ id: 'c', title: 'Paused' }),
+    ])
+    useChatStore.setState({
+      askedUserSessions: new Map([['b', true]]),
+      queuePaused: new Map([['c', true]]),
+      streamingMessageId: 'm-live',
+    } as never)
+    useSessionStore.setState({ currentSessionId: 'a' } as never)
+    renderSidebar()
+    expect(screen.getByTestId('session-status-a')).toHaveAttribute('data-status', 'running')
+    expect(screen.getByTestId('session-status-b')).toHaveAttribute('data-status', 'waiting_for_you')
+    expect(screen.getByTestId('session-status-c')).toHaveAttribute('data-status', 'waiting_for_you')
+  })
+
+  it('locks mutating row actions while a session is running (default lockedReadOnly=true)', () => {
+    seed([mkSession({ id: 'a', title: 'Alpha' })])
+    useChatStore.setState({ sessionStatuses: new Map([['a', 'running']]) } as never)
+    const switchSpy = vi.fn().mockResolvedValue(undefined)
+    useSessionStore.setState({ switchSession: switchSpy } as never)
+    renderSidebar()
+    const row = screen.getByText('Alpha').closest('.group') as HTMLElement
+    expect(row).toHaveAttribute('data-locked', 'true')
+    expect(row.className).toContain('opacity-60')
+    expect(screen.getByTitle('重命名')).toBeDisabled()
+    expect(screen.getByTitle('编辑标签')).toBeDisabled()
+    expect(screen.getByTitle('归档')).toBeDisabled()
+    expect(screen.getByTitle('删除')).toBeDisabled()
+    expect(screen.getByTitle('星标')).toBeDisabled()
+    // 点击仍可切换到运行中会话查看（只读 ≠ 禁止查看）
+    fireEvent.click(screen.getByText('Alpha'))
+    expect(switchSpy).toHaveBeenCalledWith('a')
+  })
+
+  it('hides status dots when sessionList.statusBadge.enabled=false', () => {
+    applyUiConfig({ sessionList: { statusBadge: { enabled: false } } })
+    seed([mkSession({ id: 'a', title: 'Alpha' })])
+    useChatStore.setState({ sessionStatuses: new Map([['a', 'running']]) } as never)
+    renderSidebar()
+    expect(screen.queryByTestId('session-status-a')).toBeNull()
+  })
+
+  it('shows no 已完成 dot after agent_done status cancelled/error (failed attempts clear the badge)', () => {
+    seed([mkSession({ id: 'a', title: 'Alpha' })])
+    const callAgentDone = (status: string) => {
+      const store = useChatStore.getState()
+      useChatStore.getState().setSessionStatus('a', 'running')
+      agentDone({ status, asked_user: false }, {
+        sessionId: 'a',
+        state: { getMessages: () => [] },
+        updateMessage: () => {},
+        setStreamingMessage: () => {},
+        setActiveAttempt: () => {},
+        setAskedUser: store.setAskedUser,
+        setSessionStatus: useChatStore.getState().setSessionStatus,
+      } as never)
+    }
+    for (const status of ['cancelled', 'error']) {
+      callAgentDone(status)
+      const { unmount } = renderSidebar()
+      expect(screen.queryByTestId('session-status-a')).toBeNull()
+      expect(screen.queryByTitle(/已完成/)).toBeNull()
+      unmount()
+    }
+  })
+
+  it('does not lock running sessions when sessionList.lockedReadOnly=false', () => {
+    applyUiConfig({ sessionList: { statusBadge: { enabled: true }, lockedReadOnly: false } })
+    seed([mkSession({ id: 'a', title: 'Alpha' })])
+    useChatStore.setState({ sessionStatuses: new Map([['a', 'running']]) } as never)
+    renderSidebar()
+    const row = screen.getByText('Alpha').closest('.group') as HTMLElement
+    expect(row).not.toHaveAttribute('data-locked', 'true')
+    expect(row.className).not.toContain('opacity-60')
+    expect(screen.getByTitle('重命名')).not.toBeDisabled()
   })
 })

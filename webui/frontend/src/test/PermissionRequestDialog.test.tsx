@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, fireEvent, screen } from '@testing-library/react'
 import { PermissionRequestDialog } from '../components/chat/PermissionRequestDialog'
 import type { PermissionRequest } from '../hooks/sse/permissionHandlers'
+import { applyUiConfig } from '../config/uiConfig'
 
 const baseRequest: PermissionRequest = {
   tool_call_id: 'tc-1',
@@ -16,6 +17,11 @@ describe('PermissionRequestDialog', () => {
 
   beforeEach(() => {
     onRespond = vi.fn()
+    applyUiConfig({})
+  })
+
+  afterEach(() => {
+    applyUiConfig({})
   })
 
   it('renders nothing when request is null', () => {
@@ -189,5 +195,37 @@ describe('PermissionRequestDialog', () => {
     const dialog = screen.getByRole('dialog')
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(dialog.getAttribute('aria-labelledby')).toBe('permission-title')
+  })
+})
+describe('PermissionRequestDialog — 批 4 overlays 配置', () => {
+  it('applies configured scrim / background / border / radius / shadow', () => {
+    applyUiConfig({
+      overlays: {
+        permissionDialog: {
+          scrim: '#010203',
+          background: '#0a0b0c',
+          borderColor: '#112233',
+          borderRadius: '10px',
+          shadow: '0 4px 12px rgb(0 0 0)',
+        },
+      },
+    })
+    const { container } = render(
+      <PermissionRequestDialog request={baseRequest} onRespond={vi.fn()} />,
+    )
+    const dialog = screen.getByTestId('permission-request-dialog')
+    expect(dialog.style.backgroundColor).toBe('rgb(1, 2, 3)')
+    const panel = container.querySelector('[role="dialog"] > div') as HTMLElement
+    expect(panel.style.backgroundColor).toBe('rgb(10, 11, 12)')
+    expect(panel.style.borderColor).toBe('#112233')
+    expect(panel.style.borderRadius).toBe('10px')
+    expect(panel.style.boxShadow).toBe('0 4px 12px rgb(0 0 0)')
+  })
+
+  it('uses theme overlay tokens + warning border by default', () => {
+    render(<PermissionRequestDialog request={baseRequest} onRespond={vi.fn()} />)
+    const panel = screen.getByTestId('permission-request-dialog').firstElementChild as HTMLElement
+    expect(panel.className).toContain('border')
+    expect(panel.className).not.toContain('bg-background')
   })
 })

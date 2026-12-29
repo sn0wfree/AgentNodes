@@ -293,6 +293,63 @@ describe('useSSE', () => {
       unmount()
     })
 
+    it('drops late events from the previous session EventSource after switching', () => {
+      const { rerender, unmount } = renderHook(
+        ({ sessionId }: { sessionId: string | null }) => useSSE(sessionId),
+        { initialProps: { sessionId: 'sess-1' as string | null } },
+      )
+      const oldEs = getCurrentES()
+      seedMessage('msg-late')
+      rerender({ sessionId: 'sess-2' })
+      act(() => {
+        oldEs.emit('text.started', { text_id: 't-late', message_id: 'msg-late' })
+      })
+      const msg = useChatStore.getState().messages.get('msg-late')
+      expect(msg?.parts.some((p) => p.type === 'text' && p.id === 't-late')).toBe(false)
+      unmount()
+    })
+
+    it('drops residual events from the first A connection after A→B→A quick switch (generation guard)', () => {
+      useChatStore.getState().addMessage({
+        id: 'msg-a',
+        session_id: 'sess-a',
+        role: 'assistant',
+        parts: [],
+        created_at: Date.now() / 1000,
+      })
+      const { rerender, unmount } = renderHook(
+        ({ sessionId }: { sessionId: string | null }) => useSSE(sessionId),
+        { initialProps: { sessionId: 'sess-a' as string | null } },
+      )
+      const firstA = getCurrentES()
+      rerender({ sessionId: 'sess-b' })
+      const esB = getCurrentES()
+      rerender({ sessionId: 'sess-a' })
+      const secondA = getCurrentES()
+      expect(secondA).not.toBe(firstA)
+      expect(esB).not.toBe(secondA)
+
+      // 第一次 A 连接的迟到事件：sessionId 值相同也不能被当前 A 接收。
+      act(() => {
+        firstA.emit('text.started', { text_id: 't-old', message_id: 'msg-a' })
+        firstA.emit('queue_state', { session_id: 'sess-a', queue_length: 9 })
+      })
+      const msg = useChatStore.getState().messages.get('msg-a')
+      expect(msg?.parts.some((p) => p.type === 'text' && p.id === 't-old')).toBe(false)
+      expect(useChatStore.getState().queueLengths.get('sess-a')).toBeUndefined()
+
+      // 当前（第二次 A）连接的事件正常生效，旧连接后续残余事件不再覆盖。
+      act(() => {
+        secondA.emit('queue_state', { session_id: 'sess-a', queue_length: 3 })
+      })
+      expect(useChatStore.getState().queueLengths.get('sess-a')).toBe(3)
+      act(() => {
+        firstA.emit('queue_state', { session_id: 'sess-a', queue_length: 9 })
+      })
+      expect(useChatStore.getState().queueLengths.get('sess-a')).toBe(3)
+      unmount()
+    })
+
     it('onerror sets status disconnected but does not create new EventSource (native reconnect)', () => {
       vi.useFakeTimers()
       renderHook(() => useSSE('sess-1'))

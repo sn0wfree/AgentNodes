@@ -42,3 +42,51 @@ const BADGE_CLASSES: Record<string, string> = {
 export function statusBadgeClass(status: string): string {
   return BADGE_CLASSES[status] ?? 'bg-slate-500/20 text-slate-400'
 }
+
+/**
+ * A-03 会话任务状态：四态一一对应既有 SSE / 会话状态，不新增语义状态。
+ * - running          ← streaming / queued / active attempt
+ * - needs_input      ← pendingPermission（permission_request，等待工具审批）
+ * - waiting_for_you  ← askedUserSessions（agent_done.asked_user）/ queuePaused
+ * - completed        ← agent_done（非 asked_user）
+ */
+export type SessionStatus = 'running' | 'waiting_for_you' | 'needs_input' | 'completed'
+
+export const SESSION_STATUS_META: Record<SessionStatus, { label: string; dotClass: string }> = {
+  running: { label: '运行中', dotClass: 'bg-info-fg' },
+  waiting_for_you: { label: '等待你', dotClass: 'bg-warning-fg' },
+  needs_input: { label: '需输入', dotClass: 'bg-danger-fg' },
+  completed: { label: '已完成', dotClass: 'bg-success-fg' },
+}
+
+export interface SessionStatusSources {
+  /** 由既有 SSE 事件写入的 per-session 状态（唯一派生源）。 */
+  statuses?: ReadonlyMap<string, SessionStatus>
+  pendingPermission?: { session_id?: string | null } | null
+  askedUserSessions?: ReadonlyMap<string, boolean>
+  queueLengths?: ReadonlyMap<string, number>
+  queuePaused?: ReadonlyMap<string, boolean>
+  streamingMessageId?: string | null
+  currentSessionId?: string | null
+}
+
+/**
+ * 仅从既有 store/SSE 状态派生会话状态；未知时返回 null（不显示状态点，不猜）。
+ */
+export function resolveSessionStatus(
+  sessionId: string,
+  sources: SessionStatusSources,
+): SessionStatus | null {
+  if (sources.pendingPermission?.session_id === sessionId) return 'needs_input'
+  const mapped = sources.statuses?.get(sessionId)
+  if (mapped) return mapped
+  if (sources.askedUserSessions?.get(sessionId)) return 'waiting_for_you'
+  if (sources.queuePaused?.get(sessionId)) return 'waiting_for_you'
+  if (
+    (sources.currentSessionId === sessionId && sources.streamingMessageId != null) ||
+    (sources.queueLengths?.get(sessionId) ?? 0) > 0
+  ) {
+    return 'running'
+  }
+  return null
+}

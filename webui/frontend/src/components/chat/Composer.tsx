@@ -1,6 +1,8 @@
 import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react'
-import { Send, Image as ImageIcon, X, Square, AlertTriangle } from 'lucide-react'
+import { Send, Image as ImageIcon, X, Square, AlertTriangle, Pencil, Check, RotateCcw } from 'lucide-react'
 import { useChatStore } from '../../stores/chat'
+import { useComposerQueue, type QueuedMessage } from '../../stores/composerQueue'
+import { useUiConfig } from '../../hooks/useUiConfig'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
 import { usePersonaStore } from '../../stores/personas'
 import { useToastStore } from '../../stores/toast'
@@ -29,6 +31,8 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const MAX_IMAGES = 4
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
+/** 稳定空队列引用：避免 selector 每次返回新数组导致重渲染。 */
+const EMPTY_QUEUE: QueuedMessage[] = []
 
 function imageBytes(dataUrl: string): number {
   const encoded = dataUrl.slice(dataUrl.indexOf(',') + 1)
@@ -52,6 +56,8 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   const [images, setImages] = useState<string[]>([])
   const [sending, setSending] = useState(false)
   const [slashQuery, setSlashQuery] = useState<string | null>(null)
+  const [editingQueueId, setEditingQueueId] = useState<string | null>(null)
+  const [queueEditText, setQueueEditText] = useState('')
   /**
    * When the user picks an ``autoSend: true`` slash command from the
    * menu, we set this flag and let the useEffect below pick it up
@@ -64,6 +70,8 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imagesRef = useRef<string[]>([])
+  const sendingRef = useRef(false)
+  const dispatchLockRef = useRef<string | null>(null)
   const imageDraftsRef = useRef(new Map<string | null, string[]>())
   const pendingImagesRef = useRef(new Map<symbol, { size: number; sessionId: string | null }>())
   const currentSessionId = useChatSessionId()
@@ -85,6 +93,19 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   const loadSessionMode = useModeStore((s) => s.loadSessionMode)
   const getModelForSession = useModelStore((s) => s.getModelForSession)
   const thinkingMode = useThinkingPrefStore((s) => s.thinkingMode)
+  const uiConfig = useUiConfig()
+  const queueEditable = uiConfig.composer.queue.editable
+  const queues = useComposerQueue((s) => s.queues)
+  const currentQueue = currentSessionId
+    ? queues.get(currentSessionId) ?? EMPTY_QUEUE
+    : EMPTY_QUEUE
+  const sessionStatus = useChatStore((s) =>
+    currentSessionId ? s.sessionStatuses.get(currentSessionId) ?? null : null,
+  )
+  const queuePaused = useChatStore((s) =>
+    currentSessionId ? !!s.queuePaused.get(currentSessionId) : false,
+  )
+  const setSessionStatus = useChatStore((s) => s.setSessionStatus)
 
   const isStreaming = streamingMessageId !== null
 
@@ -155,36 +176,31 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
     }
   }, [text])
 
-  const handleSend = useCallback(async () => {
-    if (sending) return
-    if (Array.from(pendingImagesRef.current.values()).some((image) => image.sessionId === currentSessionId)) {
-      addToast('error', '请等待图片读取完成再发送。')
-      return
-    }
-    if (!text.trim() && imagesRef.current.length === 0) return
-    if (!currentSessionId) return
-    if (
-      imagesRef.current.length > MAX_IMAGES ||
-      imagesRef.current.reduce((total, image) => total + imageBytes(image), 0) > MAX_TOTAL_IMAGE_BYTES
-    ) {
-      addToast('error', '图片超出限制：最多 4 张，总计不能超过 20 MiB，请移除部分图片。')
-      return
-    }
-
-    const content = (composeMessage ?? ((s) => s))(text.trim())
-    const messageImages = [...imagesRef.current]
-    const persona = currentSessionId ? getSessionPersona(currentSessionId) : undefined
-    if (draftKey) localStorage.removeItem(draftKey)
-    setText('')
-    updateImages(() => [])
+  /**
+   * 统一发送入口（正常发送 / 队列派发共用）：
+   * - 乐观用户消息 + attempt_id + temp id 重命名；
+   * - 成功后乐观标记本会话「运行中」，避免下一次队列派发抢在 SSE 到达前；
+   * - rollback='composer' 失败时把内容退回输入框（既有契约）；
+   * - rollback='queue' 失败时把队列项放回队首并标记 error（不自动重试，避免循环）。
+   */
+  const postMessage = useCallback(async (args: {
+    sessionId: string
+    rawText: string
+    images: string[]
+    rollback: 'composer' | 'queue'
+    queuedItem?: QueuedMessage
+  }) => {
+    const { sessionId, rawText, images: messageImages, rollback, queuedItem } = args
+    const content = (composeMessage ?? ((s) => s))(rawText.trim())
+    const persona = getSessionPersona(sessionId)
+    const sessionDraftKey = `sr-draft-${sessionId}`
+    sendingRef.current = true
     setSending(true)
-    setSlashQuery(null)
 
-    // Optimistic: add user message to store immediately with a local temp id.
     const tempUserId = uuid('msg')
     addMessage({
       id: tempUserId,
-      session_id: currentSessionId,
+      session_id: sessionId,
       role: 'user',
       parts: [
         ...(content ? [{ type: 'text' as const, id: `seed-${tempUserId}`, text: content }] : []),
@@ -201,12 +217,12 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
         attempt_id?: string
         status: string
       }>('/chat/send_async', {
-        session_id: currentSessionId,
+        session_id: sessionId,
         content,
         images: messageImages.length > 0 ? messageImages : undefined,
         agent_id: persona && persona !== 'chat' ? persona : undefined,
         mode,
-        model: currentSessionId ? getModelForSession(currentSessionId) : undefined,
+        model: getModelForSession(sessionId),
         thinking: thinkingMode,
       })
 
@@ -214,6 +230,8 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
       if (res.attempt_id) {
         setActiveAttempt(res.attempt_id)
       }
+      // 请求已受理：无论 processing/queued，本会话都处于运行中（直到 SSE 终态覆盖）。
+      setSessionStatus(sessionId, 'running')
 
       // Rename optimistic user message → backend's user_message_id.
       // If the message_received SSE already delivered the backend
@@ -235,20 +253,25 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
       }
     } catch (err: any) {
       console.error('Send failed:', err)
-      if (activeSessionRef.current === currentSessionId) {
-        setText((draft) => [text, draft].filter(Boolean).join('\n\n'))
+      if (rollback === 'queue' && queuedItem) {
+        useComposerQueue.getState().requeueFront({
+          ...queuedItem,
+          error: err?.message || '发送失败',
+        })
+      } else if (activeSessionRef.current === sessionId) {
+        setText((draft) => [rawText, draft].filter(Boolean).join('\n\n'))
         updateImages((draft) => [...messageImages, ...draft])
       } else {
-        if (text && draftKey) {
-          const draft = localStorage.getItem(draftKey) ?? ''
-          localStorage.setItem(draftKey, [text, draft].filter(Boolean).join('\n\n'))
+        if (rawText) {
+          const draft = localStorage.getItem(sessionDraftKey) ?? ''
+          localStorage.setItem(sessionDraftKey, [rawText, draft].filter(Boolean).join('\n\n'))
         }
         if (messageImages.length > 0) {
           if (!mountedRef.current) {
             addToast('error', '图片附件未能恢复，请返回原会话重新上传。')
           } else {
-            const draft = imageDraftsRef.current.get(currentSessionId) ?? []
-            imageDraftsRef.current.set(currentSessionId, [...messageImages, ...draft])
+            const draft = imageDraftsRef.current.get(sessionId) ?? []
+            imageDraftsRef.current.set(sessionId, [...messageImages, ...draft])
           }
         }
       }
@@ -266,9 +289,133 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
         state.messages.delete(tempUserId)
       })
     } finally {
+      sendingRef.current = false
       setSending(false)
     }
-  }, [text, currentSessionId, draftKey, composeMessage, sending, addMessage, setActiveAttempt, getSessionPersona, addToast, mode, getModelForSession, thinkingMode, updateImages])
+  }, [composeMessage, addMessage, setActiveAttempt, setSessionStatus, getSessionPersona, addToast, mode, getModelForSession, thinkingMode, updateImages])
+
+  const handleSend = useCallback(async () => {
+    if (sending || sendingRef.current) return
+    if (Array.from(pendingImagesRef.current.values()).some((image) => image.sessionId === currentSessionId)) {
+      addToast('error', '请等待图片读取完成再发送。')
+      return
+    }
+    if (!text.trim() && imagesRef.current.length === 0) return
+    if (!currentSessionId) return
+    if (
+      imagesRef.current.length > MAX_IMAGES ||
+      imagesRef.current.reduce((total, image) => total + imageBytes(image), 0) > MAX_TOTAL_IMAGE_BYTES
+    ) {
+      addToast('error', '图片超出限制：最多 4 张，总计不能超过 20 MiB，请移除部分图片。')
+      return
+    }
+
+    const rawText = text
+    const messageImages = [...imagesRef.current]
+    if (draftKey) localStorage.removeItem(draftKey)
+    setText('')
+    updateImages(() => [])
+    setSlashQuery(null)
+    await postMessage({
+      sessionId: currentSessionId,
+      rawText,
+      images: messageImages,
+      rollback: 'composer',
+    })
+  }, [text, currentSessionId, draftKey, sending, addToast, postMessage, updateImages])
+
+  /** A-04：生成中继续输入 → 进入本会话队列，不打断当前轮、不立即 POST。 */
+  const enqueueCurrent = useCallback(() => {
+    if (!currentSessionId) return
+    if (Array.from(pendingImagesRef.current.values()).some((image) => image.sessionId === currentSessionId)) {
+      addToast('error', '请等待图片读取完成再发送。')
+      return
+    }
+    const content = text.trim()
+    const messageImages = [...imagesRef.current]
+    if (!content && messageImages.length === 0) return
+    if (
+      messageImages.length > MAX_IMAGES ||
+      messageImages.reduce((total, image) => total + imageBytes(image), 0) > MAX_TOTAL_IMAGE_BYTES
+    ) {
+      addToast('error', '图片超出限制：最多 4 张，总计不能超过 20 MiB，请移除部分图片。')
+      return
+    }
+    useComposerQueue.getState().enqueue({
+      sessionId: currentSessionId,
+      content,
+      images: messageImages,
+    })
+    if (draftKey) localStorage.removeItem(draftKey)
+    setText('')
+    updateImages(() => [])
+    setSlashQuery(null)
+  }, [currentSessionId, text, draftKey, addToast, updateImages])
+
+  /**
+   * A-04 返工：生成中、队列暂停中、或本地已有排队消息时，新输入必须继续入队，
+   * 不能直发到后端 mailbox 插到旧队列之前（否则恢复后顺序变成 新→旧 而非 FIFO）。
+   */
+  const queueDraftMode = isStreaming || queuePaused || currentQueue.length > 0
+
+  const submitDraft = useCallback(() => {
+    if (queueDraftMode) enqueueCurrent()
+    else void handleSend()
+  }, [queueDraftMode, enqueueCurrent, handleSend])
+
+  // 切会话时退出编辑态（队列本身按 sessionId 保留，不丢）。
+  useEffect(() => {
+    setEditingQueueId(null)
+    setQueueEditText('')
+  }, [currentSessionId])
+
+  // A-04：当前轮结束后按 FIFO 自动派发队首；暂停 / 正在编辑 / 失败项不自动重试。
+  useEffect(() => {
+    if (!currentSessionId) return
+    if (currentQueue.length === 0) return
+    if (sending || sendingRef.current) return
+    if (isStreaming) return
+    if (sessionStatus === 'running' || sessionStatus === 'needs_input') return
+    if (queuePaused) return
+    if (editingQueueId) return
+    if (dispatchLockRef.current) return
+    const head = currentQueue[0]
+    if (!head || head.error) return
+    dispatchLockRef.current = head.id
+    const shifted = useComposerQueue.getState().shift(currentSessionId)
+    if (!shifted || shifted.id !== head.id) {
+      if (shifted) useComposerQueue.getState().requeueFront(shifted)
+      dispatchLockRef.current = null
+      return
+    }
+    void postMessage({
+      sessionId: currentSessionId,
+      rawText: shifted.content,
+      images: shifted.images,
+      rollback: 'queue',
+      queuedItem: shifted,
+    }).finally(() => {
+      dispatchLockRef.current = null
+    })
+  }, [currentSessionId, currentQueue, sending, isStreaming, sessionStatus, queuePaused, editingQueueId, postMessage])
+
+  const startEditQueued = useCallback((item: QueuedMessage) => {
+    setEditingQueueId(item.id)
+    setQueueEditText(item.content)
+  }, [])
+
+  const cancelEditQueued = useCallback(() => {
+    setEditingQueueId(null)
+    setQueueEditText('')
+  }, [])
+
+  const saveEditQueued = useCallback((item: QueuedMessage) => {
+    const content = queueEditText.trim()
+    if (!content && item.images.length === 0) return
+    useComposerQueue.getState().updateContent(item.sessionId, item.id, content)
+    setEditingQueueId(null)
+    setQueueEditText('')
+  }, [queueEditText])
 
   const handleCancel = useCallback(() => {
     cancelAttempt()
@@ -366,11 +513,8 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      if (isStreaming) {
-        handleCancel()
-      } else {
-        handleSend()
-      }
+      // A-04：生成中 / 队列暂停 / 已有本地队列 → 入队，不直发、不插队。
+      submitDraft()
     }
   }
 
@@ -423,8 +567,8 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
       return
     }
     setPendingAutoSend(false)
-    void handleSend()
-  }, [pendingAutoSend, text, sending, currentSessionId, handleSend])
+    submitDraft()
+  }, [pendingAutoSend, text, sending, currentSessionId, submitDraft])
 
   const addImage = useCallback((file: File) => {
     if (!IMAGE_TYPES.includes(file.type)) {
@@ -494,7 +638,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   }, [addImage])
 
   return (
-    <div className="border-t border-subtle bg-surface-raised p-4">
+    <div className="density-card border-t border-subtle bg-surface-raised">
       {/* Hidden file input reused for image attachments */}
       {!readOnly && (
         <input
@@ -513,12 +657,134 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
               <img src={src} alt="" className="h-full w-full rounded-lg object-cover" />
               <button
                 onClick={() => updateImages((prev) => prev.filter((_, j) => j !== i))}
-                className="absolute -right-1.5 -top-1.5 rounded-full bg-surface-raised p-0.5 text-secondary hover:text-white"
+                className="absolute -right-1.5 -top-1.5 rounded-full bg-surface-raised p-0.5 text-secondary hover:text-foreground"
               >
                 <X className="h-3 w-3" />
               </button>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* A-04：生成中排队消息（可见 / 可编辑 / 可删，默认开启） */}
+      {currentQueue.length > 0 && (
+        <div
+          className="mb-2 rounded-xl border border-subtle bg-surface px-2.5 py-2 text-xs"
+          data-testid="composer-queue"
+          role="region"
+          aria-label="排队消息"
+        >
+          <div className="mb-1 flex items-center justify-between px-1 text-[10px] uppercase tracking-wider text-muted">
+            <span>排队消息（{currentQueue.length}）</span>
+            <span>当前轮结束后依次发送</span>
+          </div>
+          <p className="mb-1.5 px-1 text-[10px] text-muted">
+            未发送的排队消息仅保存在当前页面，刷新页面会丢失
+          </p>
+          <ul className="flex flex-col gap-1">
+            {currentQueue.map((item, index) => (
+              <li
+                key={item.id}
+                data-testid="composer-queue-item"
+                className="rounded-md border border-subtle bg-surface-raised px-2 py-1"
+              >
+                {editingQueueId === item.id ? (
+                  <div className="flex items-center gap-1">
+                    <input
+                      value={queueEditText}
+                      onChange={(e) => setQueueEditText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          saveEditQueued(item)
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault()
+                          cancelEditQueued()
+                        }
+                      }}
+                      aria-label="编辑排队消息"
+                      className="min-w-0 flex-1 rounded border border-primary-500 bg-surface px-1.5 py-0.5 text-xs text-foreground outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => saveEditQueued(item)}
+                      title="保存排队消息"
+                      className="rounded p-1 text-muted hover:text-success-fg"
+                    >
+                      <Check className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelEditQueued}
+                      title="取消编辑"
+                      className="rounded p-1 text-muted hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-4 shrink-0 text-right text-[10px] text-muted">
+                      {index + 1}.
+                    </span>
+                    <span
+                      className="min-w-0 flex-1 truncate text-secondary"
+                      title={item.content}
+                    >
+                      {item.content || '（仅图片）'}
+                    </span>
+                    {item.images.length > 0 && (
+                      <span className="shrink-0 text-[10px] text-muted">
+                        {item.images.length} 张图
+                      </span>
+                    )}
+                    {item.error && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          useComposerQueue
+                            .getState()
+                            .setError(item.sessionId, item.id, null)
+                        }
+                        title="重试发送排队消息"
+                        className="flex shrink-0 items-center gap-0.5 rounded px-1 text-danger-fg hover:underline"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        重试
+                      </button>
+                    )}
+                    {queueEditable && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startEditQueued(item)}
+                          title="编辑排队消息"
+                          className="rounded p-0.5 text-muted hover:text-foreground"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            useComposerQueue.getState().remove(item.sessionId, item.id)
+                          }
+                          title="删除排队消息"
+                          className="rounded p-0.5 text-muted hover:text-danger-fg"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {item.error && (
+                  <p className="mt-1 pl-5 text-[10px] text-danger-fg">
+                    发送失败：{item.error}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -534,7 +800,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
           §9 视觉对齐：focus 边框换 accent(brand)、背景微升 surface-raised、
           亮色主题带柔和投影（shadow-composer，dark 无阴影），squircle 渐进增强。 */}
       <div
-        className="glass composer-shell relative flex flex-col gap-2 rounded-2xl border-[0.5px] border-subtle bg-surface px-4 py-3 shadow-composer transition-colors hover:border focus-within:border-accent focus-within:bg-surface-raised"
+        className="glass composer-shell relative flex flex-col gap-2 rounded-2xl border-[0.5px] border-subtle bg-surface shadow-composer transition-colors hover:border-strong focus-within:border-accent focus-within:bg-surface-raised"
         data-composer-leading-content
       >
         {/* 上下文用量环：卡片右上角绝对定位（hover 向上弹七段明细） */}
@@ -556,7 +822,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
                 </span>
               )}
             </div>
-            <div className="glass invisible absolute bottom-full right-0 z-50 mb-2 w-72 rounded-xl border border-subtle !bg-[var(--surface-solid)] p-3 opacity-0 shadow-2xl transition-opacity group-hover/usage:visible group-hover/usage:opacity-100" data-testid="context-breakdown-popover">
+            <div className="glass invisible absolute bottom-full right-0 z-50 mb-2 w-72 rounded-xl border border-subtle !bg-surface-overlay p-3 opacity-0 shadow-2xl transition-opacity group-hover/usage:visible group-hover/usage:opacity-100" data-testid="context-breakdown-popover">
               <div className="mb-2 flex items-center justify-between text-[11px]">
                 <span className="font-medium text-foreground">上下文用量</span>
                 <span className="font-mono text-muted">
@@ -577,7 +843,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
             <button
               onClick={handleFileSelect}
               disabled={isStreaming}
-              className="shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface hover:text-foreground transition-colors disabled:opacity-30"
+              className="composer-action shrink-0 rounded-lg text-muted hover:bg-hover hover:text-foreground transition-colors disabled:opacity-30"
               title="上传图片"
             >
               <ImageIcon className="h-4 w-4" />
@@ -591,42 +857,72 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
             onPaste={readOnly ? undefined : handlePaste}
             placeholder={
               isStreaming
-                ? '正在生成中... (Enter 停止)'
-                : currentSessionId
-                  ? '输入消息... (Shift+Enter 换行)'
-                  : '选择或创建会话'
+                ? '正在生成中… (Enter 加入队列)'
+                : queuePaused
+                  ? `队列已暂停${currentQueue.length > 0 ? `（剩余 ${currentQueue.length} 条）` : ''}… (Enter 加入队列)`
+                  : currentQueue.length > 0
+                    ? `有 ${currentQueue.length} 条排队消息尚未发送… (Enter 加入队列)`
+                    : currentSessionId
+                      ? '输入消息... (Shift+Enter 换行)'
+                      : '选择或创建会话'
             }
             disabled={!currentSessionId}
             rows={1}
             className="min-w-0 flex-1 resize-none bg-transparent pr-10 text-sm text-foreground placeholder-slate-500 outline-none disabled:opacity-50"
           />
           {/* 发送/停止绝对定位卡片右下角（trailing），不占 DOM 行空间 */}
-          <div className="flex items-center gap-1">
-            {isStreaming ? (
+          {isStreaming ? (
+            <div className="absolute bottom-3 right-4 flex items-center gap-1">
+              {(text.trim() || images.length > 0) && (
+                <button
+                  type="button"
+                  onClick={enqueueCurrent}
+                  className="composer-action rounded-full bg-accent-solid text-accent-foreground transition-colors hover:bg-accent-hover-solid"
+                  title="加入队列 (Enter)"
+                  aria-label="加入队列"
+                  data-testid="composer-queue-send"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              )}
               <button
+                type="button"
                 onClick={handleCancel}
-                className="absolute bottom-3 right-4 rounded-full bg-red-600 p-2 text-white hover:bg-red-700 transition-colors"
+                className="composer-action rounded-full bg-danger-surface text-danger-fg border border-danger-border hover:bg-danger/20 transition-colors"
                 title="停止生成"
                 aria-label="停止生成"
+                data-testid="composer-stop"
               >
                 <Square className="h-4 w-4" />
               </button>
-            ) : (
-              <button
-                onClick={handleSend}
-                disabled={sending || (!text.trim() && images.length === 0) || !currentSessionId}
-                className="absolute bottom-3 right-4 rounded-full bg-accent-500 p-2 text-white transition-colors hover:bg-accent-400 disabled:opacity-30"
-                title="发送 (Enter)"
-                data-testid="composer-send"
-              >
-                <Send className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+            </div>
+          ) : queueDraftMode ? (
+            <button
+              type="button"
+              onClick={enqueueCurrent}
+              disabled={(!text.trim() && images.length === 0) || !currentSessionId}
+              className="composer-action absolute bottom-3 right-4 rounded-full bg-accent-solid text-accent-foreground transition-colors hover:bg-accent-hover-solid disabled:opacity-30"
+              title="加入队列 (Enter)"
+              aria-label="加入队列"
+              data-testid="composer-queue-send"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              onClick={handleSend}
+              disabled={sending || (!text.trim() && images.length === 0) || !currentSessionId}
+              className="composer-action absolute bottom-3 right-4 rounded-full bg-accent-solid text-accent-foreground transition-colors hover:bg-accent-hover-solid disabled:opacity-30"
+              title="发送 (Enter)"
+              data-testid="composer-send"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* 工具条行（框内底部）*/}
-        <ComposerStatusBar sessionId={currentSessionId} />
+        <ComposerStatusBar sessionId={currentSessionId} queuedCount={currentQueue.length} />
       </div>
     </div>
   )

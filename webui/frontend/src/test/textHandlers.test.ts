@@ -38,6 +38,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     resumeQueue: async () => {},
     setQueuePaused: () => {},
     setQueueLength: () => {},
+    setSessionStatus: () => {},
     setTokensUsed: () => {},
     markTotalTokensSeen: () => {},
     setHasMore: () => {},

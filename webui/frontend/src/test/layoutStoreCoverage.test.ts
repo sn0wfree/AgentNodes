@@ -12,6 +12,8 @@ beforeEach(() => {
     rightPanelVisible: true,
     workMode: 'monitor',
     rightRatio: 0.3,
+    density: 'comfortable',
+    fontSize: 'medium',
     settingsOpen: false,
     chatLayout: 'bubble',
   })

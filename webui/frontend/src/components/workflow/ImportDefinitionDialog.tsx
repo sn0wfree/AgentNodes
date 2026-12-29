@@ -58,7 +58,7 @@ export function ImportDefinitionDialog({
   return (
     <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--scrim)] backdrop-blur-sm" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[520px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-strong bg-background p-5 shadow-2xl">
           <Dialog.Title className="flex items-center gap-2 text-sm font-medium text-foreground">
             <FileJson className="h-4 w-4 text-info-fg" /> 导入工作流定义 (JSON)
@@ -93,14 +93,14 @@ export function ImportDefinitionDialog({
             <button
               onClick={onClose}
               disabled={busy}
-              className="rounded px-3 py-1.5 text-xs text-muted hover:bg-surface-raised"
+              className="rounded px-3 py-1.5 text-xs text-muted hover:bg-hover"
             >
               取消
             </button>
             <button
               onClick={handleImport}
               disabled={busy || !text.trim()}
-              className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-3 py-1.5 text-xs text-foreground hover:bg-surface-raised disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded border border-strong bg-surface-raised px-3 py-1.5 text-xs text-foreground hover:bg-hover disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Pencil className="h-3 w-3" />}
               导入到画布（不保存）

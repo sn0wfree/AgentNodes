@@ -64,7 +64,7 @@ export function EditObjectiveDialog({
       role="dialog"
       aria-modal="true"
       aria-label="修改研究目标"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 px-4 backdrop-blur-sm"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[var(--scrim)] px-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -80,7 +80,7 @@ export function EditObjectiveDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-muted transition-colors hover:bg-surface-raised hover:text-secondary"
+            className="rounded-lg p-1 text-muted transition-colors hover:bg-hover hover:text-secondary"
             title="关闭"
           >
             <X className="h-4 w-4" />
@@ -161,7 +161,7 @@ export function EditObjectiveDialog({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs text-secondary transition-colors hover:bg-surface-raised disabled:opacity-50"
+            className="rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs text-secondary transition-colors hover:bg-hover disabled:opacity-50"
           >
             取消
           </button>
@@ -169,7 +169,7 @@ export function EditObjectiveDialog({
             type="button"
             onClick={() => void handleSubmit()}
             disabled={!canSubmit}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs text-white transition-all hover:bg-primary-500 active:scale-95 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent-solid px-3 py-1.5 text-xs text-accent-foreground transition-all hover:bg-accent-hover-solid active:scale-95 disabled:opacity-40"
           >
             {submitting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

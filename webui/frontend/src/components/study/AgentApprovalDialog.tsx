@@ -47,7 +47,7 @@ export function AgentApprovalDialog({ studyId }: AgentApprovalDialogProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Agent 循环检测"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 px-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] px-4 backdrop-blur-sm"
     >
       <div className="flex w-full max-w-md flex-col gap-4 rounded-2xl border border-warning/40 bg-background p-5 shadow-elevated">
         <div className="flex items-center gap-2">

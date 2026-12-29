@@ -114,10 +114,27 @@ export function AppShell() {
             // code only reloaded messages, leaving the right panel
             // empty until the next run started (B13 follow-up; see
             // session.ts loadSessionState docstring).
-            await Promise.all([
-              useChatStore.getState().loadMessages(target),
-              state.loadSessionState(target),
-            ])
+            // loadMessages now propagates a real failure so the chat pane
+            // can show its visible error state. Catch it here: a message
+            // reload failure on startup must NOT bubble to the outer init
+            // catch and turn into a full-screen "会话初始化失败" retry loop.
+            useSessionStore.setState({ loadingSessionId: target, sessionLoadError: null })
+            try {
+              await Promise.all([
+                useChatStore.getState().loadMessages(target),
+                state.loadSessionState(target),
+              ])
+            } catch (err) {
+              const message = err instanceof Error && err.message ? err.message : '未知错误'
+              console.error('AppShell session reload failed:', err)
+              useSessionStore.setState({
+                sessionLoadError: { sessionId: target, message },
+              })
+            } finally {
+              if (useSessionStore.getState().loadingSessionId === target) {
+                useSessionStore.setState({ loadingSessionId: null })
+              }
+            }
           }
         } else {
           // No valid sessions — create one. Re-read the store first: a
@@ -226,7 +243,7 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="rounded border border-strong px-2 py-0.5 text-foreground hover:bg-surface-raised"
+                className="rounded border border-strong px-2 py-0.5 text-foreground hover:bg-hover"
               >
                 重新加载
               </button>

@@ -320,7 +320,7 @@ export function StudyCreateForm({ sessionId, workspacePath, onCreated, compact }
       <button
         type="submit"
         disabled={submitting || busy || !objective.trim() || !strategyName.trim()}
-        className="w-full cursor-pointer rounded-xl bg-accent-600 px-3 py-2 text-sm font-medium text-white transition-all hover:bg-accent-500 active:scale-[0.98] disabled:opacity-50 disabled:shadow-none"
+        className="w-full cursor-pointer rounded-xl bg-accent-solid px-3 py-2 text-sm font-medium text-accent-foreground transition-all hover:bg-accent-hover-solid active:scale-[0.98] disabled:opacity-50 disabled:shadow-none"
       >
         {submitting ? '启动中…' : '启动 study'}
       </button>

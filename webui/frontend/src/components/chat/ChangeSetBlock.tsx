@@ -9,6 +9,14 @@ import {
 } from 'lucide-react'
 import type { ChangeSetPart } from '../../stores/chat'
 import { api } from '../../api/client'
+import { useUiConfig } from '../../hooks/useUiConfig'
+import { DiffViewerDialog } from './DiffViewerDialog'
+import {
+  INLINE_DIFF_PREVIEW_LINES,
+  changeSetToViewerItems,
+  parseUnifiedDiff,
+  summarizeDiffItems,
+} from '../../utils/diff'
 
 interface ChangeSetBlockProps {
   changeSet: ChangeSetPart
@@ -52,8 +60,17 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [viewerOpen, setViewerOpen] = useState(false)
+  const uiConfig = useUiConfig()
+  const showLineCounts = uiConfig.changeSet.card.showLineCounts
 
-  const files = changeSet.files ?? []
+  const files = useMemo(() => changeSet.files ?? [], [changeSet.files])
+  const viewerItems = useMemo(() => changeSetToViewerItems(files), [files])
+  const totalStats = useMemo(() => summarizeDiffItems(viewerItems), [viewerItems])
+  const parsedByPath = useMemo(
+    () => new Map(files.map((f) => [f.path, parseUnifiedDiff(f.diff_text)])),
+    [files],
+  )
   const pending = changeSet.status === 'pending_review'
   const revertable = files.some((f) => f.status === 'applied')
   const approvedCount = useMemo(
@@ -116,6 +133,7 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
   }
 
   return (
+    <>
     <div className="my-2 rounded-lg border border-subtle overflow-hidden">
       <div className="flex w-full items-center gap-2 bg-surface px-3 py-2 text-left text-xs">
         <button
@@ -133,20 +151,49 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
           <span className="font-mono text-muted">{changeSet.set_id.slice(0, 8)}</span>
         </button>
         <span className="ml-auto flex items-center gap-2 text-[10px] text-muted">
+          {showLineCounts && (
+            <span
+              className="flex items-center gap-1 font-mono"
+              data-testid="cs-line-counts"
+            >
+              <span className="text-success-fg">+{totalStats.added}</span>
+              <span className="text-danger-fg">-{totalStats.removed}</span>
+            </span>
+          )}
           <span>{files.length} 个文件</span>
           <span data-testid="cs-status" className="text-secondary">
             {setStatusLabel(changeSet.status)}
           </span>
+          <button
+            type="button"
+            onClick={() => setViewerOpen(true)}
+            className="rounded border border-subtle px-1.5 py-0.5 text-muted hover:bg-hover hover:text-secondary"
+            title="只读查看 diff"
+            data-testid="cs-open-diff"
+          >
+            查看 diff
+          </button>
         </span>
       </div>
 
       {expanded && (
         <div className="divide-y divide-subtle">
-          {files.map((file) => (
+          {files.map((file) => {
+            const parsed = parsedByPath.get(file.path)
+            return (
             <div key={file.path} className="px-3 py-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-secondary">{file.path}</span>
                 <span className="text-muted">{file.op}</span>
+                {showLineCounts && (
+                  <span
+                    className="flex items-center gap-1 font-mono text-[10px]"
+                    data-testid={`cs-file-counts-${file.path}`}
+                  >
+                    <span className="text-success-fg">+{parsed?.added ?? 0}</span>
+                    <span className="text-danger-fg">-{parsed?.removed ?? 0}</span>
+                  </span>
+                )}
                 <span className="ml-auto text-muted">
                   {fileStatusLabel(file.status)}
                 </span>
@@ -159,7 +206,7 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
                       className={
                         'rounded border border-subtle px-1 ' +
                         (verdicts[file.path] === 'approve'
-                          ? 'bg-emerald-950/60 text-success-fg'
+                          ? 'bg-success-surface text-success-fg'
                           : 'text-muted hover:text-secondary')
                       }
                     >
@@ -172,7 +219,7 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
                       className={
                         'rounded border border-subtle px-1 ' +
                         (verdicts[file.path] === 'reject'
-                          ? 'bg-red-950/60 text-danger-fg'
+                          ? 'bg-danger-surface text-danger-fg'
                           : 'text-muted hover:text-secondary')
                       }
                     >
@@ -185,19 +232,42 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
                 <p className="mt-1 text-danger-fg">{file.error}</p>
               )}
               {file.diff_text && (
-                <pre className="mt-1 max-h-64 overflow-auto rounded bg-surface-raised/60 p-2 font-mono text-[11px] text-muted">
-                  {file.diff_text}
-                </pre>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setViewerOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setViewerOpen(true)
+                    }
+                  }}
+                  title="点击打开只读 diff"
+                  className="mt-1 cursor-pointer rounded bg-surface-raised/60 p-2 font-mono text-[11px] text-muted hover:bg-hover"
+                >
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words">
+                    {file.diff_text
+                      .split(/\r?\n/)
+                      .slice(0, INLINE_DIFF_PREVIEW_LINES)
+                      .join('\n')}
+                  </pre>
+                  {parsed && parsed.lines.length > INLINE_DIFF_PREVIEW_LINES && (
+                    <p className="mt-1 text-[10px] text-muted">
+                      仅预览前 {INLINE_DIFF_PREVIEW_LINES} 行（共 {parsed.lines.length} 行），点击查看只读 diff
+                    </p>
+                  )}
+                </div>
               )}
             </div>
-          ))}
+            )
+          })}
 
           <div className="flex items-center gap-2 px-3 py-2 text-[11px]">
             {pending && (
               <button
                 onClick={submit}
                 disabled={busy}
-                className="rounded border border-subtle px-2 py-1 text-secondary hover:bg-surface-raised/80 disabled:opacity-50"
+                className="rounded border border-subtle px-2 py-1 text-secondary hover:bg-hover disabled:opacity-50"
               >
                 {'提交裁决（批准 ' + approvedCount + ' / 共 ' + files.length + '）'}
               </button>
@@ -206,7 +276,7 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
               <button
                 onClick={revert}
                 disabled={busy}
-                className="flex items-center gap-1 rounded border border-subtle px-2 py-1 text-secondary hover:bg-surface-raised/80 disabled:opacity-50"
+                className="flex items-center gap-1 rounded border border-subtle px-2 py-1 text-secondary hover:bg-hover disabled:opacity-50"
               >
                 <Undo2 className="h-3 w-3" />
                 回退本变更集
@@ -221,5 +291,14 @@ export function ChangeSetBlock({ changeSet }: ChangeSetBlockProps) {
         </div>
       )}
     </div>
+    <DiffViewerDialog
+      open={viewerOpen}
+      onClose={() => setViewerOpen(false)}
+      items={viewerItems}
+      title="变更集 diff（只读）"
+      note="只读预览，不改变审阅状态；批准/拒绝仍在消息卡片操作"
+      showLineCounts={showLineCounts}
+    />
+    </>
   )
 }

@@ -11,7 +11,7 @@ describe('Badge', () => {
   it('applies variant classes', () => {
     const { container } = render(<Badge variant="success">Success</Badge>)
     const badge = container.firstChild as HTMLElement
-    expect(badge.className).toMatch(/emerald/)
+    expect(badge.className).toMatch(/success-surface/)
   })
 
   it('applies size variants', () => {

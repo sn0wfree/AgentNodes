@@ -8,10 +8,13 @@ import {
   Network,
 } from 'lucide-react'
 import type { ToolCallPart } from '../../stores/chat'
+import { useChatStore } from '../../stores/chat'
+import { useLayoutStore } from '../../stores/layout'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { formatDuration } from '../../utils/time'
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
 import { getToolCallConfig } from './chatUiConfig'
+import { useUiConfig } from '../../hooks/useUiConfig'
 
 interface ToolCallBlockProps {
   toolCall: ToolCallPart
@@ -73,10 +76,10 @@ const TOOL_ICONS: Record<string, typeof Code> = {
 }
 
 const STATUS_CONFIG = {
-  pending: { icon: Loader2, color: 'text-muted', bg: 'bg-surface' },
-  running: { icon: Loader2, color: 'text-warning-fg', bg: 'bg-warning-fill' },
-  done: { icon: CheckCircle, color: 'text-success-fg', bg: 'bg-success-surface' },
-  error: { icon: XCircle, color: 'text-danger-fg', bg: 'bg-danger-surface' },
+  pending: { icon: Loader2, color: 'text-info-fg', bg: 'bg-info-surface', border: 'border-info-border' },
+  running: { icon: Loader2, color: 'text-warning-fg', bg: 'bg-warning-fill', border: 'border-warning-border' },
+  done: { icon: CheckCircle, color: 'text-success-fg', bg: 'bg-success-surface', border: 'border-success-border' },
+  error: { icon: XCircle, color: 'text-danger-fg', bg: 'bg-danger-surface', border: 'border-danger-border' },
 } as const
 
 /** Extract a brief, single-line preview from JSON args. */
@@ -191,10 +194,21 @@ function buildMarkdown(args: string | unknown, result: string | unknown | undefi
 }
 
 export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockProps) {
-  const [expanded, setExpanded] = useState(false)
   const [copied, copy] = useCopyToClipboard()
   const [tickMs, setTickMs] = useState(0)
   const uiConfig = getToolCallConfig()
+  const appConfig = useUiConfig()
+  const density = useLayoutStore((s) => s.density)
+  const pendingPermissionId = useChatStore((s) => s.pendingPermission?.tool_call_id ?? null)
+  const toolVisibility = appConfig.density.toolVisibility[density]
+  const awaitingApproval = pendingPermissionId === toolCall.id
+  const pendingLike = toolCall.status === 'pending' || awaitingApproval
+  const autoExpand =
+    toolVisibility === 'detailed' ||
+    (appConfig.toolCalls.expandOnFailure && toolCall.status === 'error') ||
+    (appConfig.toolCalls.expandOnPending && pendingLike)
+  const [expanded, setExpanded] = useState(autoExpand)
+
   const dangerousTools = new Set(
     Array.isArray(uiConfig.dangerousTools) && uiConfig.dangerousTools.length > 0
       ? uiConfig.dangerousTools
@@ -202,10 +216,16 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
   )
 
   useEffect(() => {
-    if (toolCall.status !== 'running' || !startTime) return
-    const id = setInterval(() => setTickMs(Date.now() - startTime), 100)
+    if (autoExpand) setExpanded(true)
+  }, [autoExpand, toolCall.id])
+
+  const startedAt = toolCall.startedAt ?? startTime
+  useEffect(() => {
+    if (toolCall.status !== 'running' || startedAt === undefined) return
+    setTickMs(Math.max(0, Date.now() - startedAt))
+    const id = setInterval(() => setTickMs(Math.max(0, Date.now() - startedAt)), 100)
     return () => clearInterval(id)
-  }, [toolCall.status, startTime])
+  }, [toolCall.status, startedAt])
 
   const config = STATUS_CONFIG[toolCall.status] ?? STATUS_CONFIG.pending
   const ToolIcon = TOOL_ICONS[toolCall.name] ?? Wrench
@@ -213,10 +233,12 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
   const argsPreview = summarizeArgs(toolCall.arguments)
   const resultSummary = toolCall.status === 'done' ? summarizeResult(toolCall.name, toolCall.result) : ''
   const duration =
-    toolCall.status === 'running' && startTime
-      ? tickMs || Date.now() - startTime
-      : startTime
-      ? tickMs
+    startedAt !== undefined
+      ? toolCall.status === 'running'
+        ? tickMs || Math.max(0, Date.now() - startedAt)
+        : toolCall.endedAt !== undefined
+          ? Math.max(0, toolCall.endedAt - startedAt)
+          : null
       : null
 
   const handleCopyAll = (e: React.MouseEvent) => {
@@ -232,15 +254,10 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
 
   return (
     <div
-      className={`my-1 border-l-2 rounded-r-md overflow-hidden transition-colors duration-300 ${
-        toolCall.status === 'running'
-          ? 'border-warning/50 bg-warning-fill'
-          : toolCall.status === 'error'
-          ? 'border-danger/40 bg-danger-surface'
-          : toolCall.status === 'done'
-          ? 'border-success/30 bg-success-surface'
-          : 'border-strong bg-surface-raised/30'
-      }`}
+      data-tool-status={toolCall.status}
+      data-tool-visibility={toolVisibility}
+      data-awaiting-approval={awaitingApproval ? 'true' : undefined}
+      className={`my-1 overflow-hidden rounded-r-md border border-l-[3px] transition-colors duration-300 ${config.bg} ${config.border}`}
     >
       {/* Single-line summary (always visible) */}
       <div
@@ -253,7 +270,8 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
             setExpanded((v) => !v)
           }
         }}
-        className="group flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-[12px] hover:bg-white/[0.03] transition-colors"
+        aria-expanded={expanded}
+        className="group flex w-full cursor-pointer items-center gap-2 density-row px-2 text-left text-xs hover:bg-hover transition-colors"
       >
         <ChevronRight
           className={`h-3 w-3 text-muted transition-transform duration-200 ${
@@ -273,23 +291,23 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
           <span
             data-testid="dangerous-tool-badge"
             title={uiConfig.labels.dangerousTooltip}
-            className="inline-flex items-center gap-1 rounded border border-warning/50 bg-warning-fill px-1.5 py-0.5 text-[10px] font-normal text-warning-fg"
+            className="inline-flex items-center gap-1 rounded border border-warning-border bg-warning-fill px-1.5 py-0.5 text-3xs font-normal text-warning-fg"
           >
             <AlertTriangle className="h-2.5 w-2.5" />
             <span>{uiConfig.labels.dangerousBadge}</span>
           </span>
         )}
-        {uiConfig.visibility.showArgsPreview && argsPreview && (
-          <span className="text-muted truncate font-mono text-[11px] max-w-[260px]">
+        {uiConfig.visibility.showArgsPreview && toolVisibility !== 'compact' && argsPreview && (
+          <span className="text-muted truncate font-mono text-2xs max-w-[260px]">
             {argsPreview}
           </span>
         )}
         {uiConfig.visibility.showResultSummary && resultSummary && (
-          <span className="text-success-fg-muted truncate text-[11px] max-w-[200px]">
+          <span className="text-success-fg-muted truncate text-2xs max-w-[200px]">
             → {resultSummary}
           </span>
         )}
-        <span className="ml-auto flex items-center gap-2 text-[10px] text-muted">
+        <span className="ml-auto flex items-center gap-2 text-3xs text-muted">
           {uiConfig.visibility.showDuration && duration !== null && (
             <span className="flex items-center gap-0.5 font-mono">
               <Clock className="h-2.5 w-2.5" />
@@ -321,9 +339,9 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
 
       {/* Progress steps (when available) */}
       {toolCall.status === 'running' && toolCall.progress && (
-        <div className="border-t border-warning/20 px-3 py-1.5 space-y-1">
+        <div className="density-row border-t border-warning-border px-3 space-y-1">
           {(toolCall.progress as string[]).map((step, idx) => (
-            <div key={idx} className="flex items-center gap-1.5 text-[11px] text-warning-fg/80">
+            <div key={idx} className="flex items-center gap-1.5 text-2xs text-warning-fg">
               <span className="h-1 w-1 rounded-full bg-warning animate-pulse" />
               {step}
             </div>
@@ -333,7 +351,7 @@ export function ToolCallBlock({ toolCall, startTime, onRetry }: ToolCallBlockPro
 
       {/* Expanded: markdown-rendered args + result */}
       {expanded && (
-        <div className="border-t border-strong/40 px-3 py-2">
+        <div className="density-card border-t border-subtle">
           <MarkdownRenderer
             content={buildMarkdown(toolCall.arguments, toolCall.result)}
           />

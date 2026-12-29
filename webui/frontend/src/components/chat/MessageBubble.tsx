@@ -7,6 +7,7 @@ import { useToastStore } from '../../stores/toast'
 import { api } from '../../api/client'
 import { formatTime } from '../../utils/time'
 import { getForkConfig, getUserBubbleConfig } from './chatUiConfig'
+import { useUiConfig } from '../../hooks/useUiConfig'
 import { forkAt, openForkedSession, prefillDraft } from './forkActions'
 
 interface MessageBubbleProps {
@@ -59,6 +60,8 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
   const currentSessionId = useChatSessionId()
   const addToast = useToastStore((s) => s.addToast)
   const config = getUserBubbleConfig()
+  const uiConfig = useUiConfig()
+  const bubbleConfig = uiConfig.bubbles.user
 
   const allowEdit = config.visibility.allowEdit
   const forkConfig = getForkConfig()
@@ -176,7 +179,7 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
         <button
           onClick={() => void submitEdit()}
           disabled={sending || !draft.trim()}
-          className="flex items-center gap-1 rounded-md bg-primary-600 px-2 py-1 text-xs text-white transition-colors hover:bg-primary-500 disabled:opacity-40"
+          className="flex items-center gap-1 rounded-md bg-accent-solid px-2 py-1 text-xs text-accent-foreground transition-colors hover:bg-accent-hover-solid disabled:opacity-40"
         >
           <Check className="h-3 w-3" />
           {config.labels.resendLabel}
@@ -194,7 +197,7 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
         )}
         <button
           onClick={() => setEditing(false)}
-          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted transition-colors hover:bg-surface"
+          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted transition-colors hover:bg-hover"
         >
           <X className="h-3 w-3" />
           {config.labels.cancelLabel}
@@ -208,7 +211,7 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
 
   if (layout === 'flat') {
     return (
-      <div id={`msg-${message.id}`} className="group relative px-4 py-3 transition-all">
+      <div id={`msg-${message.id}`} className="group relative density-msg transition-all">
         <div className="mb-1 flex items-center gap-2 text-xs">
           <span className="font-medium text-primary-400">{config.labels.userLabel}</span>
           <span className="text-muted">{formatTime(message.created_at)}</span>
@@ -230,13 +233,29 @@ export function MessageBubble({ message, layout, hideCodeTail }: MessageBubblePr
     )
   }
 
+  const userBubbleStyle = bubbleConfig.enabled
+    ? {
+        borderRadius: bubbleConfig.borderRadius,
+        padding: `${bubbleConfig.paddingY} ${bubbleConfig.paddingX}`,
+        backgroundColor: bubbleConfig.background,
+        borderColor: bubbleConfig.borderColor,
+        borderStyle: 'solid',
+        borderWidth: '1px',
+      }
+    : {
+        borderRadius: 0,
+        padding: '2px 0',
+        backgroundColor: 'transparent',
+        borderWidth: 0,
+      }
+
   return (
-    <div id={`msg-${message.id}`} className="group flex justify-end px-4 py-2 transition-all">
-      <div className="relative max-w-[70%]">
+    <div id={`msg-${message.id}`} className="group flex justify-end density-msg transition-all">
+      <div className="relative" style={{ maxWidth: bubbleConfig.maxWidth }}>
         {editing ? (
-          <div className="rounded-2xl border border-strong bg-surface p-3">{editingArea}</div>
+          <div className="density-card rounded-2xl border border-strong bg-surface">{editingArea}</div>
         ) : (
-          <div className="user-message-bubble rounded-2xl rounded-br-md px-4 py-2.5 text-sm">
+          <div className="user-message-bubble chat-copy text-sm" style={userBubbleStyle}>
             {parts.map((part, i) => (
               <PartContent key={i} part={part} hideCodeTail={hideCodeTail} />
             ))}

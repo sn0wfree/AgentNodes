@@ -1,5 +1,6 @@
 import { Pause, Play } from 'lucide-react'
 import { useChatStore } from '../../stores/chat'
+import { useComposerQueue } from '../../stores/composerQueue'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
 
 /**
@@ -11,14 +12,18 @@ export function QueuePauseBanner() {
   const resumeQueue = useChatStore((s) => s.resumeQueue)
   const queueLengths = useChatStore((s) => s.queueLengths)
   const currentSessionId = useChatSessionId()
+  const localPending = useComposerQueue((s) =>
+    currentSessionId ? s.queues.get(currentSessionId)?.length ?? 0 : 0,
+  )
   const handleResume = () => {
     void resumeQueue()
   }
   // Pending count is for THIS session only — max-across-sessions
-  // showed the wrong session's queue length (B12).
-  const pending = currentSessionId
+  // showed the wrong session's queue length (B12). Includes local queued
+  // messages (A-04) which have not been POSTed to the backend yet.
+  const pending = (currentSessionId
     ? queueLengths.get(currentSessionId) ?? 0
-    : 0
+    : 0) + localPending
   return (
     <div
       className="flex items-center justify-between gap-3 border-b border-warning/40 bg-warning-fill px-4 py-2 text-xs text-warning-fg"

@@ -49,7 +49,7 @@ function HistoryCard({
       className={`group relative w-full cursor-pointer rounded-xl border p-3 text-left shadow-soft transition-all duration-200 active:scale-[0.99] ${
         selected
           ? 'border-primary-500/60 bg-primary-500/5 ring-1 ring-primary-500/30'
-          : 'border-subtle bg-surface-raised hover:translate-x-0.5 hover:border-strong hover:bg-surface-raised hover:shadow-elevated'
+          : 'border-subtle bg-surface-raised hover:translate-x-0.5 hover:border-strong hover:bg-hover hover:shadow-elevated'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -195,7 +195,7 @@ export function StudyTaskList({
             onClick={onRefresh}
             disabled={loading}
             title="刷新"
-            className="ml-1 cursor-pointer rounded-lg p-1.5 text-muted transition-colors hover:bg-surface-raised hover:text-secondary active:scale-95 disabled:opacity-50"
+            className="ml-1 cursor-pointer rounded-lg p-1.5 text-muted transition-colors hover:bg-hover hover:text-secondary active:scale-95 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>

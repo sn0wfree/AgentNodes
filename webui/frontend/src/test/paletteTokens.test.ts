@@ -12,6 +12,9 @@ const composerPath = resolve(__dirname, '../../src/components/chat/Composer.tsx'
 const statusBarPath = resolve(__dirname, '../../src/components/chat/ComposerStatusBar.tsx')
 const chatUiConfigPath = resolve(__dirname, '../../public/chat-ui-config.json')
 const assistantMessagePath = resolve(__dirname, '../../src/components/chat/AssistantMessage.tsx')
+const traceViewerPath = resolve(__dirname, '../../src/components/chat/TraceViewer.tsx')
+const indexHtmlPath = resolve(__dirname, '../../index.html')
+const toolCallBlockPath = resolve(__dirname, '../../src/components/chat/ToolCallBlock.tsx')
 
 const css = readFileSync(cssPath, 'utf-8')
 const tw = readFileSync(twPath, 'utf-8')
@@ -19,6 +22,9 @@ const composer = readFileSync(composerPath, 'utf-8')
 const statusBar = readFileSync(statusBarPath, 'utf-8')
 const chatUiConfig = JSON.parse(readFileSync(chatUiConfigPath, 'utf-8'))
 const assistantMessage = readFileSync(assistantMessagePath, 'utf-8')
+const traceViewer = readFileSync(traceViewerPath, 'utf-8')
+const indexHtml = readFileSync(indexHtmlPath, 'utf-8')
+const toolCallBlock = readFileSync(toolCallBlockPath, 'utf-8')
 
 // §9 批 7：语义角色 → 色族（槽命名用：--<role>-<family>-<shade>-rgb）。
 // 配置按色族独立控制，保留 red 错误红 / rose 玫瑰红 的色相区分。
@@ -66,25 +72,73 @@ describe('semantic color tokens (stage 1 of palette unification)', () => {
     }
   })
 
-  it('maps surface/text/border semantic classes in tailwind config', () => {
-    expect(tw).toMatch(/['"]?surface['"]?\s*:\s*['"]var\(--surface\)/)
-    expect(tw).toMatch(/['"]?surface-raised['"]?\s*:\s*['"]var\(--surface-raised\)/)
-    expect(tw).toMatch(/['"]?text-secondary['"]?\s*:\s*['"]var\(--text-secondary\)/)
-    expect(tw).toMatch(/['"]?border-strong['"]?\s*:\s*['"]var\(--border-strong\)/)
-    expect(tw).toMatch(/['"]?border-subtle['"]?\s*:\s*['"]var\(--border-subtle\)/)
+  it('suppresses transitions while theme switching (first frame uses new theme colors)', () => {
+    expect(css).toMatch(/html\[data-theme-switching='true'\][\s\S]*?transition:\s*none\s*!important/)
   })
 
-  it('derives the primary numeric ladder from CSS variables (not hardcoded sky)', () => {
+  it('uses --warning-foreground directly and removes the transition-era aliases (批 5)', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      expect(varsOf(theme).has('--warning-fg'), `${theme} --warning-fg`).toBe(false)
+    }
+    // §2.10 六行旧名别名（7 个变量名）全部删除，消费点改指新名。
+    for (const legacy of [
+      '--card', '--popover', '--input', '--surface-solid',
+      '--warning-fg', '--shadow-composer-soft', '--ease-smooth',
+    ]) {
+      const decl = new RegExp(`${legacy}(?![A-Za-z0-9_-])\\s*:`)
+      expect(css, `globals.css 仍声明旧变量 ${legacy}`).not.toMatch(decl)
+    }
+    expect(css).not.toMatch(/\.badge-awaiting[^}]*color:\s*var\(--warning-fg\)/)
+    expect(css).toMatch(/\.badge-awaiting[^}]*color:\s*var\(--warning-foreground\)/)
+    expect(css).toMatch(/\.shadow-composer\s*\{\s*box-shadow:\s*var\(--shadow-composer\)/)
+  })
+
+  it('maps surface/text/border semantic classes in tailwind config (A0: correct keys + alpha channels)', () => {
+    // A0（2026-12-28）：键名对齐真实类名，颜色走 -rgb/-alpha 通道。
+    expect(tw).toMatch(/background:\s*'rgb\(var\(--background-rgb\) \/ <alpha-value>\)'/)
+    expect(tw).toMatch(/foreground:\s*'rgb\(var\(--foreground-rgb\) \/ <alpha-value>\)'/)
+    expect(tw).toMatch(/surface:\s*\{[\s\S]*?DEFAULT:\s*'rgb\(var\(--surface-rgb\) \/ calc\(var\(--surface-alpha\) \* <alpha-value>\)\)'/)
+    expect(tw).toMatch(/surface:\s*\{[\s\S]*?raised:\s*'rgb\(var\(--surface-raised-rgb\) \/ calc\(var\(--surface-raised-alpha\) \* <alpha-value>\)\)'/)
+    expect(tw).toMatch(/strong:\s*'rgb\(var\(--border-strong-rgb\) \/ calc\(var\(--border-strong-alpha\) \* <alpha-value>\)\)'/)
+    expect(tw).toMatch(/subtle:\s*'rgb\(var\(--border-subtle-rgb\) \/ calc\(var\(--border-subtle-alpha\) \* <alpha-value>\)\)'/)
+    expect(tw).toMatch(/secondary:\s*'rgb\(var\(--text-secondary-rgb\) \/ <alpha-value>\)'/)
+    expect(tw).toMatch(/muted:\s*\{[\s\S]*?foreground:\s*'rgb\(var\(--muted-foreground-rgb\) \/ <alpha-value>\)'/)
+    // text-muted 按项目实际语义指向 muted-foreground；旧错键不再存在
+    expect(tw).toMatch(/textColor:\s*\{[\s\S]*?muted:\s*'rgb\(var\(--muted-foreground-rgb\) \/ <alpha-value>\)'/)
+    expect(tw).not.toMatch(/'text-secondary':/)
+    expect(tw).not.toMatch(/'border-strong':/)
+    expect(tw).not.toMatch(/'border-subtle':/)
+  })
+
+  it('declares RGB/alpha companion channels for semantic tokens in both themes', () => {
+    const required = [
+      '--background-rgb', '--foreground-rgb', '--surface-rgb', '--surface-alpha',
+      '--surface-raised-rgb', '--surface-raised-alpha', '--surface-overlay-rgb', '--surface-overlay-alpha',
+      '--muted-rgb', '--muted-alpha', '--muted-foreground-rgb',
+      '--text-secondary-rgb', '--border-rgb', '--border-alpha',
+      '--border-strong-rgb', '--border-strong-alpha', '--border-subtle-rgb', '--border-subtle-alpha',
+      '--primary-rgb', '--accent-solid-rgb', '--on-accent-rgb',
+      '--warning-rgb', '--warning-foreground-rgb', '--success-rgb', '--success-fg-rgb',
+      '--danger-rgb', '--danger-fg-rgb', '--thinking-rgb', '--thinking-fg-rgb', '--info-rgb', '--info-fg-rgb',
+    ]
+    for (const theme of ['dark', 'light'] as const) {
+      const vars = varsOf(theme)
+      for (const token of required) {
+        expect(vars.has(token), `${theme} ${token}`).toBe(true)
+      }
+    }
+  })
+
+  it('derives the primary numeric ladder from RGB CSS variables (not hardcoded sky)', () => {
     // 阶段 1 关键一致性修复：primary 色板曾是写死的 sky 蓝（写死在 config），
-    // 与 --primary（dark 白 / light 深灰）矛盾。现在每一档都指向
-    // globals.css 双主题的 --primary-NN 变量，可由配置/主题统一管理。
+    // 与 --primary（dark 白 / light 深灰）矛盾。A0 起改为 -rgb 通道，支持 /NN。
     for (const shade of [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]) {
       expect(
         tw,
         `primary-${shade}`,
-      ).toMatch(new RegExp(`${shade}:\\s*['"]var\\(--primary-${shade}\\)`))
+      ).toMatch(new RegExp(`${shade}:\\s*'rgb\\(var\\(--primary-${shade}-rgb\\) / <alpha-value>\\)'`))
     }
-    expect(tw).toMatch(/DEFAULT:\s*'var\(--primary\)'/)
+    expect(tw).toMatch(/DEFAULT:\s*'rgb\(var\(--primary-rgb\) \/ <alpha-value>\)'/)
   })
 
   it('defines --primary-50..950 in both themes', () => {
@@ -157,18 +211,23 @@ describe('semantic color tokens (stage 1 of palette unification)', () => {
 // !bg-background/95——Tailwind 对 CSS 变量色不支持 /95 透明度修饰符，
 // 类不生成 → .glass 的 4.5% 白透出 → 浮窗文字看不清。
 describe('popover solid background (regression guard)', () => {
-  it('defines --surface-solid in both dark and light themes', () => {
+  it('defines --surface-overlay in both dark and light themes', () => {
     for (const theme of ['dark', 'light'] as const) {
-      expect(varsOf(theme).has('--surface-solid'), `${theme} --surface-solid`).toBe(true)
+      expect(varsOf(theme).has('--surface-overlay'), `${theme} --surface-overlay`).toBe(true)
     }
   })
 
-  it('uses the solid-token utility on all 4 popovers', () => {
-    const solid = '!bg-[var(--surface-solid)]'
+  it('uses the semantic surface-overlay utility on all 4 popovers', () => {
+    const solid = '!bg-surface-overlay'
     const count = (s: string) => s.split(solid).length - 1
     // 7 段明细浮窗 + persona / 模型 / 思考三个下拉菜单
     expect(count(composer)).toBe(1)
     expect(count(statusBar)).toBe(3)
+    // 旧绕过写法与旧变量名不再存在（批 5）。字符串拼接避免 Tailwind
+    // content 扫描把这个已废弃的任意值类重新生成进产物 CSS。
+    const legacySolid = '!bg-[var(--surface-' + 'solid)]'
+    expect(composer).not.toContain(legacySolid)
+    expect(statusBar).not.toContain(legacySolid)
   })
 
   it('does not reintroduce variable-color opacity modifiers on popovers', () => {
@@ -311,5 +370,87 @@ describe('config-driven CSS variable references resolve', () => {
   it('avatar gradient is assembled from the config (not hardcoded)', () => {
     expect(assistantMessage).toContain('var(--${chatConfig.avatar.gradient[0]})')
     expect(assistantMessage).toContain('var(--${chatConfig.avatar.gradient[1]})')
+  })
+})
+
+describe('批 3：气泡/密度/字号令牌', () => {
+  it('declares user bubble tokens in both themes', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const vars = varsOf(theme)
+      expect(vars.has('--bubble-user-bg'), `${theme} --bubble-user-bg`).toBe(true)
+      expect(vars.has('--bubble-user-border'), `${theme} --bubble-user-border`).toBe(true)
+    }
+  })
+
+  it('declares density/font tokens, scale attributes and Chinese system font stack', () => {
+    for (const token of ['--msg-y', '--msg-x', '--bubble-x', '--bubble-y', '--gap', '--card-p', '--control-h', '--row-y', '--line-height']) {
+      expect(css).toContain(`${token}:`)
+    }
+    expect(css).toMatch(/html\[data-density='compact'\]/)
+    expect(css).toMatch(/html\[data-density='comfortable'\]/)
+    expect(css).toMatch(/html\[data-density='spacious'\]/)
+    expect(css).toMatch(/html\[data-font-size='small'\]\s*\{\s*--font-scale:\s*0\.92/)
+    expect(css).toMatch(/html\[data-font-size='medium'\]\s*\{\s*--font-scale:\s*1;/)
+    expect(css).toMatch(/html\[data-font-size='large'\]\s*\{\s*--font-scale:\s*1\.08/)
+    expect(css).toMatch(/--font-size-3xs:\s*10px/)
+    expect(css).toMatch(/--font-size-2xs:\s*11px/)
+    expect(css).toMatch(/--font-size-xs:\s*calc\(12px \* var\(--font-scale\)\)/)
+    expect(css).toMatch(/--font-sans:[^;]*'PingFang SC'[^;]*'Microsoft YaHei'/)
+    expect(tw).toMatch(/sans:\s*\['var\(--font-sans\)'\]/)
+    expect(tw).toMatch(/'3xs':\s*\['var\(--font-size-3xs\)'/)
+    expect(tw).toMatch(/'2xs':\s*\['var\(--font-size-2xs\)'/)
+    expect(tw).toMatch(/sm:\s*\['var\(--font-size-sm\)'/)
+  })
+
+  it('TraceViewer has no gray-* hardcoded classes (69 cleared)', () => {
+    expect(traceViewer).not.toMatch(/gray-/)
+  })
+})
+
+describe('批 4：浮层与交互质感令牌 / 对比度 / 全局小项', () => {
+  it('declares overlay + interaction tokens in both themes', () => {
+    const required = [
+      '--scrim', '--shadow-overlay',
+      '--toast-success-bg', '--toast-error-bg', '--toast-warning-bg', '--toast-info-bg',
+      '--hover-bg', '--selection-bg', '--scrollbar-thumb', '--scrollbar-thumb-hover',
+      '--focus-ring', '--shadow-focus', '--shadow-sm-color',
+    ]
+    for (const theme of ['dark', 'light'] as const) {
+      const vars = varsOf(theme)
+      for (const token of required) {
+        expect(vars.has(token), `${theme} ${token}`).toBe(true)
+      }
+      expect(vars.has('--success-fg-muted-rgb'), `${theme} --success-fg-muted-rgb`).toBe(true)
+    }
+    // 亮色 warning fg 加深、暗色 success-fg-muted 不透明（对比度修复）
+    expect(css).toMatch(/--warning-foreground:\s*#92400e/)
+    expect(css).toMatch(/--warning-foreground-rgb:\s*146 64 14/)
+    expect(css).toMatch(/--success-fg-muted-rgb:\s*74 222 128; --success-fg-muted-alpha:\s*1;/)
+  })
+
+  it('derives --shadow-focus from configured focus color and wires global focus-visible', () => {
+    expect(css).toMatch(/--shadow-focus:\s*0 0 0 3px color-mix\(in srgb, var\(--focus-ring-effective\) 35%, transparent\)/)
+    expect(css).toMatch(/--shadow-focus:\s*0 0 0 3px color-mix\(in srgb, var\(--focus-ring-effective\) 28%, transparent\)/)
+    expect(css).toMatch(/--focus-ring-width:\s*2px/)
+    expect(css).toMatch(/--focus-ring-offset:\s*2px/)
+    expect(css).toMatch(/--focus-ring-effective:\s*var\(--focus-ring\)/)
+    expect(css).toMatch(/:focus-visible\s*\{[\s\S]*?outline:\s*var\(--focus-ring-width, 2px\) solid var\(--focus-ring-effective, var\(--focus-ring\)\)/)
+    expect(css).toMatch(/:focus-visible\s*\{[\s\S]*?box-shadow:\s*var\(--shadow-focus\)/)
+  })
+
+  it('routes scrollbar, selection and hover backgrounds through tokens', () => {
+    expect(css).toMatch(/scrollbar-color:\s*var\(--scrollbar-thumb\) transparent/)
+    expect(css).toMatch(/::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*var\(--scrollbar-thumb\)/)
+    expect(css).toMatch(/::-webkit-scrollbar-thumb:hover\s*\{[^}]*background:\s*var\(--scrollbar-thumb-hover\)/)
+    expect(css).toMatch(/::selection\s*\{[^}]*background:\s*var\(--selection-bg\)/)
+    expect(tw).toMatch(/hover:\s*'var\(--hover-bg\)'/)
+  })
+
+  it('fixes page lang/title and TraceViewer muted opacity + ToolCallBlock warning opacity', () => {
+    expect(indexHtml).toMatch(/<html lang="zh-CN">/)
+    expect(indexHtml).toMatch(/<title>AgentNodes<\/title>/)
+    expect(traceViewer).not.toContain('text-muted/70')
+    expect(traceViewer).toContain('text-muted')
+    expect(toolCallBlock).not.toContain('text-warning-fg/80')
   })
 })

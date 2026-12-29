@@ -152,7 +152,18 @@ export const agentDone: SSEHandler = (data, ctx) => {
   // when the guard gave up). The orchestrator panel surfaces a
   // "keep going" action from it.
   if (ctx.sessionId) {
-    ctx.setAskedUser(ctx.sessionId, Boolean((data as { asked_user?: boolean }).asked_user))
+    const asked = Boolean((data as { asked_user?: boolean }).asked_user)
+    const rawStatus = (data as { status?: unknown }).status
+    // 仅正常完成（旧事件无 status 或 status='completed'）才落 completed/等待你；
+    // 失败/取消链路带 status:'error'|'failed'|'cancelled'，不在四态枚举内，清空状态点。
+    const normalCompletion =
+      rawStatus === undefined || rawStatus === null || rawStatus === '' || rawStatus === 'completed'
+    ctx.setAskedUser(ctx.sessionId, asked)
+    if (normalCompletion) {
+      ctx.setSessionStatus(ctx.sessionId, asked ? 'waiting_for_you' : 'completed')
+    } else {
+      ctx.setSessionStatus(ctx.sessionId, null)
+    }
   }
 }
 
@@ -180,4 +191,6 @@ export const errorEvent: SSEHandler = (data, ctx) => {
   clearAllStreamingParts(ctx)
   ctx.setStreamingMessage(null)
   ctx.setActiveAttempt(null)
+  // 失败终止不在四态枚举内：清空状态点，避免误显示「运行中」。
+  if (ctx.sessionId) ctx.setSessionStatus(ctx.sessionId, null)
 }

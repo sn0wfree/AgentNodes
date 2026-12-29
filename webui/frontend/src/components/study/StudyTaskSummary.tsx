@@ -160,7 +160,7 @@ export function StudyTaskSummary({ studyId }: Props) {
         </div>
       ) : (
         <div
-          className="flex flex-1 cursor-pointer flex-col gap-2.5 rounded-xl border border-subtle bg-surface-raised p-3.5 shadow-soft transition-all hover:border-primary-500/40 hover:bg-surface-raised hover:shadow-elevated"
+          className="flex flex-1 cursor-pointer flex-col gap-2.5 rounded-xl border border-subtle bg-surface-raised p-3.5 shadow-soft transition-all hover:border-primary-500/40 hover:bg-hover hover:shadow-elevated"
           onClick={() => summary && navigate(`/study/${summary.study_id}`)}
           role="button"
           tabIndex={0}

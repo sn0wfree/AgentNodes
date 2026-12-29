@@ -34,26 +34,33 @@ describe('smoothBuffer', () => {
     })
   })
 
-  it('handles pure CJK with no whitespace (whole text as tail)', () => {
-    // CJK has no inter-word spaces, so the regex never matches. We
-    // expose the whole text as "tail" so the renderer still shows it
-    // — better than dropping it on the floor. The caller (PartRenderer
-    // when isStreaming=false) bypasses the holdback entirely.
-    const r = smoothBuffer('你好世界')
-    expect(r.stable).toBe('')
-    expect(r.tail).toBe('你好世界')
+  it('emits pure CJK immediately (no ASCII word to hold back)', () => {
+    // CJK has no inter-word spaces and no missing-leading-space
+    // problem, so holding it back made streaming Chinese invisible
+    // until a whitespace/newline arrived. It is now stable at once.
+    expect(smoothBuffer('你好世界')).toEqual({ stable: '你好世界', tail: '' })
   })
 
-  it('treats a CJK punctuation as a word boundary (no — needs whitespace)', () => {
-    // The current regex requires ASCII whitespace (the LLM-emitted
-    // '。' is a full-width punct that the model doesn't add a literal
-    // space after, so this is a partial word → tail). Documented as a
-    // known limitation: a CJK sentence with no trailing whitespace
-    // or newline is held in tail. The caller's isStreaming=false
-    // path bypasses the holdback and renders the full string.
-    const r = smoothBuffer('你好。World')
-    expect(r.stable).toBe('')
-    expect(r.tail).toBe('你好。World')
+  it('emits CJK punctuation immediately and holds back only the ASCII word after it', () => {
+    expect(smoothBuffer('你好。World')).toEqual({ stable: '你好。', tail: 'World' })
+    expect(smoothBuffer('你好。')).toEqual({ stable: '你好。', tail: '' })
+  })
+
+  it('emits CJK progressively across incremental chunks without losing characters', () => {
+    const full = '你好，这是中文流式输出测试。第一句结束。第二句继续。'
+    let prevStable = ''
+    for (let i = 1; i <= full.length; i++) {
+      const raw = full.slice(0, i)
+      const r = smoothBuffer(raw)
+      // Never lose or duplicate: stable + tail must equal the raw buffer.
+      expect(r.stable + r.tail).toBe(raw)
+      // Stable is a monotonic prefix of the growing buffer.
+      expect(r.stable.startsWith(prevStable)).toBe(true)
+      expect(raw.startsWith(r.stable)).toBe(true)
+      expect(prevStable.length).toBeLessThanOrEqual(r.stable.length)
+      prevStable = r.stable
+    }
+    expect(prevStable).toBe(full)
   })
 
   it('treats newlines as word boundaries (multi-line)', () => {
@@ -104,21 +111,15 @@ describe('smoothBuffer', () => {
   })
 
   it('handles Chinese + English mix', () => {
-    // "你好 World" → "你好 " complete word (CJK + space), "World" is
-    // a partial word (no trailing whitespace). The "!" also has no
-    // whitespace before it so it stays part of the partial.
-    const r = smoothBuffer('你好 World!')
-    expect(r.stable).toBe('你好 ')
-    expect(r.tail).toBe('World!')
+    // The trailing "World" is an in-flight ASCII word while streaming;
+    // once "!" closes it, the whole sentence is stable.
+    expect(smoothBuffer('你好 World')).toEqual({ stable: '你好 ', tail: 'World' })
+    expect(smoothBuffer('你好 World!')).toEqual({ stable: '你好 World!', tail: '' })
   })
 
-  it('handles punctuation-only tail (no trailing whitespace)', () => {
-    // 'Done.' is a partial word — no trailing whitespace, so the
-    // caller's isStreaming=false path bypasses the holdback and
-    // renders the full string.
-    const r = smoothBuffer('Done.')
-    expect(r.stable).toBe('')
-    expect(r.tail).toBe('Done.')
+  it('treats trailing punctuation as closing the English word', () => {
+    expect(smoothBuffer('Done')).toEqual({ stable: '', tail: 'Done' })
+    expect(smoothBuffer('Done.')).toEqual({ stable: 'Done.', tail: '' })
   })
 
   it('resets regex lastIndex between calls (defensive)', () => {

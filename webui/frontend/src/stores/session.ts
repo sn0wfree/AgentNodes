@@ -42,6 +42,10 @@ interface SessionState {
    * search hits. Tier B P52 — when null, all roles are shown.
    */
   searchRoleFilter: SearchHit['role'] | null
+  /** 正在加载哪个会话的消息/面板（null = 空闲）；用于切会话加载态。 */
+  loadingSessionId: string | null
+  /** 最近一次切会话加载失败（可见提示 + 重试；成功/新切换时清空）。 */
+  sessionLoadError: { sessionId: string; message: string } | null
 
   // Existing
   setSessions: (sessions: Session[]) => void
@@ -51,7 +55,7 @@ interface SessionState {
 
   // New
   loadSessions: () => Promise<void>
-  switchSession: (id: string) => Promise<void>
+  switchSession: (id: string, options?: { force?: boolean }) => Promise<void>
   createNewSession: (title?: string) => Promise<Session>
   openSession: (id: string) => Promise<void>
   closeSession: (id: string) => void
@@ -118,6 +122,13 @@ interface SessionStateResponse {
 
 // Bump per runSearch call so stale search responses are dropped.
 let searchSeq = 0
+// Bump on every switchSession so a slow previous load cannot overwrite
+// the loading/error state of the latest session switch.
+let switchSeq = 0
+// Bump on every loadSessionState call so a slow /state response (or its
+// catch branch) from a previous session cannot overwrite the panels of
+// the session the user switched to.
+let sessionStateSeq = 0
 
 export const useSessionStore = create<SessionState>()(
   persist(
@@ -130,6 +141,8 @@ export const useSessionStore = create<SessionState>()(
       searchQuery: '',
       isSearching: false,
       searchRoleFilter: null,
+      loadingSessionId: null,
+      sessionLoadError: null,
 
       setSessions: (sessions) => set({ sessions }),
       setCurrentSession: (id) => set({ currentSessionId: id }),
@@ -175,10 +188,12 @@ export const useSessionStore = create<SessionState>()(
        * backend hiccup cannot regress switchSession.
        */
       loadSessionState: async (id: string) => {
+        const seq = ++sessionStateSeq
         try {
           const data = await api.get<SessionStateResponse>(
             `/chat/session/${id}/state`,
           )
+          if (seq !== sessionStateSeq) return // stale response (session switched)
           // Agent store
           if (data.agents?.length) {
             useAgentStore.getState().setAgents(data.agents as any)
@@ -250,6 +265,7 @@ export const useSessionStore = create<SessionState>()(
             useGoalStore.getState().clearGoal()
           }
         } catch (err) {
+          if (seq !== sessionStateSeq) return // stale failure (session switched)
           console.error('loadSessionState failed:', err)
           // Fall back to empty panels rather than throwing — switchSession
           // must never regress on a backend 500 here.
@@ -261,15 +277,20 @@ export const useSessionStore = create<SessionState>()(
         }
       },
 
-      switchSession: async (id: string) => {
+      switchSession: async (id: string, options?: { force?: boolean }) => {
         const { openSessionIds, currentSessionId } = get()
-        if (currentSessionId === id) return
+        if (currentSessionId === id && !options?.force) return
 
+        const seq = ++switchSeq
         // Add to openSessionIds if not present
         if (!openSessionIds.includes(id)) {
           set({ openSessionIds: [...openSessionIds, id] })
         }
-        set({ currentSessionId: id })
+        set({
+          currentSessionId: id,
+          loadingSessionId: id,
+          sessionLoadError: null,
+        })
 
         // Clear current messages and load target session messages
         const chat = useChatStore.getState()
@@ -283,10 +304,23 @@ export const useSessionStore = create<SessionState>()(
         useWorkflowStore.getState().setDAG([], [])
         useAgentStore.getState().setAgents([])
         useGoalStore.getState().clearGoal()
-        await Promise.all([
-          chat.loadMessages(id),
-          get().loadSessionState(id),
-        ])
+        try {
+          await Promise.all([
+            chat.loadMessages(id),
+            get().loadSessionState(id),
+          ])
+          if (seq !== switchSeq) return
+          set({ loadingSessionId: null, sessionLoadError: null })
+        } catch (err) {
+          if (seq !== switchSeq) return
+          const message =
+            err instanceof Error && err.message ? err.message : '未知错误'
+          console.error('switchSession load failed:', err)
+          set({
+            loadingSessionId: null,
+            sessionLoadError: { sessionId: id, message },
+          })
+        }
       },
 
       createNewSession: async (title?: string) => {
@@ -313,6 +347,7 @@ export const useSessionStore = create<SessionState>()(
         useWorkflowStore.getState().setDAG([], [])
         useAgentStore.getState().setAgents([])
         useGoalStore.getState().clearGoal()
+        set({ loadingSessionId: null, sessionLoadError: null })
         return session
       },
 
@@ -352,7 +387,7 @@ export const useSessionStore = create<SessionState>()(
           void get().switchSession(neighbor)
         } else {
           // No tabs left — clear current
-          set({ currentSessionId: null })
+          set({ currentSessionId: null, loadingSessionId: null, sessionLoadError: null })
           const chat = useChatStore.getState()
           chat.setMessages([])
           chat.setStreamingMessage(null)

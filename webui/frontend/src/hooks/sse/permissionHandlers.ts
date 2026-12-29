@@ -20,6 +20,8 @@ export interface PermissionRequest {
   args: Record<string, unknown>
   pattern: string
   target: string
+  /** A-03：请求所属会话（用于侧栏「需输入」状态点与单槽归属判断）。 */
+  session_id?: string | null
 }
 
 /**
@@ -53,13 +55,18 @@ export const permissionRequest: SSEHandler = (data, ctx) => {
   const payload = data as unknown as Partial<PermissionRequest>
   if (!payload || !payload.tool_call_id || !payload.tool_name) return
   if (isChangeSetReview(payload.tool_call_id)) return
-  ctx.setPendingPermission({
+  const request: PermissionRequest = {
     tool_call_id: payload.tool_call_id,
     tool_name: payload.tool_name,
     args: payload.args ?? {},
     pattern: payload.pattern ?? '',
     target: payload.target ?? '',
-  })
+  }
+  if (ctx.sessionId) {
+    request.session_id = ctx.sessionId
+    ctx.setSessionStatus?.(ctx.sessionId, 'needs_input')
+  }
+  ctx.setPendingPermission(request)
 }
 
 export const permissionResult: SSEHandler = (data, ctx) => {
@@ -67,4 +74,5 @@ export const permissionResult: SSEHandler = (data, ctx) => {
   if (!payload || !payload.tool_call_id) return
   if (isChangeSetReview(payload.tool_call_id)) return
   ctx.clearPendingPermission(payload.tool_call_id)
+  if (ctx.sessionId) ctx.setSessionStatus?.(ctx.sessionId, 'running')
 }

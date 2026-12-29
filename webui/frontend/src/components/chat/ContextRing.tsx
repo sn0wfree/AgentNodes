@@ -116,7 +116,7 @@ export function ContextRing({ segments, percent, tone, size = 20 }: ContextRingP
   const rawFilled = Math.min(100, Math.max(0, percent)) / 100 * circumference
   const filled = rawFilled > 0 ? Math.max(rawFilled, circumference * 0.04) : 0
   const toneColor = tone === 'danger' ? 'var(--danger-fg)'
-    : tone === 'warn' ? 'var(--warning-fg)' : 'var(--success-fg)'
+    : tone === 'warn' ? 'var(--warning-foreground)' : 'var(--success-fg)'
 
   return (
     <svg

@@ -105,7 +105,7 @@ export function OrchestratorChat({ dagId, getSnapshot, onApplyDag }: Orchestrato
         <button
           onClick={() => setCollapsed(false)}
           title="展开编排助手"
-          className="rounded-lg p-2 text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
+          className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-foreground"
         >
           <MessageSquareText className="h-4 w-4" />
         </button>
@@ -123,7 +123,7 @@ export function OrchestratorChat({ dagId, getSnapshot, onApplyDag }: Orchestrato
         <button
           onClick={() => setCollapsed(true)}
           title="折叠"
-          className="ml-auto rounded p-1 text-muted hover:bg-surface-raised hover:text-secondary"
+          className="ml-auto rounded p-1 text-muted hover:bg-hover hover:text-secondary"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>

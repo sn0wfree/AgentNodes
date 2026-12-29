@@ -68,8 +68,8 @@ export function ThemeBtn({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-lg px-4 py-1.5 text-sm transition-colors ${
-        active ? 'bg-primary-600 text-white' : 'bg-surface-raised text-secondary hover:bg-surface-raised'
+      className={`density-control rounded-lg px-4 text-sm transition-colors ${
+        active ? 'bg-accent-solid text-accent-foreground' : 'bg-surface-raised text-secondary hover:bg-hover'
       }`}
     >
       {label}
@@ -94,8 +94,8 @@ export function SizeBtn({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={active}
-      className={`rounded-lg px-4 py-1.5 text-sm transition-colors ${
-        active ? 'bg-primary-600 text-white' : 'bg-surface-raised text-secondary hover:bg-surface-raised'
+      className={`density-control rounded-lg px-4 text-sm transition-colors ${
+        active ? 'bg-accent-solid text-accent-foreground' : 'bg-surface-raised text-secondary hover:bg-hover'
       } ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
     >
       {label}
@@ -120,7 +120,7 @@ export function LayoutOption({
       className={`rounded-lg border p-3 text-left transition-colors ${
         active
           ? 'border-primary-500 bg-primary-600/10'
-          : 'border-strong bg-background/50 hover:bg-surface'
+          : 'border-strong bg-background/50 hover:bg-hover'
       }`}
     >
       <div className="flex items-center justify-between">

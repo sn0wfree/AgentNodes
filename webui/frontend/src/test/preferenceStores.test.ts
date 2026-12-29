@@ -3,7 +3,7 @@
 // round-trips, initial-value loading, toggle boundaries, and the
 // defensive branches (invalid persisted values, clearing a missing key).
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 // Stores read localStorage at module-eval time, so each block re-imports
 // the module after seeding. vi.resetModules() keeps them independent.
@@ -11,7 +11,33 @@ beforeEach(() => {
   localStorage.clear()
   vi.resetModules()
   delete document.documentElement.dataset.theme
+  delete document.documentElement.dataset.themeSetting
+  delete document.documentElement.dataset.themeSwitching
 })
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+function stubMatchMedia(initialMatches: boolean) {
+  const listeners = new Set<(event: { matches: boolean }) => void>()
+  const mq = {
+    matches: initialMatches,
+    media: '(prefers-color-scheme: dark)',
+    onchange: null,
+    addEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => listeners.add(cb),
+    removeEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => listeners.delete(cb),
+    addListener: (cb: (event: { matches: boolean }) => void) => listeners.add(cb),
+    removeListener: (cb: (event: { matches: boolean }) => void) => listeners.delete(cb),
+    dispatchEvent: () => true,
+    setMatches(value: boolean) {
+      this.matches = value
+      for (const cb of Array.from(listeners)) cb({ matches: value })
+    },
+  }
+  vi.stubGlobal('matchMedia', vi.fn(() => mq))
+  return mq
+}
 
 describe('theme store', () => {
   it('defaults to dark with no persisted value', async () => {
@@ -24,21 +50,58 @@ describe('theme store', () => {
     localStorage.setItem('sr-theme', 'light')
     const { useThemeStore } = await import('../stores/theme')
     expect(useThemeStore.getState().theme).toBe('light')
+    expect(useThemeStore.getState().themeSetting).toBe('light')
     expect(document.documentElement.dataset.theme).toBe('light')
   })
 
-  it('treats an invalid persisted value as dark', async () => {
+  it('treats an invalid persisted value as dark (no config default)', async () => {
     localStorage.setItem('sr-theme', 'sepia')
     const { useThemeStore } = await import('../stores/theme')
     expect(useThemeStore.getState().theme).toBe('dark')
+    expect(useThemeStore.getState().themeSetting).toBe('dark')
   })
 
-  it('setTheme applies + persists', async () => {
+  it('loads persisted system + resolves via prefers-color-scheme and follows changes', async () => {
+    localStorage.setItem('sr-theme', 'system')
+    const mq = stubMatchMedia(true)
+    const { useThemeStore } = await import('../stores/theme')
+    expect(useThemeStore.getState().themeSetting).toBe('system')
+    expect(useThemeStore.getState().theme).toBe('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.dataset.themeSetting).toBe('system')
+
+    mq.setMatches(false)
+    expect(useThemeStore.getState().theme).toBe('light')
+    expect(document.documentElement.dataset.theme).toBe('light')
+
+    // 手动切到 light 后，系统变化不再驱动主题
+    useThemeStore.getState().setTheme('light')
+    mq.setMatches(true)
+    expect(useThemeStore.getState().theme).toBe('light')
+    expect(localStorage.getItem('sr-theme')).toBe('light')
+  })
+
+  it('setTheme applies + persists (including system)', async () => {
     const { useThemeStore } = await import('../stores/theme')
     useThemeStore.getState().setTheme('light')
     expect(useThemeStore.getState().theme).toBe('light')
+    expect(useThemeStore.getState().themeSetting).toBe('light')
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(localStorage.getItem('sr-theme')).toBe('light')
+
+    stubMatchMedia(false)
+    useThemeStore.getState().setTheme('system')
+    expect(useThemeStore.getState().themeSetting).toBe('system')
+    expect(useThemeStore.getState().theme).toBe('light')
+    expect(localStorage.getItem('sr-theme')).toBe('system')
+  })
+
+  it('setTheme marks theme-switching for the first frame (disables transitions)', async () => {
+    const { useThemeStore } = await import('../stores/theme')
+    useThemeStore.getState().setTheme('light')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.dataset.themeSetting).toBe('light')
+    expect(document.documentElement.dataset.themeSwitching).toBe('true')
   })
 
   it('toggleTheme flips both ways and persists', async () => {
@@ -49,6 +112,26 @@ describe('theme store', () => {
     useThemeStore.getState().toggleTheme()
     expect(useThemeStore.getState().theme).toBe('dark')
     expect(localStorage.getItem('sr-theme')).toBe('dark')
+  })
+
+  it('uses ui-config theme.defaultMode when no persisted choice', async () => {
+    const { useThemeStore } = await import('../stores/theme')
+    const { applyUiConfig } = await import('../config/uiConfig')
+    applyUiConfig({ theme: { defaultMode: 'light' } })
+    expect(useThemeStore.getState().themeSetting).toBe('light')
+    expect(useThemeStore.getState().theme).toBe('light')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    // 配置默认值不写 localStorage（用户未显式选择）
+    expect(localStorage.getItem('sr-theme')).toBeNull()
+  })
+
+  it('keeps an explicit persisted choice over ui-config default', async () => {
+    localStorage.setItem('sr-theme', 'dark')
+    const { useThemeStore } = await import('../stores/theme')
+    const { applyUiConfig } = await import('../config/uiConfig')
+    applyUiConfig({ theme: { defaultMode: 'light' } })
+    expect(useThemeStore.getState().themeSetting).toBe('dark')
+    expect(useThemeStore.getState().theme).toBe('dark')
   })
 })
 

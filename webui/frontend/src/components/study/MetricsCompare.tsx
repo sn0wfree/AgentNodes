@@ -73,7 +73,7 @@ export function MetricsCompare({ rounds, onOpenRun }: Props) {
             {sorted.map((r) => {
               const verdict = r.verdict ?? null
               return (
-                <tr key={r.round_num} className="group transition-colors hover:bg-surface-raised/30">
+                <tr key={r.round_num} className="group transition-colors hover:bg-hover">
                   <td className="py-1.5 pr-2 font-mono text-muted">
                     R{r.round_num}
                   </td>
@@ -121,7 +121,7 @@ export function MetricsCompare({ rounds, onOpenRun }: Props) {
                         type="button"
                         title="查看回测产物"
                         onClick={() => onOpenRun(r.run_name)}
-                        className="cursor-pointer rounded p-1 text-muted opacity-0 transition-all group-hover:opacity-100 hover:bg-surface-raised hover:text-info-fg"
+                        className="cursor-pointer rounded p-1 text-muted opacity-0 transition-all group-hover:opacity-100 hover:bg-hover hover:text-info-fg"
                       >
                         <ExternalLink className="h-3 w-3" />
                       </button>

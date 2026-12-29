@@ -19,7 +19,7 @@ export function HtmlBlock({ htmlPart }: HtmlBlockProps) {
     <div className="my-2 overflow-hidden rounded-lg border border-subtle">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-2 bg-surface px-3 py-2 text-left text-xs transition-colors hover:bg-surface-raised/80"
+        className="flex w-full items-center gap-2 bg-surface px-3 py-2 text-left text-xs transition-colors hover:bg-hover"
       >
         {expanded ? (
           <ChevronDown className="h-3 w-3 text-muted" />

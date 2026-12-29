@@ -38,7 +38,13 @@
  * concatenation is a no-op.
  */
 
-const WORD_BOUNDARY = /\S+\s+/g
+/**
+ * Trailing ASCII word run (letters, digits, underscore, apostrophe).
+ * If the buffer ends in one of these without whitespace/punctuation
+ * after it, the run is an in-flight token and is held back; everything
+ * before it is stable.
+ */
+const TRAILING_ASCII_WORD = /[A-Za-z0-9_']+$/
 
 export interface SmoothResult {
   /** Prefix consisting of whole words (with their trailing spaces). */
@@ -48,8 +54,15 @@ export interface SmoothResult {
 }
 
 /**
- * Split an accumulated text buffer into a renderable prefix
- * (whole words only) and a held-back partial tail.
+ * Split an accumulated text buffer into a renderable prefix and a
+ * held-back partial tail.
+ *
+ * Rule: only a trailing **ASCII word** that has not yet been closed by
+ * whitespace or punctuation is held back. Everything before it is
+ * stable. CJK / punctuation / newlines are emitted immediately — they
+ * have no inter-word space problem, and holding a whole Chinese
+ * sentence in the tail made streaming text invisible until a
+ * whitespace/newline arrived.
  *
  * Examples
  * ────────
@@ -58,21 +71,18 @@ export interface SmoothResult {
  *   smoothBuffer('Let me ')       → { stable: 'Let me ', tail: '' }  (full word)
  *   smoothBuffer('Let me expl')   → { stable: 'Let me ', tail: 'expl' }
  *   smoothBuffer('你好 World')    → { stable: '你好 ',  tail: 'World' }
+ *   smoothBuffer('你好世界')      → { stable: '你好世界', tail: '' }
+ *   smoothBuffer('你好。World')   → { stable: '你好。', tail: 'World' }
  *   smoothBuffer('first line\n')  → { stable: 'first line\n', tail: '' }
- *   smoothBuffer('Done.')         → { stable: '',   tail: 'Done.' }   (caller's
- *                                                           isStreaming=false
- *                                                           bypasses holdback
- *                                                           and renders full)
+ *   smoothBuffer('Done.')         → { stable: 'Done.', tail: '' }
  *
  * Notes
  * ─────
- * * CJK: ``\S+\s+`` requires an ASCII-whitespace trailing character,
- *   so a CJK sentence *with no trailing whitespace or CJK
- *   punctuation* stays entirely in the tail. In practice the model
- *   typically emits ``.`` or ``\n`` or a CJK full-width punct after
- *   a sentence, so the boundary fires.
- * * Newlines: ``\s`` matches ``\n`` so a newline correctly ends a
- *   word segment.
+ * * CJK: no holdback; every Chinese character becomes visible as soon
+ *   as it arrives (the renderer's rAF pacing handles the cadence).
+ * * Newlines / punctuation close an in-flight ASCII word, so a
+ *   sentence-ending `.` is visible immediately instead of waiting for
+ *   trailing whitespace.
  * * This is the streaming holdback half of Mastra's ``smoothStream``
  *   (the upstream variant also adds a configurable emit delay; we
  *   don't need it because the reveal cadence is already handled by
@@ -109,19 +119,18 @@ export function shouldInsertSpaceBetween(prevChunk: string, nextChunk: string): 
 export function smoothBuffer(buffer: string): SmoothResult {
   if (!buffer) return { stable: '', tail: '' }
 
-  // ``matchAll`` returns every non-overlapping ``\S+\s+`` occurrence.
-  // We keep the position of the *last* match — everything before it is
-  // renderable as whole words, everything from it on is a partial
-  // tail. ``String.prototype.matchAll`` allocates a fresh iterator
-  // each call, so no ``lastIndex`` bookkeeping is needed.
-  let lastEnd = 0
-  for (const m of buffer.matchAll(WORD_BOUNDARY)) {
-    lastEnd = m.index! + m[0].length
-  }
+  // Ends on whitespace or newline: no token is in flight → all stable.
+  if (/\s$/.test(buffer)) return { stable: buffer, tail: '' }
 
+  // Only hold back a trailing ASCII word (English token still being
+  // assembled). CJK / punctuation / symbols are immediately stable.
+  const trailing = TRAILING_ASCII_WORD.exec(buffer)
+  if (!trailing) return { stable: buffer, tail: '' }
+
+  const splitAt = trailing.index
   return {
-    stable: buffer.slice(0, lastEnd),
-    tail: buffer.slice(lastEnd),
+    stable: buffer.slice(0, splitAt),
+    tail: buffer.slice(splitAt),
   }
 }
 

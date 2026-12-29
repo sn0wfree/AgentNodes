@@ -407,7 +407,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
               }}
               onDragEnd={() => { dragTypeRef.current = null }}
               onClick={() => addNode(p.type)}
-              className="group flex items-center gap-2.5 rounded-lg border border-subtle bg-slate-900 px-2.5 py-2 text-left transition-colors hover:border-slate-500 hover:bg-surface-raised dark-mode-card"
+              className="group flex items-center gap-2.5 rounded-lg border border-subtle bg-slate-900 px-2.5 py-2 text-left transition-colors hover:border-slate-500 hover:bg-hover dark-mode-card"
               title={`${p.desc}\n点击添加，或拖拽到画布指定位置`}
             >
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--wf-node-1-soft)', color: p.color, boxShadow: 'inset 0 0 0 1px var(--wf-node-1-soft)' }}>
@@ -489,7 +489,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
             onClick={undo}
             disabled={!canUndo}
             title="撤销 (Ctrl+Z)"
-            className="wf-panel wf-text-sub inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md backdrop-blur-sm hover:bg-surface-raised hover:text-foreground disabled:opacity-40"
+            className="wf-panel wf-text-sub inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md backdrop-blur-sm hover:bg-hover hover:text-foreground disabled:opacity-40"
           >
             <Undo2 className="h-3 w-3" /> 撤销
           </button>
@@ -497,7 +497,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
             onClick={redo}
             disabled={!canRedo}
             title="重做 (Ctrl+Shift+Z)"
-            className="wf-panel wf-text-sub inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md backdrop-blur-sm hover:bg-surface-raised hover:text-foreground disabled:opacity-40"
+            className="wf-panel wf-text-sub inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md backdrop-blur-sm hover:bg-hover hover:text-foreground disabled:opacity-40"
           >
             <Redo2 className="h-3 w-3" /> 重做
           </button>
@@ -505,7 +505,7 @@ function WorkflowEditorInner({ nodes, edges, onSave, saving, saveRef, dagId }: W
             onClick={autoLayout}
             disabled={rfNodes.length === 0}
             title="dagre 自动布局"
-            className="wf-panel wf-text-sub inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md backdrop-blur-sm hover:bg-surface-raised hover:text-foreground disabled:opacity-40"
+            className="wf-panel wf-text-sub inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md backdrop-blur-sm hover:bg-hover hover:text-foreground disabled:opacity-40"
           >
             <LayoutGrid className="h-3 w-3" /> 自动布局
           </button>

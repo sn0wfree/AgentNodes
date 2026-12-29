@@ -31,7 +31,7 @@ export function DAGNodeDetail({ node, onClose }: DAGNodeDetailProps) {
         </div>
         <button
           onClick={onClose}
-          className="rounded-lg p-1 text-muted hover:bg-surface-raised hover:text-foreground"
+          className="rounded-lg p-1 text-muted hover:bg-hover hover:text-foreground"
         >
           <X className="h-4 w-4" />
         </button>

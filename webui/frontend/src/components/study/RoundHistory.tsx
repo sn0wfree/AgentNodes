@@ -91,7 +91,7 @@ function RoundItem({
       {/* Round content */}
       <div className="min-w-0 flex-1 pb-3">
         <div
-          className={`flex items-center gap-1 rounded-lg transition-colors hover:bg-surface-raised/30 ${
+          className={`flex items-center gap-1 rounded-lg transition-colors hover:bg-hover ${
             isCurrent ? 'bg-surface ring-1 ring-slate-700' : ''
           }`}
         >
@@ -138,7 +138,7 @@ function RoundItem({
               type="button"
               title="查看回测产物"
               onClick={() => onOpenRun(round.run_name)}
-              className="mr-1 flex-shrink-0 cursor-pointer rounded-lg p-1.5 text-muted transition-colors hover:bg-surface-raised hover:text-info-fg"
+              className="mr-1 flex-shrink-0 cursor-pointer rounded-lg p-1.5 text-muted transition-colors hover:bg-hover hover:text-info-fg"
             >
               <ExternalLink className="h-3 w-3" />
             </button>

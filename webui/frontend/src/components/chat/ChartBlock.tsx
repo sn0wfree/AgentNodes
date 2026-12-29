@@ -39,7 +39,7 @@ export function ChartRenderer({ chart }: { chart: ChartPart }) {
             <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <YAxis tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <Tooltip
-              contentStyle={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
+              contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             />
             <Bar dataKey={yKey} fill="var(--viz-1)" radius={[4, 4, 0, 0]} />
           </BarChart>
@@ -53,7 +53,7 @@ export function ChartRenderer({ chart }: { chart: ChartPart }) {
             <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <YAxis tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <Tooltip
-              contentStyle={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
+              contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             />
             <Line type="monotone" dataKey={yKey} stroke="var(--viz-1)" strokeWidth={2} dot={false} />
           </LineChart>
@@ -77,7 +77,7 @@ export function ChartRenderer({ chart }: { chart: ChartPart }) {
               ))}
             </Pie>
             <Tooltip
-              contentStyle={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
+              contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             />
           </PieChart>
         </ResponsiveContainer>
@@ -90,7 +90,7 @@ export function ChartRenderer({ chart }: { chart: ChartPart }) {
             <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <YAxis tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} />
             <Tooltip
-              contentStyle={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
+              contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             />
             <Scatter dataKey={yKey} fill="var(--viz-3)" />
           </ScatterChart>
@@ -113,7 +113,7 @@ export function ChartBlock({ chart }: ChartBlockProps) {
       {/* Header */}
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-2 bg-surface px-3 py-2 text-left text-xs hover:bg-surface-raised/80 transition-colors"
+        className="flex w-full items-center gap-2 bg-surface px-3 py-2 text-left text-xs hover:bg-hover transition-colors"
       >
         {expanded ? (
           <ChevronDown className="h-3 w-3 text-muted" />

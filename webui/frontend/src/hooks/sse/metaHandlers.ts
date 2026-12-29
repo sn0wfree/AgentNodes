@@ -34,6 +34,9 @@ export const goalUpdated: SSEHandler = (data, ctx) => {
   const { setGoal } = ctx
   const goalData = data as GoalUpdatedEvent
   if (!goalData.goal_id) return
+  // Guard against a snapshot belonging to a different session than the
+  // active SSE stream (e.g. a late event right after switching sessions).
+  if (ctx.sessionId && goalData.session_id && ctx.sessionId !== goalData.session_id) return
 
   setGoal({
     goal_id: goalData.goal_id,
@@ -52,7 +55,7 @@ export const goalUpdated: SSEHandler = (data, ctx) => {
 
   // Trigger loadSessionState to sync workflow store (DAG panel).
   // Only when workflow is empty to avoid overwriting an active workflow.
-  _maybeSyncWorkflow(goalData.session_id)
+  _maybeSyncWorkflow(goalData.session_id || ctx.sessionId)
 }
 
 /**

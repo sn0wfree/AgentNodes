@@ -32,6 +32,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     setActiveAttempt: () => {},
     setQueuePaused: store.setQueuePaused,
     setQueueLength: store.setQueueLength,
+    setSessionStatus: store.setSessionStatus,
     setTokensUsed: () => {},
     markTotalTokensSeen: () => {},
     setLastCompaction: () => {},

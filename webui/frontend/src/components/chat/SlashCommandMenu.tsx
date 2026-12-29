@@ -69,7 +69,7 @@ export function SlashCommandMenu({ query, onSelect }: SlashCommandMenuProps) {
         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
           i === activeIndex
             ? 'bg-surface text-foreground'
-            : 'text-secondary hover:bg-surface'
+            : 'text-secondary hover:bg-hover'
         }`}
       >
         <span className="text-primary-400">{cmd.icon}</span>

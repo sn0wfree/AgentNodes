@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MessageBubble } from '../components/chat/MessageBubble'
 import { chatUiConfig } from '../components/chat/chatUiConfig'
+import { applyUiConfig } from '../config/uiConfig'
 import type { Message } from '../stores/chat'
 
 const baseMsg: Message = {
@@ -42,6 +43,7 @@ afterEach(() => {
   // Fresh clone each time: a direct re-assign would alias the backup to the
   // singleton after the first restore, letting mutations leak across tests.
   chatUiConfig.userBubble = JSON.parse(JSON.stringify(userBubbleBackup))
+  applyUiConfig({})
 })
 
 describe('MessageBubble — P0-3 config wiring', () => {
@@ -72,5 +74,48 @@ describe('MessageBubble — P0-3 config wiring', () => {
     const { getByTitle } = render(<MessageBubble message={baseMsg} layout="bubble" />)
     expect(getByTitle('改这条')).toBeTruthy()
     expect(document.querySelector('[title="编辑"]')).toBeNull()
+  })
+})
+describe('MessageBubble — 批 3 气泡配置', () => {
+  it('uses 70% max width + configured radius/padding by default', () => {
+    const { container } = render(<MessageBubble message={baseMsg} layout="bubble" />)
+    const wrapper = container.firstElementChild as HTMLElement
+    expect(wrapper.className).toContain('justify-end')
+    const holder = wrapper.firstElementChild as HTMLElement
+    expect(holder.style.maxWidth).toBe('70%')
+    const bubble = container.querySelector('.user-message-bubble') as HTMLElement
+    expect(bubble.style.borderRadius).toBe('16px 16px 6px 16px')
+    expect(bubble.className).toContain('chat-copy')
+  })
+
+  it('applies custom user bubble config from ui-config', () => {
+    applyUiConfig({
+      bubbles: {
+        user: {
+          maxWidth: '82%',
+          borderRadius: '10px',
+          paddingX: '18px',
+          paddingY: '6px',
+          background: '#223344',
+          borderColor: '#556677',
+        },
+      },
+    })
+    const { container } = render(<MessageBubble message={baseMsg} layout="bubble" />)
+    const holder = container.firstElementChild!.firstElementChild as HTMLElement
+    expect(holder.style.maxWidth).toBe('82%')
+    const bubble = container.querySelector('.user-message-bubble') as HTMLElement
+    expect(bubble.style.borderRadius).toBe('10px')
+    expect(bubble.style.padding).toBe('6px 18px')
+    expect(bubble.style.borderColor).toBeTruthy()
+    expect(bubble.style.backgroundColor || bubble.style.background).toBeTruthy()
+  })
+
+  it('removes the user bubble surface decoration when enabled=false', () => {
+    applyUiConfig({ bubbles: { user: { enabled: false } } })
+    const { container } = render(<MessageBubble message={baseMsg} layout="bubble" />)
+    const bubble = container.querySelector('.user-message-bubble') as HTMLElement
+    expect(bubble.style.backgroundColor).toBe('transparent')
+    expect(bubble.style.borderWidth).toBe('0px')
   })
 })

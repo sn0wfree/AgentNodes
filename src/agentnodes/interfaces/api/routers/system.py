@@ -28,6 +28,7 @@ _QUANTNODES_DIR = PathsConfig.current().data_dir()
 _LLM_JSON_PATH = PathsConfig.current().llm_json_path()
 _DOTENV_PATH = PathsConfig.current().dotenv_path()
 _THEME_JSON_PATH = _QUANTNODES_DIR / "theme.json"
+_UI_CONFIG_PATH = _QUANTNODES_DIR / "ui-config.json"
 
 
 class LLMConfigUpdate(BaseModel):
@@ -230,6 +231,34 @@ def _load_theme() -> dict[str, dict[str, str]]:
 def get_theme():
     """配色配置（阶段 3）：前端启动时注入 CSS 变量，实现不改代码换肤。"""
     return _load_theme()
+
+
+def _read_ui_config() -> dict:
+    """读取用户级界面样式配置（高层的结构化配置）。
+
+    文件：``~/.agentnodes/ui-config.json``（按当前 data profile 的 data_dir）。
+    这里只做「读文件 + 校验顶层是 JSON 对象」，字段校验、缺省/删除回默认、
+    非法值回落全部由前端 uiConfig 模块（代码内 DEFAULT_UI_CONFIG）负责——
+    后端不缓存、不合并默认值，避免两套默认值漂移。
+    文件不存在、JSON 非法或顶层不是对象时返回空对象，前端用默认值照常渲染。
+    """
+    try:
+        raw = json.loads(_UI_CONFIG_PATH.read_text(encoding="utf-8"))
+    except OSError:
+        return {}
+    except ValueError:
+        logger.warning("ui-config: %s 不是合法 JSON，按空配置处理", _UI_CONFIG_PATH)
+        return {}
+    if not isinstance(raw, dict):
+        logger.warning("ui-config: %s 顶层必须是 JSON 对象，按空配置处理", _UI_CONFIG_PATH)
+        return {}
+    return raw
+
+
+@router.get("/ui-config")
+def get_ui_config():
+    """界面样式配置（原始 JSON；默认值在前端代码中兜底）。"""
+    return _read_ui_config()
 
 
 def _read_dotenv() -> dict[str, str]:
