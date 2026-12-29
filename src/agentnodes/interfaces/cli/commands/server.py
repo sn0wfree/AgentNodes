@@ -126,7 +126,7 @@ def cmd_webui_serve(args) -> int:
             factory=True,
             host=args.host,
             port=args.port,
-            reload=True,
+            reload=True, timeout_graceful_shutdown=5,
         )
     else:
         app = create_app(
@@ -137,7 +137,7 @@ def cmd_webui_serve(args) -> int:
             cors_origins=env_config.get("cors_origins"),
             start_gateway_consumer=True,
         )
-        uvicorn.run(app, host=args.host, port=args.port)
+        uvicorn.run(app, host=args.host, port=args.port, timeout_graceful_shutdown=5)
 
     return 0
 
@@ -172,7 +172,7 @@ def cmd_api_serve(args) -> int:
             factory=True,
             host=args.host,
             port=args.port,
-            reload=True,
+            reload=True, timeout_graceful_shutdown=5,
         )
     else:
         app = create_app(
@@ -181,7 +181,7 @@ def cmd_api_serve(args) -> int:
             hypotheses_path=getattr(args, "hypotheses_path", None),
             start_gateway_consumer=True,
         )
-        uvicorn.run(app, host=args.host, port=args.port)
+        uvicorn.run(app, host=args.host, port=args.port, timeout_graceful_shutdown=5)
 
     return 0
 
