@@ -68,3 +68,55 @@ def test_cli_gateway_singleton_reused(tmp_path, monkeypatch):
     b = _get_cli_gateway()
     assert a is b
     reset_gateway()
+
+
+def test_cli_gateway_request_carries_history(monkeypatch):
+    """P1-17：TUI 多轮对话发往网关的载荷必须携带 MemoryManager 历史。"""
+    from agentnodes.interfaces.cli.tui import session as tui_session
+    from agentnodes.interfaces.cli.tui.session import ChatSession
+
+    class _Msg:
+        def __init__(self, role, content):
+            self.role = role
+            self.content = content
+
+    class _FakeMM:
+        async def get(self, session_id):
+            return [_Msg("user", "第一轮"), _Msg("assistant", "第一轮回答")]
+
+        async def append(self, *a, **k):
+            return "id"
+
+    captured = {}
+
+    class _FakeEntry:
+        def submit(self, req):
+            captured["req"] = req
+            return type("R", (), {"accepted": True, "reason": ""})()
+
+    class _FakeGW:
+        entry = _FakeEntry()
+
+        def run_once(self, kinds):
+            return [type("Run", (), {"ok": True, "answer": "第二轮回答"})()]
+
+    monkeypatch.setattr(tui_session, "_get_cli_gateway", lambda: _FakeGW())
+
+    class _App:
+        _memory_manager = _FakeMM()
+
+        def write_transcript(self, content):
+            pass
+
+    async def run():
+        session = ChatSession.__new__(ChatSession)
+        session.ctx = type("C", (), {"session_id": "cli-hist", "history": []})()
+        session.app = _App()
+        await ChatSession._run_via_gateway(session, "第二轮")
+
+    asyncio.run(run())
+    req = captured["req"]
+    assert req.payload["history"] == [
+        {"role": "user", "content": "第一轮"},
+        {"role": "assistant", "content": "第一轮回答"},
+    ]

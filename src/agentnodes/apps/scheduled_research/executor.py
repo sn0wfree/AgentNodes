@@ -286,7 +286,9 @@ class ScheduledResearchExecutor:
         self, job: ScheduledResearchJob
     ) -> Optional[str]:
         if job.target == "autoresearch":
-            self._default_dispatch_subprocess(job)
+            # P1-15：subprocess.run(timeout=3600) 是阻塞调用——放到线程里，
+            # 不再冻结 server 模式下的 API 事件循环。
+            await asyncio.to_thread(self._default_dispatch_subprocess, job)
             return None
         if job.target == "study":
             return await self._default_dispatch_study(job)

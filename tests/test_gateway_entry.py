@@ -36,6 +36,17 @@ def test_cli_request_keeps_existing_domain_prefix():
     assert req.session_key == "study:momentum"
 
 
+def test_cli_request_carries_history():
+    """P1-17：CLI 请求可携带已格式化历史（与 API chat 同构）。"""
+    history = [
+        {"role": "user", "content": "第一轮"},
+        {"role": "assistant", "content": "第一轮回答"},
+    ]
+    req = cli_request("main", "第二轮", history=history)
+    assert req.payload["history"] == history
+    assert "history" not in cli_request("main", "hi").payload
+
+
 def test_mcp_request_uses_mcp_domain():
     req = mcp_request("client-a", {"q": 1})
     assert req.source is SourceKind.MCP
