@@ -101,7 +101,7 @@ SLA 承诺都必须回到 README 与 model card，不能用文章数字。
 | 位置 | 判定内容 | 调用形态 | 结果解析 | 实际触达面 |
 |---|---|---|---|---|
 | `kernel/workflow/node_types.py:432` `_dispatch_evaluator` | `verdict ∈ {continue, replan, stop}` + reason + findings | `run_agent_via_llm(role="evaluator", max_iterations=6)` → **完整 AgentLoop（带工具）** | `_parse_decision`（:460）→ `get_parser().parse(answer)`；不可解析 → 兜底 `continue`（:449） | **窄**：仅当 `WorkflowDefinition` 声明 `"type":"evaluator"` 节点。内置模板只有 `plan_execute_auto.json` / `plan_execute_approval.json` 两个，且**只经 API 路由触达**（`routers/workflow.py:617`） |
-| `kernel/workflow/graph_compiler.py:392` `_last_verdict` | 消费上条 verdict 驱动重规划环路 | — | `artifacts["decision"]["verdict"]` | 同上下；`alpha_research.json` 有 evaluator 但无 planner → verdict 被忽略（`graph_compiler.py:156-160`） |
+| `kernel/workflow/graph_compiler.py:410` `_last_verdict` | 消费上条 verdict 驱动重规划环路 | — | `artifacts["decision"]["verdict"]` | 同上下；`alpha_research.json` 有 evaluator 但无 planner → verdict 被忽略（`graph_compiler.py:156-160`） |
 | `kernel/workflow/node_types.py:313` `_dispatch_planner` | 3–8 步计划 | `run_agent_via_llm(role="planner")` | `_parse_plan` → 同一降级解析器；失败 → 静态兜底计划 | 同上两个内置模板 |
 | `templates/.prompts/critic.md:125` | `verdict ∈ {keep, discard}`、`risk_rating`、`direction` | 标准 role 运行 | **代码中无消费者** | **零**：37 个 `apps/swarm_presets/*.yaml` 中 `critic` **零出现**；内置 workflow 也零出现。只有 prompt 文件与 `quant.py:183` 的插件声明 |
 | `templates/.prompts/study_reviewer.md` | `deviation`、`info_gap`、`topics[]` | 标准 role 运行 | **代码中无消费者** | **零**：37 个 preset 零出现；grep 全仓无命中 |
