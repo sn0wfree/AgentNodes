@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agentnodes.kernel.agent.builtin_tools.utils import err_actionable, tool_ok
 from agentnodes.kernel.agent.tools.core import BaseTool, ToolContext
@@ -53,20 +53,34 @@ def _matches_file_filter(
     return glob_rx is None or bool(glob_rx.match(candidate.name))
 
 
+def _grep_owner(ctx: Any) -> str:
+    """P1-20：grep 判定的用户属主（无 session_id / 查询失败返回 ""）。"""
+    session_id = getattr(ctx, "session_id", None)
+    if not session_id:
+        return ""
+    try:
+        from agentnodes.kernel.session.db import get_session_owner
+
+        return get_session_owner(str(session_id))
+    except Exception:  # noqa: BLE001 — 属主查询失败按匿名作用域（仅全局规则生效）
+        return ""
+
+
 def _read_permission_action(
     relative: Path,
     default_evaluator: PermissionEvaluator,
     evaluator: PermissionEvaluator | None,
+    owner: str = "",
 ) -> PermissionAction:
     from agentnodes.kernel.permission.schema import PermissionAction
 
     args = {"path": relative.as_posix()}
-    decision = default_evaluator.evaluate("read", args)
+    decision = default_evaluator.evaluate("read", args, owner=owner)
     if decision.action != PermissionAction.ALLOW:
         return decision.action
     if evaluator is None:
         return PermissionAction.ALLOW
-    return evaluator.evaluate("read", args).action
+    return evaluator.evaluate("read", args, owner=owner).action
 
 
 def _read_text_candidate(path: Path) -> str | None:
@@ -240,6 +254,7 @@ class GrepTool(BaseTool):
                 continue
             action = _read_permission_action(
                 relative, default_evaluator, evaluator,
+                owner=_grep_owner(ctx),
             )
             if action == PermissionAction.DENY:
                 files_skipped += 1

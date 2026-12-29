@@ -595,7 +595,14 @@ class AgentLoopToolsMixin:
         try:
             from agentnodes.kernel.permission import PermissionAction
 
-            decision = evaluator.evaluate(tc.name, tc.arguments)
+            owner = ""
+            try:
+                from agentnodes.kernel.session.db import get_session_owner
+
+                owner = get_session_owner(str(getattr(self, "session_id", "") or ""))
+            except Exception:  # noqa: BLE001 — 属主查询失败按匿名作用域（仅全局规则生效）
+                owner = ""
+            decision = evaluator.evaluate(tc.name, tc.arguments, owner=owner)
         except Exception:  # noqa: BLE001  判不了就退回串行（宁可慢，不可越权）
             logger.debug("permission pre-check failed for %s", tc.name,
                          exc_info=True)

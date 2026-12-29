@@ -398,19 +398,31 @@ class PermissionGateway:
         decision: PermissionDecision,
         args: dict[str, Any],
     ) -> None:
+        # P1-20：永久规则带属主（会话属主 user_id）——共享 evaluator 只对该用户生效；
+        # 无会话上下文 / 查不到属主时为 ""（全局规则，兼容 CLI/单用户路径）。
+        owner = ""
+        session_id = str(args.get("__session_id__", "") or "")
+        if session_id:
+            try:
+                from agentnodes.kernel.session.db import get_session_owner
+
+                owner = get_session_owner(session_id)
+            except Exception:  # noqa: BLE001 — 属主查询失败按全局/匿名作用域落盘，不阻断持久化
+                owner = ""
         rule = PermissionRule(
             permission=tool_name,
             pattern=decision.pattern,
             action=response.action,
+            owner=owner,
         )
         try:
             save_rule(rule, self._rules_path)
             # Make the new rule effective immediately for sibling
-            # tool calls in the same session.
+            # tool calls in the same session（evaluator 按 owner 过滤，不串用户）。
             self._evaluator.add_rule(rule)
             logger.info(
-                "permission: persisted permanent %s for %s pattern=%s",
-                response.action.value, tool_name, decision.pattern,
+                "permission: persisted permanent %s for %s pattern=%s owner=%s",
+                response.action.value, tool_name, decision.pattern, owner or "<global>",
             )
         except Exception as exc:  # noqa: BLE001  永久规则持久化失败只 warning：本次规则未落地，不因存储故障打断审批
             logger.warning("permission rule persist failed: %s", exc)

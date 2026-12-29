@@ -200,6 +200,9 @@ class PermissionRule:
     pattern: str
     action: PermissionAction
     comment: str = ""
+    #: P1-20：规则属主（user_id）。空串 = 全局规则（预设 / 运维手改，所有用户生效）；
+    #: 非空 = 仅该用户会话的判定生效（多用户隔离）。
+    owner: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -209,6 +212,8 @@ class PermissionRule:
         }
         if self.comment:
             d["comment"] = self.comment
+        if self.owner:
+            d["owner"] = self.owner
         return d
 
     @classmethod
@@ -218,6 +223,7 @@ class PermissionRule:
             pattern=str(d.get("pattern", "*")),
             action=PermissionAction(str(d.get("action", "ask"))),
             comment=str(d.get("comment", "")),
+            owner=str(d.get("owner", "")),
         )
 
 

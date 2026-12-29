@@ -67,6 +67,7 @@ def _coerce_rule(d: Any) -> PermissionRule:
         pattern=str(d.get("pattern", "*")),
         action=action,
         comment=str(d.get("comment", "")),
+        owner=str(d.get("owner", "")),
     )
 
 
@@ -160,6 +161,7 @@ def _rules_equal(a: PermissionRule, b: PermissionRule) -> bool:
         a.permission == b.permission
         and a.pattern == b.pattern
         and a.action == b.action
+        and getattr(a, "owner", "") == getattr(b, "owner", "")
     )
 
 
