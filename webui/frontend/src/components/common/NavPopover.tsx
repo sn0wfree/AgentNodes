@@ -49,7 +49,7 @@ export function PopoverItem({ icon, label, description, active, onClick }: Popov
     <button
       onClick={onClick}
       className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors
-        ${active ? 'bg-primary-600/20 text-primary-100' : 'text-secondary hover:bg-surface-raised'}
+        ${active ? 'bg-primary-600/20 text-primary-100' : 'text-secondary hover:bg-hover'}
       `}
     >
       {icon && <span className="flex-shrink-0">{icon}</span>}

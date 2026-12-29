@@ -115,7 +115,7 @@ export function CommandPalette() {
       icon: RefreshCw,
       action: () => {
         setOpen(false)
-        if (currentSessionId) void loadMessages(currentSessionId)
+        if (currentSessionId) Promise.resolve(loadMessages(currentSessionId)).catch(() => {})
       },
       keywords: ['refresh', 'reload'],
     },
@@ -221,7 +221,7 @@ export function CommandPalette() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--scrim)] backdrop-blur-sm" />
         <Dialog.Content
           className="fixed left-1/2 top-[20%] z-50 w-full max-w-xl -translate-x-1/2 rounded-xl bg-background border border-strong shadow-2xl"
         >
@@ -268,7 +268,7 @@ export function CommandPalette() {
                         onClick={() => cmd.action()}
                         onMouseEnter={() => setSelectedIdx(globalIdx)}
                         className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm transition-colors
-                          ${isSelected ? 'bg-primary-600/20 text-primary-100' : 'text-secondary hover:bg-surface-raised'}
+                          ${isSelected ? 'bg-primary-600/20 text-primary-100' : 'text-secondary hover:bg-hover'}
                         `}
                       >
                         {Icon && <Icon className="h-4 w-4 flex-shrink-0" />}

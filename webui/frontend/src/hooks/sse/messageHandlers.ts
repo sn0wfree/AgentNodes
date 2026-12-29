@@ -36,10 +36,12 @@ export const toolCall: SSEHandler = (data, { updateMessage }) => {
         arguments: args,
         status: 'running',
         isStreaming: true,
+        startedAt: Date.now(),
       })
     } else {
       // Re-mark on replay (defensive).
       existing.isStreaming = true
+      if (existing.startedAt === undefined) existing.startedAt = Date.now()
     }
   })
 }
@@ -60,6 +62,7 @@ export const toolResult: SSEHandler = (data, { updateMessage }) => {
       tc.result = result
       tc.status = status as 'done' | 'error'
       tc.isStreaming = false
+      tc.endedAt = Date.now()
     }
   })
 }

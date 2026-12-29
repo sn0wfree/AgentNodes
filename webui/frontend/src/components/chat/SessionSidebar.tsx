@@ -6,6 +6,13 @@ import { useSessionStore, type Session } from '../../stores/session'
 import { useLayoutStore } from '../../stores/layout'
 import { ConfirmDialog } from '../common/ConfirmDialog'
 import { groupSessions, SESSION_GROUP_LABELS } from '../../utils/sessionGroups'
+import { useChatStore } from '../../stores/chat'
+import { useUiConfig } from '../../hooks/useUiConfig'
+import {
+  SESSION_STATUS_META,
+  resolveSessionStatus,
+  type SessionStatus,
+} from '../../utils/status'
 
 type Filter = 'all' | 'starred' | 'archived'
 
@@ -28,6 +35,15 @@ export function SessionSidebar() {
   const deleteSession = useSessionStore((s) => s.deleteSession)
   const setSidebarOpen = useLayoutStore((s) => s.setSidebarOpen)
   const requestRename = useLayoutStore((s) => s.requestRename)
+  const uiConfig = useUiConfig()
+  const statusBadgeEnabled = uiConfig.sessionList.statusBadge.enabled
+  const lockedReadOnlyEnabled = uiConfig.sessionList.lockedReadOnly
+  const statusMap = useChatStore((s) => s.sessionStatuses)
+  const pendingPermission = useChatStore((s) => s.pendingPermission)
+  const askedUserSessions = useChatStore((s) => s.askedUserSessions)
+  const queueLengths = useChatStore((s) => s.queueLengths)
+  const queuePaused = useChatStore((s) => s.queuePaused)
+  const streamingMessageId = useChatStore((s) => s.streamingMessageId)
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
@@ -70,8 +86,20 @@ export function SessionSidebar() {
     if (useLayoutStore.getState().narrowViewport) setSidebarOpen(false)
   }
 
+  const statusOf = (id: string): SessionStatus | null =>
+    resolveSessionStatus(id, {
+      statuses: statusMap,
+      pendingPermission,
+      askedUserSessions,
+      queueLengths,
+      queuePaused,
+      streamingMessageId,
+      currentSessionId,
+    })
+
   // 重命名入口合并：切换到目标会话 + 置位信号，由 TopBar 统一进入编辑态。
   const handleRequestRename = (sess: Session) => {
+    if (lockedReadOnlyEnabled && statusOf(sess.id) === 'running') return
     if (sess.id !== currentSessionId) void switchSession(sess.id)
     requestRename(sess.id)
   }
@@ -123,7 +151,7 @@ export function SessionSidebar() {
         <div className="flex gap-1">
           <button
             onClick={() => setSidebarOpen(false)}
-            className="rounded p-1 text-muted hover:bg-surface-raised hover:text-foreground"
+            className="rounded p-1 text-muted hover:bg-hover hover:text-foreground"
             title="收起侧边栏"
           >
             <X className="h-4 w-4" />
@@ -165,7 +193,7 @@ export function SessionSidebar() {
             className={`rounded px-2 py-0.5 text-xs transition-colors ${
               filter === f
                 ? 'bg-surface-raised text-foreground'
-                : 'text-muted hover:bg-surface-raised hover:text-foreground'
+                : 'text-muted hover:bg-hover hover:text-foreground'
             }`}
           >
             {f === 'all' ? '全部' : f === 'starred' ? '星标' : '归档'}
@@ -183,7 +211,7 @@ export function SessionSidebar() {
                 <span className="text-sm">没有匹配「{search.trim()}」的会话</span>
                 <button
                   onClick={() => setSearch('')}
-                  className="mt-2 rounded px-2 py-1 text-xs text-muted hover:bg-surface-raised hover:text-foreground"
+                  className="mt-2 rounded px-2 py-1 text-xs text-muted hover:bg-hover hover:text-foreground"
                 >
                   清除搜索
                 </button>
@@ -193,7 +221,7 @@ export function SessionSidebar() {
                 <span className="text-sm">{filter === 'starred' ? '暂无星标会话' : '暂无归档会话'}</span>
                 <button
                   onClick={() => setFilter('all')}
-                  className="mt-2 rounded px-2 py-1 text-xs text-muted hover:bg-surface-raised hover:text-foreground"
+                  className="mt-2 rounded px-2 py-1 text-xs text-muted hover:bg-hover hover:text-foreground"
                 >
                   查看全部
                 </button>
@@ -211,11 +239,16 @@ export function SessionSidebar() {
                 <div className="px-2 pb-1 pt-2.5 text-[10px] font-medium uppercase tracking-wider text-muted">
                   {label}
                 </div>
-                {items.map((sess) => (
+                {items.map((sess) => {
+                  const status = statusOf(sess.id)
+                  const locked = lockedReadOnlyEnabled && status === 'running'
+                  return (
                   <SessionRow
                     key={sess.id}
                     sess={sess}
                     isActive={currentSessionId === sess.id}
+                    status={statusBadgeEnabled ? status : null}
+                    locked={locked}
                     tagging={taggingId === sess.id}
                     tagInput={tagInput}
                     tagRef={tagRef}
@@ -229,7 +262,8 @@ export function SessionSidebar() {
                     onToggleArchive={() => void handleToggleArchive(sess.id)}
                     onDelete={() => handleDelete(sess)}
                   />
-                ))}
+                  )
+                })}
               </div>
             )
           })
@@ -253,6 +287,8 @@ export function SessionSidebar() {
 interface SessionRowProps {
   sess: Session
   isActive: boolean
+  status: SessionStatus | null
+  locked: boolean
   tagging: boolean
   tagInput: string
   tagRef: React.RefObject<HTMLInputElement | null>
@@ -270,6 +306,8 @@ interface SessionRowProps {
 function SessionRow({
   sess,
   isActive,
+  status,
+  locked,
   tagging,
   tagInput,
   tagRef,
@@ -283,14 +321,30 @@ function SessionRow({
   onToggleArchive,
   onDelete,
 }: SessionRowProps) {
+  const statusLabel = status ? SESSION_STATUS_META[status].label : null
+  // 非当前会话收不到实时 SSE，状态点是最近已知值；title/aria 里明确提示。
+  const statusHint = statusLabel
+    ? isActive
+      ? statusLabel
+      : `${statusLabel}（最近已知，切回该会话后更新）`
+    : null
+
   return (
     <div
       onClick={onSelect}
+      data-locked={locked ? 'true' : undefined}
+      title={
+        locked
+          ? isActive
+            ? '运行中，只读'
+            : '运行中，只读（状态为最近已知，切回该会话后更新）'
+          : undefined
+      }
       className={`group mb-1 cursor-pointer rounded-md px-2 py-1.5 transition-colors ${
         isActive
           ? 'bg-surface-raised text-foreground'
-          : 'text-secondary hover:bg-surface-raised'
-      }`}
+          : 'text-secondary hover:bg-hover'
+      } ${locked ? 'opacity-60' : ''}`}
     >
       {tagging ? (
         <input
@@ -309,6 +363,15 @@ function SessionRow({
       ) : (
         <>
           <div className="flex items-center gap-1.5">
+            {status && (
+              <span
+                className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${SESSION_STATUS_META[status].dotClass}`}
+                data-testid={`session-status-${sess.id}`}
+                data-status={status}
+                title={statusHint ?? undefined}
+                aria-label={`状态：${statusHint ?? statusLabel}`}
+              />
+            )}
             {sess.starred && (
               <Star className="h-3 w-3 flex-shrink-0 fill-yellow-400 text-warning-fg" />
             )}
@@ -331,9 +394,10 @@ function SessionRow({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  onToggleStar()
+                  if (!locked) onToggleStar()
                 }}
-                className="rounded p-0.5 text-muted hover:text-warning-fg"
+                disabled={locked}
+                className="rounded p-0.5 text-muted hover:text-warning-fg disabled:cursor-not-allowed disabled:opacity-40"
                 title={sess.starred ? '取消星标' : '星标'}
               >
                 <Star className={`h-3 w-3 ${sess.starred ? 'fill-yellow-400' : ''}`} />
@@ -341,9 +405,10 @@ function SessionRow({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  onRequestRename()
+                  if (!locked) onRequestRename()
                 }}
-                className="rounded p-0.5 text-muted hover:text-foreground"
+                disabled={locked}
+                className="rounded p-0.5 text-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 title="重命名"
               >
                 <Pencil className="h-3 w-3" />
@@ -351,9 +416,10 @@ function SessionRow({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  onStartTag()
+                  if (!locked) onStartTag()
                 }}
-                className="rounded p-0.5 text-muted hover:text-foreground"
+                disabled={locked}
+                className="rounded p-0.5 text-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 title="编辑标签"
               >
                 <Tag className="h-3 w-3" />
@@ -361,9 +427,10 @@ function SessionRow({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  onToggleArchive()
+                  if (!locked) onToggleArchive()
                 }}
-                className="rounded p-0.5 text-muted hover:text-foreground"
+                disabled={locked}
+                className="rounded p-0.5 text-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 title={sess.archived ? '取消归档' : '归档'}
               >
                 <Archive className="h-3 w-3" />
@@ -371,9 +438,10 @@ function SessionRow({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  onDelete()
+                  if (!locked) onDelete()
                 }}
-                className="rounded p-0.5 text-muted hover:text-danger-fg"
+                disabled={locked}
+                className="rounded p-0.5 text-muted hover:text-danger-fg disabled:cursor-not-allowed disabled:opacity-40"
                 title="删除"
               >
                 <Trash2 className="h-3 w-3" />

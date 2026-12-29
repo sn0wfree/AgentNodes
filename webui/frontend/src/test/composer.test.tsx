@@ -3,7 +3,7 @@
 // failure rollback), the streaming cancel path, draft persistence, slash
 // menu detection, and the paste/upload guards.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 
@@ -33,6 +33,8 @@ vi.mock('../components/chat/SlashCommandMenu', () => ({
 import { api } from '../api/client'
 import { Composer } from '../components/chat/Composer'
 import { useChatStore } from '../stores/chat'
+import { useComposerQueue } from '../stores/composerQueue'
+import { applyUiConfig } from '../config/uiConfig'
 import { useToastStore } from '../stores/toast'
 import { useModeStore } from '../stores/mode'
 import { useModelStore } from '../stores/model'
@@ -49,7 +51,12 @@ beforeEach(() => {
     messages: new Map(),
     streamingMessageId: null,
     activeAttemptId: null,
+    sessionStatuses: new Map(),
+    queuePaused: new Map(),
+    queueLengths: new Map(),
   } as never)
+  useComposerQueue.setState({ queues: new Map() })
+  applyUiConfig({})
   useToastStore.setState({ toasts: [] } as never)
   useModeStore.setState({ mode: 'build' } as never)
   useModelStore.setState({ sessionModels: {} } as never)
@@ -57,6 +64,10 @@ beforeEach(() => {
   usePersonaStore.setState({ sessionPersona: {}, loaded: true } as never)
   vi.mocked(api.post).mockReset()
   vi.mocked(api.post).mockResolvedValue({ message_id: 'm-1', status: 'queued' } as never)
+})
+
+afterEach(() => {
+  applyUiConfig({})
 })
 
 describe('Composer', () => {
@@ -280,7 +291,7 @@ describe('Composer', () => {
     const send = screen.getByTestId('composer-send')
     expect(send.className).toContain('rounded-full')
     // §9 批 D：固定 sky-500 → accent 令牌（= sky 色板，theme.json 可调）
-    expect(send.className).toContain('bg-accent-500')
+    expect(send.className).toContain('bg-accent-solid')
   })
 
   it('does not send an empty draft', async () => {
@@ -447,17 +458,276 @@ describe('Composer', () => {
     })
   })
 
-  it('cancels the running attempt when Enter is pressed while streaming', () => {
+  // ── A-04：生成中排队消息（可见/可编辑/可删，不打断当前轮）──
+  it('queues streaming input instead of cancelling the running attempt', () => {
     const cancelSpy = vi.fn()
     useChatStore.setState({
       streamingMessageId: 'm-live',
       cancelAttempt: cancelSpy,
     } as never)
     render(<Composer />)
-    fireEvent.change(textarea(), { target: { value: 'next' } })
+    fireEvent.change(textarea(), { target: { value: 'next question' } })
     fireEvent.keyDown(textarea(), { key: 'Enter' })
-    expect(cancelSpy).toHaveBeenCalled()
+
+    expect(cancelSpy).not.toHaveBeenCalled()
     expect(api.post).not.toHaveBeenCalled()
+    expect(textarea()).toHaveValue('')
+    const queued = useComposerQueue.getState().queues.get('sess-1') ?? []
+    expect(queued).toHaveLength(1)
+    expect(queued[0]!.content).toBe('next question')
+    expect(screen.getByTestId('composer-queue')).toHaveTextContent('排队消息（1）')
+    expect(screen.getByTestId('composer-queue')).toHaveTextContent('刷新页面会丢失')
+    expect(screen.getByTestId('composer-queue-item')).toHaveTextContent('next question')
+  })
+
+  it('keeps the stop button as the explicit cancel path while streaming', () => {
+    const cancelSpy = vi.fn()
+    useChatStore.setState({
+      streamingMessageId: 'm-live',
+      cancelAttempt: cancelSpy,
+    } as never)
+    render(<Composer />)
+    fireEvent.click(screen.getByTestId('composer-stop'))
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(useComposerQueue.getState().queues.size).toBe(0)
+  })
+
+  it('offers a queue-send button while streaming and input is non-empty', () => {
+    const cancelSpy = vi.fn()
+    useChatStore.setState({
+      streamingMessageId: 'm-live',
+      cancelAttempt: cancelSpy,
+    } as never)
+    render(<Composer />)
+    expect(screen.queryByTestId('composer-queue-send')).toBeNull()
+    fireEvent.change(textarea(), { target: { value: 'via button' } })
+    fireEvent.click(screen.getByTestId('composer-queue-send'))
+    expect(cancelSpy).not.toHaveBeenCalled()
+    expect(api.post).not.toHaveBeenCalled()
+    expect((useComposerQueue.getState().queues.get('sess-1') ?? [])[0]?.content).toBe('via button')
+  })
+
+  it('edits a queued message and sends the edited content after the current turn ends', async () => {
+    useChatStore.setState({ streamingMessageId: 'm-live' } as never)
+    render(<Composer />)
+    fireEvent.change(textarea(), { target: { value: 'draft queued' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    expect(screen.getByTestId('composer-queue-item')).toHaveTextContent('draft queued')
+
+    fireEvent.click(screen.getByTitle('编辑排队消息'))
+    const input = screen.getByLabelText('编辑排队消息')
+    fireEvent.change(input, { target: { value: 'edited queued' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByTestId('composer-queue-item')).toHaveTextContent('edited queued')
+
+    // 当前轮结束 → 自动派发队首（使用编辑后的内容）。
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    const [path, body] = vi.mocked(api.post).mock.calls[0]!
+    expect(path).toBe('/chat/send_async')
+    expect(body).toMatchObject({ session_id: 'sess-1', content: 'edited queued' })
+    expect(useComposerQueue.getState().queues.get('sess-1') ?? []).toHaveLength(0)
+  })
+
+  it('deletes a queued message before it is ever sent', async () => {
+    useChatStore.setState({ streamingMessageId: 'm-live' } as never)
+    render(<Composer />)
+    fireEvent.change(textarea(), { target: { value: 'drop me' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    fireEvent.click(screen.getByTitle('删除排队消息'))
+    expect(screen.queryByTestId('composer-queue')).toBeNull()
+    expect(useComposerQueue.getState().queues.get('sess-1') ?? []).toHaveLength(0)
+
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await waitFor(() => expect(useChatStore.getState().streamingMessageId).toBeNull())
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('sends queued messages in FIFO order, one at a time (no duplicates)', async () => {
+    useChatStore.setState({ streamingMessageId: 'm-live' } as never)
+    render(<Composer />)
+    fireEvent.change(textarea(), { target: { value: 'first queued' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    fireEvent.change(textarea(), { target: { value: 'second queued' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    expect(useComposerQueue.getState().queues.get('sess-1')?.map((m) => m.content)).toEqual([
+      'first queued',
+      'second queued',
+    ])
+
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({ content: 'first queued' })
+    // 第一条发送成功后会话被标为运行中，第二条必须等下一轮结束。
+    expect(useComposerQueue.getState().queues.get('sess-1')?.map((m) => m.content)).toEqual([
+      'second queued',
+    ])
+    expect(api.post).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.post).mock.calls[1]![1]).toMatchObject({ content: 'second queued' })
+    expect(useComposerQueue.getState().queues.get('sess-1') ?? []).toHaveLength(0)
+  })
+
+  it('keeps queued messages isolated per session across switching (nothing lost)', () => {
+    useChatStore.setState({ streamingMessageId: 'm-live' } as never)
+    const { rerender } = render(<Composer />)
+    fireEvent.change(textarea(), { target: { value: 'belongs to sess-1' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    expect(screen.getByTestId('composer-queue')).toHaveTextContent('belongs to sess-1')
+
+    sessionMock.id = 'sess-2'
+    rerender(<Composer />)
+    expect(screen.queryByTestId('composer-queue')).toBeNull()
+    expect(useComposerQueue.getState().queues.get('sess-1')).toHaveLength(1)
+
+    sessionMock.id = 'sess-1'
+    rerender(<Composer />)
+    expect(screen.getByTestId('composer-queue')).toHaveTextContent('belongs to sess-1')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('does not auto-dispatch the local queue while the queue is paused', async () => {
+    useComposerQueue.getState().enqueue({ sessionId: 'sess-1', content: 'waiting for resume' })
+    useChatStore.setState({
+      streamingMessageId: null,
+      queuePaused: new Map([['sess-1', true]]),
+      sessionStatuses: new Map([['sess-1', 'waiting_for_you']]),
+    } as never)
+    render(<Composer />)
+    await waitFor(() => expect(api.post).not.toHaveBeenCalled())
+
+    act(() => {
+      useChatStore.setState({ queuePaused: new Map([['sess-1', false]]) } as never)
+      useChatStore.setState({ sessionStatuses: new Map([['sess-1', 'waiting_for_you']]) } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({ content: 'waiting for resume' })
+  })
+
+  it('queues new input behind the existing local queue while paused (FIFO) and never posts until resumed', async () => {
+    useComposerQueue.setState({
+      queues: new Map([
+        ['sess-1', [
+          { id: 'q1', sessionId: 'sess-1', content: '旧 1', images: [], createdAt: 1 },
+          { id: 'q2', sessionId: 'sess-1', content: '旧 2', images: [], createdAt: 2 },
+        ]],
+      ]),
+    })
+    useChatStore.setState({
+      streamingMessageId: null,
+      queuePaused: new Map([['sess-1', true]]),
+      sessionStatuses: new Map([['sess-1', 'waiting_for_you']]),
+    } as never)
+    render(<Composer />)
+    expect(textarea()).toHaveAttribute('placeholder', expect.stringContaining('队列已暂停'))
+    expect(screen.getByTestId('composer-queue-send')).toBeInTheDocument()
+    expect(screen.queryByTestId('composer-send')).toBeNull()
+
+    fireEvent.change(textarea(), { target: { value: '新 1' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    expect(api.post).not.toHaveBeenCalled()
+    expect(
+      useComposerQueue.getState().queues.get('sess-1')?.map((m) => m.content),
+    ).toEqual(['旧 1', '旧 2', '新 1'])
+
+    // 恢复后严格 FIFO：旧 1 → 旧 2 → 新 1，每条等上一轮终态再派发。
+    act(() => {
+      useChatStore.setState({ queuePaused: new Map([['sess-1', false]]) } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({ content: '旧 1' })
+    expect(
+      useComposerQueue.getState().queues.get('sess-1')?.map((m) => m.content),
+    ).toEqual(['旧 2', '新 1'])
+
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.post).mock.calls[1]![1]).toMatchObject({ content: '旧 2' })
+
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3))
+    expect(vi.mocked(api.post).mock.calls[2]![1]).toMatchObject({ content: '新 1' })
+    expect(useComposerQueue.getState().queues.get('sess-1') ?? []).toHaveLength(0)
+  })
+
+  it('paused send button enqueues instead of direct POST', () => {
+    useChatStore.setState({
+      streamingMessageId: null,
+      queuePaused: new Map([['sess-1', true]]),
+      sessionStatuses: new Map([['sess-1', 'waiting_for_you']]),
+    } as never)
+    render(<Composer />)
+    expect(screen.queryByTestId('composer-send')).toBeNull()
+    fireEvent.change(textarea(), { target: { value: '暂停新增' } })
+    fireEvent.click(screen.getByTestId('composer-queue-send'))
+    expect(api.post).not.toHaveBeenCalled()
+    expect(
+      useComposerQueue.getState().queues.get('sess-1')?.map((m) => m.content),
+    ).toEqual(['暂停新增'])
+  })
+
+  it('accepts queueing even when composer.queue.editable is false, but hides edit/delete controls', () => {
+    applyUiConfig({ composer: { queue: { editable: false } } })
+    useChatStore.setState({ streamingMessageId: 'm-live' } as never)
+    render(<Composer />)
+    fireEvent.change(textarea(), { target: { value: 'still queued' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    expect(screen.getByTestId('composer-queue-item')).toHaveTextContent('still queued')
+    expect(screen.queryByTitle('编辑排队消息')).toBeNull()
+    expect(screen.queryByTitle('删除排队消息')).toBeNull()
+    expect((useComposerQueue.getState().queues.get('sess-1') ?? [])[0]?.content).toBe('still queued')
+  })
+
+  it('requeues a failed queued message with error and does not auto-retry in a loop', async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(new Error('offline'))
+    useChatStore.setState({ streamingMessageId: 'm-live' } as never)
+    render(<Composer />)
+    fireEvent.change(textarea(), { target: { value: 'fail queued' } })
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByTestId('composer-queue-item')).toHaveTextContent('发送失败：offline'))
+    expect(useComposerQueue.getState().queues.get('sess-1')?.[0]?.error).toBe('offline')
+    // 失败项停住，不自动重试导致循环；
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(api.post).toHaveBeenCalledTimes(1)
   })
 
   it('opens the slash menu when the draft ends with "/word"', () => {

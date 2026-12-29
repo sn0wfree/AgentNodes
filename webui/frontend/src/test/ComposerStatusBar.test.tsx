@@ -17,6 +17,13 @@ beforeEach(() => {
 })
 
 describe('ComposerStatusBar', () => {
+  it('renders the queued count badge only when queuedCount > 0', () => {
+    const { rerender } = render(<ComposerStatusBar sessionId="s1" />)
+    expect(screen.queryByTestId('composer-queue-count')).toBeNull()
+    rerender(<ComposerStatusBar sessionId="s1" queuedCount={2} />)
+    expect(screen.getByTestId('composer-queue-count').textContent).toContain('排队 2')
+  })
+
   it('renders mode toggle with default build mode', () => {
     render(<ComposerStatusBar sessionId="s1" />)
     expect(screen.getByText('Build')).toBeDefined()

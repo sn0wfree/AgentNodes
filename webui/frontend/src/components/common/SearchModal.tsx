@@ -108,7 +108,7 @@ export function SearchModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 backdrop-blur-sm pt-[15vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--scrim)] backdrop-blur-sm pt-[15vh]"
       onClick={() => setOpen(false)}
     >
       <div
@@ -136,7 +136,7 @@ export function SearchModal() {
           )}
           <button
             onClick={() => setOpen(false)}
-            className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface-raised hover:text-foreground"
+            className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-foreground"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -161,7 +161,7 @@ export function SearchModal() {
                   className={`rounded px-2 py-0.5 transition-colors ${
                     active
                       ? 'bg-primary-600/30 text-primary-200'
-                      : 'text-muted hover:bg-surface hover:text-foreground'
+                      : 'text-muted hover:bg-hover hover:text-foreground'
                   }`}
                 >
                   {label}
@@ -198,7 +198,7 @@ export function SearchModal() {
                 onClick={() => void handleSelect(hit)}
                 onMouseEnter={() => setSelectedIdx(idx)}
                 className={`flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors
-                  ${idx === selectedIdx ? 'bg-primary-600/20' : 'hover:bg-surface'}
+                  ${idx === selectedIdx ? 'bg-primary-600/20' : 'hover:bg-hover'}
                 `}
               >
                 <RoleIcon role={hit.role} />

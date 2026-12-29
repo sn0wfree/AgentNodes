@@ -413,7 +413,7 @@ export function StudyDetailPage() {
           <div className="min-h-0 flex-shrink-0 rounded-xl border border-subtle bg-surface">
             <button
               onClick={() => setRoundHistoryOpen((v) => !v)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-muted transition-colors hover:bg-surface"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-muted transition-colors hover:bg-hover"
             >
               {roundHistoryOpen ? (
                 <ChevronDown className="h-3 w-3" />

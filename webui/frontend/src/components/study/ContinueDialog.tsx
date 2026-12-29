@@ -44,7 +44,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 const STATUS_COLORS: Record<string, string> = {
   interrupted: 'bg-orange-700 text-orange-100',
-  paused: 'bg-warning text-warning-fg',
+  paused: 'bg-warning-fill text-warning-fg',
   error: 'bg-rose-700 text-rose-100',
   budget_limited: 'bg-orange-700 text-orange-100',
   early_stopped: 'bg-rose-800 text-rose-100',
@@ -94,7 +94,7 @@ export function ContinueDialog({ open, summary, onClose, onContinue }: ContinueD
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)]">
       <div className="w-96 rounded-xl border border-strong bg-background p-5 shadow-2xl">
         {/* Header */}
         <div className="mb-4 flex items-center justify-between">

@@ -22,7 +22,7 @@ export function CompactBanner() {
 
   return (
     <div
-      className="flex items-center gap-2 border-b border-emerald-700/40 bg-emerald-900/20 px-4 py-2 text-xs text-emerald-200"
+      className="flex items-center gap-2 border-b border-success-border bg-success-surface px-4 py-2 text-xs text-success-fg"
       role="status"
       aria-live="polite"
     >

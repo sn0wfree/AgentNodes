@@ -78,7 +78,7 @@ export function AgentCard({ agentPart, isStreaming }: AgentCardProps) {
             setExpanded((v) => !v)
           }
         }}
-        className="group flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-[12px] hover:bg-white/[0.03] transition-colors"
+        className="group flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-[12px] hover:bg-hover transition-colors"
       >
         <ChevronRight
           className={`h-3 w-3 text-muted transition-transform duration-200 ${

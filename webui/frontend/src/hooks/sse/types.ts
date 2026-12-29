@@ -192,6 +192,8 @@ export interface SSEContext {
   appendStreamingText: (s: string) => void
   setQueuePaused: (sessionId: string, paused: boolean) => void
   setQueueLength: (sessionId: string, length: number) => void
+  /** A-03：由既有 SSE 事件维护 per-session 任务状态（四态映射）。 */
+  setSessionStatus: (sessionId: string, status: import('../../utils/status').SessionStatus | null) => void
   setTokensUsed: (sessionId: string, tokens: number) => void
   setContextBreakdown: (sessionId: string, segments: Record<string, number>) => void
   markTotalTokensSeen: (sessionId: string) => void

@@ -238,7 +238,7 @@ export function StrategyLibraryPage() {
                       return (
                         <tr
                           key={st.study_id}
-                          className="cursor-pointer border-b border-subtle transition-colors last:border-b-0 hover:bg-surface-raised/30"
+                          className="cursor-pointer border-b border-subtle transition-colors last:border-b-0 hover:bg-hover"
                           onClick={() => navigate(`/study/${st.study_id}`)}
                         >
                           <td className="px-3 py-2.5 text-secondary">{st.objective || '—'}</td>

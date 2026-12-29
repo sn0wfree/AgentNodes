@@ -96,7 +96,7 @@ export function StudyActionMenu({ study, onAction, onRefresh }: StudyActionMenuP
         }}
         title="操作"
         aria-label="操作"
-        className="inline-flex cursor-pointer items-center justify-center rounded-lg p-1 text-muted transition-colors hover:bg-surface-raised hover:text-secondary active:scale-95"
+        className="inline-flex cursor-pointer items-center justify-center rounded-lg p-1 text-muted transition-colors hover:bg-hover hover:text-secondary active:scale-95"
       >
         <MoreVertical className="h-3.5 w-3.5" />
       </button>
@@ -126,7 +126,7 @@ export function StudyActionMenu({ study, onAction, onRefresh }: StudyActionMenuP
                       handleClick(a.name)
                     }}
                     role="menuitem"
-                    className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] transition-colors hover:bg-surface-raised ${
+                    className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] transition-colors hover:bg-hover ${
                       a.destructive ? 'text-danger-fg hover:text-rose-200' : 'text-foreground hover:text-slate-50'
                     }`}
                   >

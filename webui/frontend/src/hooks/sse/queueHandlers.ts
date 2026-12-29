@@ -50,6 +50,8 @@ export const messageReceived: SSEHandler = (data, ctx) => {
   // groups them correctly.
   const createdAt = backendCreatedAt ?? Date.now() / 1000
   const isQueued = queueStatus === 'queued'
+  // A-03：已有尝试入队/运行即「运行中」；不新增状态。
+  if (sessionId) ctx.setSessionStatus(sessionId, 'running')
 
   // Ensure user message exists with correct backend ID.
   if (userId && userContent !== undefined) {
@@ -117,12 +119,17 @@ export const attemptStarted: SSEHandler = (data, ctx) => {
   if (!mid || !sessionId) return
   setStreamingMessage(mid)
   setStreamingText('')
+  ctx.setSessionStatus(sessionId, 'running')
   if (state.isQueuePaused(sessionId)) setQueuePaused(sessionId, false)
 }
 
 /** queue_paused: backend queue paused after an explicit cancel. */
 export const queuePaused: SSEHandler = (_data, ctx) => {
-  if (ctx.sessionId) ctx.setQueuePaused(ctx.sessionId, true)
+  if (ctx.sessionId) {
+    ctx.setQueuePaused(ctx.sessionId, true)
+    // 队列暂停等待用户点「继续下一条」→ 属于既有的等待用户态。
+    ctx.setSessionStatus(ctx.sessionId, 'waiting_for_you')
+  }
 }
 
 /** queue_state: backend snapshot of the current queue length. */

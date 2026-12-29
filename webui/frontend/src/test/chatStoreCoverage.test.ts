@@ -84,6 +84,21 @@ describe('cancelAttempt', () => {
     expect(mockPost).not.toHaveBeenCalled()
   })
 
+  it('pauses the queue optimistically when the backend confirms cancellation (A-04 race guard)', async () => {
+    mockPost.mockResolvedValueOnce({ status: 'cancelled', session_id: 'sess-1' } as never)
+    useChatStore.getState().setStreamingMessage('m-1')
+    await useChatStore.getState().cancelAttempt()
+    expect(useChatStore.getState().streamingMessageId).toBeNull()
+    expect(useChatStore.getState().queuePaused.get('sess-1')).toBe(true)
+  })
+
+  it('leaves queuePaused untouched when there was no active attempt', async () => {
+    mockPost.mockResolvedValueOnce({ status: 'no_active_attempt', session_id: 'sess-1' } as never)
+    useChatStore.getState().setQueuePaused('sess-1', false)
+    await useChatStore.getState().cancelAttempt()
+    expect(useChatStore.getState().queuePaused.get('sess-1')).toBe(false)
+  })
+
   it('still clears streaming state when the API call rejects', async () => {
     mockPost.mockRejectedValueOnce(new Error('cancel boom') as never)
     useChatStore.getState().setStreamingMessage('m-1')

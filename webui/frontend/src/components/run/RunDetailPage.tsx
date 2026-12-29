@@ -117,7 +117,7 @@ export function RunDetailPage() {
       <header className="flex items-center gap-3 border-b border-subtle bg-surface-raised px-4 py-2.5">
         <button
           onClick={() => navigate(-1)}
-          className="inline-flex items-center gap-1 rounded px-2 py-1 text-sm text-muted hover:bg-surface-raised hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1 rounded px-2 py-1 text-sm text-muted hover:bg-hover hover:text-foreground transition-colors"
         >
           <ArrowLeft className="h-4 w-4" /> 返回
         </button>
@@ -175,7 +175,7 @@ export function RunDetailPage() {
                   <YAxis stroke="var(--viz-axis)" fontSize={10} domain={['auto', 'auto']} width={52} />
                   <Tooltip
                     contentStyle={{
-                      background: 'var(--popover)', border: '1px solid var(--border)',
+                      background: 'var(--surface)', border: '1px solid var(--border)',
                       borderRadius: 8, fontSize: 11,
                     }}
                     labelFormatter={(v) => `进度 ${v}%`}
@@ -211,7 +211,7 @@ export function RunDetailPage() {
                   <YAxis stroke="var(--viz-axis)" fontSize={10} tickFormatter={(v: number) => (v * 100).toFixed(0) + '%'} width={52} />
                   <Tooltip
                     contentStyle={{
-                      background: 'var(--popover)', border: '1px solid var(--border)',
+                      background: 'var(--surface)', border: '1px solid var(--border)',
                       borderRadius: 8, fontSize: 11,
                     }}
                     labelFormatter={(v) => `进度 ${v}%`}

@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { AssistantMessage } from '../components/chat/AssistantMessage'
 import { useSystemStore } from '../stores/system'
+import { applyUiConfig } from '../config/uiConfig'
 import type { Message } from '../stores/chat'
 
 const baseMsg: Message = {
@@ -24,6 +25,10 @@ describe('AssistantMessage', () => {
     setProvider('') // passthrough by default
   })
 
+  afterEach(() => {
+    applyUiConfig({})
+  })
+
   it('renders avatar + label in bubble mode', () => {
     const { container } = render(
       <AssistantMessage message={baseMsg} layout="bubble" />
@@ -38,12 +43,58 @@ describe('AssistantMessage', () => {
     const { container } = render(
       <AssistantMessage message={baseMsg} layout="flat" />
     )
-    // No avatar circle in flat mode
+    // No assistant bubble shell and no avatar circle in flat mode
+    expect(container.querySelector('[data-testid="assistant-bubble"]')).toBeNull()
     expect(container.querySelector('.rounded-full')).toBeFalsy()
     // Label + time visible
     expect(screen.getByText('gpt-4o')).toBeTruthy()
     // Text content visible
     expect(screen.getByText('回复内容')).toBeTruthy()
+  })
+
+  it('renders default full-width assistant bubble with config-driven style', () => {
+    const { getByTestId } = render(
+      <AssistantMessage message={baseMsg} layout="bubble" />,
+    )
+    const bubble = getByTestId('assistant-bubble')
+    expect(bubble.style.maxWidth).toBe('100%')
+    expect(bubble.style.borderRadius).toBe('16px')
+    // 默认 padding 引用 --bubble-x/y（CSS 变量值由密度令牌解析；jsdom 不保留 var 简写）
+    expect(bubble.className).not.toContain('rounded-2xl')
+  })
+
+  it('applies custom assistant bubble config (background/border/radius/padding/maxWidth)', () => {
+    applyUiConfig({
+      bubbles: {
+        assistant: {
+          background: '#112233',
+          borderColor: '#445566',
+          borderRadius: '12px',
+          paddingX: '20px',
+          paddingY: '8px',
+          maxWidth: '88%',
+        },
+      },
+    })
+    const { getByTestId } = render(
+      <AssistantMessage message={baseMsg} layout="bubble" />,
+    )
+    const bubble = getByTestId('assistant-bubble')
+    expect(bubble.style.maxWidth).toBe('88%')
+    expect(bubble.style.borderRadius).toBe('12px')
+    expect(bubble.style.padding).toBe('8px 20px')
+    expect(bubble.style.background || bubble.style.backgroundColor).toBeTruthy()
+  })
+
+  it('turns the assistant bubble surface off when enabled=false', () => {
+    applyUiConfig({ bubbles: { assistant: { enabled: false } } })
+    const { getByTestId } = render(
+      <AssistantMessage message={baseMsg} layout="bubble" />,
+    )
+    const bubble = getByTestId('assistant-bubble')
+    expect(bubble.style.background).toBe('transparent')
+    expect(bubble.style.border).toBe('0px')
+    expect(bubble.style.maxWidth).toBe('100%')
   })
 
   it('omits model from label when metadata.model is missing', () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Shield, X } from 'lucide-react'
 import type { PermissionRequest } from '../../hooks/sse/permissionHandlers'
+import { useUiConfig } from '../../hooks/useUiConfig'
 
 interface PermissionRequestDialogProps {
   request: PermissionRequest | null
@@ -42,6 +43,7 @@ export function PermissionRequestDialog({
   error,
 }: PermissionRequestDialogProps) {
   const [reason, setReason] = useState('')
+  const overlay = useUiConfig().overlays.permissionDialog
 
   if (!request) return null
 
@@ -65,11 +67,20 @@ export function PermissionRequestDialog({
       aria-modal="true"
       aria-labelledby="permission-title"
       aria-busy={submitting}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm"
+      style={{ backgroundColor: overlay.scrim }}
     >
-      <div className="w-full max-w-lg rounded-xl border border-warning/60 bg-background shadow-2xl">
+      <div
+        className="w-full max-w-lg border"
+        style={{
+          backgroundColor: overlay.background,
+          borderColor: overlay.borderColor,
+          borderRadius: overlay.borderRadius,
+          boxShadow: overlay.shadow,
+        }}
+      >
         {/* Header */}
-        <div className="flex items-start gap-3 border-b border-warning/40 px-5 py-4">
+        <div className="flex items-start gap-3 border-b border-warning-border px-5 py-4">
           <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-warning-fill text-warning-fg">
             <Shield className="h-5 w-5" />
           </div>
@@ -93,7 +104,7 @@ export function PermissionRequestDialog({
             type="button"
             onClick={() => deny(false)}
             disabled={submitting}
-            className="rounded p-1 text-muted hover:bg-surface-raised hover:text-foreground"
+            className="rounded p-1 text-muted hover:bg-hover hover:text-foreground"
             title="关闭（拒绝）"
             aria-label="关闭"
           >
@@ -146,7 +157,7 @@ export function PermissionRequestDialog({
             onClick={() => onRespond('allow', false)}
             disabled={submitting}
             data-testid="permission-allow-once"
-            className="rounded-md border border-emerald-700/50 bg-emerald-900/20 px-3 py-2 text-xs text-emerald-200 transition-colors hover:bg-emerald-900/40"
+            className="rounded-md border border-success-border bg-success-surface px-3 py-2 text-xs text-success-fg transition-colors hover:bg-success/20"
           >
             允许本次
           </button>
@@ -155,7 +166,7 @@ export function PermissionRequestDialog({
             onClick={() => onRespond('allow', true)}
             disabled={submitting}
             data-testid="permission-allow-always"
-            className="rounded-md border border-emerald-700/60 bg-emerald-700/30 px-3 py-2 text-xs text-emerald-100 transition-colors hover:bg-emerald-700/50"
+            className="rounded-md border border-success-border bg-success/20 px-3 py-2 text-xs text-success-fg transition-colors hover:bg-success/30"
           >
             始终允许
           </button>
@@ -164,7 +175,7 @@ export function PermissionRequestDialog({
             onClick={() => deny(false)}
             disabled={submitting}
             data-testid="permission-deny-once"
-            className="rounded-md border border-red-700/50 bg-red-900/20 px-3 py-2 text-xs text-red-200 transition-colors hover:bg-red-900/40"
+            className="rounded-md border border-danger-border bg-danger-surface px-3 py-2 text-xs text-danger-fg transition-colors hover:bg-danger/20"
           >
             拒绝本次
           </button>
@@ -173,7 +184,7 @@ export function PermissionRequestDialog({
             onClick={() => deny(true)}
             disabled={submitting}
             data-testid="permission-deny-always"
-            className="rounded-md border border-red-700/60 bg-red-700/30 px-3 py-2 text-xs text-red-100 transition-colors hover:bg-red-700/50"
+            className="rounded-md border border-danger-border bg-danger/20 px-3 py-2 text-xs text-danger-fg transition-colors hover:bg-danger/30"
           >
             始终拒绝
           </button>

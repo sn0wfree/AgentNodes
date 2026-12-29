@@ -46,7 +46,7 @@ export function TodoPanel() {
             e.preventDefault()
             toggleExpanded()
           }}
-          className="flex h-[42px] cursor-pointer items-center gap-2 overflow-visible pl-4 pr-2 select-none hover:bg-surface"
+          className="flex h-[42px] cursor-pointer items-center gap-2 overflow-visible pl-4 pr-2 select-none hover:bg-hover"
           data-action="session-todo-toggle"
           data-collapsed={expanded ? 'false' : 'true'}
         >
@@ -71,7 +71,7 @@ export function TodoPanel() {
               e.stopPropagation()
               toggleExpanded()
             }}
-            className="ml-auto flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-surface-raised hover:text-secondary"
+            className="ml-auto flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-hover hover:text-secondary"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform duration-300 ${

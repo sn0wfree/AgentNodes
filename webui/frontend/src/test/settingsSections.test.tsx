@@ -25,6 +25,7 @@ import { WorkspaceSection } from '../components/settings/WorkspaceSection'
 import { LLMSection } from '../components/settings/LLMSection'
 import type { LLMConfig, SystemInfo } from '../components/settings/types'
 import { useThemeStore, applyTheme } from '../stores/theme'
+import { useLayoutStore } from '../stores/layout'
 import { Cpu } from 'lucide-react'
 
 beforeEach(() => {
@@ -105,8 +106,10 @@ describe('WorkspaceSection', () => {
 describe('AppearanceSection', () => {
   beforeEach(() => {
     // The section now reads the real theme store.
-    useThemeStore.setState({ theme: 'dark' })
-    applyTheme('dark')
+    useThemeStore.setState({ theme: 'dark', themeSetting: 'dark' })
+    applyTheme('dark', 'dark')
+    useLayoutStore.setState({ fontSize: 'medium' })
+    document.documentElement.dataset.fontSize = 'medium'
   })
 
   it('reflects the active theme from the store', () => {
@@ -131,13 +134,20 @@ describe('AppearanceSection', () => {
     expect(localStorage.getItem('sr-theme')).toBe('light')
   })
 
-  it('renders font-size choices as explicitly unavailable', () => {
+  it('enables font-size choices and applies them through the layout store', () => {
     render(<AppearanceSection />)
-    // No font-size store exists yet, so the buttons must not pretend.
-    expect(screen.getByText('即将支持')).toBeInTheDocument()
+    expect(screen.queryByText('即将支持')).toBeNull()
+    expect(screen.getByRole('button', { name: '中' })).toHaveAttribute('aria-pressed', 'true')
     for (const label of ['小', '中', '大']) {
-      expect(screen.getByRole('button', { name: label })).toBeDisabled()
+      expect(screen.getByRole('button', { name: label })).toBeEnabled()
     }
+
+    fireEvent.click(screen.getByRole('button', { name: '大' }))
+    expect(useLayoutStore.getState().fontSize).toBe('large')
+    expect(document.documentElement.dataset.fontSize).toBe('large')
+    expect(localStorage.getItem('sr-font-size')).toBe('large')
+    expect(screen.getByRole('button', { name: '大' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '中' })).toHaveAttribute('aria-pressed', 'false')
   })
 })
 

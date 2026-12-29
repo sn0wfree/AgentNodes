@@ -45,11 +45,9 @@ export interface UserBubbleConfig {
     timestamp: string
     gradient: string[]
   }
-  sizing: {
-    maxWidth: string
-    borderRadius: string
-    padding: { x: number; y: number }
-  }
+  // 气泡尺寸（maxWidth / borderRadius / padding）已统一到
+  // src/config/uiConfig.ts 的 DEFAULT_UI_CONFIG.bubbles.user（唯一默认值来源）；
+  // 本文件不再保留重复的 sizing 默认值。
   visibility: {
     allowEdit: boolean
   }
@@ -140,6 +138,8 @@ export interface PageShellConfig {
   labels: {
     themeLightLabel: string
     themeDarkLabel: string
+    /** 跟随系统主题标签（缺省时组件回退「跟随系统」） */
+    themeSystemLabel?: string
   }
   visibility: {
     showThemeToggle: boolean

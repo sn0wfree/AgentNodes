@@ -61,6 +61,18 @@ describe('goalUpdated', () => {
     expect(g?.evidence_count).toBe(2)
   })
 
+  it('ignores a goal snapshot from a different session than the active stream', async () => {
+    const setGoal = vi.fn()
+    goalUpdated(
+      { goal_id: 'g-old', session_id: 'sess-old', status: 'active', objective: 'old' },
+      { setGoal, sessionId: 'sess-current' } as never
+    )
+    expect(setGoal).not.toHaveBeenCalled()
+    expect(useGoalStore.getState().currentGoal).toBeNull()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(mockSessionStore.loadSessionState).not.toHaveBeenCalled()
+  })
+
   it('ignores events without a goal_id', () => {
     goalUpdated(
       { objective: 'x' },

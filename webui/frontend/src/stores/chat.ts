@@ -3,6 +3,7 @@ import { immer } from 'zustand/middleware/immer'
 import { enableMapSet } from 'immer'
 import { api } from '../api/client'
 import { shouldInsertSpaceBetween } from '../utils/mastraSmoothStream'
+import type { SessionStatus } from '../utils/status'
 import { useSessionStore } from './session'
 
 // Required for immer to handle Map/Set types in chat state
@@ -30,6 +31,9 @@ export interface ToolCallPart {
   progress?: string[]
   /** True while the tool is still being awaited (tool_call → tool_result). */
   isStreaming?: boolean
+  /** Frontend-only timing for A-01 summary rows (not persisted; absent on history reload). */
+  startedAt?: number
+  endedAt?: number
 }
 
 export interface ThinkingPart {
@@ -204,6 +208,13 @@ interface ChatState {
   /** Per-session current queue length snapshot. */
   queueLengths: Map<string, number>
   /**
+   * A-03：per-session 任务状态，由既有 SSE 事件（message_received /
+   * attempt.started / permission_request|result / queue_paused /
+   * agent_done / error）写入；只做四态映射，不新增语义状态。
+   */
+  sessionStatuses: Map<string, SessionStatus>
+  setSessionStatus: (sessionId: string, status: SessionStatus | null) => void
+  /**
    * Per-session current context-window occupancy (bounded token count,
    * from session_total_tokens.context_used). Drives ContextUsageBar.
    * Reflects compaction: drops after the context is compressed.
@@ -338,6 +349,7 @@ export const useChatStore = create<ChatState>()(
     queuePaused: new Map(),
     askedUserSessions: new Map(),
     queueLengths: new Map(),
+    sessionStatuses: new Map(),
     tokensUsed: new Map(),
     contextBreakdown: new Map(),
     totalTokensSeen: new Map(),
@@ -437,20 +449,25 @@ export const useChatStore = create<ChatState>()(
         sessionId ?? useSessionStore.getState().currentSessionId
       if (!sid) return
 
+      let cancelled = false
       try {
-        await api.post('/chat/cancel', {
+        const res = await api.post<{ status?: string }>('/chat/cancel', {
           session_id: sid,
           attempt_id: activeAttemptId,
         })
+        cancelled = res?.status === 'cancelled'
       } catch (err) {
         console.error('Cancel failed:', err)
       }
 
-      // Clear streaming state
+      // Clear streaming state. 后端确认取消后邮箱进入 paused；前端同步置位，
+      // 避免 queue_paused SSE 到达前的窗口里 A-04 本地队列抢跑自动派发。
       set((state) => {
         state.streamingMessageId = null
         state.streamingText = ''
         state.activeAttemptId = null
+        if (cancelled) state.queuePaused.set(sid, true)
+        state.sessionStatuses.delete(sid)
       })
     },
     resumeQueue: async (sessionId?: string) => {
@@ -473,6 +490,11 @@ export const useChatStore = create<ChatState>()(
     setQueueLength: (sessionId, length) =>
       set((state) => {
         state.queueLengths.set(sessionId, length)
+      }),
+    setSessionStatus: (sessionId, status) =>
+      set((state) => {
+        if (status) state.sessionStatuses.set(sessionId, status)
+        else state.sessionStatuses.delete(sessionId)
       }),
     setTokensUsed: (sessionId, tokens) =>
       set((state) => {
@@ -499,6 +521,7 @@ export const useChatStore = create<ChatState>()(
         state.activeAttemptId = null
         state.queuePaused.clear()
         state.queueLengths.clear()
+        state.sessionStatuses.clear()
         state.tokensUsed.clear()
         state.totalTokensSeen.clear()
         state.hasMore.clear()
@@ -524,6 +547,11 @@ export const useChatStore = create<ChatState>()(
         await useChatStore.getState().fetchSessionAttempts(sessionId)
       } catch (err) {
         console.error('loadMessages error:', err)
+        // Stale requests are already superseded by a newer session load;
+        // swallow those. A real failure propagates so switchSession can
+        // surface a visible error state instead of leaving a blank pane.
+        if (seq !== loadMessagesSeq) return
+        throw err
       }
     },
     fetchSessionAttempts: async (sessionId: string) => {

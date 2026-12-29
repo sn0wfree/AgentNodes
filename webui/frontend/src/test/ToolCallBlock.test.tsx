@@ -3,6 +3,9 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { ToolCallBlock } from '../components/chat/ToolCallBlock'
 import { chatUiConfig } from '../components/chat/chatUiConfig'
 import type { ToolCallPart } from '../stores/chat'
+import { useChatStore } from '../stores/chat'
+import { useLayoutStore } from '../stores/layout'
+import { applyUiConfig } from '../config/uiConfig'
 
 // react-syntax-highlighter is mocked in test/setup.ts
 const baseTc: ToolCallPart = {
@@ -88,6 +91,9 @@ afterEach(() => {
   // Fresh clone each time: a direct re-assign would alias the backup to the
   // singleton after the first restore, letting mutations leak across tests.
   chatUiConfig.toolCall = JSON.parse(JSON.stringify(toolCallBackup))
+  applyUiConfig({})
+  useLayoutStore.setState({ density: 'comfortable' })
+  useChatStore.setState({ pendingPermission: null })
 })
 
 describe('ToolCallBlock — P0-3 config wiring', () => {
@@ -170,5 +176,74 @@ describe('ToolCallBlock — P0-3 config wiring', () => {
     }
     const { queryByText } = render(<ToolCallBlock toolCall={done} />)
     expect(queryByText('stale step')).toBeNull()
+  })
+})
+
+// ── 批 3：四态语义边框 + A-01 默认展开 + A-02 密度工具可见度 ──
+describe('ToolCallBlock — 批 3 状态/摘要/密度', () => {
+  const withStatus = (status: ToolCallPart['status']): ToolCallPart => ({ ...baseTc, status })
+
+  it('uses semantic background + border for all four real states', () => {
+    const expectations: Array<[ToolCallPart['status'], string, string]> = [
+      ['pending', 'bg-info-surface', 'border-info-border'],
+      ['running', 'bg-warning-fill', 'border-warning-border'],
+      ['done', 'bg-success-surface', 'border-success-border'],
+      ['error', 'bg-danger-surface', 'border-danger-border'],
+    ]
+    for (const [status, bg, border] of expectations) {
+      const { container, unmount } = render(<ToolCallBlock toolCall={withStatus(status)} />)
+      const root = container.querySelector(`[data-tool-status="${status}"]`) as HTMLElement
+      expect(root.className).toContain(bg)
+      expect(root.className).toContain(border)
+      unmount()
+    }
+  })
+
+  it('auto-expands failed and pending calls, keeps done collapsed', () => {
+    const err = render(<ToolCallBlock toolCall={withStatus('error')} />)
+    expect(err.getByText(/Arguments/)).toBeTruthy()
+    err.unmount()
+
+    const pend = render(<ToolCallBlock toolCall={withStatus('pending')} />)
+    expect(pend.getByText(/Arguments/)).toBeTruthy()
+    pend.unmount()
+
+    const done = render(<ToolCallBlock toolCall={baseTc} />)
+    expect(done.queryByText(/Arguments/)).toBeNull()
+  })
+
+  it('maps a live pendingPermission match to awaiting-approval default expansion (no 5th status)', () => {
+    useChatStore.setState({
+      pendingPermission: {
+        tool_call_id: 'tc1',
+        tool_name: 'search_alpha',
+        args: {},
+        pattern: '',
+        target: '',
+      },
+    })
+    const { container, getByText } = render(<ToolCallBlock toolCall={baseTc} />)
+    const root = container.querySelector('[data-tool-status="done"]') as HTMLElement
+    expect(root.getAttribute('data-awaiting-approval')).toBe('true')
+    expect(getByText(/Arguments/)).toBeTruthy()
+  })
+
+  it('compact density hides args preview; spacious (detailed) auto-expands detail', () => {
+    useLayoutStore.getState().setDensity('compact')
+    const compact = render(<ToolCallBlock toolCall={baseTc} />)
+    expect(compact.container.querySelector('[data-tool-visibility="compact"]')).toBeTruthy()
+    expect(compact.queryByText(/query: momentum/)).toBeNull()
+    compact.unmount()
+
+    useLayoutStore.getState().setDensity('spacious')
+    const detailed = render(<ToolCallBlock toolCall={baseTc} />)
+    expect(detailed.container.querySelector('[data-tool-visibility="detailed"]')).toBeTruthy()
+    expect(detailed.getByText(/Arguments/)).toBeTruthy()
+  })
+
+  it('shows duration when frontend timestamps are available', () => {
+    const timed: ToolCallPart = { ...baseTc, startedAt: 1000, endedAt: 2500 }
+    const { container } = render(<ToolCallBlock toolCall={timed} />)
+    expect(container.textContent).toContain('1.5s')
   })
 })

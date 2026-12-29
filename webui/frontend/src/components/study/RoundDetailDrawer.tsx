@@ -131,7 +131,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="absolute inset-0 bg-[var(--scrim)]" onClick={onClose} />
       <div className="relative flex h-full w-full max-w-lg flex-col border-l border-strong bg-background shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-subtle px-4 py-3">
@@ -147,7 +147,7 @@ export function RoundDetailDrawer({ studyId, round, onClose, onAdopted }: Props)
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-lg p-1.5 text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
+            className="cursor-pointer rounded-lg p-1.5 text-muted transition-colors hover:bg-hover hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>

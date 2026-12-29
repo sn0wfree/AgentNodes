@@ -43,6 +43,15 @@ import { EVENT_TYPES, HANDLERS, type SSEContext, type SSEEventType } from './sse
  */
 export function useSSE(sessionId: string | null) {
   const sourceRef = useRef<EventSource | null>(null)
+  // Latest sessionId rendered by this hook. Event callbacks close over the
+  // sessionId of the connection they were registered for; a late event from
+  // the previous EventSource (before effect cleanup / native close settles)
+  // must not be applied to the newly selected session.
+  const activeSessionIdRef = useRef<string | null>(sessionId)
+  activeSessionIdRef.current = sessionId
+  // 连接代次：A→B→A 快速切回时 sessionId 值相同，旧连接残余事件仅靠
+  // sessionId 比较会被误接收；每次 connect()/清理都推进代次并让旧监听失效。
+  const connectionTokenRef = useRef(0)
   const isFirstConnect = useRef(true)
   const prevSessionId = useRef<string | null>(null)
   const lastEventId = useRef('')
@@ -100,6 +109,8 @@ export function useSSE(sessionId: string | null) {
 
   const handleEvent = useCallback(
     (e: MessageEvent) => {
+      // Drop events from an outdated stream (session switched).
+      if (activeSessionIdRef.current !== sessionId) return
       lastAliveRef.current = Date.now()
       const event = e.type as SSEEventType
       let data: Record<string, unknown>
@@ -136,6 +147,7 @@ export function useSSE(sessionId: string | null) {
         appendStreamingText,
         setQueuePaused,
         setQueueLength,
+        setSessionStatus: (sid, status) => useChatStore.getState().setSessionStatus(sid, status),
         setTokensUsed,
         setContextBreakdown,
         markTotalTokensSeen,
@@ -217,6 +229,9 @@ export function useSSE(sessionId: string | null) {
 
   const connect = useCallback(() => {
     if (!sessionId) {
+      connectionTokenRef.current += 1
+      sourceRef.current?.close()
+      sourceRef.current = null
       prevSessionId.current = null
       lastEventId.current = ''
       seenEventIds.current.clear()
@@ -225,6 +240,8 @@ export function useSSE(sessionId: string | null) {
     if (sourceRef.current) {
       sourceRef.current.close()
     }
+    const connectionToken = ++connectionTokenRef.current
+    const isCurrentConnection = () => connectionTokenRef.current === connectionToken
     // Reset per-session state when the session changes
     if (prevSessionId.current !== sessionId) {
       isFirstConnect.current = true
@@ -255,11 +272,13 @@ export function useSSE(sessionId: string | null) {
     // replay.done 哨兵（subscribe 回放批次结束时发送）翻转为实时段。
     replayDoneRef.current = false
     es.addEventListener('replay.done', () => {
+      if (!isCurrentConnection()) return
       replayDoneRef.current = true
       lastAliveRef.current = Date.now()
     })
 
     es.onopen = () => {
+      if (!isCurrentConnection()) return
       failedAttempts.current = 0
       lastAliveRef.current = Date.now()
       useSSEStore.getState().setStatus('connected')
@@ -277,6 +296,7 @@ export function useSSE(sessionId: string | null) {
     }
 
     es.onerror = (e) => {
+      if (!isCurrentConnection()) return
       if (e instanceof MessageEvent) return
       // Let the browser's native EventSource reconnect automatically —
       // it sends the Last-Event-ID header so missed events are replayed.
@@ -303,6 +323,7 @@ export function useSSE(sessionId: string | null) {
           if (reconnectTimer.current) clearTimeout(reconnectTimer.current)
           reconnectTimer.current = setTimeout(() => {
             reconnectTimer.current = null
+            if (!isCurrentConnection()) return
             connect()
           }, 1000)
           return
@@ -313,7 +334,11 @@ export function useSSE(sessionId: string | null) {
       useSSEStore.getState().setStatus('disconnected')
     }
 
-    EVENT_TYPES.forEach((type) => es.addEventListener(type, handleEvent))
+    const onEvent = (e: MessageEvent) => {
+      if (!isCurrentConnection()) return
+      handleEvent(e)
+    }
+    EVENT_TYPES.forEach((type) => es.addEventListener(type, onEvent))
 
     // Heartbeat handling: the backend sends periodic SSE comment lines
     // (no event type, just ": heartbeat\n\n"). We also listen for the
@@ -322,6 +347,7 @@ export function useSSE(sessionId: string | null) {
     // marked as alive — defending against the browser prematurely
     // reporting onerror on idle streams.
     es.addEventListener('heartbeat', () => {
+      if (!isCurrentConnection()) return
       lastAliveRef.current = Date.now()
       useSSEStore.getState().setStatus('connected')
     })
@@ -356,6 +382,8 @@ export function useSSE(sessionId: string | null) {
         clearTimeout(reconnectTimer.current)
         reconnectTimer.current = null
       }
+      // 使本连接已注册的监听失效，随后关闭旧 EventSource。
+      connectionTokenRef.current += 1
       sourceRef.current?.close()
     }
   }, [connect])

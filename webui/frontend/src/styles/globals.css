@@ -7,11 +7,8 @@
 [data-theme='dark'] {
   --background: #262626;
   --foreground: #e5e5e5;
-  --card: rgba(255,255,255,0.045);
-  --popover: rgba(255,255,255,0.045);
   --surface: rgba(255,255,255,0.045); /* .glass 背景——缺失会让弹层完全透明 */
   --surface-raised: rgba(255,255,255,0.07); /* 浮起表面（原 bg-slate-800/700 用途） */
-  --surface-solid: #0f172a; /* 浮窗实底（覆盖 .glass 半透明，保证文字可读；theme.json 可调） */
   --primary: #ffffff;
   /* primary 数字阶梯（配色统一阶段 1）：185 处 primary-NNN 引用的兼容基座。
      dark = 原 sky 色板（视觉零回归）；light 主题可按需加深（见 light 块）。 */
@@ -31,7 +28,7 @@
   --ua-action-hover: #d1d5db;
   --muted: rgba(255,255,255,0.07);
   --muted-foreground: #a3a3a3;
-  --text-secondary: #cbd5e1; /* 次级文字（原 text-slate-300/200 用途） */
+  --text-secondary: #d4d4d4; /* 次级文字（原 text-slate-300/200 用途） */
   --accent: #38bdf8;
   /* accent 数字阶梯（§9 复评修复）：chat-ui-config.json 以 var(--accent-400)
      形式拼装头像渐变，此前该变量不存在 → 整条 background 声明失效、
@@ -42,13 +39,25 @@
   --border: rgba(255,255,255,0.11);
   --border-strong: rgba(255,255,255,0.18); /* 强边框（原 border-slate-700 用途） */
   --border-subtle: rgba(255,255,255,0.06); /* 弱边框（原 border-slate-800/50 用途） */
-  --input: rgba(255,255,255,0.11);
+  --bubble-user-bg: #333333; /* 用户气泡底（批 3） */
+  --bubble-user-border: rgba(255,255,255,0.08); /* 用户气泡描边（批 3） */
+  /* 批 4：浮层与交互令牌（暗色） */
+  --scrim: rgba(0,0,0,0.60);
+  --shadow-overlay: 0 16px 48px -12px rgba(0,0,0,0.70), 0 0 0 1px rgba(255,255,255,0.06);
+  --toast-success-bg: rgba(20,83,45,0.55);
+  --toast-error-bg: rgba(127,29,29,0.55);
+  --toast-warning-bg: rgba(66,32,6,0.55);
+  --toast-info-bg: rgba(12,74,110,0.55);
+  --hover-bg: rgba(255,255,255,0.06);
+  --selection-bg: rgba(56,189,248,0.30);
+  --scrollbar-thumb: rgba(255,255,255,0.16);
+  --scrollbar-thumb-hover: rgba(255,255,255,0.30);
   --sidebar: #1b1b1b;
   --shadow-soft: 0 2px 12px -4px rgba(0, 0, 0, 0.3);
   --shadow-elevated: 0 8px 32px -8px rgba(0, 0, 0, 0.6);
-  --shadow-composer-soft: 0 0 #0000; /* composer 卡片：暗色无投影（ZCode 同款） */
+  --shadow-composer: 0 0 #0000; /* composer 卡片：暗色无投影（ZCode 同款） */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   /* 状态色（示意 9 token 组）*/
   --success: #4ade80;  --success-fg: #4ade80;  --success-surface: rgba(74,222,128,0.10);
   /* warning 9-token 组（B-2）*/
@@ -64,7 +73,7 @@
   --danger: #f87171;   --danger-fg: #f87171;   --danger-surface: rgba(248,113,113,0.10);
   /* 语义色扩展（语义色统一 C1）：fg-muted 次级文字 + thinking/info 组。
      仅声明、零视觉变化；组件在 C2/C3 才从硬编码色阶切到这些令牌。 */
-  --success-fg-muted: rgba(74,222,128,0.7);
+  --success-fg-muted: #4ade80; /* 批 4：暗色小字 AA（原 rgba(74,222,128,.7)） */
   --danger-fg-muted: rgba(248,113,113,0.7);
   --thinking: #c4b5fd; --thinking-fg: #c4b5fd;
   --thinking-surface: rgba(139,92,246,0.10); --thinking-fg-muted: rgba(167,139,250,0.6);
@@ -304,8 +313,9 @@
   --glow-stream-color: 99 102 241; --code-bg: #282c34;
 
   /* §9 批 2：React Flow / 徽章 / 卡片 chrome（dark 原值） */
-  --focus-ring: #3b82f6;
+  --focus-ring: #38bdf8;
   --shadow-sm-color: rgba(0, 0, 0, 0.25);
+  --shadow-focus: 0 0 0 3px color-mix(in srgb, var(--focus-ring-effective) 35%, transparent);
   --rf-control-shadow: rgba(0, 0, 0, 0.35);
   --rf-control-border: rgba(51, 65, 85, 0.6);
   --rf-button-bg: rgba(15, 23, 42, 0.85);
@@ -322,7 +332,7 @@
   --badge-completed-bg: rgba(16, 185, 129, 0.16); --badge-completed-fg: #34d399;
   --badge-failed-bg: rgba(239, 68, 68, 0.16); --badge-failed-fg: #f87171;
   --badge-neutral-bg: rgba(100, 116, 139, 0.16); --badge-neutral-fg: #94a3b8;
-  --dark-mode-card-bg: var(--card); --dark-mode-card-border: var(--border);
+  --dark-mode-card-bg: var(--surface); --dark-mode-card-border: var(--border);
   --dark-mode-card-hover-bg: var(--surface-raised); --dark-mode-card-hover-border: var(--border-strong);
   --wf-card-title-fg: var(--foreground); --wf-card-sub-fg: var(--muted-foreground);
   --wf-card-plus-fg: var(--muted-foreground); --wf-minimap-bg: transparent;
@@ -403,6 +413,52 @@
   --warning-yellow-300-rgb: var(--yellow-300-rgb); --warning-yellow-400-rgb: var(--yellow-400-rgb); --warning-yellow-500-rgb: var(--yellow-500-rgb);
   --warning-yellow-600-rgb: var(--yellow-600-rgb); --warning-yellow-700-rgb: var(--yellow-700-rgb); --warning-yellow-800-rgb: var(--yellow-800-rgb);
   --warning-yellow-900-rgb: var(--yellow-900-rgb); --warning-yellow-950-rgb: var(--yellow-950-rgb);
+  /* A0（2026-12-28）：语义色 RGB/alpha 通道与新增颜色令牌（theme.json 可覆盖 -rgb）。
+     保持原声明不变，Tailwind 统一走 rgb(var(--x-rgb) / calc(var(--x-alpha) * <alpha-value>))。 */
+  --background-rgb: 38 38 38;
+  --foreground-rgb: 229 229 229;
+  --surface-rgb: 255 255 255; --surface-alpha: 0.045;
+  --surface-raised-rgb: 255 255 255; --surface-raised-alpha: 0.07;
+  --surface-overlay: #1e1e1e; --surface-overlay-rgb: 30 30 30; --surface-overlay-alpha: 1;
+  --muted-rgb: 255 255 255; --muted-alpha: 0.07;
+  --muted-foreground-rgb: 163 163 163;
+  --text-secondary-rgb: 212 212 212;
+  --border-rgb: 255 255 255; --border-alpha: 0.11;
+  --border-strong-rgb: 255 255 255; --border-strong-alpha: 0.18;
+  --border-subtle-rgb: 255 255 255; --border-subtle-alpha: 0.06;
+  --primary-rgb: 255 255 255;
+  --primary-50-rgb: 240 249 255; --primary-100-rgb: 224 242 254; --primary-200-rgb: 186 230 253;
+  --primary-300-rgb: 125 211 252; --primary-400-rgb: 56 189 248; --primary-500-rgb: 14 165 233;
+  --primary-600-rgb: 2 132 199; --primary-700-rgb: 3 105 161; --primary-800-rgb: 7 89 133;
+  --primary-900-rgb: 12 74 110; --primary-950-rgb: 8 47 73;
+  --accent-hover: #7dd3fc; --accent-hover-rgb: 125 211 252;
+  --accent-solid: #0369a1; --accent-solid-rgb: 3 105 161;
+  --accent-hover-solid: #075985; --accent-hover-solid-rgb: 7 89 133;
+  --on-accent: #ffffff; --on-accent-rgb: 255 255 255;
+  --warning-rgb: 250 204 21;
+  --warning-fill-rgb: 250 204 21; --warning-fill-alpha: 0.10;
+  --warning-foreground-rgb: 250 204 21;
+  --warning-border: rgba(250,204,21,0.40); --warning-border-rgb: 250 204 21; --warning-border-alpha: 0.40;
+  --success-rgb: 74 222 128;
+  --success-fg-rgb: 74 222 128;
+  --success-fg-muted-rgb: 74 222 128; --success-fg-muted-alpha: 1;
+  --success-surface-rgb: 74 222 128; --success-surface-alpha: 0.10;
+  --success-border: rgba(74,222,128,0.35); --success-border-rgb: 74 222 128; --success-border-alpha: 0.35;
+  --danger-rgb: 248 113 113;
+  --danger-fg-rgb: 248 113 113;
+  --danger-fg-muted-rgb: 248 113 113; --danger-fg-muted-alpha: 0.7;
+  --danger-surface-rgb: 248 113 113; --danger-surface-alpha: 0.10;
+  --danger-border: rgba(248,113,113,0.38); --danger-border-rgb: 248 113 113; --danger-border-alpha: 0.38;
+  --thinking-rgb: 196 181 253;
+  --thinking-fg-rgb: 196 181 253;
+  --thinking-fg-muted-rgb: 167 139 250; --thinking-fg-muted-alpha: 0.6;
+  --thinking-surface-rgb: 139 92 246; --thinking-surface-alpha: 0.10;
+  --thinking-border: rgba(167,139,250,0.35); --thinking-border-rgb: 167 139 250; --thinking-border-alpha: 0.35;
+  --info-rgb: 56 189 248;
+  --info-fg-rgb: 56 189 248;
+  --info-fg-muted-rgb: 56 189 248; --info-fg-muted-alpha: 0.7;
+  --info-surface-rgb: 56 189 248; --info-surface-alpha: 0.10;
+  --info-border: rgba(56,189,248,0.35); --info-border-rgb: 56 189 248; --info-border-alpha: 0.35;
   color-scheme: dark;
   color: var(--foreground);
   background-color: var(--background);
@@ -423,11 +479,8 @@
   --glow-stream-color: 99 102 241; --code-bg: #282c34;
   --background: #fafafa;
   --foreground: #404040;
-  --card: #ffffff;
-  --popover: #ffffff;
   --surface: #ffffff; /* .glass 背景 */
   --surface-raised: #f5f5f4; /* 浮起表面（浅色暖纸系） */
-  --surface-solid: #ffffff; /* 浮窗实底（浅色主题白底） */
   --primary: #171717;
   /* light 阶梯：阶段 1 与 dark 同值（视觉零回归）；阶段 3 配置外置时可整体加深 */
   --primary-50: #f0f9ff;
@@ -445,9 +498,9 @@
   --ua-action-foreground: #ffffff;
   --ua-action-hover: #404040;
   --muted: rgba(23,23,23,0.04);
-  --muted-foreground: #737373;
+  --muted-foreground: #6b6b6b;
   --text-secondary: #525252; /* 次级文字（原 text-slate-300/200 用途） */
-  --accent: #0ea5e9;
+  --accent: #0284c7;
   /* accent 数字阶梯（§9 复评修复）：同 dark 块，值与 Tailwind accent 阶梯一致 */
   --accent-50: #f0f9ff; --accent-100: #e0f2fe; --accent-200: #bae6fd; --accent-300: #7dd3fc;
   --accent-400: #38bdf8; --accent-500: #0ea5e9; --accent-600: #0284c7; --accent-700: #0369a1;
@@ -455,11 +508,23 @@
   --border: rgba(23,23,23,0.10);
   --border-strong: rgba(23,23,23,0.20); /* 强边框 */
   --border-subtle: rgba(23,23,23,0.05); /* 弱边框 */
-  --input: rgba(23,23,23,0.10);
+  --bubble-user-bg: #f0efec; /* 用户气泡底（批 3） */
+  --bubble-user-border: rgba(23,23,23,0.06); /* 用户气泡描边（批 3） */
+  /* 批 4：浮层与交互令牌（亮色） */
+  --scrim: rgba(23,23,23,0.28);
+  --shadow-overlay: 0 16px 40px -12px rgba(0,0,0,0.16), 0 0 0 1px rgba(23,23,23,0.05);
+  --toast-success-bg: #f0fdf4;
+  --toast-error-bg: #fef2f2;
+  --toast-warning-bg: #fffbeb;
+  --toast-info-bg: #f0f9ff;
+  --hover-bg: rgba(23,23,23,0.05);
+  --selection-bg: rgba(2,132,199,0.20);
+  --scrollbar-thumb: rgba(23,23,23,0.16);
+  --scrollbar-thumb-hover: rgba(23,23,23,0.30);
   --sidebar: #e9e9e7;
   --shadow-soft: 0 2px 12px -4px rgba(0, 0, 0, 0.08);
   --shadow-elevated: 0 8px 32px -8px rgba(0, 0, 0, 0.14);
-  --shadow-composer-soft: 0 1px 3px rgba(0, 0, 0, 0.05), 0 6px 18px rgba(0, 0, 0, 0.05); /* composer 柔投影（ZCode 亮色同款） */
+  --shadow-composer: 0 1px 3px rgba(0, 0, 0, 0.05), 0 6px 18px rgba(0, 0, 0, 0.05); /* composer 柔投影（ZCode 亮色同款） */
   /* 状态色（示意 9 token 组）*/
   --success: #16a34a;  --success-fg: #15803d;  --success-surface: rgba(22,163,74,0.09);
   /* warning 9-token 组（B-2）*/
@@ -468,7 +533,7 @@
   --warning-fill-hover: rgba(202,138,4,0.16);
   --warning-fill-pressed: rgba(202,138,4,0.22);
   --warning-fill-bright: rgba(202,138,4,0.28);
-  --warning-foreground: #a16207;
+  --warning-foreground: #92400e; /* 批 4：提对比度（原 #a16207） */
   --warning-foreground-hover: #854d0e;
   --warning-foreground-bright: #713f12;
   --warning-quaternary: rgba(202,138,4,0.06);
@@ -701,6 +766,9 @@
   --pink-950-rgb: 80 7 36;
 
   /* §9 批 2：React Flow / 徽章 / 卡片 chrome（light 原值） */
+  --focus-ring: #0284c7;
+  --shadow-sm-color: rgba(0, 0, 0, 0.08);
+  --shadow-focus: 0 0 0 3px color-mix(in srgb, var(--focus-ring-effective) 28%, transparent);
   --rf-control-shadow: rgba(0, 0, 0, 0.08);
   --rf-control-border: rgba(212, 212, 204, 0.9);
   --rf-button-bg: #ffffff;
@@ -799,6 +867,52 @@
   --warning-yellow-300-rgb: var(--yellow-300-rgb); --warning-yellow-400-rgb: var(--yellow-400-rgb); --warning-yellow-500-rgb: var(--yellow-500-rgb);
   --warning-yellow-600-rgb: var(--yellow-600-rgb); --warning-yellow-700-rgb: var(--yellow-700-rgb); --warning-yellow-800-rgb: var(--yellow-800-rgb);
   --warning-yellow-900-rgb: var(--yellow-900-rgb); --warning-yellow-950-rgb: var(--yellow-950-rgb);
+  /* A0（2026-12-28）：语义色 RGB/alpha 通道与新增颜色令牌（theme.json 可覆盖 -rgb）。 */
+  --background-rgb: 250 250 250;
+  --foreground-rgb: 64 64 64;
+  --surface-rgb: 255 255 255; --surface-alpha: 1;
+  --surface-raised-rgb: 245 245 244; --surface-raised-alpha: 1;
+  --surface-overlay: #ffffff; --surface-overlay-rgb: 255 255 255; --surface-overlay-alpha: 1;
+  --muted-rgb: 23 23 23; --muted-alpha: 0.04;
+  --muted-foreground-rgb: 107 107 107;
+  --text-secondary-rgb: 82 82 82;
+  --border-rgb: 23 23 23; --border-alpha: 0.10;
+  --border-strong-rgb: 23 23 23; --border-strong-alpha: 0.20;
+  --border-subtle-rgb: 23 23 23; --border-subtle-alpha: 0.05;
+  --primary-rgb: 23 23 23;
+  --primary-50-rgb: 240 249 255; --primary-100-rgb: 224 242 254; --primary-200-rgb: 186 230 253;
+  --primary-300-rgb: 125 211 252; --primary-400-rgb: 56 189 248; --primary-500-rgb: 14 165 233;
+  --primary-600-rgb: 2 132 199; --primary-700-rgb: 3 105 161; --primary-800-rgb: 7 89 133;
+  --primary-900-rgb: 12 74 110; --primary-950-rgb: 8 47 73;
+  --accent-rgb: var(--sky-600-rgb);
+  --accent-hover: #0369a1; --accent-hover-rgb: 3 105 161;
+  --accent-solid: #0369a1; --accent-solid-rgb: 3 105 161;
+  --accent-hover-solid: #075985; --accent-hover-solid-rgb: 7 89 133;
+  --on-accent: #ffffff; --on-accent-rgb: 255 255 255;
+  --warning-rgb: 202 138 4;
+  --warning-fill-rgb: 202 138 4; --warning-fill-alpha: 0.10;
+  --warning-foreground-rgb: 146 64 14;
+  --warning-border: rgba(202,138,4,0.35); --warning-border-rgb: 202 138 4; --warning-border-alpha: 0.35;
+  --success-rgb: 22 163 74;
+  --success-fg-rgb: 21 128 61;
+  --success-fg-muted-rgb: 21 128 61; --success-fg-muted-alpha: 1;
+  --success-surface-rgb: 22 163 74; --success-surface-alpha: 0.09;
+  --success-border: rgba(22,163,74,0.30); --success-border-rgb: 22 163 74; --success-border-alpha: 0.30;
+  --danger-rgb: 220 38 38;
+  --danger-fg-rgb: 185 28 28;
+  --danger-fg-muted-rgb: 185 28 28; --danger-fg-muted-alpha: 1;
+  --danger-surface-rgb: 220 38 38; --danger-surface-alpha: 0.08;
+  --danger-border: rgba(220,38,38,0.32); --danger-border-rgb: 220 38 38; --danger-border-alpha: 0.32;
+  --thinking-rgb: 109 40 217;
+  --thinking-fg-rgb: 91 33 182;
+  --thinking-fg-muted-rgb: 109 40 217; --thinking-fg-muted-alpha: 1;
+  --thinking-surface-rgb: 109 40 217; --thinking-surface-alpha: 0.08;
+  --thinking-border: rgba(109,40,217,0.25); --thinking-border-rgb: 109 40 217; --thinking-border-alpha: 0.25;
+  --info-rgb: 3 105 161;
+  --info-fg-rgb: 7 89 133;
+  --info-fg-muted-rgb: 3 105 161; --info-fg-muted-alpha: 1;
+  --info-surface-rgb: 3 105 161; --info-surface-alpha: 0.08;
+  --info-border: rgba(3,105,161,0.25); --info-border-rgb: 3 105 161; --info-border-alpha: 0.25;
   color-scheme: light;
   color: var(--foreground);
   background-color: var(--background);
@@ -839,13 +953,55 @@
   --radius-none: 0;    --radius-xs: 2px;   --radius-sm: 4px;   --radius-base: 6px;
   --radius-lg: 8px;    --radius-xl: 12px;  --radius-2xl: 14px; --radius-3xl: 16px;
   --radius-4xl: 18px;  --radius-full: 9999px;
-  /* 字号 / 行高 / 控件高刻度 */
-  --font-size-xs: 11px; --font-size-sm: 12px; --font-size-base: 13px;
-  --font-size-lg: 14px; --font-size-transcript: 15px;
-  --line-height-xs: 14px; --line-height-sm: 16px; --line-height-base: 18px;
-  --line-height-lg: 22px; --line-height-transcript: 24px;
+  /* 控件高旧刻度（保留兼容，不消费） */
   --control-h-sm: 20px; --control-h-md: 24px; --control-h-lg: 28px; --control-h-xl: 32px;
 }
+
+/* ── 字体 / 字号阶梯（批 3：data-font-size 经 --font-scale 缩放；3xs/2xs 不缩放）── */
+:root {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'SF Mono', Consolas, Menlo, monospace;
+  /* 防御性首帧兜底；默认档位由 DEFAULT_UI_CONFIG.appearance.fontSize
+     经 layout store 写入 data-font-size（三档值见下方 html[data-font-size]）。 */
+  --font-scale: 1;
+  --font-size-3xs: 10px; --line-height-3xs: 14px;
+  --font-size-2xs: 11px; --line-height-2xs: 16px;
+  --font-size-xs: calc(12px * var(--font-scale)); --line-height-xs: calc(18px * var(--font-scale));
+  --font-size-sm: calc(14px * var(--font-scale)); --line-height-sm: calc(22px * var(--font-scale));
+  --font-size-transcript: calc(14px * var(--font-scale)); --line-height-transcript: calc(24px * var(--font-scale));
+  --font-size-base: calc(16px * var(--font-scale)); --line-height-base: calc(26px * var(--font-scale));
+  --font-size-lg: calc(18px * var(--font-scale)); --line-height-lg: calc(28px * var(--font-scale));
+  --font-size-xl: calc(20px * var(--font-scale)); --line-height-xl: calc(28px * var(--font-scale));
+  --font-size-2xl: calc(24px * var(--font-scale)); --line-height-2xl: calc(32px * var(--font-scale));
+  --font-size-3xl: calc(30px * var(--font-scale)); --line-height-3xl: calc(38px * var(--font-scale));
+
+  /* 密度三档 token 只在下方 html[data-density='...'] 定义；默认选哪一档
+     由 DEFAULT_UI_CONFIG.appearance.density 经 layout store 写入 data-density
+     （批 5：CSS 不再暗含「默认 comfortable」的第二份默认值）。
+     只改间距/控件高/行高，不改字号。 */
+
+  /* 批 4：焦点环配置默认值（uiConfigEffects 可覆盖 effective/width/offset） */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring-effective: var(--focus-ring);
+}
+
+html[data-density='compact'] {
+  --msg-y: 6px; --msg-x: 12px; --bubble-x: 12px; --bubble-y: 6px;
+  --gap: 6px; --card-p: 8px; --control-h: 26px; --row-y: 4px; --line-height: 1.5;
+}
+html[data-density='comfortable'] {
+  --msg-y: 10px; --msg-x: 16px; --bubble-x: 16px; --bubble-y: 10px;
+  --gap: 8px; --card-p: 12px; --control-h: 32px; --row-y: 6px; --line-height: 1.6;
+}
+html[data-density='spacious'] {
+  --msg-y: 14px; --msg-x: 20px; --bubble-x: 18px; --bubble-y: 12px;
+  --gap: 10px; --card-p: 16px; --control-h: 36px; --row-y: 8px; --line-height: 1.7;
+}
+
+html[data-font-size='small'] { --font-scale: 0.92; }
+html[data-font-size='medium'] { --font-scale: 1; }
+html[data-font-size='large'] { --font-scale: 1.08; }
 
 [data-theme='light'] {
   /* alpha 表（现值，与 dark 不同的项单列）*/
@@ -858,8 +1014,8 @@
 }
 
 html {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  line-height: 1.5;
+  font-family: var(--font-sans);
+  line-height: var(--line-height, 1.6);
   font-weight: 400;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -876,7 +1032,21 @@ body {
   min-height: 100vh;
 }
 
+/* 主题切换瞬间：临时禁用过渡，保证首帧直接呈现新主题颜色（theme.ts 置位两帧后移除） */
+html[data-theme-switching='true'],
+html[data-theme-switching='true'] *,
+html[data-theme-switching='true'] *::before,
+html[data-theme-switching='true'] *::after {
+  transition: none !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+
 /* ── 滚动条 (inset pill) ── */
+* {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -885,13 +1055,13 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--scrollbar-thumb);
   border-radius: 5px;
   background-clip: content-box;
   border: 2px solid transparent;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--primary);
+  background: var(--scrollbar-thumb-hover);
   background-clip: content-box;
   border: 2px solid transparent;
 }
@@ -900,7 +1070,7 @@ body {
 code,
 pre,
 .font-mono {
-  font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 /* ── 玻璃拟态 ── */
@@ -912,7 +1082,7 @@ pre,
 }
 
 .glass-elevated {
-  background: var(--popover);
+  background: var(--surface);
   backdrop-filter: blur(24px) saturate(160%);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
@@ -991,14 +1161,32 @@ pre,
 /* ── 全局氛围层 (AppShell 挂载) ── */
 /* ── 语义背景/文字工具类 ── */
 .bg-app { background-color: var(--background); }
-.bg-surface { background-color: var(--card); }
+.bg-surface { background-color: var(--surface); }
 .bg-side { background-color: var(--sidebar); }
 .text-muted-fg { color: var(--muted-foreground); }
 
 .user-message-bubble {
   color: var(--foreground);
-  background-color: color-mix(in srgb, var(--foreground) 7%, var(--background));
+  background-color: var(--bubble-user-bg);
+  border: 1px solid var(--bubble-user-border);
 }
+
+/* ── 密度驱动工具类（批 3；值来自 data-density / 默认 comfortable）── */
+.density-msg { padding: var(--msg-y) var(--msg-x); }
+.density-card { padding: var(--card-p); }
+.density-control { min-height: var(--control-h); }
+.density-row { padding-top: var(--row-y); padding-bottom: var(--row-y); }
+.density-cell { padding: var(--row-y) var(--card-p); }
+.density-gap { gap: var(--gap); }
+.composer-action { width: var(--control-h); height: var(--control-h); display: inline-flex; align-items: center; justify-content: center; }
+.chat-body { display: flex; flex-direction: column; gap: var(--gap); }
+.chat-copy { line-height: var(--line-height, 1.6); }
+.chat-copy p, .chat-copy li { line-height: inherit; }
+.chat-copy p { margin-top: var(--gap); margin-bottom: var(--gap); }
+.chat-copy p:first-child { margin-top: 0; }
+.chat-copy p:last-child { margin-bottom: 0; }
+.composer-shell { padding: var(--card-p) var(--bubble-x); }
+.empty-state { padding: calc(var(--card-p) * 3) calc(var(--card-p) * 2); }
 
 .ua-primary-action {
   color: var(--ua-action-foreground);
@@ -1008,16 +1196,18 @@ pre,
   background-color: var(--ua-action-hover);
 }
 .ua-primary-action:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-effective, var(--focus-ring));
+  outline-offset: var(--focus-ring-offset, 2px);
+  box-shadow: var(--shadow-focus);
 }
 
 /* ── 全局键盘焦点环（§3.2：focus visible；键盘 Tab 时可见，鼠标点击不触发）──
    P0-5 实机矩阵发现 Tab 落到 tabIndex 卡片时 outline:none —— 统一在此兜底。
    !important：压过 Tailwind 的 focus:outline-none / outline-none 工具类。 */
 :focus-visible {
-  outline: 2px solid var(--focus-ring) !important;
-  outline-offset: 1px;
+  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-effective, var(--focus-ring)) !important;
+  outline-offset: var(--focus-ring-offset, 2px);
+  box-shadow: var(--shadow-focus);
 }
 
 /* ── Reduced motion ── */
@@ -1041,12 +1231,12 @@ pre,
 /* ── backgrounds ── */
 .bg-slate-950 { background-color: var(--background); }
 .bg-slate-950\/60 { background-color: color-mix(in srgb, var(--background) 60%, transparent); }
-.bg-slate-900 { background-color: var(--card); }
-.bg-slate-900\/40 { background-color: color-mix(in srgb, var(--card) 40%, transparent); }
-.bg-slate-900\/50 { background-color: color-mix(in srgb, var(--card) 50%, transparent); }
-.bg-slate-900\/60 { background-color: color-mix(in srgb, var(--card) 60%, transparent); }
-.bg-slate-900\/80 { background-color: color-mix(in srgb, var(--card) 80%, transparent); }
-.bg-slate-900\/90 { background-color: color-mix(in srgb, var(--card) 90%, transparent); }
+.bg-slate-900 { background-color: var(--surface); }
+.bg-slate-900\/40 { background-color: color-mix(in srgb, var(--surface) 40%, transparent); }
+.bg-slate-900\/50 { background-color: color-mix(in srgb, var(--surface) 50%, transparent); }
+.bg-slate-900\/60 { background-color: color-mix(in srgb, var(--surface) 60%, transparent); }
+.bg-slate-900\/80 { background-color: color-mix(in srgb, var(--surface) 80%, transparent); }
+.bg-slate-900\/90 { background-color: color-mix(in srgb, var(--surface) 90%, transparent); }
 .bg-slate-800 { background-color: var(--muted); }
 .bg-slate-800\/20 { background-color: color-mix(in srgb, var(--muted) 20%, transparent); }
 .bg-slate-800\/30 { background-color: color-mix(in srgb, var(--muted) 30%, transparent); }
@@ -1134,8 +1324,8 @@ pre,
 .shadow-lg { box-shadow: var(--shadow-elevated); }
 
 /* §9 视觉对齐 ZCode：composer 柔和投影（亮色可见，暗色无阴影——ZCode 同款分工）。
-   值在 --shadow-composer-soft 双主题声明，theme.json 可调。 */
-.shadow-composer { box-shadow: var(--shadow-composer-soft); }
+   值在 --shadow-composer 双主题声明，theme.json 可调。 */
+.shadow-composer { box-shadow: var(--shadow-composer); }
 
 /* §9 视觉对齐 ZCode：squircle（超椭圆圆角）渐进增强——
    支持的浏览器上输入胶囊更饱满；不支持时回退 rounded-2xl(18px)。 */
@@ -1148,7 +1338,7 @@ pre,
 
 /* Text selection in brand color */
 ::selection {
-  background: color-mix(in srgb, var(--primary) 30%, transparent);
+  background: var(--selection-bg);
 }
 
 
@@ -1256,7 +1446,7 @@ pre,
 .wf-text-sub { color: var(--muted-foreground); }
 .wf-border { border-color: var(--border); }
 .wf-input {
-  background: var(--input);
+  background: var(--border);
   border-color: var(--border);
   color: var(--foreground);
 }
@@ -1269,8 +1459,8 @@ pre,
 [data-theme='light'] .badge-user { background: var(--badge-user-bg); color: var(--badge-user-fg); }
 .badge-running { background: var(--badge-running-bg); color: var(--badge-running-fg); }
 [data-theme='light'] .badge-running { background: var(--badge-running-bg); color: var(--badge-running-fg); }
-.badge-awaiting { background: var(--warning-fill); color: var(--warning-fg); }
-[data-theme='light'] .badge-awaiting { background: var(--warning-fill); color: var(--warning-fg); }
+.badge-awaiting { background: var(--warning-fill); color: var(--warning-foreground); }
+[data-theme='light'] .badge-awaiting { background: var(--warning-fill); color: var(--warning-foreground); }
 .badge-completed { background: var(--badge-completed-bg); color: var(--badge-completed-fg); }
 [data-theme='light'] .badge-completed { background: var(--badge-completed-bg); color: var(--badge-completed-fg); }
 .badge-failed { background: var(--badge-failed-bg); color: var(--badge-failed-fg); }

@@ -8,10 +8,10 @@ interface BadgeProps {
 
 const VARIANT_CLASSES = {
   default: 'bg-surface-raised text-foreground',
-  success: 'bg-emerald-900/50 text-success-fg',
+  success: 'bg-success-surface text-success-fg',
   warning: 'bg-warning-fill text-warning-fg',
-  error: 'bg-red-900/50 text-danger-fg',
-  info: 'bg-blue-900/50 text-blue-300',
+  error: 'bg-danger-surface text-danger-fg',
+  info: 'bg-info-surface text-info-fg',
 }
 
 export function Badge({ children, variant = 'default', size = 'sm' }: BadgeProps) {

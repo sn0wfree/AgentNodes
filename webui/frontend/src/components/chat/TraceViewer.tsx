@@ -44,20 +44,20 @@ function SensitiveRaw({ label, value, meta }: { label: string; value: string; me
     <div>
       <div className="mb-0.5 flex items-center gap-2 text-[9px] uppercase tracking-wide text-blue-400">
         <span>{label}</span>
-        {meta && <span className="normal-case tracking-normal text-gray-500">{meta}</span>}
+        {meta && <span className="normal-case tracking-normal text-muted">{meta}</span>}
         <button
           type="button"
           onClick={() => setRevealed((v) => !v)}
           aria-expanded={revealed}
-          className="ml-auto rounded border border-gray-700 px-1 py-0.5 text-[9px] normal-case tracking-normal text-gray-400 hover:bg-gray-800"
+          className="ml-auto rounded border border-strong px-1 py-0.5 text-[9px] normal-case tracking-normal text-secondary hover:bg-hover"
         >
           {revealed ? "隐藏原始" : "显示原始（可能含凭据）"}
         </button>
       </div>
       {revealed ? (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-900/60 p-2 text-gray-300">{value}</pre>
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-raised/60 p-2 text-foreground">{value}</pre>
       ) : (
-        <div className="rounded bg-gray-900/40 p-2 text-[9px] italic text-gray-600">
+        <div className="rounded bg-surface-raised/40 p-2 text-[9px] italic text-muted">
           已折叠 · {value.length} 字符 · 点击上方按钮查看
         </div>
       )}
@@ -80,8 +80,8 @@ const EVENT_COLORS: Record<string, string> = {
   iter_start: "border-slate-500/60 bg-slate-950/30",
   compression: "border-cyan-500/60 bg-cyan-950/30",
   error: "border-red-500/60 bg-red-950/30",
-  heartbeat: "border-gray-500/40 bg-gray-950/20",
-  tool_heartbeat: "border-gray-500/40 bg-gray-950/20",
+  heartbeat: "border-strong bg-surface/30",
+  tool_heartbeat: "border-strong bg-surface/30",
 };
 
 const EVENT_ICONS: Record<string, string> = {
@@ -128,7 +128,7 @@ function LLMRequestDetails({ event }: { event: TraceEvent }) {
         />
       )}
       {historyMeta.length > 0 && (
-        <div className="text-gray-500">
+        <div className="text-muted">
           {historyMeta.length} history entries · {event.history_count ?? "?"} messages total
         </div>
       )}
@@ -181,21 +181,21 @@ function DiffSection({ title, a, b }: DiffSectionProps) {
   const lines = diffLines(a, b);
   return (
     <div>
-      <div className="mb-0.5 flex items-center gap-2 text-[9px] uppercase tracking-wide text-gray-400">
+      <div className="mb-0.5 flex items-center gap-2 text-[9px] uppercase tracking-wide text-secondary">
         <span>{title}</span>
         <button
           type="button"
           onClick={() => setRevealed((v) => !v)}
           aria-expanded={revealed}
-          className="ml-auto rounded border border-gray-700 px-1 py-0.5 text-[9px] normal-case tracking-normal text-gray-400 hover:bg-gray-800"
+          className="ml-auto rounded border border-strong px-1 py-0.5 text-[9px] normal-case tracking-normal text-secondary hover:bg-hover"
         >
           {revealed ? "隐藏 diff" : "显示 diff（可能含凭据）"}
         </button>
       </div>
       {!revealed ? (
-        <div className="rounded bg-gray-900/40 p-2 text-[9px] italic text-gray-600">已折叠 · 点击上方按钮查看差异</div>
+        <div className="rounded bg-surface-raised/40 p-2 text-[9px] italic text-muted">已折叠 · 点击上方按钮查看差异</div>
       ) : (
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-900/60 p-2 font-mono text-[10px] leading-relaxed">
+      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-raised/60 p-2 font-mono text-[10px] leading-relaxed">
         {lines.map((l, i) => (
           <div
             key={i}
@@ -204,7 +204,7 @@ function DiffSection({ title, a, b }: DiffSectionProps) {
                 ? "bg-green-900/40 text-green-300"
                 : l.type === "del"
                   ? "bg-red-900/40 text-red-300"
-                  : "text-gray-400"
+                  : "text-secondary"
             }
           >
             {l.type === "add" ? "+ " : l.type === "del" ? "- " : "  "}
@@ -229,7 +229,7 @@ function LLMRequestDiff({ events }: { events: TraceEvent[] }) {
 
   if (reqs.length < 2) {
     return (
-      <div className="px-1 pb-1 text-[10px] text-gray-500">
+      <div className="px-1 pb-1 text-[10px] text-muted">
         Need at least two LLM requests to diff envelopes.
       </div>
     );
@@ -239,13 +239,13 @@ function LLMRequestDiff({ events }: { events: TraceEvent[] }) {
     typeof e?.[key] === "string" ? (e[key] as string) : "";
 
   return (
-    <div className="border-b border-gray-800 px-3 py-2">
+    <div className="border-b border-subtle px-3 py-2">
       <div className="mb-1 flex items-center gap-2 text-[10px]">
-        <span className="text-gray-400">Envelope diff</span>
+        <span className="text-secondary">Envelope diff</span>
         <select
           value={safeBase}
           onChange={(e) => setBase(Number(e.target.value))}
-          className="rounded border border-gray-700 bg-gray-800 px-1 py-0.5 text-gray-300"
+          className="rounded border border-strong bg-surface-raised px-1 py-0.5 text-foreground"
         >
           {reqs.map((_, i) => (
             <option key={i} value={i}>
@@ -253,11 +253,11 @@ function LLMRequestDiff({ events }: { events: TraceEvent[] }) {
             </option>
           ))}
         </select>
-        <span className="text-gray-600">vs</span>
+        <span className="text-muted">vs</span>
         <select
           value={safeCmp}
           onChange={(e) => setCmp(Number(e.target.value))}
-          className="rounded border border-gray-700 bg-gray-800 px-1 py-0.5 text-gray-300"
+          className="rounded border border-strong bg-surface-raised px-1 py-0.5 text-foreground"
         >
           {reqs.map((_, i) => (
             <option key={i} value={i}>
@@ -284,8 +284,8 @@ function TokenUsageChart({ events }: { events: TraceEvent[] }) {
     }));
   if (series.length < 2) return null;
   return (
-    <div className="border-b border-gray-800 px-3 py-2">
-      <div className="mb-1 text-[9px] uppercase tracking-wide text-gray-400">
+    <div className="border-b border-subtle px-3 py-2">
+      <div className="mb-1 text-[9px] uppercase tracking-wide text-secondary">
         Cumulative tokens
       </div>
       <div className="h-24">
@@ -314,7 +314,7 @@ function TokenUsageChart({ events }: { events: TraceEvent[] }) {
 function EventCard({ event }: { event: TraceEvent }) {
   const [expanded, setExpanded] = useState(false);
   const [rawRevealed, setRawRevealed] = useState(false); // Q4：原始 JSON 默认折叠
-  const color = EVENT_COLORS[event.type] ?? "border-gray-500/40 bg-gray-950/20";
+  const color = EVENT_COLORS[event.type] ?? "border-strong bg-surface/30";
   const icon = EVENT_ICONS[event.type] ?? "•";
   const ts = event.time_created ?? event.ts;
 
@@ -361,16 +361,16 @@ function EventCard({ event }: { event: TraceEvent }) {
         <span className="flex-shrink-0 text-[10px] opacity-60">
           {icon}
         </span>
-        <span className="flex-shrink-0 font-mono text-[9px] text-gray-500">
+        <span className="flex-shrink-0 font-mono text-[9px] text-muted">
           {formatTimestamp(ts)}
         </span>
         {event.iteration != null && (
-          <span className="flex-shrink-0 rounded bg-gray-800 px-1 py-0.5 font-mono text-[9px] text-gray-400">
+          <span className="flex-shrink-0 rounded bg-surface-raised px-1 py-0.5 font-mono text-[9px] text-secondary">
             i{event.iteration}
           </span>
         )}
-        <span className="truncate text-gray-300">{summary}</span>
-        <span className="ml-auto flex-shrink-0 text-[10px] text-gray-600">
+        <span className="truncate text-foreground">{summary}</span>
+        <span className="ml-auto flex-shrink-0 text-[10px] text-muted">
           {expanded ? "▾" : "▸"}
         </span>
       </button>
@@ -383,12 +383,12 @@ function EventCard({ event }: { event: TraceEvent }) {
               type="button"
               onClick={() => setRawRevealed((v) => !v)}
               aria-expanded={rawRevealed}
-              className="rounded border border-gray-700 px-1 py-0.5 text-[9px] text-gray-400 hover:bg-gray-800"
+              className="rounded border border-strong px-1 py-0.5 text-[9px] text-secondary hover:bg-hover"
             >
               {rawRevealed ? "隐藏原始" : "显示原始（可能含凭据）"}
             </button>
             {rawRevealed && (
-              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-relaxed text-gray-400">
+              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-relaxed text-secondary">
                 {JSON.stringify(event, null, 2)}
               </pre>
             )}
@@ -455,14 +455,14 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
   return (
     <div className="flex h-full flex-col">
       {/* Header — Q8：类型多选 + 迭代号下拉（不做全文搜索） */}
-      <div className="border-b border-gray-800 px-3 py-2">
+      <div className="border-b border-subtle px-3 py-2">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-gray-300">Trace Timeline</span>
+          <span className="text-xs font-medium text-foreground">Trace Timeline</span>
           <select
             value={iteration}
             onChange={(e) => { setIteration(e.target.value); setVisibleCount(PAGE_SIZE); }}
             aria-label="按迭代号筛选"
-            className="ml-auto rounded border border-gray-700 bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-300"
+            className="ml-auto rounded border border-strong bg-surface-raised px-1.5 py-0.5 text-[10px] text-foreground"
           >
             <option value="">全部迭代</option>
             {iterations.map((n) => (
@@ -475,7 +475,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
             className={`rounded border px-1.5 py-0.5 text-[10px] ${
               showDiff
                 ? "border-blue-500 bg-blue-900/40 text-blue-200"
-                : "border-gray-700 text-gray-400 hover:bg-gray-800"
+                : "border-strong text-secondary hover:bg-hover"
             }`}
           >
             Diff
@@ -483,7 +483,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
           <button
             type="button"
             onClick={fetchTrace}
-            className="rounded border border-gray-700 px-1.5 py-0.5 text-[10px] text-gray-400 hover:bg-gray-800"
+            className="rounded border border-strong px-1.5 py-0.5 text-[10px] text-secondary hover:bg-hover"
           >
             ↻
           </button>
@@ -491,7 +491,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded border border-gray-700 px-1.5 py-0.5 text-[10px] text-gray-400 hover:bg-gray-800"
+              className="rounded border border-strong px-1.5 py-0.5 text-[10px] text-secondary hover:bg-hover"
             >
               ✕
             </button>
@@ -512,7 +512,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
                     : Array.from(new Set([...cur, ...g.types])));
                 }}
                 className={`rounded px-1.5 py-0.5 text-[9px] ${
-                  active ? "bg-blue-900/50 text-blue-200" : "bg-gray-800/60 text-gray-500 hover:text-gray-300"
+                  active ? "bg-blue-900/50 text-blue-200" : "bg-surface-raised/60 text-muted hover:text-foreground"
                 }`}
               >
                 {g.label}
@@ -520,20 +520,20 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
             );
           })}
           {/* Q5：真实契约缺失但示意出现的字段——待接入灰字，不造数 */}
-          <span className="ml-auto text-[9px] text-gray-600" title="真实 trace 契约无此字段">成本 / 模型名：待接入</span>
+          <span className="ml-auto text-[9px] text-muted" title="真实 trace 契约无此字段">成本 / 模型名：待接入</span>
         </div>
       </div>
 
       {/* Content */}
       <div className="flex-1 overflow-auto px-3 py-2">
         {loading && (
-          <div className="py-4 text-center text-xs text-gray-500">Loading...</div>
+          <div className="py-4 text-center text-xs text-muted">Loading...</div>
         )}
         {error && (
           <div className="py-4 text-center text-xs text-red-400">{error}</div>
         )}
         {!loading && !error && filtered.length === 0 && (
-          <div className="py-4 text-center text-xs text-gray-500">
+          <div className="py-4 text-center text-xs text-muted">
             {events.length === 0 ? "No trace events found" : "当前筛选无事件"}
           </div>
         )}
@@ -549,7 +549,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
           <button
             type="button"
             onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-            className="mt-2 w-full rounded border border-gray-700 py-1 text-[10px] text-gray-400 hover:bg-gray-800"
+            className="mt-2 w-full rounded border border-strong py-1 text-[10px] text-secondary hover:bg-hover"
           >
             加载更早（剩余 {filtered.length - visibleCount} 条）
           </button>
@@ -557,7 +557,7 @@ export function TraceViewer({ sessionId, onClose }: TraceViewerProps) {
       </div>
 
       {/* Footer */}
-      <div className="border-t border-gray-800 px-3 py-1.5 text-center text-[9px] text-gray-600">
+      <div className="border-t border-subtle px-3 py-1.5 text-center text-[9px] text-muted">
         {visible.length}/{filtered.length} events · session {sessionId.slice(0, 8)}
       </div>
     </div>

@@ -316,7 +316,7 @@ export function MonitorPage() {
                     return (
                       <tr
                         key={r.name}
-                        className="cursor-pointer border-b border-subtle transition-colors last:border-b-0 hover:bg-surface-raised/30"
+                        className="cursor-pointer border-b border-subtle transition-colors last:border-b-0 hover:bg-hover"
                         onClick={() => navigate(`/run/*/${r.name}`)}
                       >
                         <td className="px-3 py-2.5 font-mono text-primary-300">{r.name}</td>

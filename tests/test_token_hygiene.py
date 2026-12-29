@@ -76,9 +76,12 @@ def test_semantic_tokens_declared_in_both_themes():
 
     tw = (ROOT / "webui" / "frontend" / "tailwind.config.js").read_text(encoding="utf-8")
     css = (ROOT / "webui" / "frontend" / "src" / "styles" / "globals.css").read_text(encoding="utf-8")
-    # 只取 colors 段里 success/danger/thinking/info/warning 的 var() 映射
-    semantic = set(re.findall(r"'([\w-]+)':\s*'var\((--[\w-]+)\)'", tw))
-    semantic = {v for _k, v in semantic if any(
+    # 取 success/danger/thinking/info/warning 相关的 var() 映射变量。
+    # A0（界面 A 批 1）起颜色映射改为 -rgb 通道形态：
+    #   'warning': 'rgb(var(--warning-rgb) / <alpha-value>)'
+    # 旧式 'var(--x)' 也兼容；统一抽取 var(...) 里的变量名做双主题声明校验。
+    semantic = set(re.findall(r"var\((--[\w-]+)\)", tw))
+    semantic = {v for v in semantic if any(
         p in v for p in ("success", "danger", "thinking", "info", "warning")
     )}
     assert semantic, "tailwind.config.js 未映射任何语义色变量"

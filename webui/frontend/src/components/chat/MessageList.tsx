@@ -3,6 +3,7 @@ import { Virtuoso } from 'react-virtuoso'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { useChatStore, type Message } from '../../stores/chat'
 import { useLayoutStore } from '../../stores/layout'
+import { useSessionStore } from '../../stores/session'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
 import { MessageBubble } from './MessageBubble'
 import { AssistantMessage } from './AssistantMessage'
@@ -12,7 +13,7 @@ import { QueuePauseBanner } from './QueuePauseBanner'
 import { ContextUsageBar } from './ContextUsageBar'
 import { CompactBanner } from './CompactBanner'
 import { QuickStartChips } from './QuickStartChips'
-import { MessageSquare, ChevronDown } from 'lucide-react'
+import { MessageSquare, ChevronDown, Loader2 } from 'lucide-react'
 import { formatTime, dayLabel } from '../../utils/time'
 import { getMessageListConfig } from './chatUiConfig'
 
@@ -87,6 +88,10 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
   const hasMore = useChatStore((s) => s.hasMore)
   const loadMoreMessages = useChatStore((s) => s.loadMoreMessages)
   const currentSessionId = useChatSessionId()
+  const storeCurrentSessionId = useSessionStore((s) => s.currentSessionId)
+  const loadingSessionId = useSessionStore((s) => s.loadingSessionId)
+  const sessionLoadError = useSessionStore((s) => s.sessionLoadError)
+  const switchSession = useSessionStore((s) => s.switchSession)
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   const [atBottom, setAtBottom] = useState(true)
   // P0-3: single config source for all labels/visibility in this component.
@@ -145,9 +150,78 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
     return () => window.removeEventListener('sr:focus-chat', handler)
   }, [messageList.length])
 
+  // Session switch loading/error state only applies to the main chat's
+  // current session (never leak into StudyChat / OrchestratorChat, whose
+  // ChatSessionProvider supplies a different sessionId).
+  const isMainSession =
+    currentSessionId != null && currentSessionId === storeCurrentSessionId
+  const isSessionLoading =
+    isMainSession && loadingSessionId === currentSessionId
+  const activeLoadError =
+    isMainSession && sessionLoadError?.sessionId === currentSessionId
+      ? sessionLoadError
+      : null
+
   const banner = isQueuePaused ? <QueuePauseBanner /> : null
   const compactBanner = config.visibility.showCompactBanner ? <CompactBanner /> : null
   const usageBar = config.visibility.showContextBar ? <ContextUsageBar /> : null
+
+  if (isSessionLoading) {
+    return (
+      <div
+        className="flex h-full flex-col items-center justify-center gap-3 text-muted"
+        role="status"
+        aria-live="polite"
+        data-testid="session-loading"
+      >
+        <Loader2 className="h-5 w-5 animate-spin text-primary-400" />
+        <span className="text-sm">正在加载会话…</span>
+      </div>
+    )
+  }
+
+  if (activeLoadError && messageList.length === 0) {
+    return (
+      <div
+        className="flex h-full flex-col items-center justify-center p-6"
+        role="alert"
+        data-testid="session-load-error"
+      >
+        <div className="flex max-w-md flex-col items-center gap-2 rounded-xl border border-danger-fg-muted bg-surface px-4 py-4 text-center">
+          <p className="text-sm font-medium text-danger-fg">会话加载失败</p>
+          <p className="break-all text-xs text-muted">{activeLoadError.message}</p>
+          <button
+            type="button"
+            onClick={() => {
+              void switchSession(activeLoadError.sessionId, { force: true })
+            }}
+            className="mt-1 rounded-lg border border-strong px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-hover"
+          >
+            重试
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const loadErrorBanner = activeLoadError ? (
+    <div
+      role="alert"
+      data-testid="session-load-error-banner"
+      className="mx-4 mb-2 flex items-center justify-between gap-3 rounded-lg border border-danger-fg-muted bg-danger-surface px-3 py-2 text-xs text-danger-fg"
+    >
+      <span className="min-w-0 break-all">会话加载失败：{activeLoadError.message}</span>
+      <button
+        type="button"
+        onClick={() => {
+          void switchSession(activeLoadError.sessionId, { force: true })
+        }}
+        className="shrink-0 rounded border border-strong px-2 py-0.5 text-foreground transition-colors hover:bg-hover"
+      >
+        重试
+      </button>
+    </div>
+  ) : null
 
   if (messageList.length === 0) {
     return (
@@ -176,6 +250,7 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
       {banner}
       {compactBanner}
       {usageBar}
+      {loadErrorBanner}
       <Virtuoso
         ref={virtuosoRef}
         data={messageList}
@@ -348,7 +423,7 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
               align: 'end',
             })
           }
-          className="absolute bottom-3 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-strong bg-surface-raised/90 text-secondary shadow-lg backdrop-blur transition-all hover:border-primary-500 hover:bg-surface-raised hover:text-primary-300 active:scale-95"
+          className="absolute bottom-3 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-strong bg-surface-raised/90 text-secondary shadow-lg backdrop-blur transition-all hover:border-primary-500 hover:bg-hover hover:text-primary-300 active:scale-95"
           title={config.labels.scrollToBottom}
           aria-label={config.labels.scrollToBottom}
         >

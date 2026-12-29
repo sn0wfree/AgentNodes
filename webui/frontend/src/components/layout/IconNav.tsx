@@ -40,7 +40,7 @@ export function IconNav() {
       <button
         onClick={() => navigate('/')}
         title="AgentNodes · 首页"
-        className={`group relative mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-surface-raised transition-colors hover:bg-surface-raised ${
+        className={`group relative mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-surface-raised transition-colors hover:bg-hover ${
           isHome ? 'ring-2 ring-sky-500' : ''
         }`}
       >
@@ -79,7 +79,7 @@ export function IconNav() {
               ${
                 isActive
                   ? 'bg-surface-raised text-foreground'
-                  : 'text-muted hover:bg-surface-raised hover:text-foreground'
+                  : 'text-muted hover:bg-hover hover:text-foreground'
               }`
             }
           >
@@ -104,7 +104,7 @@ export function IconNav() {
           `group relative flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
             isActive
               ? 'bg-surface-raised text-foreground'
-              : 'text-muted hover:bg-surface-raised hover:text-foreground'
+              : 'text-muted hover:bg-hover hover:text-foreground'
           }`
         }
       >
@@ -123,7 +123,7 @@ export function IconNav() {
           navigate('/login')
         }}
         title="登出"
-        className="flex h-10 w-10 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
+        className="flex h-10 w-10 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-foreground"
       >
         <LogOut className="h-5 w-5" />
       </button>

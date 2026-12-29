@@ -104,30 +104,30 @@ function MarkdownRendererInner({ content, streaming }: MarkdownRendererProps) {
         },
         table({ children }) {
           return (
-            <div className="my-3 overflow-x-auto rounded-lg border border-subtle">
+            <div className="my-3 overflow-x-auto rounded-lg border border-subtle bg-surface">
               <table className="w-full text-sm">{children}</table>
             </div>
           )
         },
         thead({ children }) {
-          return <thead className="bg-surface-raised/70 sticky top-0">{children}</thead>
+          return <thead className="bg-surface-raised sticky top-0">{children}</thead>
         },
         th({ children }) {
           return (
-            <th className="px-3 py-2 text-left font-semibold text-foreground border-b border-subtle">
+            <th className="density-cell text-left font-semibold text-foreground border-b border-subtle">
               {children}
             </th>
           )
         },
         td({ children }) {
           return (
-            <td className="px-3 py-2 border-b border-subtle/40 text-secondary">
+            <td className="density-cell border-b border-subtle/40 text-secondary">
               {children}
             </td>
           )
         },
         tr({ children }) {
-          return <tr className="hover:bg-surface-raised/30 transition-colors">{children}</tr>
+          return <tr className="even:bg-muted/30 hover:bg-hover transition-colors">{children}</tr>
         },
         p({ children }) {
           return <p className="my-3 leading-7 text-foreground">{children}</p>
@@ -222,18 +222,20 @@ function MarkdownRendererInner({ content, streaming }: MarkdownRendererProps) {
 }
 
 /**
- * Memoised markdown renderer. Skips re-render when `cacheKey` and
- * `streaming` are unchanged (the stable-prefix case — a prior render
- * of the same content is reused verbatim). When `cacheKey` is omitted
- * we fall back to comparing `content` (less efficient but safe).
+ * Memoised markdown renderer. Skips re-render only when BOTH the
+ * rendered content and the optional cacheKey are unchanged. A cacheKey
+ * is a fast-path hint, never sufficient on its own: two different
+ * streaming tails can share the same length / key (e.g. "A段\n" and
+ * "B段\n"), and skipping on key alone would leave stale text on screen.
  */
 export const MarkdownRenderer = memo(
   MarkdownRendererInner,
   (prev, next) => {
     if (prev.streaming !== next.streaming) return false
+    if (prev.content !== next.content) return false
     if (prev.cacheKey !== undefined && next.cacheKey !== undefined) {
       return prev.cacheKey === next.cacheKey
     }
-    return prev.content === next.content
+    return true
   },
 )

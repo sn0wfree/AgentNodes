@@ -46,7 +46,7 @@ export function CriteriaList({ criteria, totalCriteria }: CriteriaListProps) {
         {criteria.map((c) => (
           <div
             key={c.id}
-            className="flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs hover:bg-surface-raised/30 transition-colors"
+            className="flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs hover:bg-hover transition-colors"
           >
             {STATUS_ICON[c.status]}
             <div className="flex-1 min-w-0">

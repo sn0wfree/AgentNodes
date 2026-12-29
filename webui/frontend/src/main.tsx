@@ -5,10 +5,18 @@ import App from './App'
 import './styles/globals.css'
 import { useThemeStore } from './stores/theme'
 import { loadThemeConfig } from './utils/themeConfig'
+import { api } from './api/client'
+import { loadUiConfig } from './config/uiConfig'
+import { initUiConfigEffects } from './config/uiConfigEffects'
 
 // Apply the persisted theme before first paint (store applies on import,
 // this guards against later module-order changes).
 void useThemeStore.getState().theme
+
+// 界面样式配置（~/.agentnodes/ui-config.json）：前端与代码内默认值合并；
+// 失败静默（保留代码内默认值），不阻塞首屏渲染。
+void loadUiConfig(() => api.get('/system/ui-config'))
+initUiConfigEffects()
 
 // 配色统一阶段 3：从 ~/.agentnodes/theme.json 加载主题覆盖并注入 CSS 变量。
 // 失败静默（保留 globals.css 默认），不阻塞首屏渲染。

@@ -37,6 +37,7 @@ function ctx(overrides: Partial<SSEContext> = {}): SSEContext {
     setActiveAttempt: () => {},
     setQueuePaused: () => {},
     setQueueLength: () => {},
+    setSessionStatus: () => {},
     setTokensUsed: () => {},
     markTotalTokensSeen: () => {},
     setLastCompaction: () => {},
@@ -87,6 +88,7 @@ describe('toolCall', () => {
     expect(p.type).toBe('tool_call')
     expect(p.status).toBe('running')
     expect(p.isStreaming).toBe(true)
+    expect(typeof (p as { startedAt?: number }).startedAt).toBe('number')
   })
 
   it('re-marks an existing tool_call part as streaming on replay', () => {
@@ -148,11 +150,14 @@ describe('toolResult', () => {
       ctx()
     )
     const p = useChatStore.getState().messages.get('m1')!.parts[0] as {
-      status: string; result: string; isStreaming: boolean
+      status: string; result: string; isStreaming: boolean; startedAt?: number; endedAt?: number
     }
     expect(p.status).toBe('done')
     expect(p.result).toBe('{"ok":true}')
     expect(p.isStreaming).toBe(false)
+    expect(typeof p.startedAt).toBe('number')
+    expect(typeof p.endedAt).toBe('number')
+    expect((p.endedAt as number) >= (p.startedAt as number)).toBe(true)
   })
 
   it('preserves a string result as-is', () => {

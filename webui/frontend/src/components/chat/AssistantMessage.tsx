@@ -28,6 +28,7 @@ import { formatTime } from '../../utils/time'
 import { useChatStore } from '../../stores/chat'
 import { getAgentStyle } from '../study/agentStyles'
 import { getAssistantConfig } from './chatUiConfig'
+import { useUiConfig } from '../../hooks/useUiConfig'
 
 interface AssistantMessageProps {
   message: Message
@@ -104,7 +105,7 @@ function VerifiabilityBadge({ cv }: { cv?: ClaimValidation }) {
     <span
       className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-bold leading-none ${
         red
-          ? 'bg-danger-surface text-danger-fg ring-1 ring-red-500/40'
+          ? 'bg-danger-surface text-danger-fg ring-1 ring-danger-border'
           : 'bg-warning-fill text-warning-fg ring-1 ring-warning/40'
       }`}
       title={cv.detail}
@@ -407,6 +408,8 @@ export function AssistantMessage({
   // Use agent styles from config
   const agentStyle = getAgentStyle(message.agent_id || '')
   const chatConfig = getAssistantConfig()
+  const uiConfig = useUiConfig()
+  const bubbleConfig = uiConfig.bubbles.assistant
 
   // Label precedence: known agent → "Agent · <name>"; unknown agent but
   // with a model → model name; otherwise the generic prefix. (Never
@@ -464,8 +467,26 @@ export function AssistantMessage({
     </div>
   )
 
+  const assistantBubbleStyle = {
+    width: '100%',
+    maxWidth: bubbleConfig.maxWidth,
+    ...(bubbleConfig.enabled
+      ? {
+          background: bubbleConfig.background,
+          border: `1px solid ${bubbleConfig.borderColor}`,
+          borderRadius: bubbleConfig.borderRadius,
+          padding: `${bubbleConfig.paddingY} ${bubbleConfig.paddingX}`,
+        }
+      : {
+          background: 'transparent',
+          border: '0',
+          borderRadius: 0,
+          padding: 0,
+        }),
+  }
+
   const body = (
-    <div className="text-sm text-foreground space-y-3">
+    <div className="chat-body chat-copy text-sm text-foreground">
       {isQueued ? (
         <QueuedIndicator
           queuePosition={message.metadata?.queue_position}
@@ -511,7 +532,7 @@ export function AssistantMessage({
 
   if (layout === 'flat') {
     return (
-      <div className="group relative px-4 py-3 border-b border-subtle/40 last:border-b-0">
+      <div className="group relative density-msg border-b border-subtle/40 last:border-b-0">
         <div className="absolute right-2 top-2">{actions}</div>
         {headerLine}
         {body}
@@ -521,7 +542,7 @@ export function AssistantMessage({
 
   // bubble mode (default)
   return (
-    <div className="group relative flex gap-3 px-4 py-2.5">
+    <div className="group relative flex gap-3 density-msg">
       <div className="absolute right-2 top-2.5">{actions}</div>
       <div
         className="flex shrink-0 items-center justify-center rounded-full text-white text-xs font-medium"
@@ -535,7 +556,9 @@ export function AssistantMessage({
       </div>
       <div className="min-w-0 flex-1">
         {headerLine}
-        {body}
+        <div data-testid="assistant-bubble" style={assistantBubbleStyle}>
+          {body}
+        </div>
       </div>
     </div>
   )
