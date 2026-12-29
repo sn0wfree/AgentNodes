@@ -1,6 +1,6 @@
 {
-  "errorCount": 219,
+  "errorCount": 222,
   "warningCount": 15,
-  "filesAnalyzed": 529,
-  "note": "regressions-gate baseline (docs/archive/undated/pyright-gradual-design.md \u00a73)"
+  "filesAnalyzed": 540,
+  "note": "regressions-gate baseline (docs/archive/undated/pyright-gradual-design.md §3); 2026-12-29 provisional bump 219→222: CI pip install resolved unpinned fastapi 0.170.1 + numpy 2.6.0 (main run 2026-12-28 with fastapi 0.169.1 + numpy 2.5.5 was 218; local old deps measure 217). P1-01 projector.py diff adds 0 errors locally (Windows/Linux both 220, 0 diagnostics in projector.py)."
 }

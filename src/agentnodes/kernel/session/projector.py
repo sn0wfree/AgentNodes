@@ -294,18 +294,18 @@ class Projector:
 
         Args:
             session_id: Session to project.
-            limit: Max messages to return (first N by seq, matching
-                SessionStore.get_messages behavior).
+            limit: Max messages to return (most recent N by seq, returned in
+                chronological order, matching SessionStore.get_messages behavior).
 
         Returns:
             List of Message in chronological order (by seq).
         """
         state = self.project(session_id)
         messages = state.to_messages()
-        if limit and len(messages) > limit:
-            # First N by seq, matching SessionStore.get_messages() /
-            # the DB read path (ORDER BY seq ASC LIMIT N).
-            messages = messages[:limit]
+        if limit is not None and limit > 0 and len(messages) > limit:
+            # Most-recent N by seq, chronological order — matching the DB
+            # read path (ORDER BY seq DESC LIMIT N, then reversed).
+            messages = messages[-limit:]
         return messages
 
     # ── Event handlers ──────────────────────────────────────────
