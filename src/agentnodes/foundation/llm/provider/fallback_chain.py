@@ -37,6 +37,7 @@ from agentnodes.foundation.llm.errors import (
     LLMRateLimitError,
     LLMServerError,
     LLMTimeoutError,
+    LLMTransportError,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ __all__ = [
 #: （重试耗尽后抛出），单列。
 _FALLBACKABLE_ERRORS: tuple[type[BaseException], ...] = (
     httpx.TransportError,
+    LLMTransportError,
     LLMTimeoutError,
     LLMServerError,
     LLMRateLimitError,
