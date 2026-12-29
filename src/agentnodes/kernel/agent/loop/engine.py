@@ -33,6 +33,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -645,54 +646,91 @@ class LoopEngine:
         self._attach_event_source(state)
         await self._fire("before_run", state)
 
+        cancelled: asyncio.CancelledError | None = None
+        fatal: BaseException | None = None
         try:
-            for iteration in range(1, max(1, spec.max_iterations) + 1):
-                ctx = _IterationCtx(iteration=iteration)
-                async for ev in self._iter_iteration(state, result, spec, ctx):
-                    yield ev
-                if ctx.directive is _Directive.BREAK:
-                    break
+            try:
+                for iteration in range(1, max(1, spec.max_iterations) + 1):
+                    ctx = _IterationCtx(iteration=iteration)
+                    async for ev in self._iter_iteration(state, result, spec, ctx):
+                        yield ev
+                    if ctx.directive is _Directive.BREAK:
+                        break
 
-            else:
-                # for 耗尽 = 上限（PRECHECK 每轮先判，这里兜底）
-                # legacy 口径：finished_reason="max_iter"（LoopResult 的枚举值）
-                state.stop_reason = state.stop_reason or "max_iterations"
+                else:
+                    # for 耗尽 = 上限（PRECHECK 每轮先判，这里兜底）
+                    # legacy 口径：finished_reason="max_iter"（LoopResult 的枚举值）
+                    state.stop_reason = state.stop_reason or "max_iterations"
+                    result.stop_reason = result.stop_reason or state.stop_reason
+                    result.finished_reason = "max_iter"
+
+            except AttemptTimeoutError as exc:
+                # 缺口 B 裁决（2026-12-03，改实现）：attempt 级超时是**整轮
+                # 终止信号**，不是"error"。分类归位在模块级
+                # ``_classify_attempt_timeout``（C901：保持 run_stream 薄）。
+                _classify_attempt_timeout(state, result, exc)
+
+            except asyncio.CancelledError as exc:
+                # P1-06：取消（BaseException）此前跳过 FINALIZE / after_run / done。
+                # 记下取消，走统一收尾后再原样重抛（不吞取消）。
+                cancelled = exc
+                state.stop_reason = state.stop_reason or "cancelled"
                 result.stop_reason = result.stop_reason or state.stop_reason
-                result.finished_reason = "max_iter"
+                if not getattr(result, "error", None):
+                    result.error = "cancelled"
+                logger.info("skeleton run cancelled")
 
-        except AttemptTimeoutError as exc:
-            # 缺口 B 裁决（2026-12-03，改实现）：attempt 级超时是**整轮
-            # 终止信号**，不是"error"。分类归位在模块级
-            # ``_classify_attempt_timeout``（C901：保持 run_stream 薄）。
-            _classify_attempt_timeout(state, result, exc)
+            except Exception as exc:  # noqa: BLE001 — 引擎级兜底：任意异常落成 result.error 与 stop_reason=error 并发 error 事件，不向调用方抛
+                result.error = str(exc)
+                state.stop_reason = "error"
+                logger.exception("skeleton run failed")
+                await self._fire("on_error", state, exc)
+                yield {"type": "error", "message": str(exc)}
+        except BaseException as exc:  # noqa: BLE001 — 必须接住 GeneratorExit/KeyboardInterrupt 才能保证收尾；收尾后原样重抛
+            # GeneratorExit（消费方提前 aclose）/ KeyboardInterrupt 等：
+            # 只做收尾，不再 yield（在 finally 里 yield 会触发 RuntimeError）。
+            fatal = exc
+            state.stop_reason = state.stop_reason or "cancelled"
+            result.stop_reason = result.stop_reason or state.stop_reason
 
-        except Exception as exc:  # noqa: BLE001 — 引擎级兜底：任意异常落成 result.error 与 stop_reason=error 并发 error 事件，不向调用方抛
-            result.error = str(exc)
-            state.stop_reason = "error"
-            logger.exception("skeleton run failed")
-            await self._fire("on_error", state, exc)
-            yield {"type": "error", "message": str(exc)}
+        # ── FINALIZE（幂等；取消/异常/GeneratorExit 都必经）──
+        try:
+            events = await self._finalize_run(state, result)
+        finally:
+            self._detach_event_source(state)
+        if fatal is None:
+            for ev in events:
+                yield ev
+        if cancelled is not None:
+            raise cancelled
+        if fatal is not None:
+            raise fatal
 
-        # ── FINALIZE ──
-        for ev in self._drain_pending(state):
-            yield ev
+    async def _finalize_run(self, state: Any, result: Any) -> list[dict[str, Any]]:
+        """收尾（幂等）：drain → finalize → drain → 记结果 → after_run → done 事件。
+
+        P1-06：从 run_stream 抽出，正常/取消/异常/GeneratorExit 路径共用同一收尾；
+        返回待产出事件（不在 finally 里 yield，避免 aclose 时 RuntimeError）。
+        """
+        events: list[dict[str, Any]] = []
+        events.extend(self._drain_pending(state))
         if self._finalize is not None:
             rv = self._finalize(state, result)
             if hasattr(rv, "__await__"):
                 await rv
-        for ev in self._drain_pending(state):
-            yield ev
+        events.extend(self._drain_pending(state))
         self._last_result = result
 
         self._detach_event_source(state)
         await self._fire("after_run", state, result)
-        yield {
+        events.append({
             "type": "done",
             "content": getattr(result, "answer", "") or getattr(result, "final_content", "") or "",
             "stop_reason": state.stop_reason or "completed",
             "error": result.error,
             "iterations": state.iteration,
-        }
+        })
+        return events
 
     # ── 内部 ─────────────────────────────────────────────────────────
 

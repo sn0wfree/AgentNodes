@@ -38,6 +38,15 @@ class LLMTimeoutError(LLMError):
     """Request timed out (after configured timeout_s)."""
 
 
+class LLMTransportError(LLMError):
+    """Transport-layer failure (connect/reset/protocol) after retries exhausted.
+
+    P1-09：非流式与流式入口对同一传输层错误抛同一异常；列入回退链白名单
+    （与 ``httpx.TransportError`` 同口径），避免转成基类 ``LLMError`` 后
+    失去回退资格。
+    """
+
+
 class LLMServerError(LLMError):
     """5xx — server-side error. Client may retry."""
 
@@ -75,6 +84,7 @@ __all__ = [
     "LLMRateLimitError",
     "LLMQuotaError",
     "LLMTimeoutError",
+    "LLMTransportError",
     "LLMServerError",
     "LLMMalformedResponseError",
     "LLMConfigError",

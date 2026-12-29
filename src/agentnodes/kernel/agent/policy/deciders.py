@@ -295,6 +295,12 @@ class InjectorContinuationDecider(Decider):
     def decide(self, input: Any, ctx: LoopContext) -> tuple[Decision, str | None]:
         meta = getattr(ctx, "metadata", None) or {}
         if meta.get("injector_continued"):
+            # P1-07：读后清除（一次性信号）。此前全仓无清除点，一旦置 True
+            # 后续每轮 after_reason 都判 CONTINUE，直到 max_iter 才停。
+            try:
+                meta.pop("injector_continued", None)
+            except Exception:  # noqa: BLE001 — 冻结 metadata 时降级为只读
+                pass
             return Decision.CONTINUE, "injector_continued"
         return Decision.PROCEED, None
 

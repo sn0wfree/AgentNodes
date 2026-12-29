@@ -39,6 +39,7 @@ from agentnodes.foundation.llm.errors import (
     LLMRateLimitError,
     LLMServerError,
     LLMTimeoutError,
+    LLMTransportError,
 )
 from agentnodes.foundation.llm.parser import LLMResponse, StreamChunk, parse_chat_response, parse_stream_chunk
 from agentnodes.foundation.llm.provider import get_provider
@@ -543,14 +544,33 @@ class OpenAICompatClient:
                             _raise_for_status(response, adapter)
                         # Stream content
                         try:
+                            pending_finish: StreamChunk | None = None
+                            trailing_usage: dict[str, int] | None = None
                             for line in response.iter_lines():
                                 self._check_wallclock(deadline)
                                 chunk = parse_stream_chunk(line, adapter=adapter)
+                                is_done = line.strip() == "data: [DONE]"
                                 if chunk is not None:
-                                    started = True
-                                    yield chunk
-                                    if chunk.finish_reason:
-                                        return
+                                    if pending_finish is not None:
+                                        # P1-08：finish 帧之后的收尾帧（usage-only /
+                                        # [DONE] 的重复 finish_reason）只取用量，不再产出。
+                                        if chunk.usage:
+                                            trailing_usage = chunk.usage
+                                    elif chunk.finish_reason:
+                                        # P1-08：不立即 yield/return——OpenAI 兼容端在
+                                        # finish 帧之后才发 usage 帧（include_usage），
+                                        # 提前返回会丢掉用量。挂起 finish 帧，读到流尾再发。
+                                        pending_finish = chunk
+                                    else:
+                                        started = True
+                                        yield chunk
+                                if is_done:
+                                    break
+                            if pending_finish is not None:
+                                if trailing_usage and not pending_finish.usage:
+                                    pending_finish.usage = trailing_usage
+                                started = True
+                                yield pending_finish
                         finally:
                             try:
                                 for _ in response.iter_lines():
@@ -573,7 +593,7 @@ class OpenAICompatClient:
                 time.sleep(delay)
             except httpx.TransportError as exc:
                 if started or attempt == self.config.max_retries - 1:
-                    raise LLMError(f"stream transport error: {exc}") from exc
+                    raise LLMTransportError(f"stream transport error: {exc}") from exc
                 delay = _jitter_backoff(attempt, self.config.retry_backoff_s)
                 logger.warning(
                     "stream transport error (attempt %d/%d); sleeping %.1fs",
@@ -669,13 +689,15 @@ class OpenAICompatClient:
                             _raise_for_status(response, adapter)
                         # Stream content
                         try:
+                            pending_finish: StreamChunk | None = None
+                            trailing_usage: dict[str, int] | None = None
                             async for line in response.aiter_lines():
                                 self._check_wallclock(deadline)
                                 if not started and line.startswith("data: "):
                                     logger.debug("[DIAG] astream first raw line: %.200s", line)
                                 chunk = parse_stream_chunk(line, adapter=adapter)
+                                is_done = line.strip() == "data: [DONE]"
                                 if chunk is not None:
-                                    started = True
                                     if not hasattr(chunk, '_diag_logged'):
                                         logger.debug(
                                             "[DIAG] astream chunk: delta_content=%.100r delta_thinking=%.100r "
@@ -687,9 +709,23 @@ class OpenAICompatClient:
                                             chunk.usage,
                                         )
                                         chunk._diag_logged = True  # type: ignore[attr-defined]
-                                    yield chunk
-                                    if chunk.finish_reason:
-                                        return
+                                    if pending_finish is not None:
+                                        # P1-08：finish 帧之后的收尾帧只取用量，不再产出。
+                                        if chunk.usage:
+                                            trailing_usage = chunk.usage
+                                    elif chunk.finish_reason:
+                                        # P1-08：挂起 finish 帧，读到流尾再发（保留其后 usage 帧）。
+                                        pending_finish = chunk
+                                    else:
+                                        started = True
+                                        yield chunk
+                                if is_done:
+                                    break
+                            if pending_finish is not None:
+                                if trailing_usage and not pending_finish.usage:
+                                    pending_finish.usage = trailing_usage
+                                started = True
+                                yield pending_finish
                         finally:
                             try:
                                 async for _ in response.aiter_lines():
@@ -712,7 +748,7 @@ class OpenAICompatClient:
                 await asyncio.sleep(delay)
             except httpx.TransportError as exc:
                 if started or attempt == self.config.max_retries - 1:
-                    raise LLMError(f"stream transport error: {exc}") from exc
+                    raise LLMTransportError(f"stream transport error: {exc}") from exc
                 delay = _jitter_backoff(attempt, self.config.retry_backoff_s)
                 logger.warning(
                     "astream transport error (attempt %d/%d); sleeping %.1fs",
@@ -1084,6 +1120,21 @@ class OpenAICompatClient:
                     attempt + 1, self.config.max_retries, delay,
                 )
                 time.sleep(delay)
+            except httpx.TransportError as exc:
+                # P1-09：非流式入口此前只捕超时，连接重置/协议错误直接穿透；
+                # 与流式入口同口径重试，耗尽后抛 LLMTransportError。
+                if attempt == self.config.max_retries - 1:
+                    raise LLMTransportError(
+                        f"request transport error: {exc}"
+                    ) from exc
+                delay = _backoff_delay(attempt, self.config.retry_backoff_s)
+                jitter = random.uniform(0.7, 1.3)
+                delay = min(delay * jitter, 60.0)
+                logger.warning(
+                    "transport error (attempt %d/%d); sleeping %.1fs",
+                    attempt + 1, self.config.max_retries, delay,
+                )
+                time.sleep(delay)
 
         # Should not reach here
         if last_response is not None:
@@ -1129,6 +1180,20 @@ class OpenAICompatClient:
                 delay = min(delay * jitter, 60.0)
                 logger.warning(
                     "async timeout (attempt %d/%d); sleeping %.1fs",
+                    attempt + 1, self.config.max_retries, delay,
+                )
+                await asyncio.sleep(delay)
+            except httpx.TransportError as exc:
+                # P1-09：与同步/流式入口同口径——传输层错误重试，耗尽抛 LLMTransportError。
+                if attempt == self.config.max_retries - 1:
+                    raise LLMTransportError(
+                        f"request transport error: {exc}"
+                    ) from exc
+                delay = _backoff_delay(attempt, self.config.retry_backoff_s)
+                jitter = random.uniform(0.7, 1.3)
+                delay = min(delay * jitter, 60.0)
+                logger.warning(
+                    "async transport error (attempt %d/%d); sleeping %.1fs",
                     attempt + 1, self.config.max_retries, delay,
                 )
                 await asyncio.sleep(delay)

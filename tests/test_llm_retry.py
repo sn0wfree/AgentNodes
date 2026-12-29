@@ -17,6 +17,7 @@ from agentnodes.foundation.llm import (
     LLMRateLimitError,
     LLMServerError,
     LLMTimeoutError,
+    LLMTransportError,
     OpenAICompatClient,
 )
 from agentnodes.foundation.llm import openai_client as oc_mod
@@ -530,3 +531,157 @@ class TestStreamMidStreamNoRetry:
                 pass
 
         assert transport.calls == 1
+
+
+# ── P1-08：finish 帧之后的 usage 帧不得被丢弃 ───────────────────────
+
+
+def _sse_with_trailing_usage(content: str = "hello") -> list[bytes]:
+    """OpenAI include_usage 形态：finish 帧之后还有一条 usage-only 帧。"""
+    finish = {"choices": [{"delta": {"content": content}, "finish_reason": "stop"}]}
+    usage = {
+        "choices": [],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10},
+    }
+    return [
+        f"data: {_json(finish)}\n\n".encode(),
+        f"data: {_json(usage)}\n\n".encode(),
+        b"data: [DONE]\n\n",
+    ]
+
+
+class TestStreamUsageFrame:
+    """P1-08：流式响应在 finish 帧之后的 usage 帧必须被读到并挂到末帧。"""
+
+    def test_sync_stream_keeps_trailing_usage(self, fast_config):
+        content = b"".join(_sse_with_trailing_usage("hello"))
+
+        def handler(request):
+            return httpx.Response(
+                200, content=content, headers={"Content-Type": "text/event-stream"}
+            )
+
+        client = OpenAICompatClient(fast_config, transport=httpx.MockTransport(handler))
+        chunks = list(client.stream([{"role": "user", "content": "hi"}]))
+        assert [c.delta_content for c in chunks if c.delta_content] == ["hello"]
+        assert chunks[-1].finish_reason == "stop"
+        assert chunks[-1].usage == {
+            "prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10,
+        }
+
+    def test_sync_consumer_breaking_on_finish_reason_still_sees_usage(self, fast_config):
+        """消费端（loop/stream.py）在 finish_reason 处 break——用量必须同帧到达。"""
+        content = b"".join(_sse_with_trailing_usage("hi"))
+
+        def handler(request):
+            return httpx.Response(
+                200, content=content, headers={"Content-Type": "text/event-stream"}
+            )
+
+        client = OpenAICompatClient(fast_config, transport=httpx.MockTransport(handler))
+        seen_usage = None
+        for chunk in client.stream([{"role": "user", "content": "hi"}]):
+            if chunk.usage:
+                seen_usage = chunk.usage
+            if chunk.finish_reason:
+                break
+        assert seen_usage == {
+            "prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10,
+        }
+
+    @pytest.mark.asyncio
+    async def test_async_stream_keeps_trailing_usage(self, fast_config):
+        content = b"".join(_sse_with_trailing_usage("hello"))
+
+        def handler(request):
+            return httpx.Response(
+                200, content=content, headers={"Content-Type": "text/event-stream"}
+            )
+
+        client = OpenAICompatClient(fast_config, transport=httpx.MockTransport(handler))
+        chunks = []
+        async for chunk in client.astream([{"role": "user", "content": "hi"}]):
+            chunks.append(chunk)
+        assert [c.delta_content for c in chunks if c.delta_content] == ["hello"]
+        assert chunks[-1].finish_reason == "stop"
+        assert chunks[-1].usage == {
+            "prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10,
+        }
+
+    def test_done_sentinel_does_not_override_tool_calls_finish_reason(self, fast_config):
+        """[DONE] 解析出的 finish_reason=stop 不得覆盖真实的 tool_calls。"""
+        finish = {
+            "choices": [{
+                "delta": {"tool_calls": [{
+                    "index": 0, "id": "c1", "type": "function",
+                    "function": {"name": "f", "arguments": "{}"},
+                }]},
+                "finish_reason": "tool_calls",
+            }]
+        }
+        content = b"".join([
+            f"data: {_json(finish)}\n\n".encode(),
+            b"data: [DONE]\n\n",
+        ])
+
+        def handler(request):
+            return httpx.Response(
+                200, content=content, headers={"Content-Type": "text/event-stream"}
+            )
+
+        client = OpenAICompatClient(fast_config, transport=httpx.MockTransport(handler))
+        chunks = list(client.stream([{"role": "user", "content": "hi"}]))
+        assert chunks[-1].finish_reason == "tool_calls"
+        assert chunks[-1].delta_tool_calls
+
+
+# ── P1-09：非流式入口捕获传输层错误（与流式同口径）──────────────────
+
+
+class TestChatTransportErrorRetry:
+    @pytest.mark.parametrize("error_type", [httpx.ConnectError, httpx.RemoteProtocolError])
+    def test_chat_retries_transport_error_then_raises_llm_transport_error(
+        self, fast_config, error_type
+    ):
+        requests = 0
+
+        def handler(request):
+            nonlocal requests
+            requests += 1
+            raise error_type("connection dropped", request=request)
+
+        client = OpenAICompatClient(fast_config, transport=httpx.MockTransport(handler))
+        with pytest.raises(LLMTransportError):
+            client.chat([{"role": "user", "content": "hi"}])
+        assert requests == 3
+
+    def test_chat_transport_error_recovers_on_retry(self, fast_config):
+        calls = 0
+
+        def handler(request):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise httpx.ConnectError("refused", request=request)
+            return httpx.Response(200, json=_ok_chat_response())
+
+        client = OpenAICompatClient(fast_config, transport=httpx.MockTransport(handler))
+        resp = client.chat([{"role": "user", "content": "hi"}])
+        assert resp.content == "hello"
+        assert calls == 2
+
+    @pytest.mark.asyncio
+    async def test_achat_retries_transport_error_then_raises_llm_transport_error(
+        self, fast_config
+    ):
+        requests = 0
+
+        def handler(request):
+            nonlocal requests
+            requests += 1
+            raise httpx.ConnectError("connection dropped", request=request)
+
+        client = OpenAICompatClient(fast_config, transport=httpx.MockTransport(handler))
+        with pytest.raises(LLMTransportError):
+            await client.achat([{"role": "user", "content": "hi"}])
+        assert requests == 3

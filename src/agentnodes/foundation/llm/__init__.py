@@ -42,6 +42,7 @@ from agentnodes.foundation.llm.errors import (
     LLMRateLimitError,
     LLMServerError,
     LLMTimeoutError,
+    LLMTransportError,
 )
 from agentnodes.foundation.llm.parser import LLMResponse, StreamChunk, ToolCall
 
@@ -60,6 +61,7 @@ __all__ = [
     "LLMRateLimitError",
     "LLMServerError",
     "LLMTimeoutError",
+    "LLMTransportError",
 ]
 
 

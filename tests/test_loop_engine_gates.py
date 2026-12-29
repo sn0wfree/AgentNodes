@@ -33,6 +33,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from typing import Any
 
@@ -640,6 +641,128 @@ class TestHooks:
         assert names[-1] == "after_run"
         assert "before_iteration" in names
         assert "after_iteration" in names
+
+
+# ── 10. P1-06 取消收尾 / P1-07 续跑标志一次性 ────────────────────────
+
+
+class _BlockingReasoner:
+    """REASON 位：挂起直到被取消（模拟 LLM 流卡住时 attempt 被取消）。"""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+
+    async def handle(self, input: Any, ctx: Any) -> Any:
+        self.started.set()
+        await asyncio.Event().wait()
+
+
+class _PingReasoner:
+    """REASON 位：先压一条 pending 事件让引擎在循环中 yield，再返回响应。"""
+
+    def handle(self, input: Any, ctx: Any) -> Any:
+        pending = getattr(ctx, "_event_pending", None)
+        if pending is None:
+            pending = []
+            ctx._event_pending = pending
+        pending.append({"type": "ping"})
+        return StepResult.ok(_Resp("x"))
+
+
+class _FlagOnceReasoner:
+    """REASON 位：仅第一轮置 injector_continued（模拟注入器只续跑一次）。"""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def handle(self, input: Any, ctx: Any) -> Any:
+        self.calls += 1
+        if self.calls == 1:
+            ctx.metadata["injector_continued"] = True
+        return StepResult.ok(_Resp("x"))
+
+
+class TestCancellationFinalize:
+    """P1-06：取消（CancelledError）不得跳过 FINALIZE / after_run / done。"""
+
+    async def test_cancel_runs_finalize_after_run_and_done_then_reraises(self):
+        hooks = _Hooks()
+        finalized: list[Any] = []
+        reasoner = _BlockingReasoner()
+        eng = _make_engine(
+            reasoner=reasoner,
+            actor=_Handler(output={"tool_hashes": []}),
+            hooks=hooks,
+            finalize=lambda state, result: finalized.append(result),
+        )
+        events: list[dict] = []
+
+        async def _consume() -> None:
+            async for ev in eng.run_stream(LoopEngineSpec(task="t", max_iterations=2)):
+                events.append(ev)
+
+        task = asyncio.create_task(_consume())
+        await reasoner.started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert finalized, "取消后 finalize 必须执行"
+        assert "after_run" in hooks.names(), "取消后 after_run 钩子必须触发"
+        done = [e for e in events if e.get("type") == "done"]
+        assert len(done) == 1, "取消后必须恰好发一次 done 事件"
+        assert done[0]["stop_reason"] == "cancelled"
+        assert eng._last_result is not None
+        assert eng._last_result.stop_reason == "cancelled"
+
+    async def test_generator_close_mid_loop_still_finalizes(self):
+        hooks = _Hooks()
+        finalized: list[Any] = []
+        eng = _make_engine(
+            reasoner=_PingReasoner(),
+            actor=_Handler(output={"tool_hashes": []}),
+            hooks=hooks,
+            finalize=lambda state, result: finalized.append(result),
+        )
+        gen = eng.run_stream(LoopEngineSpec(task="t", max_iterations=2))
+        first = await gen.__anext__()
+        assert first["type"] == "ping"
+        await gen.aclose()  # 消费方提前关闭 → GeneratorExit 路径，不得 RuntimeError
+        assert finalized, "GeneratorExit 也必须执行 finalize"
+        assert "after_run" in hooks.names()
+
+
+class TestInjectorContinuationFlag:
+    """P1-07：injector_continued 是一次性信号，读后清除。"""
+
+    def test_decider_consumes_flag_once(self):
+        from agentnodes.kernel.agent.policy.deciders import InjectorContinuationDecider
+
+        ctx = LoopContext(task="t")
+        ctx.metadata["injector_continued"] = True
+        dec = InjectorContinuationDecider()
+        assert dec.decide(None, ctx) == (Decision.CONTINUE, "injector_continued")
+        assert "injector_continued" not in ctx.metadata
+        assert dec.decide(None, ctx) == (Decision.PROCEED, None)
+
+    async def test_flag_does_not_force_continue_forever(self):
+        from agentnodes.kernel.agent.policy.deciders import InjectorContinuationDecider
+
+        reasoner = _FlagOnceReasoner()
+        eng = _make_engine(
+            reasoner=reasoner,
+            actor=_Handler(output={"tool_hashes": []}),
+            deciders={
+                "after_reason": [
+                    InjectorContinuationDecider(),
+                    _Decider(Decision.STOP, "final_text"),
+                ],
+            },
+        )
+        events, result = await _drain(eng, max_iterations=5)
+        assert reasoner.calls == 2, "第一轮续跑后标志应清除，第二轮走 STOP 而不是继续到上限"
+        assert result.stop_reason == "final_text"
+        assert _types(events)[-1] == "done"
 
 
 if __name__ == "__main__":  # pragma: no cover
