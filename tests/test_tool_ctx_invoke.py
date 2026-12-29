@@ -144,9 +144,9 @@ class TestErrorFallback:
         assert out["tool"] == "boom"
 
     def test_transient_exception_re_raised_for_retry(self, registry):
-        registry.get("boom").exc_cls = ValueError
+        registry.get("boom").exc_cls = ConnectionError
         tool = registry.get("boom")
-        with pytest.raises(ValueError):
+        with pytest.raises(ConnectionError):
             tool.invoke({"ctx": _ctx()})
 
     def test_tool_error_payload_shape(self):

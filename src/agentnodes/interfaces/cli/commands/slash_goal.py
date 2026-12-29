@@ -28,6 +28,23 @@ from agentnodes.foundation.config.paths import PathsConfig
 from agentnodes.interfaces.cli.commands._shared import _resolve_console
 
 
+def _run_coro_blocking(coro: Any) -> Any:
+    """同步 slash 命令里执行协程（P1-18）。
+
+    无运行中事件循环 → ``asyncio.run``；已在事件循环内（TUI 的 async 回调里
+    调用本命令）→ 独立线程跑独立 loop，避免在运行中的 loop 上调
+    ``asyncio.run`` 必然抛 RuntimeError。
+    """
+    import concurrent.futures
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 def _resolve_db_path() -> Path:
     """Return the goal DB path — the SAME file the agent tools use.
 
@@ -237,7 +254,7 @@ def _start_workflow(
         f"({len(config.agents)} agents)"
     )
     try:
-        goal_id = asyncio.run(runner.start(objective))
+        goal_id = _run_coro_blocking(runner.start(objective))
     except Exception as exc:  # noqa: BLE001  工作流执行失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Workflow execution failed:[/red] {exc}")
         return 1
@@ -785,7 +802,7 @@ def _cmd_checkpoint_resume(console: Console, session_id: str,
         f"({len(layer_results)} captured results)"
     )
     try:
-        resumed_goal = asyncio.run(runner.resume_and_continue())
+        resumed_goal = _run_coro_blocking(runner.resume_and_continue())
     except Exception as exc:  # noqa: BLE001  resume 执行失败打印错误并返回 1：slash 命令不抛栈
         console.print(f"[red]Resume failed:[/red] {exc}")
         return 1

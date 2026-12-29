@@ -74,7 +74,7 @@ class _Tool(BaseTool):
     def execute(self, ctx: Any = None, **inputs: Any) -> str:
         self.invoke_calls += 1
         if self._transient_first and self.invoke_calls == 1:
-            raise ValueError("transient blip")
+            raise ConnectionError("transient blip")
         if self._exc is not None:
             raise self._exc
         return json.dumps(self.payload, ensure_ascii=False)
@@ -86,6 +86,12 @@ class _Tool(BaseTool):
 
     def enforce_permission_sync(self, arguments: dict, ctx: Any) -> None:
         self.enforce_calls += 1
+
+
+class _WriteTool(_Tool):
+    """非只读工具（有副作用）——P1-13 下不重试。"""
+
+    is_readonly = False
 
 
 class _DenyTool(_Tool):
@@ -315,7 +321,7 @@ class TestExecuteToolCallCore:
         hint 信封在事件的 ``result`` 字段（classified["full"] 原文）——
         content 是 render 的错误视图（``[Tool error]: <error>``）。
         """
-        tool = _Tool("always", exc=ValueError("always transient"))
+        tool = _Tool("always", exc=ConnectionError("always transient"))
         host = _Host(_reg(tool))
         result = LoopResult()
         msg = _run(host._execute_tool_call_core(_tc("always"), result,
@@ -330,7 +336,7 @@ class TestExecuteToolCallCore:
 
     def test_explicit_retry_policy_wins(self, fast_retry):
         """显式注入 ``_retry_policy`` 时按它来（批次 13 附录 §3）。"""
-        tool = _Tool("always", exc=ValueError("boom"))
+        tool = _Tool("always", exc=ConnectionError("boom"))
         host = _Host(_reg(tool))
         host._retry_policy = SimpleNamespaceLike(max_retries=3)
         host._retry_policy_explicit = True
@@ -365,6 +371,26 @@ class TestExecuteToolCallCore:
         assert envelope["status"] == "error"
         assert "hint" in envelope
         assert "executor blip" in envelope["error"]
+
+    def test_value_error_not_retried(self, fast_retry):
+        """P1-13：ValueError 等契约错误不再当瞬时故障重试（一次失败即回灌）。"""
+        tool = _Tool("bad_input", exc=ValueError("bad argument"))
+        host = _Host(_reg(tool))
+        result = LoopResult()
+        msg = _run(host._execute_tool_call_core(_tc("bad_input"), result,
+                                                async_mode=False))
+        assert tool.invoke_calls == 1
+        assert "bad argument" in msg["content"]
+
+    def test_write_tool_not_retried_on_transient(self, fast_retry):
+        """P1-13：非只读工具（有副作用）即使遇到 ConnectionError 也不重试。"""
+        tool = _WriteTool("writer", exc=ConnectionError("socket reset"))
+        host = _Host(_reg(tool))
+        result = LoopResult()
+        msg = _run(host._execute_tool_call_core(_tc("writer"), result,
+                                                async_mode=False))
+        assert tool.invoke_calls == 1
+        assert "socket reset" in msg["content"]
 
     def test_circuit_breaker_records_outcome(self):
         breaker = _FakeBreaker()

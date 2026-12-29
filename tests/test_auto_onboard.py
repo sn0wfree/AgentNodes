@@ -124,3 +124,58 @@ class TestMaybeRunOnboarding:
                 result = _auto_onboard._maybe_run_onboarding(console=None)
 
         assert result is True
+
+    def test_tty_with_llm_json_skips_wizard(self, tmp_path, monkeypatch):
+        """P1-19：无 .env 但有 llm.json（如 Ollama）→ 不再被向导拦截。"""
+        import json
+
+        from agentnodes.interfaces.cli import _auto_onboard
+
+        llm_path = tmp_path / "llm.json"
+        llm_path.write_text(
+            json.dumps({"llm": {"provider": "ollama", "model": "qwen2.5:32b"}}),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(_auto_onboard, "_QUANTNODES_LLM_JSON_PATH", llm_path)
+        monkeypatch.setattr(_auto_onboard, "_QUANTNODES_DOTENV_PATH", tmp_path / "no.env")
+        monkeypatch.setattr(_auto_onboard, "_PROJECT_DOTENV_PATH", tmp_path / "p.env")
+        monkeypatch.setattr(_auto_onboard, "_CWD_DOTENV_PATH", tmp_path / "c.env")
+        monkeypatch.setattr(_auto_onboard, "_migrate_legacy_env", lambda: None)
+        called = []
+        monkeypatch.setattr(
+            _auto_onboard, "run_onboarding",
+            lambda *a, **k: (called.append(1), llm_path)[1],
+        )
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("sys.stdin.isatty", lambda: True)
+            mp.setattr("sys.stdout.isatty", lambda: True)
+            result = _auto_onboard._maybe_run_onboarding(console=None)
+
+        assert result is True
+        assert called == []
+
+    def test_tty_without_config_still_runs_wizard(self, tmp_path, monkeypatch):
+        """无 .env 且无 llm.json → 仍启动向导。"""
+        from agentnodes.interfaces.cli import _auto_onboard
+
+        monkeypatch.setattr(
+            _auto_onboard, "_QUANTNODES_LLM_JSON_PATH", tmp_path / "missing.json"
+        )
+        monkeypatch.setattr(_auto_onboard, "_QUANTNODES_DOTENV_PATH", tmp_path / "no.env")
+        monkeypatch.setattr(_auto_onboard, "_PROJECT_DOTENV_PATH", tmp_path / "p.env")
+        monkeypatch.setattr(_auto_onboard, "_CWD_DOTENV_PATH", tmp_path / "c.env")
+        monkeypatch.setattr(_auto_onboard, "_migrate_legacy_env", lambda: None)
+        called = []
+        monkeypatch.setattr(
+            _auto_onboard, "run_onboarding",
+            lambda *a, **k: (called.append(1), tmp_path / "llm.json")[1],
+        )
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("sys.stdin.isatty", lambda: True)
+            mp.setattr("sys.stdout.isatty", lambda: True)
+            result = _auto_onboard._maybe_run_onboarding(console=None)
+
+        assert result is True
+        assert called == [1]

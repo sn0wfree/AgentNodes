@@ -177,12 +177,25 @@ class WorkflowGraphCompiler:
         # 重跑 planner：复用同一 node fn（幂等：results 里清掉后才重跑）。
         planner = next(n for n in self.definition.nodes if n.type == "planner")
         engine.add_node(self._replan_planner_name(), self._make_node_fn(planner))
-        engine.add_edge(replan_name, self._replan_planner_name())
+        # 不再 add_edge(replan_name, __replan_planner)：那会把上面的条件边
+        # 覆盖成固定边（P1-23），router 失效。
 
         plan_name = self._replan_plan_name()
         engine.add_node(plan_name, self._make_plan_fn(planner))
         engine.add_edge(self._replan_planner_name(), plan_name)
-        engine.add_edge(plan_name, replan_name)  # 环
+        # P1-23：重规划后重跑 evaluator 产出新 verdict 再回 replan 节点——
+        # 否则 _last_verdict 永远读到旧 decision，每轮都重跑计划直到上限。
+        evaluator = next(n for n in self.definition.nodes if n.type == "evaluator")
+        eval_fn = self._make_node_fn(evaluator)
+
+        def _reeval(state: dict) -> dict:
+            state["run"].results.pop(evaluator.id, None)
+            return eval_fn(state)
+
+        eval_name = self._replan_eval_name()
+        engine.add_node(eval_name, _reeval)
+        engine.add_edge(plan_name, eval_name)
+        engine.add_edge(eval_name, replan_name)  # 环
 
     def run(self, pre_completed: dict[str, AgentResult] | None = None,
             *, start: str | None = None,
@@ -348,6 +361,7 @@ class WorkflowGraphCompiler:
             if not forced and self._last_verdict(run) != "replan":
                 # 正常收尾：对齐旧 _finish()。
                 run.stopped_reason = "completed"
+                state["replan_go"] = False
                 self._emit(run, "run_completed", {
                     "reason": "全部步骤完成",
                     "completed_nodes": sorted(run.results),
@@ -355,12 +369,14 @@ class WorkflowGraphCompiler:
                 return state
             if run.replan_count >= max_segments:
                 run.stopped_reason = f"达到最大重规划次数（{max_segments}）"
+                state["replan_go"] = False
                 self._emit(run, "run_completed", {
                     "reason": run.stopped_reason,
                     "completed_nodes": sorted(run.results),
                 })
                 return state
             run.replan_count += 1
+            state["replan_go"] = True
             # forced 只消费一次：之后的循环由 evaluator verdict 决定。
             state["forced_replan"] = False
             # 清掉旧的 plan_* 结果，让重跑的 planner 展开出新步骤时不被跳过。
@@ -379,7 +395,9 @@ class WorkflowGraphCompiler:
             run: CompiledRunState = state["run"]
             if INTERRUPT_KEY in state or run.stopped_reason:
                 return END
-            if self._last_verdict(run) != "replan":
+            # P1-23：replan 节点已判定本轮要重规划时直接放行（forced replan
+            # 没有 evaluator decision）；否则回退读最后一个 decision。
+            if not state.get("replan_go") and self._last_verdict(run) != "replan":
                 return END
             max_segments = int(
                 (self.params.get("exec", {}) or {}).get("max_segments", 3) or 0
@@ -603,6 +621,9 @@ class WorkflowGraphCompiler:
 
     def _replan_plan_name(self) -> str:
         return "__replan_plan"
+
+    def _replan_eval_name(self) -> str:
+        return "__replan_eval"
 
 
 __all__ = [
