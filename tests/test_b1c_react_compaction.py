@@ -241,3 +241,124 @@ def test_controller_compaction_wiring_goes_through_loop():
         compact_config=marker,
     )
     assert _loop_of(with_cfg).cc is marker
+
+# ── 压缩失败可见性 + 压缩后用量回传 ────────────────────────────
+
+
+def test_make_compactor_reports_l4_failure_via_on_error(monkeypatch):
+    from agentnodes.kernel.agent.compact import runtime as cr
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(cr._compact_mod, "compact_messages", boom)
+    errors: list[tuple[str, Exception]] = []
+    compactor = cr.make_compactor(
+        compact_config=SimpleNamespace(overflow_ratio=0.8),
+        model_context_tokens=1000,
+        model_max_output_tokens=100,
+        llm_client=object(),
+        on_error=lambda stage, exc: errors.append((stage, exc)),
+    )
+    out, applied = compactor([{"role": "user", "content": "a"}])
+
+    assert out == [{"role": "user", "content": "a"}]
+    assert applied == []
+    assert len(errors) == 1
+    assert errors[0][0] == "compact"
+    assert isinstance(errors[0][1], RuntimeError)
+
+
+def test_make_compactor_reports_persist_failure_via_on_error(monkeypatch):
+    from agentnodes.kernel.agent.compact import runtime as cr
+
+    monkeypatch.setattr(
+        cr._compact_mod, "compact_messages",
+        lambda *a, **k: ([{"role": "system", "content": "S"}],
+                         ["llm_summarize(5->1)"], "summary", "recent"),
+    )
+
+    def bad_persist(*a, **k):
+        raise RuntimeError("persist failed")
+
+    errors: list[tuple[str, Exception]] = []
+    compactor = cr.make_compactor(
+        compact_config=SimpleNamespace(overflow_ratio=0.8),
+        model_context_tokens=1000,
+        model_max_output_tokens=100,
+        llm_client=object(),
+        persist=bad_persist,
+        on_error=lambda stage, exc: errors.append((stage, exc)),
+    )
+    out, applied = compactor([{"role": "user", "content": "a"}])
+
+    assert applied == []
+    assert [stage for stage, _ in errors] == ["persist"]
+
+
+def test_compaction_step_passes_tokens_after_to_compaction_event():
+    import asyncio
+
+    from agentnodes.kernel.agent.strategy.loop_context import LoopContext
+    from agentnodes.kernel.agent.strategy.steps.compaction import DefaultCompactionStep
+
+    compacted = [{"role": "system", "content": "S"}]
+
+    class _Loop:
+        def __init__(self) -> None:
+            self.emitted: list[tuple] = []
+            self.iter_emitted: list[tuple] = []
+
+        async def _amaybe_compact(self, messages):
+            return compacted, ["llm_summarize(5->1)"]
+
+        def _emit_compaction(self, applied, iteration, result, **kw):
+            self.emitted.append((applied, iteration, result, kw))
+
+        def _emit_iter_start(self, iteration, messages):
+            self.iter_emitted.append((iteration, messages))
+
+    loop = _Loop()
+    step = DefaultCompactionStep()
+    step.bind_agent_loop(loop)
+    ctx = LoopContext(task="t", messages=[{"role": "user", "content": "x" * 10000}])
+    res = asyncio.run(step.handle(None, ctx))
+
+    assert res.success
+    assert res.output["messages"] == compacted
+    assert loop.emitted and loop.emitted[0][0] == ["llm_summarize(5->1)"]
+    tokens_after = loop.emitted[0][3]["tokens_after"]
+    assert isinstance(tokens_after, int) and tokens_after > 0
+
+
+def test_loop_emits_compact_failed_event_when_compaction_raises(monkeypatch):
+    from agentnodes.kernel.agent.compact import runtime as cr
+    from agentnodes.kernel.agent.compact.loop_compaction import AgentLoopCompactionMixin
+
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cr._compact_mod, "compact_messages", boom)
+
+    class _Loop(AgentLoopCompactionMixin):
+        def __init__(self) -> None:
+            self.events = []
+            self.session_id = None
+            self.cc = SimpleNamespace(overflow_ratio=0.8)
+            self.config = SimpleNamespace(
+                model_context_tokens=1000, model_max_output_tokens=100,
+            )
+            self.client = object()
+
+        def _emit(self, event_type, data=None):
+            self.events.append((event_type, data))
+
+        def _persist_compaction_event(self, *a, **k):
+            pass
+
+    loop = _Loop()
+    out, applied = loop._maybe_compact([{"role": "user", "content": "a"}])
+    assert applied == []
+    assert out == [{"role": "user", "content": "a"}]
+    assert loop.events and loop.events[0][0] == "compact_failed"
+    assert "RuntimeError: boom" in loop.events[0][1]["error"]

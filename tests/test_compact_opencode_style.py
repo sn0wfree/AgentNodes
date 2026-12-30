@@ -95,12 +95,11 @@ class TestConfigurableParameters:
         cfg = CompactConfig(fallback_threshold_tokens=12_000)
         assert _resolve_threshold_tokens(cfg, None, None) == 12_000
 
-    def test_resolve_threshold_floor_uses_fallback(self):
-        """When derived trigger < fallback, return fallback."""
+    def test_resolve_threshold_small_window_clamps_to_one(self):
+        """Tiny window: derived threshold clamps to 1 (never 0/negative)."""
         cfg = CompactConfig(fallback_threshold_tokens=10_000)
-        # model_context very small: trigger = 100 - 20_000 = -19_900 → floor
         result = _resolve_threshold_tokens(cfg, 100, 5_000)
-        assert result == 10_000
+        assert result == 1
 
 
 # ── _estimate_tokens configurable ────────────────────────────────
@@ -354,18 +353,18 @@ class TestThresholdResolution:
             threshold_tokens=None,
             compaction_buffer_tokens=20_000,
         )
-        # trigger = 100_000 - max(8_000, 20_000) = 80_000
+        # expected 4000; 0.95 * (100000 - 4000) = 91200
         result = _resolve_threshold_tokens(cfg, 100_000, 8_000)
-        assert result == 80_000
+        assert result == 91_200
 
-    def test_floor_at_fallback(self):
+    def test_small_window_derives_from_formula(self):
         cfg = CompactConfig(
             threshold_tokens=None,
             fallback_threshold_tokens=10_000,
         )
-        # trigger = 5_000 - 20_000 = -15_000 → floored to 10_000
+        # expected 1000 (clamped by max_output); 0.95 * (5000 - 1000) = 3800
         result = _resolve_threshold_tokens(cfg, 5_000, 1_000)
-        assert result == 10_000
+        assert result == 3_800
 
     def test_no_context_uses_fallback(self):
         cfg = CompactConfig(fallback_threshold_tokens=9_000)

@@ -274,6 +274,28 @@ class TestLoopReasoner:
         assert r.success is True
         assert ctx.messages == original, "失败吞没：不得替换 messages"
 
+    def test_compaction_safety_net_failure_stops_reasoner(self):
+        """压缩安全网停机：不吞没继续调 LLM，stop_reason 保留 context_overflow。"""
+        loop = _FakeLoop()
+        original = [{"role": "user", "content": "q"}]
+        llm = _llm_step(text_resp("should not be called"))
+
+        def _fail(ctx):
+            ctx.should_stop = True
+            ctx.stop_reason = "context_overflow"
+            return StepResult.fail("context_overflow: 仍超出阈值")
+
+        loop._strategy.compaction = _Step("compaction", _fail)
+        loop._strategy.llm_call = llm
+        ctx = LoopContext(task="t", messages=list(original))
+        r = _run(LoopReasoner(loop).handle(None, ctx))
+        assert r.success is False
+        assert "context_overflow" in (r.error or "")
+        assert ctx.should_stop is True
+        assert ctx.stop_reason == "context_overflow"
+        assert llm.seen_ctx == [], "安全网停机后不能再发 LLM 请求"
+        assert ctx.messages == original
+
     def test_llm_step_failure_sets_stop_signal(self):
         loop = _FakeLoop()
         loop._strategy.llm_call = _Step(

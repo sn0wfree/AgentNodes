@@ -15,7 +15,7 @@
 | 行数 | 函数 | 位置 |
 |---|---|---|
 | 322 | `_run_attempt` | `kernel/session/service_attempt.py:133` |
-| 285 | `create_app` | `interfaces/api/app.py:105` |
+| 285 | `create_app` | `interfaces/api/app.py:129` |
 | 255 | `_build_parser` | `interfaces/cli/__init__.py:391` |
 | 205 | `_ensure_schema` | `kernel/session/db.py:47` |
 | 188 | `build_chat_agent_loop` | `kernel/agent/factory/chat_loop.py:81` |

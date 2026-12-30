@@ -44,7 +44,12 @@ class AgentLoopCompactionMixin:
 
     # ── compactor 构造 ───────────────────────────────────────────────
 
-    def _build_compactor(self):
+    def _build_compactor(
+        self,
+        *,
+        occupancy_tokens: int | None = None,
+        recent_turn_tokens: list[int] | None = None,
+    ):
         """按 loop 当前字段构造 ``messages -> (messages, applied)`` 压缩器。
 
         每次调用重新构造：``previous_summary`` 由 compactor 内部的 state
@@ -67,7 +72,45 @@ class AgentLoopCompactionMixin:
             previous_summary=getattr(self, "_previous_summary", None),
             persist=self._persist_compaction_event,
             session_id=getattr(self, "session_id", None),
+            on_error=self._emit_compact_failure,
+            occupancy_tokens=occupancy_tokens,
+            recent_turn_tokens=recent_turn_tokens,
         )
+
+    def _resolve_compaction_threshold(self) -> int:
+        """当前 L4 触发线（ratio × (window − expected_output)）。"""
+        from agentnodes.foundation.compact_config import CompactConfig
+        from agentnodes.kernel.agent.compact.core import _resolve_threshold_tokens
+
+        cc = getattr(self, "cc", None) or CompactConfig()
+        explicit = getattr(self, "threshold_tokens", None)
+        if explicit is not None:
+            return int(explicit)
+        config = getattr(self, "config", None)
+        return _resolve_threshold_tokens(
+            cc,
+            getattr(config, "model_context_tokens", None),
+            getattr(config, "model_max_output_tokens", None),
+            recent_turn_tokens=list(getattr(self, "_recent_turn_tokens", []) or []),
+        )
+
+    def _emit_compact_failure(self, stage: str, exc: Exception) -> None:
+        """Emit compact_failed so the UI can surface a rolled-back compaction.
+
+        The event is observational only (no projector handler -> no message
+        projection). Full traceback stays in logs; the UI gets a short,
+        user-readable reason.
+        """
+        detail = f"{type(exc).__name__}: {exc}".strip()
+        if len(detail) > 300:
+            detail = detail[:297] + "..."
+        emit = getattr(self, "_emit", None)
+        if emit is None:
+            return
+        try:
+            emit("compact_failed", {"stage": stage, "error": detail})
+        except Exception:  # noqa: BLE001  失败通知发射失败不得影响压缩回滚/循环继续
+            logger.exception("failed to emit compact_failed event")
 
     # ── 公开入口（sync / async）──────────────────────────────────────
 
@@ -83,8 +126,24 @@ class AgentLoopCompactionMixin:
         If L4 or persistence fails, ``make_compactor`` rolls back and the
         original messages are kept — the LLM doesn't lose context.
         """
-        compactor = self._build_compactor()
+        occupancy: int | None = None
+        resolver: Any = getattr(self, "_current_context_occupancy", None)
+        if callable(resolver):
+            try:
+                raw_occ: Any = resolver(messages)
+                occupancy = int(raw_occ)
+            except Exception:  # noqa: BLE001  占用解析失败回退字符估算
+                logger.debug("occupancy resolve failed", exc_info=True)
+        recent = list(getattr(self, "_recent_turn_tokens", []) or [])
+        compactor = self._build_compactor(
+            occupancy_tokens=occupancy,
+            recent_turn_tokens=recent,
+        )
         out_messages, applied = compactor(messages)
+        if applied:
+            invalidate = getattr(self, "_invalidate_measured_occupancy", None)
+            if callable(invalidate):
+                invalidate(out_messages)
         # ``_previous_summary`` 由 ``_persist_compaction_event`` 在 L4 成功
         # 持久化时回写（它是 compactor 的 persist 回调，天然拿到 summary）。
         return out_messages, applied

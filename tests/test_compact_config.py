@@ -27,7 +27,7 @@ class TestCompactConfig:
         assert cfg.enabled is True
         # opencode-aligned defaults (user-specified)
         assert cfg.microcompact_ratio == 0.9
-        assert cfg.llm_summarize_ratio == 0.80
+        assert cfg.llm_summarize_ratio == 0.95
         assert cfg.hard_truncate_ratio == 0.99
         assert cfg.overflow_ratio == 0.99
         # opencode-aligned: chars not tokens

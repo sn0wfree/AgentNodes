@@ -174,102 +174,26 @@ describe('ContextUsageBar', () => {
     expect(screen.getByTestId('context-usage-text').textContent).toMatch(/100\.0K/)
   })
 
-  // ── P41: auto-trigger /compact at 80% threshold ──
+  // ── 前端不再自动触发 /compact（自动压缩只在后端循环）──
 
-  it('does NOT call /chat/send_async below 80%', () => {
-    setup({ sessionId: 'p41-low', tokensUsed: 60000, context: 100000 })
-    render(<ContextUsageBar />)
-    // Amber tier (50–80%) — no auto-trigger.
-    expect(mockPost).not.toHaveBeenCalled()
-  })
-
-  it('auto-calls /chat/send_async with /compact at >=80%', async () => {
+  it('does NOT call /chat/send_async at >=80% usage (pure display)', async () => {
     setup({ sessionId: 'p41-high', tokensUsed: 85000, context: 100000 })
     render(<ContextUsageBar />)
-    // useEffect runs after render — flush.
     await act(async () => {})
-    expect(mockPost).toHaveBeenCalledTimes(1)
-    expect(mockPost).toHaveBeenCalledWith('/chat/send_async', {
-      session_id: 'p41-high',
-      content: '/compact',
-    })
-  })
-
-  it('only fires auto-compact once per session', async () => {
-    const sid = 'p41-once'
-    setup({ sessionId: sid, tokensUsed: 85000, context: 100000 })
-    const { rerender } = render(<ContextUsageBar />)
-    await act(async () => {})
-    expect(mockPost).toHaveBeenCalledTimes(1)
-
-    // Re-render and bump usage — should NOT trigger again (per-
-    // session throttle via the module-level autoCompactedSessions).
-    mockPost.mockClear()
-    useChatStore.setState({
-      tokensUsed: new Map([[sid, 90000]]),
-    })
-    rerender(<ContextUsageBar />)
-    await act(async () => {})
+    expect(screen.getByTestId('context-usage-text').textContent).toMatch(/85\.0%/)
     expect(mockPost).not.toHaveBeenCalled()
   })
 
-  it('does NOT trigger auto-compact while a message is streaming', async () => {
-    const sid = 'p41-streaming'
-    setup({ sessionId: sid, tokensUsed: 85000, context: 100000 })
+  it('never POSTs /compact across rerenders, streaming, session switches and >=95% usage', async () => {
+    setup({ sessionId: 'p41-a', tokensUsed: 99000, context: 100000 })
+    const { rerender } = render(<ContextUsageBar />)
+    await act(async () => {})
     useChatStore.setState({ streamingMessageId: 'm-streaming' })
-    render(<ContextUsageBar />)
-    await act(async () => {})
-    expect(mockPost).not.toHaveBeenCalled()
-  })
-
-  it('does NOT trigger when no session is selected', async () => {
-    setup({ sessionId: null, tokensUsed: 85000, context: 100000 })
-    render(<ContextUsageBar />)
-    await act(async () => {})
-    expect(mockPost).not.toHaveBeenCalled()
-  })
-
-  it('triggers again when switching to a fresh session in red tier', async () => {
-    // First session triggers once.
-    setup({ sessionId: 'p41-a', tokensUsed: 85000, context: 100000 })
-    const { rerender } = render(<ContextUsageBar />)
-    await act(async () => {})
-    expect(mockPost).toHaveBeenCalledTimes(1)
-    expect(mockPost).toHaveBeenLastCalledWith('/chat/send_async', {
-      session_id: 'p41-a',
-      content: '/compact',
-    })
-
-    // Switch to a different session that's also red — should fire
-    // (the throttle is per-session).
-    mockPost.mockClear()
-    setup({ sessionId: 'p41-b', tokensUsed: 90000, context: 100000 })
     rerender(<ContextUsageBar />)
     await act(async () => {})
-    expect(mockPost).toHaveBeenCalledTimes(1)
-    expect(mockPost).toHaveBeenLastCalledWith('/chat/send_async', {
-      session_id: 'p41-b',
-      content: '/compact',
-    })
-  })
-
-  it('rolls back the throttle on POST failure', async () => {
-    const sid = 'p41-rollback'
-    mockPost.mockRejectedValueOnce(new Error('boom'))
-    setup({ sessionId: sid, tokensUsed: 85000, context: 100000 })
-    render(<ContextUsageBar />)
+    setup({ sessionId: 'p41-b', tokensUsed: 99900, context: 100000 })
+    rerender(<ContextUsageBar />)
     await act(async () => {})
-    expect(mockPost).toHaveBeenCalledTimes(1)
-
-    // A second mount on the same session (e.g. context bump from
-    // backend SSE) should retry. The catch handler deletes the
-    // session id from the throttle set on failure.
-    mockPost.mockResolvedValueOnce({ status: 'done' })
-    act(() => {
-      useChatStore.setState({ tokensUsed: new Map([[sid, 86000]]) })
-    })
-    render(<ContextUsageBar />)
-    await act(async () => {})
-    expect(mockPost).toHaveBeenCalledTimes(2)
+    expect(mockPost).not.toHaveBeenCalled()
   })
 })

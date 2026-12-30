@@ -112,6 +112,13 @@ class LoopReasoner(StepHandler):
         comp_r = await loop._call_step(loop._strategy.compaction, comp_ctx)
         if comp_r.success:
             ctx.messages = comp_r.output["messages"]
+        elif comp_ctx.should_stop:
+            # 压缩安全网（截断后仍装不下）显式停机：不能吞掉继续发 LLM。
+            ctx.should_stop = True
+            ctx.stop_reason = comp_ctx.stop_reason or "context_overflow"
+            return StepResult.fail(
+                comp_r.error or comp_ctx.stop_reason or "context_overflow"
+            )
 
         # inbox drain + per-iteration injectors（order==0）
         loop._drain_inbox(ctx.messages)

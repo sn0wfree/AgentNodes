@@ -73,6 +73,10 @@ STREAM_PASSTHROUGH_KINDS: frozenset[str] = frozenset({
     "change_set", "change_set_decided",
     # G13（2026-12-15）：plan 产出计划事件直通前端（审批对话框复用现有通道）
     "plan.drafted",
+    # 2026-12-29：自动压缩可见性（成功/失败/截断/计数）直通前端
+    "compact", "compact_failed", "compact_truncated", "compact_count",
+    # 2026-12-30：截断后仍超线的分段/递归摘要过程与结果直通前端
+    "compact_segmented",
 })
 
 

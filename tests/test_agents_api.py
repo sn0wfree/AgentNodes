@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
     """TestClient **带 lifespan**。
 
     **必须用 `with`**：FastAPI 的 lifespan（startup warm-up）只在
@@ -26,9 +26,11 @@ def client():
     先把 `_schema_cache` 填好——串行时碰巧成立，xdist 分到不同 worker
     就暴露（缓存是进程级全局，worker 之间不共享）。
     """
-    from agentnodes.interfaces.api.app import create_app
+    from agentnodes.interfaces.api import app as app_mod
 
-    app = create_app(workspace_path=None)
+    # 不触碰真实 tool-results 目录：本测试只验证 schema warm-up。
+    monkeypatch.setattr(app_mod, "_startup_prune_tool_results", lambda: None)
+    app = app_mod.create_app(workspace_path=None)
     with TestClient(app) as c:
         yield c
 

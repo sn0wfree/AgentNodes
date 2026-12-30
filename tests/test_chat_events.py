@@ -47,6 +47,10 @@ class TestChatEventVocabulary:
             "change_set", "change_set_decided",
             # G13（2026-12-15）：plan 计划产出事件直通前端
             "plan.drafted",
+            # 2026-12-29：自动压缩可见性事件
+            "compact", "compact_failed", "compact_truncated", "compact_count",
+            # 2026-12-30：截断后仍超线的分段/递归摘要过程与结果
+            "compact_segmented",
         })
         for kind in STREAM_PASSTHROUGH_KINDS:
             assert translate_engine_event(kind) == kind

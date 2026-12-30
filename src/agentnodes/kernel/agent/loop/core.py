@@ -1172,12 +1172,12 @@ class AgentLoop(
                     resp = await self._with_iteration_timeout(
                         self._astream_chat(messages, iteration), iteration, result,
                     )
-                    self._note_llm_response(resp)
+                    self._note_llm_response(resp, messages)
                     return resp
                 resp = self._with_iteration_timeout_sync(
                     lambda: self._stream_chat(messages, iteration), iteration, result,
                 )
-                self._note_llm_response(resp)
+                self._note_llm_response(resp, messages)
                 return resp
             tools = self._effective_tools(iteration)
             # Trace LLM request envelope before non-streaming call
@@ -1186,12 +1186,12 @@ class AgentLoop(
                 resp = await self._with_iteration_timeout(
                     self.client.achat(call_messages, tools=tools), iteration, result,
                 )
-                self._note_llm_response(resp)
+                self._note_llm_response(resp, messages)
                 return resp
             resp = self._with_iteration_timeout_sync(
                 lambda: self.client.chat(call_messages, tools=tools), iteration, result,
             )
-            self._note_llm_response(resp)
+            self._note_llm_response(resp, messages)
             return resp
         except LLMError as exc:
             if not (self._stream_mode and not self._is_stream_required_error(exc)):
@@ -1207,12 +1207,12 @@ class AgentLoop(
                     resp = await self._with_iteration_timeout(
                         self.client.achat(call_messages, tools=tools), iteration, result,
                     )
-                    self._note_llm_response(resp)
+                    self._note_llm_response(resp, messages)
                     return resp
                 resp = self._with_iteration_timeout_sync(
                     lambda: self.client.chat(call_messages, tools=tools), iteration, result,
                 )
-                self._note_llm_response(resp)
+                self._note_llm_response(resp, messages)
                 return resp
             except LLMError as exc2:
                 self._handle_llm_error(exc2, iteration, result)

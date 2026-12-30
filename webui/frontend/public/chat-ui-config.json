@@ -102,6 +102,9 @@
       "errorLabel": "请求失败",
       "errorDetail": "查看详情",
       "compactionLabel": "📋 历史摘要",
+      "compactSuccess": "上下文已压缩: {layer}",
+      "compactFailed": "上下文压缩失败，已保留完整历史：{error}",
+      "compactTruncated": "上下文超限：已截断 {count} 条超大工具结果（完整原文已保留）",
       "scrollToBottom": "回到最新"
     },
     "colors": {

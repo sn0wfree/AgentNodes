@@ -122,12 +122,12 @@ def _print_config(console: Console, cfg: CompactConfig) -> int:
         table.add_row(
             "  → derived_threshold",
             f"{threshold:,}",
-            "opencode: context - max(output, buffer)",
+            "ratio × (window − expected_output)",
         )
     table.add_row(
         "compaction_buffer_tokens",
         f"{cfg.compaction_buffer_tokens:,}",
-        "opencode DEFAULT_BUFFER",
+        "preserve-recent budget (not trigger)",
     )
 
     # Layer ratios
@@ -140,7 +140,7 @@ def _print_config(console: Console, cfg: CompactConfig) -> int:
     table.add_row(
         "llm_summarize_ratio",
         f"{cfg.llm_summarize_ratio}",
-        "L4: LLM-driven summary",
+        "L4 trigger ratio (default 0.95)",
     )
     table.add_row(
         "hard_truncate_ratio",

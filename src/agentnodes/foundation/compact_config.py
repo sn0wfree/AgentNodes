@@ -69,11 +69,12 @@ class CompactConfig:
     enabled: bool = True
 
     # ── Trigger ──────────────────────────────────────────────────
-    # None = derive from model context (opencode-style):
-    #   trigger = context - max(model_max_output, buffer)
-    # Explicit int = use as absolute threshold.
+    # None = derive from model context:
+    #   l4_threshold = llm_summarize_ratio × (window − expected_output)
+    #   expected_output = clamp(1.5 × peak(last 3 turns actual新增), 4000, model_max_output)
+    # Explicit int = absolute L4 threshold override.
     threshold_tokens: int | None = None
-    # Opencode DEFAULT_BUFFER: leave this much room for the response
+    # Kept for preserving recent verbatim context in L4 selection (NOT trigger).
     compaction_buffer_tokens: int = 20_000
     # Fallback trigger when model context is unknown
     fallback_threshold_tokens: int = 8_000
@@ -83,7 +84,7 @@ class CompactConfig:
     # Kept for backward compat with existing llm.json files.
     # Ignored at runtime; only llm_summarize_ratio is used.
     microcompact_ratio: float = 0.9        # DEPRECATED: was L1 ratio (0.9)
-    llm_summarize_ratio: float = 0.80      # L4: 80% (opencode-aligned: trigger earlier for more room)
+    llm_summarize_ratio: float = 0.95      # L4: 95% of (window − expected_output)
     hard_truncate_ratio: float = 0.99      # DEPRECATED: was L3 ratio (0.99)
     overflow_ratio: float = 0.99          # DEPRECATED: was overflow detection (0.99)
 
@@ -95,6 +96,12 @@ class CompactConfig:
     tool_truncate_chars: dict[str, int] = field(default_factory=dict)  # DEPRECATED
     collapse_keep_recent: int = 4         # DEPRECATED: was L3 keep_recent
     serialize_tool_max_chars: int = 2_000  # NEW: used by _serialize_message for L4 input
+    # ── Overflow fallback (超大工具结果截断 / 落盘) ─────────────────
+    # 截断占位符保留的开头预览字符数（默认 1000；消费点 _truncate_if_stuck）。
+    overflow_preview_chars: int = 1_000
+    # 工具结果落盘文件保留天数（默认 7 天；0 或负数 = 不做过期清理；
+    # 会话删除即删落盘目录是另一条行为，不受此配置影响）。
+    tool_result_retention_days: int = 7
 
     # ── L4: LLM Summarize ─────────────────────────────────────────
     # Opencode formula: actual max_tokens = min(model_max_output, this)
@@ -213,6 +220,44 @@ class CompactConfig:
             getattr(config, "goal_evidence_truncate_chars", default),
             default,
             field="goal_evidence_truncate_chars",
+        )
+
+    @classmethod
+    def effective_overflow_preview_chars(
+        cls, config: "CompactConfig | None"
+    ) -> int:
+        """截断占位符**预览长度**的生效值（消费点共用）。
+
+        真值源：``llm.json`` 的 ``compact.overflow_preview_chars``。
+        未配置或非正整数 ⇒ 回落 dataclass 默认值 1000（代码兜底）。
+        """
+        default = CompactConfig().overflow_preview_chars
+        if config is None:
+            return default
+        value = _coerce_int(
+            getattr(config, "overflow_preview_chars", default),
+            default,
+            field="overflow_preview_chars",
+        )
+        return value if value > 0 else default
+
+    @classmethod
+    def effective_tool_result_retention_days(
+        cls, config: "CompactConfig | None"
+    ) -> int:
+        """工具结果落盘文件**保留天数**的生效值（消费点共用）。
+
+        真值源：``llm.json`` 的 ``compact.tool_result_retention_days``。
+        未配置（None）或不可解析 ⇒ 回落 dataclass 默认值 7（代码兜底）；
+        显式设成 0 或负数 ⇒ 原样返回（语义 = 不做过期清理）。
+        """
+        default = CompactConfig().tool_result_retention_days
+        if config is None:
+            return default
+        return _coerce_int(
+            getattr(config, "tool_result_retention_days", default),
+            default,
+            field="tool_result_retention_days",
         )
 
     @classmethod

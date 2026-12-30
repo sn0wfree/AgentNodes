@@ -5,6 +5,7 @@ AgentLoopBudgetMixin：_prepare_run 组装 full_task/messages/result，三维预
 """
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -71,6 +72,30 @@ class AgentLoopBudgetMixin:
         self._budget_cost_usd = 0.0
         # G8：本回合最近一次真实请求的 prompt_tokens（首迭代 used==0 ⇒ 不渲染）
         self._last_prompt_tokens = 0
+        # 压缩新触发公式所需的滚动状态（每 run 重置）。
+        self._measured_prompt_tokens = 0
+        self._measured_prompt_msg_count = 0
+        self._recent_turn_tokens: list[int] = []
+        self._compaction_stuck = False
+        self._overflow_truncated_total = 0
+        # 本 run 已分段摘要过的工具结果 id：后续迭代跳过，避免长摘要重复分段
+        self._segmented_tool_ids: set[str] = set()
+        # 本 run 分段摘要已失败：后续迭代不再重复花 LLM 调用，直接走截断
+        self._segmented_failed = False
+        # 保留期不依赖新落盘：每次 run 开始清本会话落盘目录里的过期文件
+        if self.session_id:
+            from agentnodes.foundation.compact_config import CompactConfig
+            from agentnodes.kernel.agent.compact.overflow import (
+                prune_expired_session_tool_results,
+            )
+
+            retention_days = CompactConfig.effective_tool_result_retention_days(
+                getattr(self, "cc", None)
+            )
+            if retention_days > 0:
+                prune_expired_session_tool_results(
+                    self.session_id, retention_days=retention_days,
+                )
         _budget_notice.clear_budget_snapshot(self.session_id)
         self._trace_and_emit("loop_start", {
             "task": task,
@@ -91,6 +116,23 @@ class AgentLoopBudgetMixin:
         self._budget_tokens = getattr(self, "_budget_tokens", 0) + total
         self._budget_prompt_tokens = getattr(self, "_budget_prompt_tokens", 0) + prompt
         self._budget_completion_tokens = getattr(self, "_budget_completion_tokens", 0) + completion
+        # 最近 3 轮实际新增（assistant 输出）token：优先 provider 实测
+        # completion_tokens/output_tokens，缺失时按响应正文 + tool_calls 估算。
+        added = 0
+        if isinstance(usage, dict):
+            for _key in ("completion_tokens", "output_tokens"):
+                try:
+                    added = int(usage.get(_key) or 0)
+                except (TypeError, ValueError):
+                    added = 0
+                if added > 0:
+                    break
+        if added <= 0:
+            added = self._estimate_response_added_tokens(response)
+        if added > 0:
+            recent = list(getattr(self, "_recent_turn_tokens", []) or [])
+            recent.append(added)
+            self._recent_turn_tokens = recent[-3:]
 
         cfg = getattr(self._strategy, "config", None)
         price_in = getattr(cfg, "price_per_mtok_input", None) if cfg else None
@@ -102,6 +144,41 @@ class AgentLoopBudgetMixin:
             cost += (completion / 1_000_000.0) * float(price_out)
         self._budget_cost_usd = cost
 
+    @staticmethod
+    def _estimate_response_added_tokens(response: Any) -> int:
+        """Estimate response-added tokens from content AND tool_calls."""
+        content = getattr(response, "content", "") or ""
+        if not isinstance(content, str):
+            content = ""
+        tool_entries: list[dict[str, Any]] = []
+        for tc in getattr(response, "tool_calls", None) or []:
+            if isinstance(tc, dict):
+                raw_fn: Any = tc.get("function")
+                fn: dict[str, Any] = raw_fn if isinstance(raw_fn, dict) else {}
+                name = tc.get("name") or fn.get("name") or ""
+                args = tc.get("arguments", fn.get("arguments", ""))
+                tc_id = tc.get("id") or tc.get("call_id") or ""
+            else:
+                name = getattr(tc, "name", "") or ""
+                args = getattr(tc, "arguments", "")
+                tc_id = getattr(tc, "id", "") or ""
+            if not isinstance(args, str):
+                try:
+                    args = json.dumps(args, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    args = str(args)
+            tool_entries.append({
+                "id": str(tc_id),
+                "type": "function",
+                "function": {"name": str(name), "arguments": args},
+            })
+        message: dict[str, Any] = {"role": "assistant", "content": content}
+        if tool_entries:
+            message["tool_calls"] = tool_entries
+        if not content and not tool_entries:
+            return 0
+        return estimate_tokens([message])
+
     def _context_budget_values(self) -> tuple[int | None, int]:
         """(window, threshold)——threshold 复用压缩器同源函数，不复制公式。"""
         cfg = getattr(self, "config", None)
@@ -112,6 +189,7 @@ class AgentLoopBudgetMixin:
             window,
             max_output,
             threshold_tokens=getattr(self, "threshold_tokens", None),
+            recent_turn_tokens=list(getattr(self, "_recent_turn_tokens", []) or []),
         )
         return window, threshold
 
@@ -127,17 +205,24 @@ class AgentLoopBudgetMixin:
             messages, used=used, window=window, threshold=threshold, enabled=True,
         )
 
-    def _note_llm_response(self, response: Any) -> None:
+    def _note_llm_response(self, response: Any, messages: Any = None) -> None:
         """记下最近一次真实请求的 prompt_tokens，并刷新 budget 工具可见快照。"""
         usage = getattr(response, "usage", None)
         prompt = 0
         if isinstance(usage, dict):
             try:
-                prompt = int(usage.get("prompt_tokens") or 0)
+                prompt = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
             except (TypeError, ValueError):
                 prompt = 0
         if prompt > 0:
             self._last_prompt_tokens = prompt
+        # 占用口径（压缩触发用）：上一轮真实 prompt_tokens 优先；拿不到则
+        # 由 _current_context_occupancy 回退字符估算。
+        self._measured_prompt_tokens = prompt if prompt > 0 else 0
+        try:
+            self._measured_prompt_msg_count = len(messages) if messages is not None else 0
+        except TypeError:
+            self._measured_prompt_msg_count = 0
         window, threshold = self._context_budget_values()
         _budget_notice.record_budget_snapshot(
             getattr(self, "session_id", None),
@@ -145,6 +230,53 @@ class AgentLoopBudgetMixin:
             used=getattr(self, "_last_prompt_tokens", 0) or 0,
             threshold=threshold,
         )
+
+    def _current_context_occupancy(self, messages: list[dict[str, Any]]) -> int:
+        """Current LLM-facing context occupancy.
+
+        Measured first: last real prompt_tokens + estimate of messages appended
+        after that call. If no measurement is available (or messages were
+        compacted/truncated since), fall back to the existing char estimate.
+        """
+        measured = int(getattr(self, "_measured_prompt_tokens", 0) or 0)
+        base_len = int(getattr(self, "_measured_prompt_msg_count", 0) or 0)
+        if measured > 0 and base_len > 0 and len(messages) >= base_len:
+            delta = messages[base_len:]
+            if not delta:
+                return measured
+            return measured + estimate_tokens(delta)
+        return estimate_tokens(messages)
+
+    def _measured_occupancy_prefix(
+        self, messages: list[dict[str, Any]],
+    ) -> tuple[int, int] | None:
+        """Last real prompt_tokens still matches a prefix of messages.
+
+        Returns (measured_tokens, prefix_msg_count) when a provider
+        measurement exists and len(messages) >= prefix_msg_count; else None.
+        Only the prefix is measured — messages appended after it are estimates
+        and must not be treated as measured by the truncation release gate.
+        """
+        measured = int(getattr(self, "_measured_prompt_tokens", 0) or 0)
+        base_len = int(getattr(self, "_measured_prompt_msg_count", 0) or 0)
+        if measured > 0 and base_len > 0 and len(messages) >= base_len:
+            return measured, base_len
+        return None
+
+    def _invalidate_measured_occupancy(self, messages: Any = None) -> None:
+        """Messages changed (compaction/truncation): drop stale measurement.
+
+        Trigger occupancy falls back to estimate (measured fields zeroed).
+        For the transient budget notice only, replace the old measured display
+        value with a fresh estimate of the new messages (never keep stale
+        measured numbers; it does not participate in compaction decisions).
+        """
+        self._measured_prompt_tokens = 0
+        self._measured_prompt_msg_count = 0
+        if messages is not None:
+            self._last_prompt_tokens = estimate_tokens(messages)
+        else:
+            self._last_prompt_tokens = 0
 
     def _check_budget(self, t0: float) -> tuple[bool, str | None]:
         """Return (exceeded, reason) against LoopConfig budget limits (A5)."""
@@ -166,16 +298,20 @@ class AgentLoopBudgetMixin:
 
     def _emit_compaction(
         self, applied: list[str], iteration: int, result: LoopResult,
+        *, tokens_after: int | None = None,
     ) -> None:
         """Extend compression_applied, emit compression trace + compact events."""
         result.compression_applied.extend(applied)
         self._trace_and_emit("compression", {"applied": applied, "iteration": iteration})
         for layer in applied:
-            self._emit("compact", {
+            payload = {
                 "layer": layer,
                 "iteration": iteration,
                 "summary": f"Context compression: {layer}",
-            })
+            }
+            if tokens_after is not None:
+                payload["tokens_after"] = tokens_after
+            self._emit("compact", payload)
 
     def _emit_iter_start(self, iteration: int, messages: list[dict[str, Any]]) -> None:
         """Emit iter_start trace + event, set _current_iter."""

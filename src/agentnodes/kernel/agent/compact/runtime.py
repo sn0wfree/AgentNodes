@@ -38,6 +38,9 @@ def make_compactor(
     previous_summary: str | None = None,
     persist: Callable[..., Any] | None = None,
     session_id: str | None = None,
+    on_error: Callable[[str, Exception], None] | None = None,
+    occupancy_tokens: int | None = None,
+    recent_turn_tokens: list[int] | None = None,
 ) -> Compactor:
     """Build a ``messages -> (messages, applied_layers)`` compressor.
 
@@ -78,10 +81,17 @@ def make_compactor(
                     llm_client=llm_client,
                     previous_summary=state["previous_summary"],
                     session_id=session_id or "",
+                    occupancy_tokens=occupancy_tokens,
+                    recent_turn_tokens=recent_turn_tokens,
                 )
             )
-        except Exception:  # noqa: BLE001  L4 压缩失败必须退回未压缩的完整历史：宁可不压缩也不能丢历史
+        except Exception as exc:  # noqa: BLE001  L4 压缩失败必须退回未压缩的完整历史：宁可不压缩也不能丢历史
             logger.exception("L4 compaction failed; keeping full history")
+            if on_error is not None:
+                try:
+                    on_error("compact", exc)
+                except Exception:  # noqa: BLE001  失败上报本身不得影响回滚语义
+                    logger.exception("compaction on_error callback failed")
             return original, []
 
         if summary_text and any(
@@ -91,10 +101,15 @@ def make_compactor(
             if persist is not None:
                 try:
                     persist(summary_text, recent_text or "", new_messages)
-                except Exception:  # noqa: BLE001  压缩结果持久化失败回滚到原历史，避免历史与摘要不一致
+                except Exception as exc:  # noqa: BLE001  压缩结果持久化失败回滚到原历史，避免历史与摘要不一致
                     logger.exception(
                         "compaction persistence failed; rolling back",
                     )
+                    if on_error is not None:
+                        try:
+                            on_error("persist", exc)
+                        except Exception:  # noqa: BLE001  失败上报本身不得影响回滚语义
+                            logger.exception("compaction on_error callback failed")
                     return original, []
 
         return new_messages, applied

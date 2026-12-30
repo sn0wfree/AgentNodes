@@ -1,5 +1,5 @@
 import type { Agent } from '../../stores/agents'
-import type { Message } from '../../stores/chat'
+import type { CompactionNotice, Message } from '../../stores/chat'
 import type { Goal } from '../../stores/goal'
 
 /**
@@ -46,6 +46,9 @@ export type SSEEventType =
   | 'session_total_tokens'
   | 'context.breakdown' // R-014 H1：7 段上下文构成
   | 'compact'
+  | 'compact_failed'
+  | 'compact_truncated'
+  | 'compact_segmented'
   | 'compact_count'
   | 'study_queued'
   | 'study_started'
@@ -127,6 +130,9 @@ export const EVENT_TYPES: SSEEventType[] = [
   'session_meta_updated',
   'goal_updated',
   'compact',
+  'compact_failed',
+  'compact_truncated',
+  'compact_segmented',
   'compact_count',
   'llm_usage', 'session_total_tokens',
   'context.breakdown', // R-014 H1
@@ -199,7 +205,7 @@ export interface SSEContext {
   markTotalTokensSeen: (sessionId: string) => void
   setActiveAttempt: (id: string | null) => void
   setAskedUser: (sessionId: string, asked: boolean) => void
-  setLastCompaction: (c: { layer: string; timestamp: number } | null) => void
+  setLastCompaction: (c: CompactionNotice | null) => void
   // Per-part streaming preview buffer (opencode-style). text_delta
   // and thinking_delta write into this so the first character of a
   // part is visible the instant it arrives. Cleared on terminal

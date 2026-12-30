@@ -50,8 +50,11 @@ def env(tmp_path: Path, monkeypatch):
     reset_gateway()
 
     client = FakeClient()
+    from agentnodes.interfaces.api import app as app_mod
     from agentnodes.interfaces.api.app import create_app
 
+    # 不触碰真实 tool-results 目录：lifespan 的启动期过期清理与本测试无关。
+    monkeypatch.setattr(app_mod, "_startup_prune_tool_results", lambda: None)
     app = create_app()
 
     # 让 Gateway 单例用 FakeClient（构造时注入）

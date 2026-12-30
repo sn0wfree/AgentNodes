@@ -64,18 +64,34 @@ export const contextBreakdown: SSEHandler = (data, ctx) => {
 }
 
 /**
- * compact: context compaction occurred. Increments the per-agent
- * compaction counter and surfaces a dismissible banner via
- * `setLastCompaction`.
+ * compact: backend loop auto-compaction succeeded.
+ *
+ * - tokens_after：压缩后消息估算占用。后端循环压缩后立即回传，前端同步刷新
+ *   tokensUsed 并清空旧的 context.breakdown（下一次 LLM 调用会重新发新分段），
+ *   避免圆环/顶条停在压缩前的旧值。
+ * - 回放期（replay.done 之前）只刷新用量，不弹横幅、不累加 agent 计数——
+ *   历史 compact 事件在每次重连/切回会话时都会被重放，否则横幅会重复弹出、
+ *   计数会重复累加。
  */
 export const compact: SSEHandler = (data, ctx) => {
-  const { updateAgent, setLastCompaction } = ctx
+  const { updateAgent, setLastCompaction, setTokensUsed, setContextBreakdown } = ctx
   const compactData = data as {
     agent_id?: string
     layer?: string
     iteration?: number
     summary?: string
+    tokens_after?: number
   }
+  if (
+    ctx.sessionId &&
+    typeof compactData.tokens_after === 'number' &&
+    Number.isFinite(compactData.tokens_after) &&
+    compactData.tokens_after > 0
+  ) {
+    setTokensUsed(ctx.sessionId, compactData.tokens_after)
+    setContextBreakdown(ctx.sessionId, {})
+  }
+  if (ctx.isReplay?.()) return
   if (compactData.agent_id) {
     updateAgent(compactData.agent_id, (agent: any) => {
       agent.compaction_count = (agent.compaction_count || 0) + 1
@@ -86,9 +102,126 @@ export const compact: SSEHandler = (data, ctx) => {
     })
   }
   setLastCompaction({
+    status: 'success',
     layer: compactData.layer || 'unknown',
     timestamp: Date.now(),
+    sessionId: ctx.sessionId,
   })
+}
+
+/**
+ * compact_failed: backend loop compaction threw and rolled back to the full
+ * history. Surfaced as a visible failure banner (never console-only), and
+ * suppressed during SSE replay for the same reason as compact above.
+ */
+export const compactFailed: SSEHandler = (data, ctx) => {
+  if (ctx.isReplay?.()) return
+  const d = data as { stage?: string; error?: string }
+  ctx.setLastCompaction({
+    status: 'failed',
+    layer: d.stage || 'auto',
+    error: d.error || '未知错误',
+    timestamp: Date.now(),
+    sessionId: ctx.sessionId,
+  })
+}
+
+/**
+ * compact_truncated: L4 compaction could not reduce further; oversized tool
+ * results were truncated in the LLM-facing copy (originals kept in DB/file).
+ * Refreshes usage from tokens_after; replay only refreshes usage.
+ */
+export const compactTruncated: SSEHandler = (data, ctx) => {
+  const d = data as {
+    count?: number
+    tokens_before?: number
+    tokens_after?: number
+    tokens_after_upper?: number
+    threshold?: number
+  }
+  if (
+    ctx.sessionId &&
+    typeof d.tokens_after === 'number' &&
+    Number.isFinite(d.tokens_after) &&
+    d.tokens_after > 0
+  ) {
+    ctx.setTokensUsed(ctx.sessionId, d.tokens_after)
+    ctx.setContextBreakdown(ctx.sessionId, {})
+  }
+  if (ctx.isReplay?.()) return
+  const count = typeof d.count === 'number' ? d.count : 0
+  const usageText =
+    typeof d.tokens_before === 'number' && typeof d.tokens_after === 'number'
+      ? typeof d.tokens_after_upper === 'number'
+        ? `${d.tokens_before} → 估算 ${d.tokens_after} / 保守上界 ${d.tokens_after_upper} tokens`
+        : `${d.tokens_before} → ${d.tokens_after} tokens`
+      : ''
+  const detail = [
+    count > 0 ? `已截断 ${count} 条超大工具结果` : '已截断超大工具结果',
+    usageText,
+    typeof d.threshold === 'number' ? `阈值 ${d.threshold}` : '',
+  ].filter(Boolean).join('；')
+  ctx.setLastCompaction({
+    status: 'truncated',
+    layer: 'tool_truncate',
+    count,
+    tokensBefore: d.tokens_before,
+    tokensAfter: d.tokens_after,
+    tokensAfterUpper: d.tokens_after_upper,
+    threshold: d.threshold,
+    error: detail,
+    timestamp: Date.now(),
+    sessionId: ctx.sessionId,
+  })
+}
+
+/**
+ * compact_segmented: segmented/recursive summary of oversized tool results
+ * runs BEFORE truncation when normal compaction is stuck; its process/result
+ * reaches the frontend through this compact-series event. Progress rounds
+ * update the visible success banner; the final `done` carries the layer
+ * counts (targets/segments/rounds/calls). Replay stays silent for the banner
+ * but still refreshes usage on done.
+ */
+export const compactSegmented: SSEHandler = (data, ctx) => {
+  const d = data as {
+    stage?: string
+    round?: number
+    targets?: number
+    rounds?: number
+    segments?: number
+    calls?: number
+    tokens_before?: number
+    tokens_after?: number
+    tokens_after_upper?: number
+    threshold?: number
+  }
+  if (d.stage === 'done' && ctx.sessionId && typeof d.tokens_after === 'number' && d.tokens_after > 0) {
+    ctx.setTokensUsed(ctx.sessionId, d.tokens_after)
+    ctx.setContextBreakdown(ctx.sessionId, {})
+  }
+  if (ctx.isReplay?.()) return
+  if (d.stage === 'round') {
+    ctx.setLastCompaction({
+      status: 'success',
+      layer: `segmented_tool_summary(round=${d.round ?? '?'},targets=${d.targets ?? 0},segments=${d.segments ?? 0},calls=${d.calls ?? 0})`,
+      timestamp: Date.now(),
+      sessionId: ctx.sessionId,
+    })
+    return
+  }
+  if (d.stage === 'done') {
+    ctx.setLastCompaction({
+      status: 'success',
+      layer: `segmented_tool_summary(targets=${d.targets ?? 0},segments=${d.segments ?? 0},rounds=${d.rounds ?? 0},calls=${d.calls ?? 0})`,
+      tokensBefore: d.tokens_before,
+      tokensAfter: d.tokens_after,
+      tokensAfterUpper: d.tokens_after_upper,
+      threshold: d.threshold,
+      timestamp: Date.now(),
+      sessionId: ctx.sessionId,
+    })
+  }
 }
 
 /** C4.2: compact.count — observability event for compact operations. */

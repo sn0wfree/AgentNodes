@@ -191,6 +191,29 @@ from agentnodes.kernel.session.service import auto_title_session  # noqa: E402,F
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def _validate_new_session_id(session_id: str) -> None:
+    """Validate a NEW session id (defense in depth; existing ids stay readable).
+
+    Rejects empty, over-long, whitespace/control characters, path separators
+    and the `.` / `..` traversal names. Called only before inserting a new
+    row, so pre-existing sessions (even legacy ids) keep their compatibility.
+    """
+    if not isinstance(session_id, str) or not session_id:
+        raise HTTPException(status_code=422, detail="invalid session id: empty")
+    if len(session_id) > 128:
+        raise HTTPException(
+            status_code=422, detail="invalid session id: too long (max 128 chars)"
+        )
+    if session_id != session_id.strip() or session_id in (".", ".."):
+        raise HTTPException(status_code=422, detail="invalid session id")
+    for ch in session_id:
+        if ch in "/\\" or ch.isspace() or ord(ch) < 32 or ord(ch) == 127:
+            raise HTTPException(
+                status_code=422,
+                detail="invalid session id: separators/whitespace/control chars not allowed",
+            )
+
+
 @router.post("")
 async def create_session(body: WebSessionCreate, request: Request):
     """Create a new web session.
@@ -217,6 +240,8 @@ async def create_session(body: WebSessionCreate, request: Request):
         ).fetchone()
         if existing is not None:
             return existing
+        # 只校验新会话 id；已存在的旧会话（含历史非常规 id）保持原样返回。
+        _validate_new_session_id(session_id)
         conn.execute(
             "INSERT INTO sessions (id, user_id, title, created_at, updated_at, "
             "starred, tags_json, message_count, archived) "

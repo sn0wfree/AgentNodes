@@ -208,6 +208,11 @@ def build_default_registry(
     # 上下文预算自查（阶段 6 批④ · G8 破例新增第 22 个工具，只读）
     from agentnodes.kernel.agent.builtin_tools.context_tools import BudgetTool
     r.register(BudgetTool())
+    # 超大工具结果落盘读回（第 23 个内置工具，只读；仅本会话落盘目录）
+    from agentnodes.kernel.agent.builtin_tools.tool_result_tools import (
+        ReadToolResultTool,
+    )
+    r.register(ReadToolResultTool())
 
     # Paradigm v2 分层注册: 组合库加载器 (workspace tools/combo/*.yml)
     if workspace is not None:

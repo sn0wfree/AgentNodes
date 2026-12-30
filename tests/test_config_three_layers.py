@@ -130,8 +130,8 @@ def test_compact_exceptions_derive_from_proposable_constant():
         "tail_turns", "preserve_recent_tokens", "quality_decay", "summary_template",
     }
     snap = _baseline()
-    assert snap["by_domain"]["compact"] == 23
-    assert snap["by_domain_layer"]["compact"] == {"platform": 19, "agent": 0, "gene": 4}
+    assert snap["by_domain"]["compact"] == 25
+    assert snap["by_domain_layer"]["compact"] == {"platform": 21, "agent": 0, "gene": 4}
     # 常量仍可从 compact_config 模块与类型引用处取到
     assert compact_config.PROPOSABLE_COMPACTION_FIELDS is PROPOSABLE_COMPACTION_FIELDS
 

@@ -31,17 +31,14 @@ class TestResolveThreshold:
         assert _resolve_threshold_tokens(cfg, None, None) == 12000
 
     def test_none_threshold_with_1m_context(self):
-        """Opencode formula: context - max(output, buffer).
-        1M context, 128K output, 20K buffer → 872K.
-        """
+        """New formula: ratio × (window - expected_output); default expected=4000."""
         cfg = CompactConfig(threshold_tokens=None)
         result = _resolve_threshold_tokens(
             cfg,
             model_context_tokens=1_000_000,
             model_max_output_tokens=128_000,
         )
-        # 1_000_000 - max(128_000, 20_000) = 872_000
-        assert result == 872_000
+        assert result == 946_200
 
     def test_none_threshold_with_200k_context(self):
         cfg = CompactConfig(threshold_tokens=None)
@@ -50,8 +47,9 @@ class TestResolveThreshold:
             model_context_tokens=200_000,
             model_max_output_tokens=8_000,
         )
-        # 200_000 - max(8_000, 20_000) = 200_000 - 20_000 = 180_000
-        assert result == 180_000
+        # expected clamps to max_output 8000 (below the 4000 floor? 4000 <= 8000)
+        # expected = 4000; 0.95 * 196000 = 186200
+        assert result == 186_200
 
     def test_none_threshold_with_unknown_context(self):
         cfg = CompactConfig(threshold_tokens=None)
@@ -59,27 +57,25 @@ class TestResolveThreshold:
         # Unknown context: fall back to 8_000
         assert result == 8_000
 
-    def test_floor_at_8k(self):
-        """Trigger must be at least 8K to be useful."""
+    def test_small_window_derives_from_formula(self):
         cfg = CompactConfig(threshold_tokens=None)
         result = _resolve_threshold_tokens(
             cfg,
-            model_context_tokens=30_000,  # small
+            model_context_tokens=30_000,
             model_max_output_tokens=20_000,
         )
-        # 30_000 - 20_000 = 10_000, > 8_000
-        assert result == 10_000
+        # expected 4000; 0.95 * 26000 = 24700
+        assert result == 24_700
 
-    def test_floor_at_8k_kicks_in(self):
-        """If math gives < 8K, floor at 8K."""
+    def test_small_window_no_8k_floor(self):
         cfg = CompactConfig(threshold_tokens=None)
         result = _resolve_threshold_tokens(
             cfg,
             model_context_tokens=20_000,
             model_max_output_tokens=15_000,
         )
-        # 20_000 - 15_000 = 5_000 → floored to 8_000
-        assert result == 8_000
+        # expected 4000; 0.95 * 16000 = 15200
+        assert result == 15_200
 
 
 # ── _persist_compaction_event (the bug fix) ───────────────────
