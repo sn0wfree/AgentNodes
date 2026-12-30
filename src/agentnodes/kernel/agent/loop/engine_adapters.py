@@ -116,7 +116,9 @@ class LoopReasoner(StepHandler):
             # 压缩安全网（截断后仍装不下）显式停机：不能吞掉继续发 LLM。
             ctx.should_stop = True
             ctx.stop_reason = comp_ctx.stop_reason or "context_overflow"
-            return StepResult.fail(comp_r.error or ctx.stop_reason)
+            return StepResult.fail(
+                comp_r.error or comp_ctx.stop_reason or "context_overflow"
+            )
 
         # inbox drain + per-iteration injectors（order==0）
         loop._drain_inbox(ctx.messages)

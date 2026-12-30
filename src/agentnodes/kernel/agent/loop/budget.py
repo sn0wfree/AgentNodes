@@ -153,7 +153,8 @@ class AgentLoopBudgetMixin:
         tool_entries: list[dict[str, Any]] = []
         for tc in getattr(response, "tool_calls", None) or []:
             if isinstance(tc, dict):
-                fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                raw_fn: Any = tc.get("function")
+                fn: dict[str, Any] = raw_fn if isinstance(raw_fn, dict) else {}
                 name = tc.get("name") or fn.get("name") or ""
                 args = tc.get("arguments", fn.get("arguments", ""))
                 tc_id = tc.get("id") or tc.get("call_id") or ""

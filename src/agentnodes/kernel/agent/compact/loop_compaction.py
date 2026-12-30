@@ -126,11 +126,12 @@ class AgentLoopCompactionMixin:
         If L4 or persistence fails, ``make_compactor`` rolls back and the
         original messages are kept — the LLM doesn't lose context.
         """
-        occupancy = None
-        resolver = getattr(self, "_current_context_occupancy", None)
+        occupancy: int | None = None
+        resolver: Any = getattr(self, "_current_context_occupancy", None)
         if callable(resolver):
             try:
-                occupancy = resolver(messages)
+                raw_occ: Any = resolver(messages)
+                occupancy = int(raw_occ)
             except Exception:  # noqa: BLE001  占用解析失败回退字符估算
                 logger.debug("occupancy resolve failed", exc_info=True)
         recent = list(getattr(self, "_recent_turn_tokens", []) or [])

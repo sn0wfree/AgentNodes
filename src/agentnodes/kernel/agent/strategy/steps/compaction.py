@@ -58,10 +58,11 @@ class DefaultCompactionStep(StepHandler):
 
     @staticmethod
     def _occupancy(loop: Any, messages: list[dict[str, Any]]) -> int:
-        fn = getattr(loop, "_current_context_occupancy", None)
+        fn: Any = getattr(loop, "_current_context_occupancy", None)
         if callable(fn):
             try:
-                return int(fn(messages))
+                value: Any = fn(messages)
+                return int(value)
             except Exception:  # noqa: BLE001  占用解析失败时回退到字符估算不阻断压缩流程
                 pass
         return estimate_tokens(messages)
@@ -356,7 +357,7 @@ class DefaultCompactionStep(StepHandler):
             seg_result, seg_ok, seg_upper = await self._attempt_segment_summary(
                 loop, ctx, messages, prev_upper, threshold, gate_mode,
             )
-        if seg_ok and seg_result is not None:
+        if seg_ok and seg_result is not None and seg_upper is not None:
             messages = self._apply_segment_summary(loop, messages, applied, seg_result)
             return messages, applied, None, seg_upper, threshold
         # ② 分段后仍超线/失败：回滚分段并用截断（落盘/路径/预览/提示）
