@@ -179,6 +179,52 @@ class TestSessionMessages:
         res = client.patch(f"/api/chat/session/nonexistent-{uuid.uuid4()}", json={"title": "X"})
         assert res.status_code == 404
 
+    @pytest.mark.parametrize(
+        "bad_id", [".", "..", "a/b", "a\\b", " ", "a b", "a\x00b", "x" * 129],
+    )
+    def test_create_session_rejects_invalid_new_ids(self, client, bad_id):
+        res = client.post("/api/chat/session", json={"title": "bad", "id": bad_id})
+        assert res.status_code == 422, (bad_id, res.status_code, res.text)
+
+    def test_create_session_allows_dag_colon_id(self, client):
+        sid = f"dag:test-{uuid.uuid4().hex[:8]}"
+        res = client.post("/api/chat/session", json={"title": "dag", "id": sid})
+        assert res.status_code == 200
+        assert res.json()["id"] == sid
+
+    def test_restore_after_delete_does_not_crash(
+        self, client, tmp_path, monkeypatch,
+    ):
+        """会话删除删落盘目录后，PATCH archived=false 恢复不报错、不崩溃。"""
+        import agentnodes.kernel.agent.compact.overflow as ov
+
+        monkeypatch.setattr(ov, "tool_results_root", lambda: tmp_path / "tool-results")
+        sid = client.post("/api/chat/session", json={"title": "恢复"}).json()["id"]
+        spill_dir = ov.default_spill_dir(sid)
+        spill_dir.mkdir(parents=True, exist_ok=True)
+        spill_file = spill_dir / "c1-0123456789abcdef.txt"
+        spill_file.write_text("spilled", encoding="utf-8")
+
+        assert client.delete(f"/api/chat/session/{sid}").status_code == 200
+        assert not spill_dir.exists()
+        restored = client.patch(f"/api/chat/session/{sid}", json={"archived": False})
+        assert restored.status_code == 200
+        assert restored.json()["archived"] is False
+        msgs = client.get(f"/api/chat/session/{sid}/messages")
+        assert msgs.status_code == 200
+        # 恢复后旧落盘文件不存在：read_tool_result 返回结构化错误而不是崩溃
+        import json as _json
+
+        from agentnodes.kernel.agent.builtin_tools.tool_result_tools import (
+            ReadToolResultTool,
+        )
+        from agentnodes.kernel.agent.tools.core import ToolContext
+
+        payload = _json.loads(ReadToolResultTool().execute(
+            ctx=ToolContext(session_id=sid), path=spill_file.name,
+        ))
+        assert payload["status"] == "error"
+
 
 class TestMessages:
     def _create_session(self, client):

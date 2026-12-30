@@ -23,8 +23,11 @@ def app_client(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(ws, "_get_db_path", lambda: db_path)
     monkeypatch.setattr(wsdb, "_get_db_path", lambda: db_path)
 
+    from agentnodes.interfaces.api import app as app_mod
     from agentnodes.interfaces.api.app import create_app
 
+    # 不触碰真实 tool-results 目录：lifespan 的启动期过期清理与本测试无关。
+    monkeypatch.setattr(app_mod, "_startup_prune_tool_results", lambda: None)
     app = create_app()
     with TestClient(app) as client:
         # P5-5①: chat 端点要求认证

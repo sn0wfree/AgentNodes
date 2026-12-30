@@ -32,8 +32,11 @@ query shared by all of them, pointed at the unified DB (the same file
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def list_sessions(
@@ -206,7 +209,18 @@ def delete_session(session_id: str, db_path: Path | None = None) -> bool:
         "UPDATE sessions SET archived = 1 WHERE id = ?", (session_id,),
     )
     conn.commit()
-    return cur.rowcount > 0
+    existed = cur.rowcount > 0
+    if existed:
+        # 会话删除即删该会话的工具结果落盘目录（best-effort，失败不阻断软删）。
+        try:
+            from agentnodes.kernel.agent.compact.overflow import (
+                delete_session_tool_results,
+            )
+
+            delete_session_tool_results(session_id)
+        except Exception:  # noqa: BLE001  组件导入/清理失败不阻断软删
+            logger.debug("session tool-results cleanup failed", exc_info=True)
+    return existed
 
 
 def _resolve(db_path: Path | None) -> Path:

@@ -114,6 +114,12 @@ export interface MessageListConfig {
     errorLabel: string
     errorDetail: string
     compactionLabel: string
+    /** 压缩成功横幅文案，支持 {layer} 占位符 */
+    compactSuccess: string
+    /** 压缩失败/回滚横幅文案，支持 {error} 占位符 */
+    compactFailed: string
+    /** 压不动后截断超大工具结果的横幅文案，支持 {count} 占位符 */
+    compactTruncated: string
     scrollToBottom: string
   }
   colors: {
@@ -223,6 +229,27 @@ export function getThinkingConfig(): ThinkingConfig {
 
 export function getMessageListConfig(): MessageListConfig {
   return chatUiConfig.messageList
+}
+
+/** CompactBanner 文案的代码内兜底（与 chat-ui-config.json 的 messageList.labels 一致）。 */
+export const DEFAULT_COMPACT_BANNER_LABELS = {
+  compactSuccess: '上下文已压缩: {layer}',
+  compactFailed: '上下文压缩失败，已保留完整历史：{error}',
+  compactTruncated: '上下文超限：已截断 {count} 条超大工具结果（完整原文已保留）',
+}
+
+/** 读取 CompactBanner 文案；配置缺字段/空字符串时回退代码默认值。 */
+export function getCompactBannerLabels(): {
+  compactSuccess: string
+  compactFailed: string
+  compactTruncated: string
+} {
+  const labels = chatUiConfig.messageList?.labels
+  return {
+    compactSuccess: labels?.compactSuccess || DEFAULT_COMPACT_BANNER_LABELS.compactSuccess,
+    compactFailed: labels?.compactFailed || DEFAULT_COMPACT_BANNER_LABELS.compactFailed,
+    compactTruncated: labels?.compactTruncated || DEFAULT_COMPACT_BANNER_LABELS.compactTruncated,
+  }
 }
 
 export function getPageShellConfig(): PageShellConfig {

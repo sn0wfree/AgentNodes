@@ -491,6 +491,45 @@ class TestFailureClassification:
         assert ctx.stop_reason == "error"
         assert "on_error" in hooks.names()
 
+    async def test_reason_failure_preserves_context_overflow_attribution(self):
+        """压缩安全网停机：reason 步骤失败时 state/result/done 均保留 context_overflow。"""
+
+        class _OverflowFailHandler:
+            def handle(self, input: Any, state: Any) -> StepResult:
+                state.stop_reason = "context_overflow"
+                return StepResult.fail("context_overflow: 仍超出阈值")
+
+        hooks = _Hooks()
+        ctx = LoopContext(task="t")
+        eng = _make_engine(
+            ctx=ctx,
+            reasoner=_OverflowFailHandler(),
+            actor=_Handler(output={}),
+            hooks=hooks,
+        )
+        events, result = await _drain(eng, max_iterations=3)
+
+        assert ctx.stop_reason == "context_overflow"
+        assert result.stop_reason == "context_overflow"
+        assert "context_overflow" in (result.error or "")
+        assert _types(events)[-1] == "done"
+        assert events[-1]["stop_reason"] == "context_overflow"
+        assert "on_error" in hooks.names()
+
+    async def test_reason_failure_without_overflow_still_sets_error(self):
+        hooks = _Hooks()
+        ctx = LoopContext(task="t")
+        eng = _make_engine(
+            ctx=ctx,
+            reasoner=_Handler(error="llm boom"),
+            actor=_Handler(output={}),
+            hooks=hooks,
+        )
+        events, result = await _drain(eng, max_iterations=3)
+        assert ctx.stop_reason == "error"
+        assert result.stop_reason in (None, "error")  # 普通失败不伪造成 context_overflow
+        assert events[-1]["stop_reason"] == "error"
+
 
 # ── 5. budget 映射守卫（precheck STOP）──────────────────────────────
 

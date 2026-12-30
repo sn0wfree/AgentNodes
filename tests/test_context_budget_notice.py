@@ -8,7 +8,7 @@
     4. used == 0（provider 无 usage）⇒ 不渲染（不给误导值）；
     5. 持久化不受污染（落库 messages 无预算标记）；
     6. 同一回合两次迭代 ⇒ 两条请求各带各自数字（未被系统提示缓存冻结）；
-    7. 第 22 个 budget 工具：8 节说明书、TOOLSETS、工具数 22、按需返回同源数字。
+    7. 第 22 个 budget 工具：8 节说明书、TOOLSETS、工具数 23（含 read_tool_result）、按需返回同源数字。
 """
 
 from __future__ import annotations
@@ -152,7 +152,7 @@ class TestRenderAndSameSource:
     def test_explicit_threshold_override_matches_compactor_parameter(self):
         cc = CompactConfig()
         assert bn.resolve_threshold_tokens(cc, 200000, 30000, threshold_tokens=99000) == 99000
-        assert bn.resolve_threshold_tokens(cc, 200000, 30000) == 170000
+        assert bn.resolve_threshold_tokens(cc, 200000, 30000) == 186200
 
     def test_idempotent_when_already_has_notice(self, messages, monkeypatch):
         _enable(monkeypatch)
@@ -289,7 +289,7 @@ class TestLoopIntegration:
         threshold = _resolve_threshold_tokens(
             loop.cc, 200000, 30000
         )
-        assert threshold == 170000
+        assert threshold == 186200
         # 第一次请求：本回合尚无 usage ⇒ 不加预算消息
         assert all(bn.BUDGET_MARKER not in json.dumps(r) for r in client.requests[0])
         # 第二次请求带第一次的 usage=100000；第三次带第二次的 usage=130000
@@ -369,14 +369,14 @@ class TestLoopIntegration:
         self, tmp_path, monkeypatch
     ):
         _enable(monkeypatch)
-        # threshold 170000；0.85×170000=144500 ⇒ 150000 触发 WARNING
+        # threshold 186200；0.85×186200=158270 ⇒ 160000 触发 WARNING
         client = RecordingAsyncClient(
             [
                 _resp(
                     tool_calls=[ToolCall(id="c1", name="list_history", arguments={})],
-                    usage={"prompt_tokens": 150000},
+                    usage={"prompt_tokens": 160000},
                 ),
-                _resp(content="done", usage={"prompt_tokens": 150000}),
+                _resp(content="done", usage={"prompt_tokens": 160000}),
             ]
         )
         loop = _make_loop(tmp_path, session_id="s-warn")
@@ -391,9 +391,9 @@ class TestLoopIntegration:
         assert payload["status"] == "ok"
         assert payload["available"] is True
         assert payload["window"] == 200000
-        assert payload["used"] == 150000
-        assert payload["threshold"] == 170000
-        assert payload["remaining"] == 20000
+        assert payload["used"] == 160000
+        assert payload["threshold"] == 186200
+        assert payload["remaining"] == 26200
         assert payload["warn"] is True
         assert payload["notice"] == second
 
@@ -455,14 +455,14 @@ class TestLoopIntegration:
         second = stream_client.requests[1]
         assert bn.BUDGET_MARKER in second[-1]["content"]
         assert "used: 100000" in second[-1]["content"]
-        assert "remaining: 70000" in second[-1]["content"]
+        assert "remaining: 86200" in second[-1]["content"]
 
 
 # ── 7. 第 22 个 budget 工具与不变式 ──────────────────────────────────
 
 
 class TestBudgetTool:
-    def test_registry_has_22_builtin_tools_with_budget(self):
+    def test_registry_has_23_builtin_tools_with_budget(self):
         registry = build_default_registry()
         names = [t.name for t in registry.all_tools()]
         builtin = [
@@ -472,8 +472,8 @@ class TestBudgetTool:
                 "agentnodes.kernel.agent.builtin_tools"
             )
         ]
-        assert len(builtin) == 22, (
-            f"内置工具数应 22（read_document 依赖可选的 pymupdf，缺它就不注册）："
+        assert len(builtin) == 23, (
+            f"内置工具数应 23（read_document 依赖可选的 pymupdf，缺它就不注册）："
             f"实际 {len(builtin)}：{sorted(builtin)}"
         )
         assert "budget" in builtin

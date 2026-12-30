@@ -199,7 +199,7 @@ frozen dataclass 赋值，**会抛 `FrozenInstanceError`**。任何 per-call
 
 ### 5.1 方法
 
-用仓库自己的 `estimate_tokens_text`（`foundation/utils/token_utils.py:67`，
+用仓库自己的 `estimate_tokens_text`（`foundation/utils/token_utils.py:68`，
 3 chars/token）按各槽位的**真实投影逻辑**复算。evaluator 的输入按
 `_upstream_summary`（`node_types.py:298`）+ `_summary_truncate`
 （`:247`，默认 `max_chars=300`，artifacts `[:200]`）精确复刻。

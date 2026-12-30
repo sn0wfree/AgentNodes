@@ -129,6 +129,22 @@ export interface AgentPart {
 
 export type MessagePart = TextPart | ToolCallPart | ThinkingPart | FileEditPart | TablePart | ChartPart | ImagePart | HtmlPart | ChangeSetPart | AgentPart
 
+export interface CompactionNotice {
+  /** 压缩层（成功时）；失败时可为阶段标记（如 compact / persist） */
+  layer?: string
+  status?: 'success' | 'failed' | 'truncated'
+  error?: string
+  sessionId?: string | null
+  timestamp: number
+  /** 截断的超大工具结果条数 */
+  count?: number
+  tokensBefore?: number
+  tokensAfter?: number
+  /** 保守上界（按密度假设；与估算 tokensAfter 区分展示） */
+  tokensAfterUpper?: number
+  threshold?: number
+}
+
 export interface Message {
   id: string
   session_id: string
@@ -235,8 +251,8 @@ interface ChatState {
    */
   totalTokensSeen: Map<string, boolean>
   /** Most recent compaction event (for CompactBanner). */
-  lastCompaction: { layer: string; timestamp: number } | null
-  setLastCompaction: (c: { layer: string; timestamp: number } | null) => void
+  lastCompaction: CompactionNotice | null
+  setLastCompaction: (c: CompactionNotice | null) => void
   /** C3: latest trace_id from SSE events (for log correlation). */
   traceId: string | null
   setTraceId: (id: string | null) => void

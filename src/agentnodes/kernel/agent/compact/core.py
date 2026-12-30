@@ -406,17 +406,20 @@ def _select_by_token_budget(
     if not non_system:
         return [], []
 
-    # Resolve budget
+    # Resolve budget: compaction_buffer_tokens (default 20k) is the
+    # preserve-recent verbatim budget (NOT part of the trigger formula).
     if config.preserve_recent_tokens is not None:
         budget = config.preserve_recent_tokens
     elif model_context_tokens is not None:
-        usable = model_context_tokens - config.compaction_buffer_tokens
-        budget = min(
-            _MAX_PRESERVE_RECENT,
-            max(_MIN_PRESERVE_RECENT, int(usable * 0.25)),
+        usable = max(0, model_context_tokens - config.compaction_buffer_tokens)
+        # On small windows cap by 25% of usable so head remains summarizable.
+        cap = int(usable * 0.25)
+        budget = max(
+            _MIN_PRESERVE_RECENT,
+            min(config.compaction_buffer_tokens, cap or _MIN_PRESERVE_RECENT),
         )
     else:
-        budget = _MAX_PRESERVE_RECENT
+        budget = max(_MIN_PRESERVE_RECENT, min(config.compaction_buffer_tokens, _MAX_PRESERVE_RECENT))
 
     # Build turns: atomic units for selection
     turns = _split_into_turns(non_system)
@@ -696,29 +699,58 @@ def _fix_tool_pairs(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # ── Main entry point ─────────────────────────────────────────────
 
 
+# ── Trigger formula (2026-12-29 user decision) ─────────────────────
+# l4_threshold = llm_summarize_ratio × (window − expected_output)
+# expected_output = clamp(1.5 × peak(last 3 turns actual新增), 4000, model_max_output)
+_EXPECTED_OUTPUT_MIN_TOKENS = 4_000
+_EXPECTED_OUTPUT_SAFETY_FACTOR = 1.5
+_EXPECTED_OUTPUT_RECENT_TURNS = 3
+
+
+def resolve_expected_output_tokens(
+    recent_turn_tokens: list[int] | None,
+    model_max_output_tokens: int | None,
+) -> int:
+    """Expected next-turn output tokens from the last 3 turns' actual新增."""
+    peak = 0
+    for raw in recent_turn_tokens or []:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if value > peak:
+            peak = value
+    expected = int(peak * _EXPECTED_OUTPUT_SAFETY_FACTOR)
+    expected = max(_EXPECTED_OUTPUT_MIN_TOKENS, expected)
+    if model_max_output_tokens and model_max_output_tokens > 0:
+        expected = min(expected, int(model_max_output_tokens))
+    return expected
+
+
 def _resolve_threshold_tokens(
     config: CompactConfig,
     model_context_tokens: int | None,
     model_max_output_tokens: int | None,
+    *,
+    recent_turn_tokens: list[int] | None = None,
 ) -> int:
-    """Derive trigger threshold from model context (opencode-aligned).
+    """Resolve the final L4 trigger threshold.
 
-    Opencode formula (packages/core/src/session/compaction.ts:225-235):
-        trigger = context - max(model_max_output, buffer)
-
-    We extend with explicit override: if config.threshold_tokens is
-    set, use it as-is. Otherwise derive. Fall back to
-    ``config.fallback_threshold_tokens`` when model context is unknown.
+    - explicit `threshold_tokens` (incl. 0 force sentinel) is returned as-is;
+    - otherwise: ratio × (window − expected_output), where expected_output is
+      derived from recent 3 turns' actual新增 tokens (min 4k, max model output);
+    - unknown window falls back to `fallback_threshold_tokens`.
     """
     if config.threshold_tokens is not None:
-        return config.threshold_tokens
+        return int(config.threshold_tokens)
     if model_context_tokens and model_context_tokens > 0:
-        buffer = config.compaction_buffer_tokens
-        output = model_max_output_tokens or buffer
-        trigger = model_context_tokens - max(output, buffer)
-        # Guard: trigger must be reasonable (at least fallback_threshold_tokens)
-        return max(config.fallback_threshold_tokens, trigger)
-    return config.fallback_threshold_tokens
+        expected_output = resolve_expected_output_tokens(
+            recent_turn_tokens, model_max_output_tokens,
+        )
+        usable = int(model_context_tokens) - expected_output
+        threshold = int(config.llm_summarize_ratio * usable)
+        return max(1, threshold)
+    return int(config.fallback_threshold_tokens)
 
 
 def compact_messages(
@@ -730,6 +762,8 @@ def compact_messages(
     llm_client: Any | None = None,
     previous_summary: str | None = None,
     session_id: str | None = None,
+    occupancy_tokens: int | None = None,
+    recent_turn_tokens: list[int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], str | None, str | None]:
     """Apply context compression if over threshold (opencode-aligned L4-only).
 
@@ -749,6 +783,9 @@ def compact_messages(
 
     Args:
         messages: Conversation messages in OpenAI format.
+        occupancy_tokens: Current context occupancy (measured prompt_tokens
+            preferred); None falls back to character estimate.
+        recent_turn_tokens: Last 3 turns' actual新增 tokens (for expected output).
         config: Compaction parameters (defaults to CompactConfig()).
         threshold_tokens: Absolute token budget for trigger. None =
             derive from model context via opencode formula. 0 = force L4.
@@ -774,18 +811,25 @@ def compact_messages(
     if not cfg.enabled:
         return messages, applied, l4_summary_text, l4_recent_text
 
-    # Resolve threshold (opencode-style derivation)
+    # Resolve L4 threshold. Explicit threshold_tokens is the absolute L4 line;
+    # derived line already includes llm_summarize_ratio (do not multiply twice).
     if threshold_tokens is None:
-        threshold_tokens = _resolve_threshold_tokens(
+        l4_threshold = _resolve_threshold_tokens(
             cfg, model_context_tokens, model_max_output_tokens,
+            recent_turn_tokens=recent_turn_tokens,
         )
+    else:
+        l4_threshold = int(threshold_tokens)
 
-    tokens = _estimate_tokens(messages)
+    tokens = (
+        int(occupancy_tokens)
+        if occupancy_tokens is not None and int(occupancy_tokens) > 0
+        else _estimate_tokens(messages)
+    )
 
-    # threshold_tokens=0 is a sentinel meaning "force L4 to run"
-    # (used by manual /compact). Bypass ratio gating in force mode.
-    force_l4 = threshold_tokens == 0
-    l4_threshold = 0 if force_l4 else threshold_tokens * cfg.llm_summarize_ratio
+    # l4_threshold == 0 is the sentinel meaning "force L4 to run"
+    # (used by manual /compact).
+    force_l4 = l4_threshold == 0
 
     # Early exit: below L4 threshold (skip when force_l4)
     if not force_l4 and tokens < l4_threshold:

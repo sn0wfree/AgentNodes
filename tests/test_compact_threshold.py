@@ -1,9 +1,14 @@
-"""Tests for _resolve_threshold_tokens — edge cases and opencode-aligned formula."""
+"""Tests for _resolve_threshold_tokens — new 2026-12-29 trigger formula.
+
+l4_threshold = llm_summarize_ratio × (window − expected_output)
+expected_output = clamp(1.5 × peak(last 3 turns actual新增), 4000, max_output)
+"""
 from __future__ import annotations
 
 from agentnodes.kernel.agent.compact.core import (
     CompactConfig,
     _resolve_threshold_tokens,
+    resolve_expected_output_tokens,
 )
 
 
@@ -25,95 +30,79 @@ class TestResolveThresholdExplicit:
         assert _resolve_threshold_tokens(cfg, 1_000_000, 128_000) == -500
 
 
+class TestExpectedOutput:
+    def test_no_history_uses_4000_floor(self):
+        assert resolve_expected_output_tokens(None, 128_000) == 4_000
+        assert resolve_expected_output_tokens([], 128_000) == 4_000
+
+    def test_peak_times_1_5(self):
+        assert resolve_expected_output_tokens([1_000, 5_000, 2_000], 128_000) == 7_500
+
+    def test_clamped_to_model_max_output(self):
+        assert resolve_expected_output_tokens([100_000], 30_000) == 30_000
+
+    def test_min_floor_applies_after_factor(self):
+        assert resolve_expected_output_tokens([100], 128_000) == 4_000
+
+
 class TestResolveThresholdDerived:
-    """When threshold_tokens is None, derive from model context."""
+    """Derived final L4 trigger = ratio × (window - expected_output)."""
 
     def test_1m_context_128k_output(self):
-        """Standard: 1M context - max(128K, 20K) = 872K."""
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 1_000_000, 128_000)
-        assert result == 1_000_000 - 128_000  # 872_000
+        # default recent -> expected=4000; 0.95 * 996000 = 946200
+        assert _resolve_threshold_tokens(cfg, 1_000_000, 128_000) == 946_200
 
     def test_1m_context_no_output(self):
-        """No output token info: use buffer."""
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 1_000_000, None)
-        assert result == 1_000_000 - 20_000  # 980_000
+        assert _resolve_threshold_tokens(cfg, 1_000_000, None) == 946_200
 
     def test_200k_context_16k_output(self):
-        """200K context, 16K output: buffer=20K > output, so trigger = 200K-20K."""
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 200_000, 16_000)
-        assert result == 200_000 - 20_000  # 180_000
+        assert _resolve_threshold_tokens(cfg, 200_000, 16_000) == 186_200
 
     def test_200k_context_64k_output(self):
-        """200K context, 64K output: output > buffer, trigger = 200K-64K."""
+        # max_output no longer reserved in full; only expected_output(4000)
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 200_000, 64_000)
-        assert result == 200_000 - 64_000  # 136_000
+        assert _resolve_threshold_tokens(cfg, 200_000, 64_000) == 186_200
 
-    def test_custom_buffer(self):
-        """Custom compaction_buffer_tokens overrides default."""
-        cfg = CompactConfig(compaction_buffer_tokens=50_000)
-        result = _resolve_threshold_tokens(cfg, 200_000, 10_000)
-        assert result == 200_000 - 50_000  # buffer=50K > output=10K
-
-    def test_custom_buffer_larger_than_output(self):
+    def test_buffer_no_longer_affects_trigger(self):
         cfg = CompactConfig(compaction_buffer_tokens=100_000)
-        result = _resolve_threshold_tokens(cfg, 200_000, 64_000)
-        assert result == 200_000 - 100_000  # 100K
+        assert _resolve_threshold_tokens(cfg, 200_000, 10_000) == 186_200
 
-
-class TestResolveThresholdFloor:
-    """Guard: trigger must be at least 8K."""
-
-    def test_floor_at_8k_10k_context(self):
-        """10K context: derived trigger = 10K-20K < 0, floor to 8K."""
+    def test_recent_three_turns_drive_expected_output(self):
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 10_000, 1_000)
-        assert result == 8_000
+        # peak 5000 -> expected 7500; 0.95 * 192500 = 182875
+        assert _resolve_threshold_tokens(
+            cfg, 200_000, 30_000, recent_turn_tokens=[1000, 5000, 2000],
+        ) == 182_875
 
-    def test_floor_at_8k_28k_context(self):
-        """28K context: derived trigger = 28K-20K = 8K, exactly at floor."""
+    def test_expected_output_clamped_by_model_max_output(self):
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 28_000, 1_000)
-        assert result == 8_000
+        # peak 100000 -> 150000 clamped to max_output 30000; 0.95*170000=161500
+        assert _resolve_threshold_tokens(
+            cfg, 200_000, 30_000, recent_turn_tokens=[100_000],
+        ) == 161_500
 
-    def test_floor_at_8k_29k_context(self):
-        """29K context: derived trigger = 29K-20K = 9K, above floor."""
-        cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 29_000, 1_000)
-        assert result == 9_000
+    def test_ratio_is_configurable(self):
+        cfg = CompactConfig(llm_summarize_ratio=0.5)
+        assert _resolve_threshold_tokens(cfg, 200_000, 30_000) == 98_000
 
-    def test_unknown_context_returns_8k(self):
-        """No model context: fallback to 8K."""
+    def test_unknown_context_returns_fallback(self):
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, None, None)
-        assert result == 8_000
+        assert _resolve_threshold_tokens(cfg, None, None) == 8_000
+        assert _resolve_threshold_tokens(cfg, 0, None) == 8_000
 
-    def test_zero_context_returns_8k(self):
-        """model_context_tokens=0: treated as unknown."""
+    def test_tiny_window_floors_to_one(self):
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 0, None)
-        assert result == 8_000
+        assert _resolve_threshold_tokens(cfg, 100, 5_000) == 1
 
 
 class TestResolveThresholdCombinations:
-    """Various config + model parameter combinations."""
-
     def test_explicit_overrides_derived(self):
-        """Explicit threshold_tokens ignores model context entirely."""
         cfg = CompactConfig(threshold_tokens=50_000)
-        result = _resolve_threshold_tokens(cfg, 1_000_000, 128_000)
-        assert result == 50_000
-
-    def test_large_model_max_output(self):
-        """model_max_output_tokens > context: still clamps to floor."""
-        cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 100_000, 200_000)
-        assert result == 8_000  # floor
+        assert _resolve_threshold_tokens(cfg, 1_000_000, 128_000) == 50_000
 
     def test_only_model_context_no_output(self):
         cfg = CompactConfig()
-        result = _resolve_threshold_tokens(cfg, 500_000, None)
-        assert result == 500_000 - 20_000  # 480K
+        assert _resolve_threshold_tokens(cfg, 500_000, None) == 471_200

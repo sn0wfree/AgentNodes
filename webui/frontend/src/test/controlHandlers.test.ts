@@ -8,6 +8,9 @@ import {
   llmUsage,
   contextBreakdown,
   compact,
+  compactFailed,
+  compactTruncated,
+  compactSegmented,
   agentDone,
   errorEvent,
 } from '../hooks/sse/controlHandlers'
@@ -140,6 +143,7 @@ describe('compact', () => {
   it('sets lastCompaction on the chat store', () => {
     compact({ layer: 'context', iteration: 3 }, ctx())
     expect(useChatStore.getState().lastCompaction?.layer).toBe('context')
+    expect(useChatStore.getState().lastCompaction?.status).toBe('success')
   })
 
   it('falls back to "unknown" when layer is missing', () => {
@@ -158,6 +162,144 @@ describe('compact', () => {
     const a = {} as Agent
     updated!.updater(a)
     expect(a.compaction_count).toBe(1)
+  })
+
+  it('refreshes context usage immediately from tokens_after and clears stale breakdown', () => {
+    useChatStore.setState({
+      tokensUsed: new Map([['sess-1', 90000]]),
+      contextBreakdown: new Map([['sess-1', { messages: 90000 }]]),
+    })
+    compact({ layer: 'llm_summarize(10->3)', tokens_after: 12000 }, ctx())
+    expect(useChatStore.getState().tokensUsed.get('sess-1')).toBe(12000)
+    expect(useChatStore.getState().contextBreakdown.get('sess-1')).toEqual({})
+  })
+
+  it('does not show a banner or bump counters during replay, but still refreshes usage', () => {
+    let updated = false
+    compact(
+      { layer: 'context', tokens_after: 8000, agent_id: 'a-1' },
+      ctx({
+        isReplay: () => true,
+        updateAgent: () => { updated = true },
+      }),
+    )
+    expect(useChatStore.getState().lastCompaction).toBeNull()
+    expect(updated).toBe(false)
+    expect(useChatStore.getState().tokensUsed.get('sess-1')).toBe(8000)
+  })
+})
+
+describe('compactFailed', () => {
+  it('sets a visible failed compaction notice with error detail', () => {
+    compactFailed({ stage: 'persist', error: 'RuntimeError: db down' }, ctx())
+    const notice = useChatStore.getState().lastCompaction
+    expect(notice?.status).toBe('failed')
+    expect(notice?.error).toBe('RuntimeError: db down')
+    expect(notice?.sessionId).toBe('sess-1')
+  })
+
+  it('falls back to a generic error when detail is missing', () => {
+    compactFailed({}, ctx())
+    expect(useChatStore.getState().lastCompaction?.error).toBe('未知错误')
+  })
+
+  it('is suppressed during replay', () => {
+    compactFailed({ stage: 'compact', error: 'boom' }, ctx({ isReplay: () => true }))
+    expect(useChatStore.getState().lastCompaction).toBeNull()
+  })
+})
+
+describe('compactTruncated', () => {
+  it('sets a visible truncated notice and refreshes usage', () => {
+    useChatStore.setState({
+      tokensUsed: new Map([['sess-1', 190000]]),
+      contextBreakdown: new Map([['sess-1', { messages: 190000 }]]),
+    })
+    compactTruncated(
+      { count: 2, tokens_before: 195000, tokens_after: 120000, threshold: 186200 },
+      ctx(),
+    )
+    const notice = useChatStore.getState().lastCompaction
+    expect(notice?.status).toBe('truncated')
+    expect(notice?.count).toBe(2)
+    expect(useChatStore.getState().tokensUsed.get('sess-1')).toBe(120000)
+    expect(useChatStore.getState().contextBreakdown.get('sess-1')).toEqual({})
+  })
+
+  it('is suppressed during replay', () => {
+    compactTruncated({ count: 1, tokens_after: 9000 }, ctx({ isReplay: () => true }))
+    expect(useChatStore.getState().lastCompaction).toBeNull()
+    expect(useChatStore.getState().tokensUsed.get('sess-1')).toBe(9000)
+  })
+
+  it('distinguishes estimated occupancy from the conservative upper bound', () => {
+    compactTruncated(
+      {
+        count: 1,
+        tokens_before: 195000,
+        tokens_after: 177552,
+        tokens_after_upper: 184298,
+        threshold: 186200,
+      },
+      ctx(),
+    )
+    const notice = useChatStore.getState().lastCompaction
+    expect(notice?.tokensAfter).toBe(177552)
+    expect(notice?.tokensAfterUpper).toBe(184298)
+    expect(notice?.error).toContain('估算 177552')
+    expect(notice?.error).toContain('保守上界 184298')
+  })
+})
+
+describe('compactSegmented', () => {
+  it('shows round progress and final done summary in the success banner', () => {
+    compactSegmented(
+      { stage: 'round', round: 2, targets: 1, segments: 3, calls: 4, threshold: 15000 },
+      ctx(),
+    )
+    let notice = useChatStore.getState().lastCompaction
+    expect(notice?.status).toBe('success')
+    expect(notice?.layer).toContain('segmented_tool_summary(round=2')
+
+    compactSegmented(
+      {
+        stage: 'done',
+        targets: 1,
+        segments: 3,
+        rounds: 2,
+        calls: 5,
+        tokens_before: 15288,
+        tokens_after: 6067,
+        tokens_after_upper: 244,
+        threshold: 15000,
+      },
+      ctx(),
+    )
+    notice = useChatStore.getState().lastCompaction
+    expect(notice?.status).toBe('success')
+    expect(notice?.layer).toBe('segmented_tool_summary(targets=1,segments=3,rounds=2,calls=5)')
+    expect(notice?.tokensAfterUpper).toBe(244)
+    expect(useChatStore.getState().tokensUsed.get('sess-1')).toBe(6067)
+    expect(useChatStore.getState().contextBreakdown.get('sess-1')).toEqual({})
+  })
+
+  it('refreshes usage on replay done but stays silent for the banner', () => {
+    useChatStore.setState({
+      tokensUsed: new Map([['sess-1', 9000]]),
+      contextBreakdown: new Map([['sess-1', { messages: 9000 }]]),
+      lastCompaction: null,
+    })
+    compactSegmented(
+      { stage: 'done', segments: 2, rounds: 1, calls: 2, tokens_after: 4000 },
+      ctx({ isReplay: () => true }),
+    )
+    expect(useChatStore.getState().lastCompaction).toBeNull()
+    expect(useChatStore.getState().tokensUsed.get('sess-1')).toBe(4000)
+  })
+
+  it('ignores failed stage (compact_failed owns the failure banner)', () => {
+    compactSegmented({ stage: 'failed', error: 'boom' }, ctx())
+    expect(useChatStore.getState().lastCompaction).toBeNull()
   })
 })
 

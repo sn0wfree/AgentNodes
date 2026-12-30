@@ -518,7 +518,12 @@ class LoopEngine:
             yield ev
         if not r.success:
             result.error = r.error
-            state.stop_reason = "error"
+            prior_reason = getattr(state, "stop_reason", None)
+            if prior_reason == "context_overflow":
+                # Compaction safety net: preserve attribution through result/done.
+                result.stop_reason = "context_overflow"
+            else:
+                state.stop_reason = "error"
             await self._fire("on_error", state, r.error)
             yield {"type": "error", "message": r.error}
             ctx.directive = _Directive.BREAK

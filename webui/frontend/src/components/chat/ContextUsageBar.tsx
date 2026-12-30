@@ -1,22 +1,19 @@
-import { useEffect } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
-import { useChatStore } from '../../stores/chat'
 import { useContextUsage } from '../../hooks/useContextUsage'
-import { api } from '../../api/client'
 import { tokenTone, toneFillClass } from '../../utils/tokenThresholds'
 import { formatTokens } from '../../utils/contextUsage'
 
-// Module-level set tracking which sessions have already been auto-
-// compacted in the current page lifetime. Survives component remounts
-// (e.g. when chat tab switches) but resets on full page reload —
-// which is fine because a fresh session-load will start with a low
-// context ratio again.
-const autoCompactedSessions = new Set<string>()
-
+/**
+ * 上下文用量顶条 —— 纯展示组件。
+ *
+ * 自动压缩只由后端对话循环负责（循环每轮开始时调用 compactor）；前端不再
+ * 观测阈值并 POST /chat/send_async('/compact')，避免既触发第二套压缩、又在
+ * 对话里落一条假的 /compact 用户消息与助手回复。用户手动 /compact 仍走
+ * Composer → 后端 slash 拦截，行为不变。
+ */
 export function ContextUsageBar() {
   const sessionId = useChatSessionId()
-  const streamingMessageId = useChatStore((s) => s.streamingMessageId)
   // R-014 F4-b：统一口径 —— 实测优先、无实测用字符估算；阈值统一到
   // `utils/tokenThresholds.ts`（此前本文件另有一份 tierFor，两处事实源）。
   const usage = useContextUsage(sessionId)
@@ -27,36 +24,6 @@ export function ContextUsageBar() {
   const barClass = toneFillClass(tone)
   const textClass =
     tone === 'danger' ? 'text-danger-fg' : tone === 'warn' ? 'text-warning-fg' : 'text-success-fg'
-
-  // Auto-trigger /compact once the session crosses the red threshold
-  // (>= 80% of model context). Throttled per-session: each session
-  // gets exactly one auto-compact per page lifetime so we don't spam
-  // the queue when the bar oscillates around the threshold. The
-  // user's manual /compact invocation goes through the same backend
-  // intercept (Tier A P31), so we just POST a slash command and let
-  // the existing event-sourcing path handle the rest.
-  useEffect(() => {
-    if (tone !== 'danger') return
-    if (!sessionId) return
-    if (streamingMessageId) return // don't fire mid-stream
-    if (autoCompactedSessions.has(sessionId)) return
-
-    autoCompactedSessions.add(sessionId)
-    // Fire-and-forget. Failure is benign — the user can always type
-    // /compact manually.
-    api
-      .post('/chat/send_async', {
-        session_id: sessionId,
-        content: '/compact',
-      })
-      .catch((err) => {
-        // Roll back the throttle so a transient failure doesn't
-        // permanently lock the session out of auto-compact until
-        // page reload.
-        autoCompactedSessions.delete(sessionId)
-        console.warn('[auto-compact] failed:', err)
-      })
-  }, [tone, sessionId, streamingMessageId])
 
   if (limit <= 0) return null
 

@@ -131,7 +131,7 @@ describe('config round-trip correctness', () => {
 describe('P0-3 config wiring contracts', () => {
   it('getMessageListConfig exposes labels consumed by MessageList', () => {
     const ml = getMessageListConfig()
-    for (const key of ['loadMore', 'errorLabel', 'errorDetail', 'compactionLabel', 'scrollToBottom'] as const) {
+    for (const key of ['loadMore', 'errorLabel', 'errorDetail', 'compactionLabel', 'compactSuccess', 'compactFailed', 'compactTruncated', 'scrollToBottom'] as const) {
       expect(typeof ml.labels[key]).toBe('string')
       expect(ml.labels[key].length).toBeGreaterThan(0)
     }

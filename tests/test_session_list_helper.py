@@ -185,6 +185,27 @@ def test_delete_session_archives_row_e1(tmp_path: Path):
     assert delete_session("nope", db) is False
 
 
+def test_delete_session_removes_spilled_tool_results(tmp_path: Path, monkeypatch):
+    """会话删除即删该会话落盘目录（其他会话目录不受影响）。"""
+    import agentnodes.kernel.agent.compact.overflow as ov
+    from agentnodes.kernel.session.reader import delete_session
+
+    root = tmp_path / "tool-results"
+    monkeypatch.setattr(ov, "tool_results_root", lambda: root)
+    db = tmp_path / "s.db"
+    _seed_with_messages(db)
+    s1_dir = ov.default_spill_dir("s1")
+    s2_dir = ov.default_spill_dir("s2")
+    s1_dir.mkdir(parents=True)
+    s2_dir.mkdir(parents=True)
+    (s1_dir / "c1-0123456789abcdef.txt").write_text("x", encoding="utf-8")
+    (s2_dir / "c2-0123456789abcdef.txt").write_text("y", encoding="utf-8")
+
+    assert delete_session("s1", db) is True
+    assert not s1_dir.exists(), "会话删除应删该会话落盘目录"
+    assert s2_dir.exists(), "其他会话落盘目录不应被删"
+
+
 def test_delete_missing_session_returns_false(tmp_path: Path):
     from agentnodes.kernel.session.reader import delete_session
 

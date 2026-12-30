@@ -155,6 +155,12 @@ class EventType:
     COMPACT = "compact"
     COMPACT_STARTED = "compact.started"
     COMPACT_ENDED = "compact.ended"
+    # 自动压缩失败/回滚（纯观测事件，不投影消息；前端显示失败横幅）
+    COMPACT_FAILED = "compact_failed"
+    # 压不动后的超大工具结果截断（纯观测事件，不投影消息）
+    COMPACT_TRUNCATED = "compact_truncated"
+    # 截断后仍超线时的分段/递归摘要过程与结果（纯观测事件，不投影消息）
+    COMPACT_SEGMENTED = "compact_segmented"
 
     # Misc
     FILE_EDIT = "file_edit"

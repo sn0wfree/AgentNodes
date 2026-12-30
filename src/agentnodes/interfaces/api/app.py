@@ -35,6 +35,30 @@ def _startup_recover_attempts() -> None:
         logger.warning("[STARTUP] attempt recovery failed: %s", exc)
 
 
+def _startup_prune_tool_results() -> None:
+    """启动时清一次 tool-results 根目录下所有会话的过期落盘文件（best-effort）。"""
+    try:
+        from agentnodes.foundation.compact_config import CompactConfig
+        try:
+            from agentnodes.foundation.llm import LLMConfig
+
+            cc = LLMConfig.load().compact_config
+        except Exception:  # noqa: BLE001  配置加载失败回落默认保留期
+            cc = None
+        from agentnodes.kernel.agent.compact.overflow import prune_expired_tool_results
+
+        retention_days = CompactConfig.effective_tool_result_retention_days(cc)
+        if retention_days <= 0:
+            return
+        removed = prune_expired_tool_results(retention_days=retention_days)
+        if removed:
+            logger.info(
+                "[STARTUP] pruned %d expired tool-result spill file(s)", removed
+            )
+    except Exception as exc:  # noqa: BLE001 — 工具结果过期清理失败不阻断启动
+        logger.warning("[STARTUP] tool-result prune failed: %s", exc)
+
+
 def _startup_warn_legacy_goal_env() -> None:
     """M2-A / G2：残留的 goal IDOR 旧环境变量一次性 warning。"""
     try:
@@ -177,6 +201,7 @@ def create_app(
         # M2-A 启动序列：旧环境变量 warning → attempt 收敛 → consumer。
         _startup_warn_legacy_goal_env()
         _startup_recover_attempts()
+        _startup_prune_tool_results()
         # M2-C：遗留 pending 审批 → interrupted（执行上下文已死，诚实标记）。
         try:
             from agentnodes.interfaces.api.composition import (

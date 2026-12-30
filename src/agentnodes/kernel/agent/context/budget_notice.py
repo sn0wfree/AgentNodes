@@ -68,6 +68,7 @@ def resolve_threshold_tokens(
     model_max_output_tokens: int | None,
     *,
     threshold_tokens: int | None = None,
+    recent_turn_tokens: list[int] | None = None,
 ) -> int:
     """自动压缩阈值——**直接调用** ``compact.core._resolve_threshold_tokens``。
 
@@ -85,6 +86,7 @@ def resolve_threshold_tokens(
             compact_config,
             model_context_tokens,
             model_max_output_tokens,
+            recent_turn_tokens=recent_turn_tokens,
         )
     )
 

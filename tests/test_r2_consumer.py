@@ -264,9 +264,11 @@ def test_receipt_contract_and_async_persistence(tmp_path, monkeypatch):
     from agentnodes.kernel.gateway import reset_gateway
 
     reset_gateway()
+    from agentnodes.interfaces.api import app as app_mod
     from agentnodes.interfaces.api.app import create_app
     from agentnodes.kernel.gateway.singleton import get_gateway
 
+    monkeypatch.setattr(app_mod, "_startup_prune_tool_results", lambda: None)
     get_gateway(client=ApiClient())
     app = create_app()
     with __import__("fastapi.testclient", fromlist=["TestClient"]).TestClient(app) as tc:
@@ -319,9 +321,11 @@ def test_sync_fallback_when_no_consumer(tmp_path, monkeypatch):
     from agentnodes.kernel.gateway import reset_gateway
 
     reset_gateway()
+    from agentnodes.interfaces.api import app as app_mod
     from agentnodes.interfaces.api.app import create_app
     from agentnodes.kernel.gateway.singleton import get_gateway
 
+    monkeypatch.setattr(app_mod, "_startup_prune_tool_results", lambda: None)
     get_gateway(client=ApiClient())
     app = create_app()
     from fastapi.testclient import TestClient

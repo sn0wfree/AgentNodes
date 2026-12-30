@@ -1,7 +1,7 @@
 {
   "by_domain": {
     "asset_schema": 1,
-    "compact": 23,
+    "compact": 25,
     "env": 84,
     "llm": 27,
     "mcp": 2,
@@ -17,7 +17,7 @@
     "compact": {
       "agent": 0,
       "gene": 4,
-      "platform": 19
+      "platform": 21
     },
     "env": {
       "agent": 30,
@@ -48,7 +48,7 @@
   "by_layer": {
     "agent": 39,
     "gene": 5,
-    "platform": 103
+    "platform": 105
   },
   "items": {
     "asset_schema:governance_frontmatter.paths": "gene",
@@ -66,6 +66,7 @@
     "compact:llm_summarize_ratio": "platform",
     "compact:microcompact_ratio": "platform",
     "compact:microcompact_tool_result_chars": "platform",
+    "compact:overflow_preview_chars": "platform",
     "compact:overflow_ratio": "platform",
     "compact:preserve_recent_tokens": "gene",
     "compact:quality_decay": "gene",
@@ -74,6 +75,7 @@
     "compact:summary_template": "gene",
     "compact:tail_turns": "gene",
     "compact:threshold_tokens": "platform",
+    "compact:tool_result_retention_days": "platform",
     "compact:tool_truncate_chars": "platform",
     "env:AGENTNODES_ADMIN_PASSWORD": "platform",
     "env:AGENTNODES_ADMIN_TOKEN": "platform",
@@ -199,5 +201,5 @@
     "platform:mailbox.steer_cap": "platform",
     "static:DEFAULT_SESSION_BUDGET": "agent"
   },
-  "total": 147
+  "total": 149
 }

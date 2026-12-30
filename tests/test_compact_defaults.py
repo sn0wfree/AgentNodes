@@ -35,7 +35,7 @@ class TestCompactConfigDefaults:
 
     def test_llm_summarize_ratio_default(self):
         """User-specified: 0.95."""
-        assert CompactConfig().llm_summarize_ratio == 0.80
+        assert CompactConfig().llm_summarize_ratio == 0.95
 
     def test_hard_truncate_ratio_default(self):
         """User-specified: 0.99."""
@@ -79,10 +79,11 @@ class TestCompactFieldsExposed:
             assert has_default, f"Field {f.name} has no default"
 
     def test_field_count(self):
-        """Should have 23 fields (sanity check; Phase A added 6: L4-only
+        """Should have 25 fields (sanity check; Phase A added 6: L4-only
         config, safety check, and history-filter knobs; +1 quality_decay;
-        +1 goal_evidence_truncate_chars)."""
-        assert len(dataclasses.fields(CompactConfig)) == 23
+        +1 goal_evidence_truncate_chars; +2 overflow_preview_chars and
+        tool_result_retention_days)."""
+        assert len(dataclasses.fields(CompactConfig)) == 25
 
     def test_field_names_match_loader(self):
         """The fields in CompactConfig must match the loader expectations."""

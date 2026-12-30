@@ -77,6 +77,8 @@ def lifespan_events(monkeypatch):
     # 启动钩子全部静音：与本契约无关，且会碰真实 DB / 网络。
     monkeypatch.setattr(app_mod, "_startup_recover_attempts", lambda: None)
     monkeypatch.setattr(app_mod, "_startup_warn_legacy_goal_env", lambda: None)
+    # 不触碰真实 tool-results 目录：启动期过期落盘清理与本契约无关。
+    monkeypatch.setattr(app_mod, "_startup_prune_tool_results", lambda: None)
     # _agents_warmup 是 create_app 内的局部名（来自 routers.agents），
     # 所以要打在源模块上。
     monkeypatch.setattr(agents_mod, "startup_warmup", lambda *a, **k: None)
