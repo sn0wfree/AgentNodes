@@ -165,6 +165,27 @@ describe('replay approval recovery', () => {
     expect(useChatStore.getState().pendingPermission?.tool_call_id).toBe('tc-live')
   })
 
+  it('keys restored agent approval by the frontend session/study id', async () => {
+    vi.mocked(api.agentApproval.pending).mockResolvedValue({
+      status: 'ok',
+      session_id: 'study-route',
+      approval: {
+        study_id: 'loop-session-id',
+        role: 'researcher',
+        tool_hash: 'h',
+        window: 3,
+        iteration: 4,
+        timeout_s: 1800,
+        on_timeout: 'continue',
+        message: 'm',
+      },
+    } as never)
+    await recoverPendingAgentApproval('study-route', () => true)
+    const restored = Object.values(useStudyStore.getState().agentApprovals)[0]!
+    expect(restored.study_id).toBe('study-route')
+    expect(restored.iteration).toBe(4)
+  })
+
   it('ignores the result when the connection guard is inactive (disconnected)', async () => {
     vi.mocked(api.permission.pending).mockResolvedValue(pendingPermissionResponse as never)
     vi.mocked(api.agentApproval.pending).mockResolvedValue(pendingApprovalResponse as never)

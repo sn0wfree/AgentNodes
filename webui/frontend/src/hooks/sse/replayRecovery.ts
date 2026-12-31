@@ -77,12 +77,9 @@ export async function recoverPendingAgentApproval(
     if (!isActive()) return
     const approval = res?.approval
     if (!approval || typeof approval !== 'object') return
-    const rawStudyId =
-      typeof approval.study_id === 'string' && approval.study_id
-        ? approval.study_id
-        : typeof res.session_id === 'string' && res.session_id
-          ? res.session_id
-          : sessionId
+    // 前端 AgentApprovalDialog 按当前路由/SSE 的 studyId（即这里的
+    // sessionId）过滤；用同一键恢复，避免 runner 的 loop session_id 不同。
+    const rawStudyId = sessionId || (typeof approval.study_id === 'string' ? approval.study_id : '')
     if (!rawStudyId) return
     const role = typeof approval.role === 'string' ? approval.role : null
     const iteration =

@@ -3,6 +3,7 @@ import { Virtuoso } from 'react-virtuoso'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { useChatStore, type Message } from '../../stores/chat'
 import { useLayoutStore } from '../../stores/layout'
+import { useSSEStore } from '../../stores/sse'
 import { useSessionStore } from '../../stores/session'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
 import { MessageBubble } from './MessageBubble'
@@ -92,6 +93,9 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
   const loadingSessionId = useSessionStore((s) => s.loadingSessionId)
   const sessionLoadError = useSessionStore((s) => s.sessionLoadError)
   const switchSession = useSessionStore((s) => s.switchSession)
+  const isReplaying = useSSEStore((s) =>
+    currentSessionId ? s.replayingSessions.has(currentSessionId) : false,
+  )
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   const [atBottom, setAtBottom] = useState(true)
   // P0-3: single config source for all labels/visibility in this component.
@@ -120,22 +124,27 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
     : false
 
   useEffect(() => {
+    // 回放期历史事件不断改变长度时不要强制把用户拽到底部；
+    // replay.done 后 isReplaying 翻转，会在此时再滚一次到底。
+    if (isReplaying) return
     if (messageList.length > 0) {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         virtuosoRef.current?.scrollToIndex({
           index: messageList.length - 1,
           align: 'end',
         })
       }, 50)
+      return () => clearTimeout(timer)
     }
-  }, [messageList.length])
+  }, [messageList.length, isReplaying])
 
   // Scroll to top when scrollKey changes (e.g. round switch)
   useEffect(() => {
     if (scrollKey === undefined) return
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       virtuosoRef.current?.scrollToIndex({ index: 0, align: 'start' })
     }, 50)
+    return () => clearTimeout(timer)
   }, [scrollKey])
 
   // Listen for global "focus chat" event (from sidebar chat icon)
@@ -407,7 +416,7 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
             </>
           )
         }}
-        followOutput="smooth"
+        followOutput={isReplaying ? false : 'smooth'}
         overscan={200}
         style={{ height: '100%' }}
       />

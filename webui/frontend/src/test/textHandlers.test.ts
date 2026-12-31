@@ -314,3 +314,91 @@ describe('textHandlers — thinking protocol', () => {
     expect(pb.text).toBe('B1')
   })
 })
+
+describe('textHandlers — replay vs DB history race', () => {
+  function dynamicCtx(overrides: Partial<SSEContext> = {}): SSEContext {
+    const base = ctx(overrides)
+    return {
+      ...base,
+      state: {
+        ...base.state,
+        getMessage: (id: string) => useChatStore.getState().messages.get(id),
+        getMessages: () => Array.from(useChatStore.getState().messages.values()),
+      },
+    } as SSEContext
+  }
+
+  it('replayed text_delta does not append onto DB-loaded final text', () => {
+    useChatStore.setState({
+      messages: new Map([['m1', {
+        id: 'm1',
+        session_id: 'sess-1',
+        role: 'assistant',
+        parts: [{ type: 'text', id: 't-1', text: 'final answer' }],
+        created_at: 1,
+      } as never]]),
+    })
+    const c = dynamicCtx({ isReplay: () => true })
+    textStarted({ text_id: 't-1', message_id: 'm1' }, c)
+    textDelta({ text_id: 't-1', message_id: 'm1', delta: 'final answer' }, c)
+    const part = getMessage('m1').parts[0] as unknown as { text: string; isStreaming?: boolean }
+    expect(part.text).toBe('final answer')
+    expect(part.isStreaming).not.toBe(true)
+  })
+
+  it('replayed text_delta still appends to a live streaming part on reconnect', () => {
+    useChatStore.setState({
+      messages: new Map([['m1', {
+        id: 'm1',
+        session_id: 'sess-1',
+        role: 'assistant',
+        parts: [{ type: 'text', id: 't-1', text: 'hel', isStreaming: true }],
+        created_at: 1,
+      } as never]]),
+    })
+    const c = dynamicCtx({ isReplay: () => true })
+    textDelta({ text_id: 't-1', message_id: 'm1', delta: 'lo' }, c)
+    expect((getMessage('m1').parts[0] as unknown as { text: string }).text).toBe('hello')
+  })
+
+  it('replayed text_delta still builds a fresh replay part (empty text)', () => {
+    seedAssistant('m1')
+    const c = dynamicCtx({ isReplay: () => true })
+    textStarted({ text_id: 't-1', message_id: 'm1' }, c)
+    textDelta({ text_id: 't-1', message_id: 'm1', delta: 'hi' }, c)
+    expect((getMessage('m1').parts[0] as unknown as { text: string }).text).toBe('hi')
+  })
+
+  it('replayed thinking_delta does not duplicate DB-loaded final thinking text', () => {
+    useChatStore.setState({
+      messages: new Map([['m1', {
+        id: 'm1',
+        session_id: 'sess-1',
+        role: 'assistant',
+        parts: [{ type: 'thinking', id: 'th-1', text: 'already thought', collapsed: true }],
+        created_at: 1,
+      } as never]]),
+    })
+    const c = dynamicCtx({ isReplay: () => true })
+    thinkingStart({ think_id: 'th-1', message_id: 'm1' }, c)
+    thinkingDelta({ think_id: 'th-1', message_id: 'm1', delta: 'already thought' }, c)
+    const part = getMessage('m1').parts[0] as unknown as { text: string; isStreaming?: boolean }
+    expect(part.text).toBe('already thought')
+    expect(part.isStreaming).not.toBe(true)
+  })
+
+  it('replayed thinking_delta still appends to a live streaming thinking part', () => {
+    useChatStore.setState({
+      messages: new Map([['m1', {
+        id: 'm1',
+        session_id: 'sess-1',
+        role: 'assistant',
+        parts: [{ type: 'thinking', id: 'th-1', text: 'part', collapsed: true, isStreaming: true }],
+        created_at: 1,
+      } as never]]),
+    })
+    const c = dynamicCtx({ isReplay: () => true })
+    thinkingDelta({ think_id: 'th-1', message_id: 'm1', delta: ' two' }, c)
+    expect((getMessage('m1').parts[0] as unknown as { text: string }).text).toBe('part two')
+  })
+})

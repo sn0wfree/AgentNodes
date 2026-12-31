@@ -65,7 +65,9 @@ export const goalUpdated: SSEHandler = (data, ctx) => {
  * session_meta_updated: server-side session metadata refresh (e.g.
  * auto-title after first message). Patches the in-memory session list.
  */
-export const sessionMetaUpdated: SSEHandler = (data, { patchSessionMeta }) => {
+export const sessionMetaUpdated: SSEHandler = (data, ctx) => {
+  if (ctx.isReplay?.()) return
+  const { patchSessionMeta } = ctx
   const { session_id, title, message_count, starred, tags, archived } = data as {
     session_id: string
     title?: string

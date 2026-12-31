@@ -208,7 +208,8 @@ class AgentLoopProgressMixin:
                 f"{self.no_progress_window} 次且输出相同,是否继续？"
             ),
         }
-        self._trace_and_emit("agent_approval_requested", approval_payload)
+        # 登记必须在发事件之前：事件发出后的极短窗口内，刷新/重连的
+        # 恢复查询也必须能查到这条未决审批；清理仍在 wait 的 finally。
         approval_key = register_pending_approval(
             session_id=str(getattr(self, "session_id", None) or ""),
             study_id=getattr(self, "study_id", None),
@@ -220,6 +221,11 @@ class AgentLoopProgressMixin:
             on_timeout=self._approval_on_timeout,
             message=approval_payload["message"],
         )
+        try:
+            self._trace_and_emit("agent_approval_requested", approval_payload)
+        except Exception:
+            clear_pending_approval(approval_key)
+            raise
 
         # 3. Wait for response (async — 等待期间事件循环不被阻塞).
         #

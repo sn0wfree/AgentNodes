@@ -62,7 +62,7 @@ BLOCKING_HELPERS = frozenset({
 })
 
 #: 已迁移完的 router：上面两个形态都必须为 0。
-MIGRATED = ("admin_users.py", "web_session.py")
+MIGRATED = ("admin_users.py", "web_session.py", "permission.py")
 
 #: 范围外 router 的已登记残留（棘轮：只许减少，不许为通过而调大）。
 KNOWN_UNMIGRATED_HELPERS = {
@@ -70,8 +70,6 @@ KNOWN_UNMIGRATED_HELPERS = {
     # chat_events×2 / list_active_attempts / chat_available_actions /
     # chat_export / get_session_trace
     "chat.py": 11,
-    # permission_history / respond_permission
-    "permission.py": 2,
     # _require_run_access / workflow_start / start_definition
     "workflow.py": 3,
 }

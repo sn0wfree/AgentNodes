@@ -190,3 +190,56 @@ describe('queuePaused / queueState', () => {
     expect(useChatStore.getState().queueLengths.get('sess-1')).toBeUndefined()
   })
 })
+
+describe('messageReceived — replay safety', () => {
+  it('does not overwrite DB-loaded assistant history or live state during replay', () => {
+    useChatStore.setState({
+      messages: new Map([
+        ['u-1', {
+          id: 'u-1', session_id: 'sess-1', role: 'user',
+          parts: [{ type: 'text', id: 'seed-u-1', text: 'hi' }], created_at: 1,
+        } as never],
+        ['a-1', {
+          id: 'a-1', session_id: 'sess-1', role: 'assistant',
+          parts: [{ type: 'text', id: 't-1', text: 'persisted answer' }],
+          created_at: 2,
+          metadata: { claim_validation: { ok: true } },
+        } as never],
+      ]),
+      streamingMessageId: 'live-other',
+      sessionStatuses: new Map([['sess-1', 'running']]),
+    })
+    messageReceived(
+      {
+        user_message_id: 'u-1',
+        assistant_message_id: 'a-1',
+        content: 'hi',
+        created_at: 999,
+        status: 'processing',
+      },
+      ctx({ isReplay: () => true }),
+    )
+    const assistant = useChatStore.getState().messages.get('a-1')!
+    expect(assistant.parts[0]).toMatchObject({ text: 'persisted answer' })
+    expect(assistant.created_at).toBe(2)
+    expect(assistant.metadata?.claim_validation).toEqual({ ok: true })
+    expect(useChatStore.getState().messages.get('u-1')!.created_at).toBe(1)
+    expect(useChatStore.getState().streamingMessageId).toBe('live-other')
+  })
+
+  it('still replaces/creates placeholder live and switches streaming as before', () => {
+    messageReceived(
+      {
+        user_message_id: 'u-live',
+        assistant_message_id: 'a-live',
+        content: 'hello',
+        created_at: 10,
+        status: 'processing',
+      },
+      ctx({ isReplay: () => false }),
+    )
+    expect(useChatStore.getState().messages.get('a-live')).toBeDefined()
+    expect(useChatStore.getState().streamingMessageId).toBe('a-live')
+    expect(useChatStore.getState().sessionStatuses.get('sess-1')).toBe('running')
+  })
+})

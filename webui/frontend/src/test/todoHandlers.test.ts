@@ -118,3 +118,45 @@ describe('todoUpdated handler', () => {
     expect(useTodoStore.getState().todos[0].status).toBe('in_progress')
   })
 })
+
+describe('todoUpdated — replay safety', () => {
+  const replayCtx = (sessionId: string) =>
+    ({ ...(ctx(sessionId) as object), isReplay: () => true } as never)
+
+  it('replayed active snapshot syncs list silently without auto-expand or sessionStorage', () => {
+    todoUpdated(
+      { todos: [{ id: 'a', content: 'still running', status: 'in_progress' }] },
+      replayCtx('s-replay-active'),
+    )
+    const s = useTodoStore.getState()
+    expect(s.todos).toHaveLength(1)
+    expect(s.expanded).toBe(false)
+    expect(sessionStorage.getItem('strategy-research:todo-seen:s-replay-active')).toBeNull()
+  })
+
+  it('replayed all-done snapshot does not overwrite current todos or schedule clearTodos', () => {
+    useTodoStore.setState({
+      todos: [{ id: 'live', content: 'live task', status: 'in_progress' }],
+      expanded: false,
+    })
+    todoUpdated(
+      { todos: [{ id: 'old', content: 'old done', status: 'completed' }] },
+      replayCtx('s-replay-done'),
+    )
+    vi.advanceTimersByTime(500)
+    const s = useTodoStore.getState()
+    expect(s.todos.map((t) => t.id)).toEqual(['live'])
+    expect(s.expanded).toBe(false)
+    expect(sessionStorage.getItem('strategy-research:todo-seen:s-replay-done')).toBeNull()
+  })
+
+  it('live terminal snapshot still auto-expands and clears after 400ms', () => {
+    todoUpdated(
+      { todos: [{ id: 'done', content: 'done', status: 'completed' }] },
+      ctx('s-live-done'),
+    )
+    expect(useTodoStore.getState().expanded).toBe(true)
+    vi.advanceTimersByTime(450)
+    expect(useTodoStore.getState().todos).toEqual([])
+  })
+})

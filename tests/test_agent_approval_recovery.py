@@ -83,3 +83,97 @@ async def test_pending_endpoint_returns_only_live_approval(monkeypatch):
     req = SimpleNamespace(state=SimpleNamespace(user_id="u1"))
     after = await approval_router.pending_agent_approval(req, session_id="sess-api")
     assert after["approval"] is None
+
+
+def test_registry_derives_study_id_from_round_session_for_frontend_key():
+    key = _register(session_id="study:st-9:round:2", study_id=None, iteration=3)
+    try:
+        item = approval_registry.latest_pending_approval("st-9")
+        assert item is not None
+        assert item["iteration"] == 3
+        assert item["study_id"] == "st-9"
+        # also matches the study channel alias
+        assert approval_registry.latest_pending_approval("study:st-9") is not None
+    finally:
+        approval_registry.clear_pending_approval(key)
+
+
+def test_registry_uses_trace_study_id_when_loop_session_differs():
+    from agentnodes.foundation.observability.trace import bind_trace
+
+    with bind_trace(study_id="st-trace"):
+        key = _register(session_id="chat-round-session", study_id=None, iteration=1)
+    try:
+        item = approval_registry.latest_pending_approval("st-trace")
+        assert item is not None
+        assert item["study_id"] == "st-trace"
+        assert approval_registry.latest_pending_approval("chat-round-session") is not None
+    finally:
+        approval_registry.clear_pending_approval(key)
+
+
+@pytest.mark.asyncio
+async def test_check_no_progress_registers_before_emitting_and_clears_after():
+    from agentnodes.foundation.observability import hanging_events
+    from agentnodes.kernel.agent.loop.progress import AgentLoopProgressMixin
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(hanging_events, "record_event", lambda *a, **k: None)
+    seen_during_emit: list[dict] = []
+
+    class _FakeLoop(AgentLoopProgressMixin):
+        def __init__(self):
+            self.session_id = "study:st-timing:round:1"
+            self._role = "researcher"
+            self.no_progress_window = 3
+            self._approval_timeout = 1800.0
+            self._approval_on_timeout = "continue"
+            self._recent_hashes = []
+            self._circuit_breaker = None
+            self._approval_response = None
+
+        def _detect_no_progress(self):
+            return True
+
+        def _trace_and_emit(self, event_type, data=None):
+            if event_type == "agent_approval_requested":
+                item = approval_registry.latest_pending_approval("st-timing")
+                assert item is not None, "must be registered BEFORE event emission"
+                seen_during_emit.append(item)
+
+        def _emit(self, event_type, data=None):
+            pass
+
+        async def _await_approval(self):
+            return True
+
+    try:
+        fake = _FakeLoop()
+        result = SimpleNamespace(finished_reason=None, answer="")
+        response = SimpleNamespace(content="")
+        should_exit = await fake._check_no_progress(
+            ["tool-hash"], response, result, 4,
+        )
+        assert should_exit is False
+        assert len(seen_during_emit) == 1
+        assert seen_during_emit[0]["study_id"] == "st-timing"
+        assert approval_registry.latest_pending_approval("st-timing") is None
+    finally:
+        monkeypatch.undo()
+
+
+@pytest.mark.asyncio
+async def test_pending_endpoint_matches_frontend_key_for_round_loop_session(monkeypatch):
+    monkeypatch.setattr(authz, "enforce_session_owned", lambda *a, **k: None)
+    key = _register(
+        session_id="study:st-9:round:2", study_id=None, iteration=5,
+    )
+    try:
+        req = SimpleNamespace(state=SimpleNamespace(user_id="u1"))
+        res = await approval_router.pending_agent_approval(req, session_id="st-9")
+        approval = res["approval"]
+        assert approval is not None
+        assert approval["iteration"] == 5
+        assert approval["study_id"] == "st-9"
+    finally:
+        approval_registry.clear_pending_approval(key)

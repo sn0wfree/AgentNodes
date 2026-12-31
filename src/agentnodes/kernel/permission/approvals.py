@@ -134,6 +134,11 @@ class PermissionGateway:
         self._mode = PermissionMode.from_value(mode)
         # tool_call_id -> (Future[PermissionResponse], owner session_id)
         self._pending: dict[str, tuple[asyncio.Future[PermissionResponse], str]] = {}
+        # In-memory request details for CURRENTLY pending handshakes. The
+        # SQLite persister is best-effort; recovery queries use this snapshot
+        # so a waiting request is visible even if persistence failed. Removed
+        # when the request leaves _pending (respond/timeout/cancel).
+        self._pending_meta: dict[str, dict[str, Any]] = {}
         # Audit log: every ASK response is recorded for debugging.
         self._history: list[dict[str, Any]] = []
 
@@ -195,6 +200,15 @@ class PermissionGateway:
         # stashed by the tool executor for exactly this SSE-hook reason).
         session_id = str(args.get("__session_id__", "") or "")
         self._pending[tool_call_id] = (future, session_id)
+        from datetime import datetime, timezone
+        self._pending_meta[tool_call_id] = {
+            "session_id": session_id,
+            "tool_name": tool_name,
+            "target": decision.target,
+            "pattern": decision.pattern,
+            "args": _safe_args(args),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
 
         # M2-C：pending 行落库（best-effort——持久化失败不打断审批）。
         if self._persister is not None:
@@ -232,6 +246,7 @@ class PermissionGateway:
             )
         finally:
             self._pending.pop(tool_call_id, None)
+            self._pending_meta.pop(tool_call_id, None)
             self._history.append(
                 {
                     "tool_call_id": tool_call_id,
@@ -316,6 +331,7 @@ class PermissionGateway:
                 continue
             future = entry[0] if isinstance(entry, tuple) else entry
             self._pending.pop(tool_call_id, None)
+            self._pending_meta.pop(tool_call_id, None)
             if not future.done():
                 self._resolve_future_threadsafe(future, PermissionResponse(
                     action=PermissionAction.DENY,
@@ -379,6 +395,43 @@ class PermissionGateway:
             return False
         self._resolve_future_threadsafe(future, response)
         return True
+
+    def pending_requests(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        """Read-only snapshot of requests that are STILL awaiting a decision.
+
+        Used by replay/reload recovery when the SQLite persister (best-effort)
+        missed a pending row. Entries with a completed future or already
+        removed from _pending are never returned; resolved historical requests
+        cannot be resurrected here.
+        """
+        out: list[dict[str, Any]] = []
+        for tool_call_id, entry in list(self._pending.items()):
+            future = entry[0] if isinstance(entry, tuple) else entry
+            owner = entry[1] if isinstance(entry, tuple) else ""
+            if future.done():
+                continue
+            if session_id is not None and owner != session_id:
+                continue
+            meta = self._pending_meta.get(tool_call_id)
+            if not meta:
+                continue
+            out.append({
+                "tool_call_id": tool_call_id,
+                "session_id": owner or meta.get("session_id", ""),
+                "tool_name": meta.get("tool_name", ""),
+                "target": meta.get("target", ""),
+                "pattern": meta.get("pattern", ""),
+                "args": dict(meta.get("args") or {}),
+                "status": "pending",
+                "action": None,
+                "reason": None,
+                "permanent": None,
+                "source": None,
+                "created_at": meta.get("created_at"),
+                "resolved_at": None,
+            })
+        out.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+        return out
 
     def owner_session_of(self, tool_call_id: str) -> str | None:
         """P5-5①: the session that raised this pending request, or None."""

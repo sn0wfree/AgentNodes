@@ -188,3 +188,31 @@ describe('study SSE handlers', () => {
     expect(s.recentEvents).toHaveLength(1)
   })
 })
+
+describe('study SSE handlers — replay suppression', () => {
+  beforeEach(() => {
+    useStudyStore.getState().reset()
+  })
+
+  it('study_round during replay does not patch or append live event', () => {
+    useStudyStore.getState().setCurrent({
+      status: 'ok', study_id: 's1', execution_status: 'running',
+      current_round: 5, objective: 'keep me',
+    } as never)
+    studyRound(
+      { study_id: 's1', round: 2, verdict: 'stale', metrics: { calmar: 0.01 } },
+      ctx(true),
+    )
+    const s = useStudyStore.getState()
+    expect(s.current?.current_round).toBe(5)
+    expect(s.current?.last_verdict).toBeUndefined()
+    expect(s.current?.last_metrics).toBeUndefined()
+    expect(s.recentEvents).toHaveLength(0)
+  })
+
+  it('study_round live still patches and emits timestamped event', () => {
+    studyRound({ study_id: 's1', round: 2, verdict: 'keep' }, ctx(false))
+    expect(useStudyStore.getState().current?.last_verdict).toBe('keep')
+    expect(useStudyStore.getState().recentEvents).toHaveLength(1)
+  })
+})

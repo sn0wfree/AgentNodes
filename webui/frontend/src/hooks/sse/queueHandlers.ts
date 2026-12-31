@@ -50,16 +50,19 @@ export const messageReceived: SSEHandler = (data, ctx) => {
   // groups them correctly.
   const createdAt = backendCreatedAt ?? Date.now() / 1000
   const isQueued = queueStatus === 'queued'
-  // A-03：已有尝试入队/运行即「运行中」；不新增状态。
-  if (sessionId) ctx.setSessionStatus(sessionId, 'running')
+  const replay = ctx.isReplay?.() === true
+  // A-03：已有尝试入队/运行即「运行中」；不新增状态。回放期不改实时状态。
+  if (!replay && sessionId) ctx.setSessionStatus(sessionId, 'running')
 
   // Ensure user message exists with correct backend ID.
   if (userId && userContent !== undefined) {
     const existing = state.getMessage(userId)
     if (existing) {
-      updateMessage(userId, (msg) => {
-        msg.created_at = createdAt
-      })
+      if (!replay) {
+        updateMessage(userId, (msg) => {
+          msg.created_at = createdAt
+        })
+      }
     } else {
       addMessage({
         id: userId,
@@ -80,25 +83,32 @@ export const messageReceived: SSEHandler = (data, ctx) => {
   // The initial text part uses a placeholder id; the real id
   // arrives via text.started once streaming begins.
   if (assistantMsgId) {
-    addMessage({
-      id: assistantMsgId,
-      session_id: sessionId!,
-      role: 'assistant',
-      parts: [{ type: 'text', id: `seed-${assistantMsgId}`, text: '' }],
-      created_at: createdAt,
-      metadata: {
-        queue_position,
-        queue_length,
-        queue_status: queueStatus ?? 'processing',
-      },
-    })
-    if (!isQueued) {
-      // Head-of-queue: kick off streaming immediately (legacy path).
-      setStreamingMessage(assistantMsgId)
-      setStreamingText('')
-    } else if (typeof queue_length === 'number' && sessionId) {
-      // Queued: track queue length for banner/UI; do NOT stream.
-      setQueueLength(sessionId, queue_length)
+    const existingAssistant = state.getMessage(assistantMsgId)
+    if (!existingAssistant) {
+      addMessage({
+        id: assistantMsgId,
+        session_id: sessionId!,
+        role: 'assistant',
+        parts: [{ type: 'text', id: `seed-${assistantMsgId}`, text: '' }],
+        created_at: createdAt,
+        metadata: {
+          queue_position,
+          queue_length,
+          queue_status: queueStatus ?? 'processing',
+        },
+      })
+    }
+    // Existing message (DB-loaded history or live placeholder): never replace
+    // its parts/metadata; only live events may switch streaming state.
+    if (!replay) {
+      if (!isQueued) {
+        // Head-of-queue: kick off streaming immediately (legacy path).
+        setStreamingMessage(assistantMsgId)
+        setStreamingText('')
+      } else if (typeof queue_length === 'number' && sessionId) {
+        // Queued: track queue length for banner/UI; do NOT stream.
+        setQueueLength(sessionId, queue_length)
+      }
     }
   }
 }

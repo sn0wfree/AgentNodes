@@ -13,6 +13,7 @@ timeout, cancellation, or error).
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 import uuid
@@ -20,6 +21,54 @@ from typing import Any
 
 _LOCK = threading.Lock()
 _PENDING: dict[str, dict[str, Any]] = {}
+
+# Round sessions are ``study:{study_id}:round:{n}``; the study detail page
+# subscribes to the study channel (bare id or ``study:{id}`` depending on
+# caller). We keep aliases so recovery matches whichever frontend key is used.
+_ROUND_CHANNEL_RE = re.compile(r"^study:(?P<sid>[^:]+):round:\d+$")
+
+
+def _resolve_study_id(session_id: str, explicit: str | None) -> str | None:
+    if explicit:
+        return str(explicit)
+    # Existing study runner binds study_id in the request trace ContextVar.
+    try:
+        from agentnodes.foundation.observability.trace import get_trace_context
+        ctx_study_id = (get_trace_context() or {}).get("study_id")
+        if ctx_study_id:
+            return str(ctx_study_id)
+    except Exception:  # noqa: BLE001 — best-effort fallback
+        pass
+    match = _ROUND_CHANNEL_RE.match(session_id or "")
+    if match:
+        return match.group("sid")
+    if (session_id or "").startswith("study:"):
+        tail = session_id[len("study:"):]
+        if tail and ":" not in tail:
+            return tail
+    return None
+
+
+def _record_aliases(record: dict[str, Any]) -> set[str]:
+    aliases: set[str] = set()
+    session_id = record.get("session_id")
+    if session_id:
+        aliases.add(session_id)
+        match = _ROUND_CHANNEL_RE.match(session_id)
+        if match:
+            bare = match.group("sid")
+            aliases.add(bare)
+            aliases.add(f"study:{bare}")
+        elif session_id.startswith("study:"):
+            tail = session_id[len("study:"):]
+            if tail and ":" not in tail:
+                aliases.add(tail)
+    study_id = record.get("study_id")
+    if study_id:
+        aliases.add(study_id)
+        if not study_id.startswith("study:"):
+            aliases.add(f"study:{study_id}")
+    return aliases
 
 
 def _approval_key(session_id: str, role: Any, iteration: Any) -> str:
@@ -45,9 +94,10 @@ def register_pending_approval(
 ) -> str:
     """Record a gate that is about to wait; returns the cleanup key."""
     key = _approval_key(session_id, role, iteration)
+    resolved_study_id = _resolve_study_id(session_id, study_id)
     record: dict[str, Any] = {
         "session_id": session_id,
-        "study_id": study_id,
+        "study_id": resolved_study_id,
         "role": role,
         "tool_hash": tool_hash,
         "window": window,
@@ -76,8 +126,7 @@ def latest_pending_approval(session_id: str) -> dict[str, Any] | None:
         items = [
             dict(record)
             for record in _PENDING.values()
-            if record.get("session_id") == session_id
-            or record.get("study_id") == session_id
+            if session_id in _record_aliases(record)
         ]
     if not items:
         return None

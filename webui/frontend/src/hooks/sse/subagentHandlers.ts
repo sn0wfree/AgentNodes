@@ -36,6 +36,10 @@ export const subagentStarted: SSEHandler = (data, ctx) => {
   }
 
   ctx.updateMessage(message_id, (msg) => {
+    const exists = msg.parts.some(
+      (p) => p.type === 'agent' && (p as AgentPart).agentId === agent_id,
+    )
+    if (exists) return
     msg.parts.push(agentPart)
   })
 }
@@ -67,7 +71,9 @@ export const subagentToolCall: SSEHandler = (data, ctx) => {
         const ap = m.parts.find(
           (p) => p.type === 'agent' && (p as AgentPart).agentId === agent_id,
         ) as AgentPart | undefined
-        if (ap) ap.toolCalls.push(tc)
+        if (!ap) return
+        if (ap.toolCalls.some((t) => t.id === tool_call_id)) return
+        ap.toolCalls.push(tc)
       })
       break
     }
@@ -116,11 +122,15 @@ export const subagentTextDelta: SSEHandler = (data, ctx) => {
       (p) => p.type === 'agent' && p.agentId === agent_id,
     ) as AgentPart | undefined
     if (agentPart) {
+      const replay = ctx.isReplay?.() === true
       ctx.updateMessage(msg.id, (m) => {
         const ap = m.parts.find(
           (p) => p.type === 'agent' && (p as AgentPart).agentId === agent_id,
         ) as AgentPart | undefined
-        if (ap) ap.streamingText += delta
+        if (!ap) return
+        // Replayed delta onto DB-loaded final subagent text: don't append again.
+        if (replay && ap.streamingText.length > 0 && ap.isStreaming !== true) return
+        ap.streamingText += delta
       })
       break
     }
@@ -144,7 +154,7 @@ export const subagentCompleted: SSEHandler = (data, ctx) => {
         ) as AgentPart | undefined
         if (ap) {
           ap.status = 'completed'
-          ap.finishedAt = Date.now() / 1000
+          ap.finishedAt = ap.finishedAt ?? Date.now() / 1000
           ap.isStreaming = false
           if (tokens_used !== undefined) ap.tokensUsed = tokens_used
         }
@@ -171,7 +181,7 @@ export const subagentFailed: SSEHandler = (data, ctx) => {
         ) as AgentPart | undefined
         if (ap) {
           ap.status = 'failed'
-          ap.finishedAt = Date.now() / 1000
+          ap.finishedAt = ap.finishedAt ?? Date.now() / 1000
           ap.isStreaming = false
           ap.error = error
         }

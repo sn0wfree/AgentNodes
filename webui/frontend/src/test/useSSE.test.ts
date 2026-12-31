@@ -797,6 +797,7 @@ describe('useSSE', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('text_delta', { text: 'orphan', message_id: 'msg-1' })
       })
 
@@ -894,6 +895,7 @@ describe('useSSE', () => {
       })
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('thinking_delta', { message_id: 'msg-1', delta: ' think more' })
       })
 
@@ -907,6 +909,7 @@ describe('useSSE', () => {
       expect(useChatStore.getState().streamingMessageId).toBe('msg-1')
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('agent_done', { message_id: 'msg-1' })
       })
 
@@ -926,17 +929,17 @@ describe('useSSE', () => {
       expect(useChatStore.getState().streamingMessageId).toBeNull()
     })
 
-    it('2026-11-29: error DURING replay (before replay.done) does not toast', () => {
+    it('2026-11-29: error DURING replay (before replay.done) does not toast or clear live state', () => {
       useChatStore.getState().setStreamingMessage('msg-1')
 
       act(() => {
-        // 哨兵未到 → 回放期。历史 error 的气泡已由 DB 恢复，不重复弹 toast。
+        // 哨兵未到 → 回放期。历史 error 的气泡已由 DB 恢复，不重复弹 toast，
+        // 也不能清掉当前正在进行的实时 streaming 状态。
         es.emit('error', { error: 'LLM API failed' })
       })
 
       expect(useToastStore.getState().toasts.length).toBe(0)
-      // 清流态职责不受影响
-      expect(useChatStore.getState().streamingMessageId).toBeNull()
+      expect(useChatStore.getState().streamingMessageId).toBe('msg-1')
     })
 
     it('2026-11-29: the same error toasts once live (dedupe) even across replay boundary', () => {
