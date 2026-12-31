@@ -393,3 +393,179 @@ describe('批 6：会话状态 / 排队 / 变更卡配置默认值', () => {
     expect(bad.warnings.some((w) => w.includes('changeSet.inlineComment.enabled'))).toBe(true)
   })
 })
+
+describe('批 2：rightPanel 配置底座', () => {
+  it('DEFAULT_UI_CONFIG.rightPanel 全字段默认值', () => {
+    expect(DEFAULT_UI_CONFIG.rightPanel).toEqual({
+      openByDefault: true,
+      width: { default: 640, min: 440, reservedMain: 460, narrow: 320 },
+      tabBar: { height: 40, maximizable: true, showAddMenu: true },
+      style: {
+        background: 'var(--surface)',
+        borderColor: 'var(--border-subtle)',
+        radius: '12px',
+        padding: '12px',
+      },
+      tabs: {
+        changes: { enabled: true },
+        overview: { enabled: true },
+      },
+    })
+  })
+
+  it('旧配置缺 rightPanel 整节时完整拿到默认值', () => {
+    const { config, warnings } = resolveUiConfig({ theme: { defaultMode: 'light' } })
+    expect(warnings).toEqual([])
+    expect(config.rightPanel).toEqual(DEFAULT_UI_CONFIG.rightPanel)
+  })
+
+  it('合法覆盖生效（布尔 / 数值 / 颜色 / CSS 值）', () => {
+    const { config, warnings } = resolveUiConfig({
+      rightPanel: {
+        openByDefault: false,
+        width: { default: 520, min: 360, reservedMain: 500, narrow: 300 },
+        tabBar: { height: 48, maximizable: false, showAddMenu: false },
+        style: {
+          background: '#111827',
+          borderColor: 'rgb(255 0 0)',
+          radius: '8px',
+          padding: '10px 14px',
+        },
+        tabs: { changes: { enabled: false }, overview: { enabled: true } },
+      },
+    })
+    expect(warnings).toEqual([])
+    expect(config.rightPanel).toEqual({
+      openByDefault: false,
+      width: { default: 520, min: 360, reservedMain: 500, narrow: 300 },
+      tabBar: { height: 48, maximizable: false, showAddMenu: false },
+      style: {
+        background: '#111827',
+        borderColor: 'rgb(255 0 0)',
+        radius: '8px',
+        padding: '10px 14px',
+      },
+      tabs: { changes: { enabled: false }, overview: { enabled: true } },
+    })
+  })
+
+  it('合法边界值可通过（440/960、320/800、320/1280、240/480、28/64）', () => {
+    const { config, warnings } = resolveUiConfig({
+      rightPanel: {
+        width: { default: 440, min: 320, reservedMain: 1280, narrow: 480 },
+        tabBar: { height: 64 },
+      },
+    })
+    expect(warnings).toEqual([])
+    expect(config.rightPanel.width).toEqual({
+      default: 440, min: 320, reservedMain: 1280, narrow: 480,
+    })
+    expect(config.rightPanel.tabBar.height).toBe(64)
+
+    const upper = resolveUiConfig({
+      rightPanel: { width: { default: 960, min: 800 }, tabBar: { height: 28 } },
+    })
+    expect(upper.warnings).toEqual([])
+    expect(upper.config.rightPanel.width.default).toBe(960)
+    expect(upper.config.rightPanel.width.min).toBe(800)
+    expect(upper.config.rightPanel.tabBar.height).toBe(28)
+  })
+
+  it('数值越界（高于上限 / 低于下限）逐字段回退默认并告警', () => {
+    const { config, warnings } = resolveUiConfig({
+      rightPanel: {
+        width: { default: 961, min: 319, reservedMain: 1281, narrow: 200 },
+        tabBar: { height: 27 },
+      },
+    })
+    expect(config.rightPanel.width).toEqual({
+      default: 640, min: 440, reservedMain: 460, narrow: 320,
+    })
+    expect(config.rightPanel.tabBar.height).toBe(40)
+    for (const key of [
+      'rightPanel.width.default',
+      'rightPanel.width.min',
+      'rightPanel.width.reservedMain',
+      'rightPanel.width.narrow',
+      'rightPanel.tabBar.height',
+    ]) {
+      expect(warnings.some((w) => w.includes(key))).toBe(true)
+    }
+  })
+
+  it('非有限数字回退默认并告警', () => {
+    const { config, warnings } = resolveUiConfig({
+      rightPanel: {
+        width: { default: Number.NaN, reservedMain: Number.POSITIVE_INFINITY },
+        tabBar: { height: Number.NEGATIVE_INFINITY },
+      },
+    })
+    expect(config.rightPanel.width.default).toBe(640)
+    expect(config.rightPanel.width.reservedMain).toBe(460)
+    expect(config.rightPanel.tabBar.height).toBe(40)
+    expect(warnings.some((w) => w.includes('rightPanel.width.default'))).toBe(true)
+    expect(warnings.some((w) => w.includes('rightPanel.width.reservedMain'))).toBe(true)
+    expect(warnings.some((w) => w.includes('rightPanel.tabBar.height'))).toBe(true)
+  })
+
+  it('类型错逐字段回退默认并告警（布尔 / 数值 / 颜色 / CSS）', () => {
+    const { config, warnings } = resolveUiConfig({
+      rightPanel: {
+        openByDefault: 'yes',
+        width: { default: '640', min: 900, reservedMain: true, narrow: [] },
+        tabBar: { height: '40', maximizable: 0, showAddMenu: 'true' },
+        style: {
+          background: 'not-a-color',
+          borderColor: 123,
+          radius: 'banana',
+          padding: '12px; color: red',
+        },
+        tabs: { changes: { enabled: 'no' }, overview: { enabled: 1 } },
+      },
+    })
+    expect(config.rightPanel).toEqual(DEFAULT_UI_CONFIG.rightPanel)
+    for (const key of [
+      'rightPanel.openByDefault',
+      'rightPanel.width.default',
+      'rightPanel.width.min',
+      'rightPanel.width.reservedMain',
+      'rightPanel.width.narrow',
+      'rightPanel.tabBar.height',
+      'rightPanel.tabBar.maximizable',
+      'rightPanel.tabBar.showAddMenu',
+      'rightPanel.style.background',
+      'rightPanel.style.borderColor',
+      'rightPanel.style.radius',
+      'rightPanel.style.padding',
+      'rightPanel.tabs.changes.enabled',
+      'rightPanel.tabs.overview.enabled',
+    ]) {
+      expect(warnings.some((w) => w.includes(key)), key).toBe(true)
+    }
+  })
+
+  it('未知 rightPanel 字段告警并忽略', () => {
+    const { config, warnings } = resolveUiConfig({
+      rightPanel: {
+        unknownField: true,
+        width: { mystery: 1 },
+        tabs: { mystery: { enabled: true } },
+      },
+    })
+    expect(config.rightPanel).toEqual(DEFAULT_UI_CONFIG.rightPanel)
+    expect(warnings.some((w) => w.includes('rightPanel.unknownField'))).toBe(true)
+    expect(warnings.some((w) => w.includes('rightPanel.width.mystery'))).toBe(true)
+    expect(warnings.some((w) => w.includes('rightPanel.tabs.mystery'))).toBe(true)
+  })
+
+  it('width.default < width.min 时回退默认宽度 640 / 最小宽度 440 并告警', () => {
+    const { config, warnings } = resolveUiConfig({
+      rightPanel: { width: { default: 440, min: 500 } },
+    })
+    expect(config.rightPanel.width.default).toBe(640)
+    expect(config.rightPanel.width.min).toBe(440)
+    expect(
+      warnings.some((w) => w.includes('rightPanel.width.default') && w.includes('rightPanel.width.min')),
+    ).toBe(true)
+  })
+})
