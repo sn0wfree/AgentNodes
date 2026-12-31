@@ -130,7 +130,6 @@ export interface MessageListConfig {
   visibility: {
     showDaySeparators: boolean
     showQuickStartChips: boolean
-    showContextBar: boolean
     showCompactBanner: boolean
   }
 }

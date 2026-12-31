@@ -25,11 +25,15 @@ vi.mock('../stores/commandPalette', () => ({
 vi.mock('../stores/layout', () => ({
   useLayoutStore: (sel: (s: any) => any) => {
     const state = {
-      toggleRightPanel: mocks.toggleRightPanel,
       toggleSidebar: mocks.toggleSidebar,
     }
     return sel(state)
   },
+}))
+
+vi.mock('../stores/rightPanel', () => ({
+  useRightPanelStore: (sel: (s: any) => any) =>
+    sel({ toggle: mocks.toggleRightPanel }),
 }))
 
 vi.mock('../stores/session', () => ({
@@ -110,12 +114,6 @@ describe('useKeyboardShortcuts', () => {
     expect(mocks.setSearchOpen).toHaveBeenCalledWith(true)
   })
 
-  it('Cmd+B toggles the right panel', () => {
-    renderHook(() => useKeyboardShortcuts())
-    pressKey('b', { metaKey: true })
-    expect(mocks.toggleRightPanel).toHaveBeenCalledTimes(1)
-  })
-
   it('Cmd+T creates a new session and navigates to /chat', () => {
     renderHook(() => useKeyboardShortcuts())
     pressKey('t', { metaKey: true })
@@ -153,6 +151,12 @@ describe('useKeyboardShortcuts', () => {
     renderHook(() => useKeyboardShortcuts())
     pressKey('3', { metaKey: true })
     expect(mocks.switchSession).not.toHaveBeenCalled()
+  })
+
+  it('Cmd+B toggles the right panel', () => {
+    renderHook(() => useKeyboardShortcuts())
+    pressKey('b', { metaKey: true })
+    expect(mocks.toggleRightPanel).toHaveBeenCalledTimes(1)
   })
 
   it('Cmd+B inside a TEXTAREA is ignored (input guard)', () => {

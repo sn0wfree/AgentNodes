@@ -135,7 +135,7 @@ describe('P0-3 config wiring contracts', () => {
       expect(typeof ml.labels[key]).toBe('string')
       expect(ml.labels[key].length).toBeGreaterThan(0)
     }
-    for (const key of ['showQuickStartChips', 'showCompactBanner', 'showContextBar', 'showDaySeparators'] as const) {
+    for (const key of ['showQuickStartChips', 'showCompactBanner', 'showDaySeparators'] as const) {
       expect(typeof ml.visibility[key]).toBe('boolean')
     }
   })

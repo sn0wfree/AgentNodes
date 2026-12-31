@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { Search, Command, PanelRight, PanelRightClose, Pencil, Columns2, Sparkles } from 'lucide-react'
 import { useSessionStore } from '../../stores/session'
 import { useLayoutStore, type Density } from '../../stores/layout'
+import { useRightPanelStore } from '../../stores/rightPanel'
 import { useThemeStore, type ThemeSetting } from '../../stores/theme'
 import { useThinkingPrefStore } from '../../stores/thinkingPref'
 import { SSEStatus } from '../common/SSEStatus'
@@ -31,8 +32,8 @@ export function TopBar() {
   const updateSessionMeta = useSessionStore((s) => s.updateSessionMeta)
   const setSearchOpen = useSessionStore((s) => s.setSearchOpen)
   const currentSession = sessions.find((s) => s.id === currentSessionId)
-  const rightPanelVisible = useLayoutStore((s) => s.rightPanelVisible)
-  const toggleRightPanel = useLayoutStore((s) => s.toggleRightPanel)
+  const rightPanelVisible = useRightPanelStore((s) => s.isOpen)
+  const toggleRightPanel = useRightPanelStore((s) => s.toggle)
   const density = useLayoutStore((s) => s.density)
   const setDensity = useLayoutStore((s) => s.setDensity)
   const renameRequestId = useLayoutStore((s) => s.renameRequestId)

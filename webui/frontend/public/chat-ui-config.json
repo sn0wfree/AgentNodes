@@ -115,7 +115,6 @@
     "visibility": {
       "showDaySeparators": true,
       "showQuickStartChips": true,
-      "showContextBar": true,
       "showCompactBanner": true
     }
   },

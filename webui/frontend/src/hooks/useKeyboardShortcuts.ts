@@ -2,6 +2,7 @@ import { useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCommandPaletteStore } from '../stores/commandPalette'
 import { useLayoutStore } from '../stores/layout'
+import { useRightPanelStore } from '../stores/rightPanel'
 import { useSessionStore } from '../stores/session'
 
 type KeyBinding = {
@@ -15,7 +16,7 @@ type KeyBinding = {
 export function useKeyboardShortcuts() {
   const navigate = useNavigate()
   const togglePalette = useCommandPaletteStore((s) => s.toggle)
-  const toggleRightPanel = useLayoutStore((s) => s.toggleRightPanel)
+  const toggleRightPanel = useRightPanelStore((s) => s.toggle)
   const setSearchOpen = useSessionStore((s) => s.setSearchOpen)
   const createNewSession = useSessionStore((s) => s.createNewSession)
   const closeSession = useSessionStore((s) => s.closeSession)

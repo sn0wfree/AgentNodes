@@ -3,9 +3,10 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useCommandPaletteStore } from '../../stores/commandPalette'
 import {
   Search, MessageSquare, Workflow, Plus,
-  Settings, Eye, EyeOff, RefreshCw, ArrowRight, Layers, Activity,
+  Settings, EyeOff, PanelRight, RefreshCw, ArrowRight, Layers, Activity,
 } from 'lucide-react'
 import { useLayoutStore } from '../../stores/layout'
+import { useRightPanelStore } from '../../stores/rightPanel'
 import { useSessionStore } from '../../stores/session'
 import { useChatStore } from '../../stores/chat'
 import { useNavigate } from 'react-router-dom'
@@ -33,7 +34,7 @@ export function CommandPalette() {
   const open = useCommandPaletteStore((s) => s.open)
   const setOpen = useCommandPaletteStore((s) => s.setOpen)
   const navigate = useNavigate()
-  const toggleRightPanel = useLayoutStore((s) => s.toggleRightPanel)
+  const toggleRightPanel = useRightPanelStore((s) => s.toggle)
   const setWorkMode = useLayoutStore((s) => s.setWorkMode)
   const toggleSidebar = useLayoutStore((s) => s.toggleSidebar)
   const createNewSession = useSessionStore((s) => s.createNewSession)
@@ -57,13 +58,13 @@ export function CommandPalette() {
       keywords: ['trace', '轨迹', '历史', '回放', '事件', '工具调用', 'reasoning'],
     },
     {
-      id: 'view-toggle',
-      label: '切换右主区可见性',
-      description: '显示/隐藏右主区',
+      id: 'view-toggle-right-panel',
+      label: '显示/隐藏右侧面板',
+      description: '切换右侧面板可见性',
       category: 'view',
-      icon: Eye,
+      icon: PanelRight,
       action: () => { toggleRightPanel(); setOpen(false) },
-      keywords: ['panel', '区'],
+      keywords: ['panel', 'right', '右侧面板', '右栏', '侧栏'],
     },
     {
       id: 'mode-chat',

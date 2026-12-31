@@ -47,7 +47,7 @@ describe('utils/diff — FileEdit 行统计（真实 LCS）', () => {
     expect(r.removed).toBe(0)
   })
 
-  it('fileEditStats exposes the same counts for FileEditBlock / RightPanel', () => {
+  it('fileEditStats exposes the same counts for FileEditBlock / diff UI', () => {
     expect(fileEditStats({ old_content: 'a\nb', new_content: 'a\nx\nb' })).toEqual({
       added: 1,
       removed: 0,

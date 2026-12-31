@@ -33,6 +33,35 @@ export interface UiConfig {
   chat: {
     layout: ChatLayoutSetting
   }
+  /** 批 2：新右栏配置底座（几何 / 样式 / 页签开关；批 3 组件消费）。 */
+  rightPanel: {
+    openByDefault: boolean
+    width: {
+      /** 默认宽度（px） */
+      default: number
+      /** 最小宽度（px） */
+      min: number
+      /** 主列预留宽度（px） */
+      reservedMain: number
+      /** 窄屏覆盖层上限（px） */
+      narrow: number
+    }
+    tabBar: {
+      height: number
+      maximizable: boolean
+      showAddMenu: boolean
+    }
+    style: {
+      background: string
+      borderColor: string
+      radius: string
+      padding: string
+    }
+    tabs: {
+      changes: { enabled: boolean }
+      overview: { enabled: boolean }
+    }
+  }
   /** A-03：会话列表状态点与运行中只读态（仅配置文件，默认开启）。 */
   sessionList: {
     statusBadge: {
@@ -129,6 +158,30 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
   },
   chat: {
     layout: 'bubble',
+  },
+  rightPanel: {
+    openByDefault: true,
+    width: {
+      default: 640,
+      min: 440,
+      reservedMain: 460,
+      narrow: 320,
+    },
+    tabBar: {
+      height: 40,
+      maximizable: true,
+      showAddMenu: true,
+    },
+    style: {
+      background: 'var(--surface)',
+      borderColor: 'var(--border-subtle)',
+      radius: '12px',
+      padding: '12px',
+    },
+    tabs: {
+      changes: { enabled: true },
+      overview: { enabled: true },
+    },
   },
   sessionList: {
     statusBadge: {
@@ -242,6 +295,8 @@ const COLOR_PATHS = new Set<string>([
   'overlays.permissionDialog.background',
   'overlays.permissionDialog.borderColor',
   'interaction.focusRing.color',
+  'rightPanel.style.background',
+  'rightPanel.style.borderColor',
 ])
 
 /** 批 4：CSS 值字段 → 对应 CSS 属性（用 CSS.supports 校验，非法值回退默认值） */
@@ -258,6 +313,17 @@ const CSS_VALUE_PATHS: Record<string, string> = {
   'overlays.permissionDialog.shadow': 'box-shadow',
   'interaction.focusRing.width': 'outline-width',
   'interaction.focusRing.offset': 'outline-offset',
+  'rightPanel.style.radius': 'border-radius',
+  'rightPanel.style.padding': 'padding',
+}
+
+/** 批 2：数值字段的合法区间（非有限数或越界 → warning + 回退默认值）。 */
+const NUMBER_RANGES: Record<string, { min: number; max: number }> = {
+  'rightPanel.width.default': { min: 440, max: 960 },
+  'rightPanel.width.min': { min: 320, max: 800 },
+  'rightPanel.width.reservedMain': { min: 320, max: 1280 },
+  'rightPanel.width.narrow': { min: 240, max: 480 },
+  'rightPanel.tabBar.height': { min: 28, max: 64 },
 }
 
 function deepClone<T>(value: T): T {
@@ -377,6 +443,8 @@ export interface ConfigValidationOptions {
   colorPaths?: Iterable<string>
   /** 需要按 CSS 属性值校验的路径 → CSS 属性名集合（批 4） */
   cssValuePaths?: Record<string, string>
+  /** 数值字段 → 合法区间（批 2；越界回退默认值） */
+  numberRanges?: Record<string, { min: number; max: number }>
 }
 
 function mergeValue(
@@ -387,6 +455,7 @@ function mergeValue(
   enums: Record<string, readonly string[]>,
   colorPaths: Set<string>,
   cssValuePaths: Record<string, string>,
+  numberRanges: Record<string, { min: number; max: number }>,
 ): unknown {
   if (isPlainObject(def)) {
     const out: Record<string, unknown> = {}
@@ -413,6 +482,7 @@ function mergeValue(
         enums,
         colorPaths,
         cssValuePaths,
+        numberRanges,
       )
     }
     return out
@@ -429,9 +499,18 @@ function mergeValue(
   }
 
   if (typeof def === 'number') {
-    if (typeof raw === 'number' && Number.isFinite(raw)) {
+    if (typeof raw === 'number') {
+      if (!Number.isFinite(raw)) {
+        warnings.push(`${label}: 不是有限数字，收到 ${String(raw)}，已回退默认值`)
+        return def
+      }
       if (path === 'version' && (!Number.isInteger(raw) || raw < 1)) {
         warnings.push(`${label}: 期望正整数，收到 ${String(raw)}，已回退默认值`)
+        return def
+      }
+      const range = numberRanges[path]
+      if (range && (raw < range.min || raw > range.max)) {
+        warnings.push(`${label}: 超出允许区间 ${range.min}–${range.max}，收到 ${String(raw)}，已回退默认值`)
         return def
       }
       return raw
@@ -490,17 +569,28 @@ export function resolveConfigWithDefaults<T>(
   const enums = options.enums ?? {}
   const colorPaths = new Set(options.colorPaths ?? [])
   const cssValuePaths = options.cssValuePaths ?? {}
-  const config = mergeValue(defaults, raw, '', warnings, enums, colorPaths, cssValuePaths) as T
+  const numberRanges = options.numberRanges ?? {}
+  const config = mergeValue(defaults, raw, '', warnings, enums, colorPaths, cssValuePaths, numberRanges) as T
   return { config, warnings }
 }
 
 /** 纯函数：把任意来源 JSON 与界面 A 默认值合并；永不抛错。 */
 export function resolveUiConfig(raw: unknown): { config: UiConfig; warnings: string[] } {
-  return resolveConfigWithDefaults(DEFAULT_UI_CONFIG, raw, {
+  const { config, warnings } = resolveConfigWithDefaults(DEFAULT_UI_CONFIG, raw, {
     enums: ENUMS,
     colorPaths: COLOR_PATHS,
     cssValuePaths: CSS_VALUE_PATHS,
+    numberRanges: NUMBER_RANGES,
   })
+  // 批 2：跨字段约束 —— width.default 必须 ≥ width.min；冲突时回退默认宽度 640 / 最小宽度 440。
+  if (config.rightPanel.width.default < config.rightPanel.width.min) {
+    warnings.push(
+      `rightPanel.width.default: default(${config.rightPanel.width.default}) < rightPanel.width.min(${config.rightPanel.width.min})，已回退默认宽度 ${DEFAULT_UI_CONFIG.rightPanel.width.default} / 最小宽度 ${DEFAULT_UI_CONFIG.rightPanel.width.min}`,
+    )
+    config.rightPanel.width.default = DEFAULT_UI_CONFIG.rightPanel.width.default
+    config.rightPanel.width.min = DEFAULT_UI_CONFIG.rightPanel.width.min
+  }
+  return { config, warnings }
 }
 
 function deepFreeze<T>(value: T): T {

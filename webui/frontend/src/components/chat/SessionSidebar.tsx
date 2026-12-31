@@ -382,8 +382,8 @@ function SessionRow({
                 93/93 sessions) -- a permanently wrong number. The accurate
                 value is GET /sessions/{id}/messages -> total, which this
                 list view cannot afford (it would be one request per row).
-                The per-session count still shows in TokenCard, where the
-                message list is already loaded. */}
+                The per-session count is not displayed in this list; showing
+                it would cost one request per row. */}
           </div>
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted">

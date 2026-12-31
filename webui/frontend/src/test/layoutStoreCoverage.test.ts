@@ -1,17 +1,19 @@
-// layout store — covers setNavWidth, setWorkMode (toggling
-// rightPanelVisible), setSettingsOpen, and chatLayout persistence.
+// layout store — covers setNavWidth, setWorkMode (workMode only, no
+// right-panel linkage), setSettingsOpen, and chatLayout persistence.
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { useLayoutStore } from '../stores/layout'
+
+const rawState = () => useLayoutStore.getState() as unknown as Record<string, unknown>
 
 beforeEach(() => {
   localStorage.clear()
   useLayoutStore.setState({
     navWidth: 64,
     sidebarOpen: true,
-    rightPanelVisible: true,
+    narrowViewport: false,
+    desktopSidebarOpen: true,
     workMode: 'monitor',
-    rightRatio: 0.3,
     density: 'comfortable',
     fontSize: 'medium',
     settingsOpen: false,
@@ -25,31 +27,21 @@ describe('useLayoutStore', () => {
     expect(useLayoutStore.getState().navWidth).toBe(96)
   })
 
-  it('setWorkMode("monitor") forces rightPanelVisible=true', () => {
-    useLayoutStore.setState({ rightPanelVisible: false })
+  it('setWorkMode updates workMode without reviving right-panel state', () => {
+    expect('rightPanelVisible' in rawState()).toBe(false)
+    expect('rightRatio' in rawState()).toBe(false)
+
     useLayoutStore.getState().setWorkMode('monitor')
-    const s = useLayoutStore.getState()
-    expect(s.workMode).toBe('monitor')
-    expect(s.rightPanelVisible).toBe(true)
-  })
-
-  it('setWorkMode("chat") hides the right panel', () => {
-    useLayoutStore.setState({ rightPanelVisible: true })
+    expect(useLayoutStore.getState().workMode).toBe('monitor')
     useLayoutStore.getState().setWorkMode('chat')
-    const s = useLayoutStore.getState()
-    expect(s.workMode).toBe('chat')
-    expect(s.rightPanelVisible).toBe(false)
-  })
-
-  it('setWorkMode("focus") hides the right panel (only monitor shows it)', () => {
+    expect(useLayoutStore.getState().workMode).toBe('chat')
     useLayoutStore.getState().setWorkMode('focus')
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(false)
-  })
+    expect(useLayoutStore.getState().workMode).toBe('focus')
 
-  it('toggleRightPanel persists visibility to localStorage', () => {
-    useLayoutStore.getState().toggleRightPanel()
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(false)
-    expect(localStorage.getItem('sr-right-visible')).toBe('false')
+    expect('rightPanelVisible' in rawState()).toBe(false)
+    expect('rightRatio' in rawState()).toBe(false)
+    expect(localStorage.getItem('sr-right-visible')).toBeNull()
+    expect(localStorage.getItem('sr-right-ratio')).toBeNull()
   })
 
   it('setSettingsOpen flips settingsOpen', () => {

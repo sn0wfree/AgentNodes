@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { TopBar } from '../components/layout/TopBar'
 import { useSessionStore } from '../stores/session'
 import { useLayoutStore } from '../stores/layout'
+import { useRightPanelStore } from '../stores/rightPanel'
 
 const { themeMock } = vi.hoisted(() => ({
   themeMock: {
@@ -39,6 +40,8 @@ vi.mock('../components/common/SSEStatus', () => ({ SSEStatus: () => null }))
 
 describe('TopBar rename signal', () => {
   beforeEach(() => {
+    localStorage.clear()
+    useRightPanelStore.setState({ isOpen: true, maximized: false, bySession: {} })
     themeMock.theme = 'dark'
     themeMock.themeSetting = 'dark'
     themeMock.setTheme.mockClear()
@@ -50,8 +53,8 @@ describe('TopBar rename signal', () => {
       setSearchOpen: vi.fn(),
     } as never)
     useLayoutStore.setState({
-      renameRequestId: null, rightPanelVisible: true, density: 'comfortable',
-      toggleRightPanel: vi.fn(), setDensity: vi.fn(),
+      renameRequestId: null, density: 'comfortable',
+      setDensity: vi.fn(),
     } as never)
   })
 
@@ -108,5 +111,14 @@ describe('TopBar rename signal', () => {
     expect(systemSelected).toHaveAttribute('aria-pressed', 'true')
     expect(systemSelected.className).toContain('bg-accent-solid')
     expect(screen.getByTitle('暗色')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('renders the right-panel toggle bound to rightPanel store', () => {
+    render(<MemoryRouter><TopBar /></MemoryRouter>)
+    fireEvent.click(screen.getByTitle('隐藏右侧面板'))
+    expect(useRightPanelStore.getState().isOpen).toBe(false)
+    expect(screen.getByTitle('显示右侧面板')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle('显示右侧面板'))
+    expect(useRightPanelStore.getState().isOpen).toBe(true)
   })
 })

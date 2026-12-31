@@ -46,7 +46,7 @@
 | 会话列表 | [SessionSidebar](../../webui/frontend/src/components/chat/SessionSidebar.tsx)、session store | 需改造 | 保留新建、切换、搜索、收藏、归档、删除和原有数据；不能用示意中的固定会话覆盖 |
 | 消息和输入 | [MessageList](../../webui/frontend/src/components/chat/MessageList.tsx)、[MessageBubble](../../webui/frontend/src/components/chat/MessageBubble.tsx)、[Composer](../../webui/frontend/src/components/chat/Composer.tsx) | 需改造 | 保留流式消息、停止、附件、斜杠命令、队列及失败反馈；重做气泡、工具行和输入区外观 |
 | 主题与令牌 | [theme store](../../webui/frontend/src/stores/theme.ts)、[globals.css](../../webui/frontend/src/styles/globals.css)、[Tailwind 配置](../../webui/frontend/tailwind.config.js) | 需改造 | 复用主题切换和语义变量；缺失字体已换为系统字体栈，但紫橙、渐变、辉光及局部硬编码仍与目标不一致。不得仅换 CSS 值就宣称全页面完成 |
-| 右侧面板 | [RightPanel](../../webui/frontend/src/components/layout/RightPanel.tsx)、[TodoPanel](../../webui/frontend/src/components/chat/TodoPanel.tsx)、[ContextUsageBar](../../webui/frontend/src/components/chat/ContextUsageBar.tsx)、Agent 组件 | 需改造 | 沿用已有 Goal、上下文、Todo、Agent 事件与数据；没有实际来源的示意分段和进度不造数 |
+| 右侧面板 | RightPanel、TodoPanel、ContextUsageBar、Agent 组件 | 需改造 | 沿用已有 Goal、上下文、Todo、Agent 事件与数据；没有实际来源的示意分段和进度不造数 |
 | 审批 | [PermissionRequestDialog](../../webui/frontend/src/components/chat/PermissionRequestDialog.tsx)、AppShell 桥接、[后端路由](../../src/agentnodes/interfaces/api/routers/permission.py) | 需改造 | 已接入拒绝原因；网关不可用、未知状态和网络错误在弹窗提示并允许重试，过期请求明确提示，成功后关闭。旧请求的响应不会关闭新请求；仍需真实服务验收及 U-A 视觉迁移 |
 | Trace | [TraceViewer](../../webui/frontend/src/components/chat/TraceViewer.tsx)、[Trace 路由](../../src/agentnodes/interfaces/api/routers/chat.py) | 需改造 | 事件列表、筛选、详情可复用；已改用认证客户端并添加请求头回归测试，尚需真实服务验收。样稿中细粒度指标、注入时序、回退需逐字段核实 |
 | DAG/Agent | [DAGPage](../../webui/frontend/src/pages/DAGPage.tsx)、workflow 组件、React Flow | 需改造 | 保留编辑、运行、历史、监控等既有入口和行为；节点/画布属于语义色例外，不能统一涂成灰色 |

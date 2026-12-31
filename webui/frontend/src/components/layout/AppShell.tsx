@@ -9,8 +9,7 @@ import { useLayoutStore } from '../../stores/layout'
 import { IconNav } from './IconNav'
 import { TopBar } from './TopBar'
 import { MainSplit } from './MainSplit'
-import { RightPanel } from './RightPanel'
-import { SplitDivider } from './SplitDivider'
+import { RightPanelHost } from './right-panel/RightPanelHost'
 import { SessionSidebar } from '../chat/SessionSidebar'
 import { ToastManager } from '../common/Toast'
 import { CommandPalette } from '../common/CommandPalette'
@@ -185,9 +184,6 @@ export function AppShell() {
   useSSE(isDagRoute ? null : currentSessionId)
 
   const sidebarOpen = useLayoutStore((s) => s.sidebarOpen)
-  const rightPanelVisible = useLayoutStore((s) => s.rightPanelVisible)
-  const rightRatio = useLayoutStore((s) => s.rightRatio)
-  const narrowViewport = useLayoutStore((s) => s.narrowViewport)
 
   return (
     <div className="relative flex h-screen overflow-hidden bg-app">
@@ -206,27 +202,7 @@ export function AppShell() {
             <div className="flex flex-1 min-w-0">
               <MainSplit />
             </div>
-            {rightPanelVisible && (
-              <>
-                {/* Divider: dragging TOWARD right (delta < 0) grows the
-                    panel; chat (flex-1) absorbs the difference. */}
-                {!narrowViewport && (
-                  <SplitDivider
-                    onDrag={(delta) => {
-                      useLayoutStore.setState((s) => ({
-                        rightRatio: s.rightRatio - delta,
-                      }))
-                    }}
-                  />
-                )}
-                <div
-                  className="flex h-full flex-shrink-0 overflow-hidden max-md:absolute max-md:bottom-0 max-md:right-0 max-md:top-0 max-md:z-20"
-                  style={{ width: narrowViewport ? 'min(320px, 100%)' : `${rightRatio * 100}%` }}
-                >
-                  <RightPanel />
-                </div>
-              </>
-            )}
+            <RightPanelHost />
           </div>
         </div>
       </div>

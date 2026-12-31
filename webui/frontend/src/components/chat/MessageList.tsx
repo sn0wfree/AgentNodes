@@ -11,7 +11,6 @@ import { AssistantMessage } from './AssistantMessage'
 import { GoalMessage } from './GoalMessage'
 import { EmptyState } from '../common/EmptyState'
 import { QueuePauseBanner } from './QueuePauseBanner'
-import { ContextUsageBar } from './ContextUsageBar'
 import { CompactBanner } from './CompactBanner'
 import { QuickStartChips } from './QuickStartChips'
 import { MessageSquare, ChevronDown, Loader2 } from 'lucide-react'
@@ -173,7 +172,6 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
 
   const banner = isQueuePaused ? <QueuePauseBanner /> : null
   const compactBanner = config.visibility.showCompactBanner ? <CompactBanner /> : null
-  const usageBar = config.visibility.showContextBar ? <ContextUsageBar /> : null
 
   if (isSessionLoading) {
     return (
@@ -237,7 +235,6 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
       <div className="flex h-full flex-col">
         {banner}
         {compactBanner}
-        {usageBar}
         <div className="flex flex-1 items-center justify-center">
           <EmptyState
             icon={<MessageSquare className="h-12 w-12" />}
@@ -258,7 +255,6 @@ export function MessageList({ separatorKey, scrollKey }: MessageListProps = {}) 
     <div className="flex h-full flex-col">
       {banner}
       {compactBanner}
-      {usageBar}
       {loadErrorBanner}
       <Virtuoso
         ref={virtuosoRef}

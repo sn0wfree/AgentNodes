@@ -26,7 +26,7 @@ AgentNodes 不是从零开始：已具备会话聊天、流式事件、工具调
 | 会话分叉和历史恢复 | ZCode 支持从消息 fork，可在当前目录或新 worktree；当前目录 fork 不回滚文件。[ZCode](https://zcode.z.ai/en/docs/agents) | **待确认**：已有会话历史及 workflow 审批恢复，但不足以证明从任意对话点 fork 或文件回滚。 | 设计会话分叉时单独定义历史、文件、未提交修改及外部副作用的边界。 |
 | 消息编辑与重新生成 | ZCode 可编辑最后一条消息并选择保留文件或先恢复可恢复的文件。[ZCode](https://zcode.z.ai/en/docs/edit-history) | **部分具备**：[MessageActions](../webui/frontend/src/components/chat/MessageActions.tsx) 提供复制、重新发送和本地反馈；有消息编辑 UI。 | “重新发送”不等于按原参数完整重跑，也不等于文件回滚；需核对历史参数、附件及副作用。 |
 | 输入与上下文引用 | ZCode `+` 添加截图、文档和文件，`@` 引用文件、目录、插件和会话；`/`、`$` 可调用命令或 skill。[ZCode](https://zcode.z.ai/en/docs/agents) | **部分具备**：[Composer](../webui/frontend/src/components/chat/Composer.tsx) 支持图片、草稿、斜杠命令、人设/模型和发送；[slashCommands](../webui/frontend/src/components/chat/slashCommands.tsx) 定义多种命令。 | 统一文件/目录/会话引用和附件体验未在主聊天入口证实；应先确定权限、数据和可追溯的引用契约。 |
-| 上下文用量 / 压缩 | ZCode 提供上下文和用量体验；本次没有同条件验证当前用量算法。[ZCode](https://zcode.z.ai/en/docs/agents) | **部分具备**：用量小环、明细、状态条与压缩命令见 [Composer](../webui/frontend/src/components/chat/Composer.tsx)、[ContextUsageBar](../webui/frontend/src/components/chat/ContextUsageBar.tsx)；明细已接数据的历史核查见[专项](./design/frontend-p0-low-cost-high-value-20261127.md)。 | 补点击、键盘与触屏可访问性；明确估算/实测来源。保留用户确认的单色小环。 |
+| 上下文用量 / 压缩 | ZCode 提供上下文和用量体验；本次没有同条件验证当前用量算法。[ZCode](https://zcode.z.ai/en/docs/agents) | **部分具备**：用量小环、明细、状态条与压缩命令见 [Composer](../webui/frontend/src/components/chat/Composer.tsx)、ContextUsageBar；明细已接数据的历史核查见[专项](./design/frontend-p0-low-cost-high-value-20261127.md)。 | 补点击、键盘与触屏可访问性；明确估算/实测来源。保留用户确认的单色小环。 |
 | 模型与供应商 | ZCode 官方说明模型与 effort 选择；Codex 不同产品面和账户可用性不同。[ZCode](https://zcode.z.ai/en/docs/agents) · [Codex](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan) | **具备基础**：模型适配层见 [provider](../src/agentnodes/foundation/llm/provider/__init__.py)，前端支持供应商和模型配置 [LLMSection](../webui/frontend/src/components/settings/LLMSection.tsx) 与会话选择 [ComposerStatusBar](../webui/frontend/src/components/chat/ComposerStatusBar.tsx)。 | 配置存在不代表密钥、端点和全部模型已可用；核对切换、能力差异和错误反馈的真实链路。 |
 | 工具执行 | ZCode 声明可搜索、编辑、命令、浏览器等；Codex 有本地工具和各表面扩展能力。[ZCode](https://zcode.z.ai/en/docs/agents) · [Codex](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan) | **具备基础**：[chat_loop](../src/agentnodes/kernel/agent/factory/chat_loop.py) 使用[默认工具注册表](../src/agentnodes/kernel/agent/builtin_tools/__init__.py)，包含文件读写；Web 和 shell 注册受依赖及策略影响。[ToolCallBlock](../webui/frontend/src/components/chat/ToolCallBlock.tsx) 呈现状态、参数和结果。 | 核实目标部署中各工具的可用性、运行环境、超时/取消和出错恢复；注册不代表请求必然成功。 |
 | 运行中控制与队列 | ZCode 文档有排队和编辑排队消息；Codex 多任务能力依客户端而异。[ZCode](https://zcode.z.ai/en/docs/edit-history) · [Codex](https://openai.com/index/introducing-the-codex-app/) | **部分具备**：发送与取消见 [Composer](../webui/frontend/src/components/chat/Composer.tsx)，[QueuePauseBanner](../webui/frontend/src/components/chat/QueuePauseBanner.tsx) 提供暂停后继续。 | 队列可见性、编辑/重排/撤回以及运行中引导不是已有证据；先确认服务端语义，不直接仿制按钮。 |
@@ -45,7 +45,7 @@ AgentNodes 不是从零开始：已具备会话聊天、流式事件、工具调
 
 ## 4. AgentNodes 的差异化能力
 
-- [右侧面板](../webui/frontend/src/components/layout/RightPanel.tsx)关联目标、上下文和量化表现/图表；不必把通用编码产品的界面照搬到量化研究场景。
+- 右侧面板关联目标、上下文和量化表现/图表；不必把通用编码产品的界面照搬到量化研究场景。
 - [工作流页面](../webui/frontend/src/components/workflow/DefinitionWorkflowPage.tsx)包含 DAG、执行状态、审批和历史视图相关实现；是否在目标部署中完整可用需逐项验收。
 - Study、Run、因子和策略等前端页面存在，但页面路由不等于后端已挂载或实际可用。当前 [API 工厂](../src/agentnodes/interfaces/api/app.py)明确标注 `/api/study` 已移除；Study 页面不能算成已接通。Run 及其他页面的端到端状态仍需核查。
 
