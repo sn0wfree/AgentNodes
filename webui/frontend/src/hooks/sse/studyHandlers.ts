@@ -49,7 +49,8 @@ const patch = (data: Record<string, unknown>) => {
   useStudyStore.getState().setCurrent(merged as unknown as StudyStatusResponse)
 }
 
-export const studyRound: SSEHandler = (data) => {
+export const studyRound: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch(data)
   const store = useStudyStore.getState()
   store.addLiveEvent({
@@ -59,7 +60,8 @@ export const studyRound: SSEHandler = (data) => {
   })
 }
 
-export const studyCompleted: SSEHandler = (data) => {
+export const studyCompleted: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'complete' })
   const store = useStudyStore.getState()
   store.clearHitlInterrupt(data.study_id as string | undefined)
@@ -70,7 +72,8 @@ export const studyCompleted: SSEHandler = (data) => {
   })
 }
 
-export const studyFailed: SSEHandler = (data) => {
+export const studyFailed: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'error' })
   const store = useStudyStore.getState()
   store.clearHitlInterrupt(data.study_id as string | undefined)
@@ -81,7 +84,8 @@ export const studyFailed: SSEHandler = (data) => {
   })
 }
 
-export const studyBudgetLimited: SSEHandler = (data) => {
+export const studyBudgetLimited: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'budget_limited' })
 }
 
@@ -91,7 +95,9 @@ export const studyBudgetLimited: SSEHandler = (data) => {
  * card slot (the card POSTs /study/{id}/interrupts/{iid}/respond —
  * synthetic ids used to 404 here, F2).
  */
-export const studyPaused: SSEHandler = (data) => {
+export const studyPaused: SSEHandler = (data, ctx) => {
+  // 回放期的历史暂停事件不重开审批卡（真实待审批由 pendingInterrupt 恢复）。
+  if (ctx.isReplay?.()) return
   patch({ ...data, execution_status: 'paused' })
   const studyId = data.study_id as string | undefined
   const interruptId = data.interrupt_id as string | undefined
@@ -115,7 +121,8 @@ export const studyPaused: SSEHandler = (data) => {
   }
 }
 
-export const studyResumed: SSEHandler = (data) => {
+export const studyResumed: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'running' })
   useStudyStore.getState().clearHitlInterrupt(data.study_id as string | undefined)
   useStudyStore.getState().addLiveEvent({
@@ -125,7 +132,8 @@ export const studyResumed: SSEHandler = (data) => {
   })
 }
 
-export const studyRoundRejected: SSEHandler = (data) => {
+export const studyRoundRejected: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   // Emitted after a HITL timeout/rejection (reason: hitl_timeout /
   // hitl_rejected) — close the approval card and show the timeline note.
   const store = useStudyStore.getState()
@@ -141,7 +149,8 @@ export const studyRoundRejected: SSEHandler = (data) => {
  * study_progress — goal criteria coverage after a keep round
  * (runner._record_keep_evidence). Payload: { study_id, covered, total, percent }
  */
-export const studyProgress: SSEHandler = (data) => {
+export const studyProgress: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   useStudyStore.getState().addLiveEvent({
     type: 'evidence',
     message: `目标进度: ${data.covered ?? '?'}/${data.total ?? '?'} (${data.percent ?? 0}%)`,
@@ -153,7 +162,8 @@ export const studyProgress: SSEHandler = (data) => {
  * study_retry_queued — continue/retry re-enqueued the study
  * (scheduler). Payload: { study_id, status }
  */
-export const studyRetryQueued: SSEHandler = (data) => {
+export const studyRetryQueued: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   useStudyStore.getState().addLiveEvent({
     type: 'other',
     message: '已重新排队，等待调度执行',
@@ -165,39 +175,47 @@ export const studyRetryQueued: SSEHandler = (data) => {
  * study_monitor_check_failed — a periodic monitor check threw
  * (monitor.py). Payload: { study_id, error }
  */
-export const studyMonitorCheckFailed: SSEHandler = (data) => {
+export const studyMonitorCheckFailed: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   useStudyStore.getState().addLiveEvent({
     type: 'other',
     message: `监控检查失败: ${data.error ?? '未知错误'}`,
   })
 }
 
-export const studyInterrupted: SSEHandler = (data) => {
+export const studyInterrupted: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'interrupted' })
 }
 
-export const studyCancelled: SSEHandler = (data) => {
+export const studyCancelled: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'cancelled' })
   useStudyStore.getState().clearHitlInterrupt(data.study_id as string | undefined)
 }
 
-export const studyStarted: SSEHandler = (data) => {
+export const studyStarted: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'running' })
 }
 
-export const studyQueued: SSEHandler = (data) => {
+export const studyQueued: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'queued' })
 }
 
-export const studyMonitoringStarted: SSEHandler = (data) => {
+export const studyMonitoringStarted: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'monitoring' })
 }
 
-export const studyDriftDetected: SSEHandler = (data) => {
+export const studyDriftDetected: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch({ ...data, execution_status: 'needs_refresh' })
 }
 
-export const studyMonitorCheck: SSEHandler = (data) => {
+export const studyMonitorCheck: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   patch(data)
 }
 
@@ -207,7 +225,9 @@ export const studyMonitorCheck: SSEHandler = (data) => {
  * same tool N times in a row. The store keeps a queue so the dialog
  * component can show each pending approval in order.
  */
-export const agentApprovalRequested: SSEHandler = (data) => {
+export const agentApprovalRequested: SSEHandler = (data, ctx) => {
+  // 回放期的历史审批请求不重新弹出全屏 AgentApprovalDialog。
+  if (ctx.isReplay?.()) return
   const studyId = data.study_id as string | undefined
   if (!studyId) return
   useStudyStore.getState().enqueueAgentApproval({
@@ -223,7 +243,8 @@ export const agentApprovalRequested: SSEHandler = (data) => {
   })
 }
 
-export const agentApprovalResponded: SSEHandler = (data) => {
+export const agentApprovalResponded: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const studyId = data.study_id as string | undefined
   if (!studyId) return
   const role = data.role as string | undefined
@@ -236,9 +257,11 @@ export const agentApprovalResponded: SSEHandler = (data) => {
  * Emitted after each round to keep the summary's scoreboard fresh
  * without requiring a /summary poll.
  */
-export const studyScoreboard: SSEHandler = (data) => {
+export const studyScoreboard: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const cur = useStudyStore.getState().current
   if (!cur) return
+  if (data.study_id && cur.study_id && data.study_id !== cur.study_id) return
   useStudyStore.getState().setCurrent({
     ...cur,
     scoreboard: data.scoreboard,
@@ -249,9 +272,11 @@ export const studyScoreboard: SSEHandler = (data) => {
  * Real-time goal snapshot update (progress, evidence count, criteria).
  * Emitted after each keep-round evidence append.
  */
-export const studyGoalSnapshot: SSEHandler = (data) => {
+export const studyGoalSnapshot: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const cur = useStudyStore.getState().current
   if (!cur) return
+  if (data.study_id && cur.study_id && data.study_id !== cur.study_id) return
   useStudyStore.getState().setCurrent({
     ...cur,
     goal_snapshot: data.goal_snapshot,
@@ -262,9 +287,11 @@ export const studyGoalSnapshot: SSEHandler = (data) => {
  * Real-time budget usage update (turns/time used).
  * Emitted after each round's accounting.
  */
-export const studyBudget: SSEHandler = (data) => {
+export const studyBudget: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const cur = useStudyStore.getState().current
   if (!cur) return
+  if (data.study_id && cur.study_id && data.study_id !== cur.study_id) return
   useStudyStore.getState().setCurrent({
     ...cur,
     budget: data.budget,
@@ -276,7 +303,8 @@ export const studyBudget: SSEHandler = (data) => {
  * a small toast so the user knows the round is being retried with
  * exponential backoff instead of silently failing.
  */
-export const studyParseRetry: SSEHandler = (data) => {
+export const studyParseRetry: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const failed = data.failed_agents as string[] | undefined
   const attempt = data.attempt as number | undefined
   const delay = data.delay_s as number | undefined
@@ -301,7 +329,8 @@ export const studyParseRetry: SSEHandler = (data) => {
  * study_phase — emitted at start/end of each phase within a round.
  * Payload: { study_id, round, phase: "researcher"|"execution"|"evaluation", status: "started"|"done" }
  */
-export const studyPhase: SSEHandler = (data) => {
+export const studyPhase: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const phase = data.phase as string | undefined
   const status = data.status as string | undefined
@@ -330,7 +359,8 @@ export const studyPhase: SSEHandler = (data) => {
  * study_agent_complete — emitted when a single agent finishes within DAG execution.
  * Payload: { study_id, round, agent, status, elapsed_s }
  */
-export const studyAgentComplete: SSEHandler = (data) => {
+export const studyAgentComplete: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const agent = data.agent as string | undefined
   const status = data.status as string | undefined
@@ -355,7 +385,8 @@ export const studyAgentComplete: SSEHandler = (data) => {
  * study_graph_node — per-node status update from DAG execution.
  * Payload: { study_id, round, layer, node_id, node_type, node_label, enabled, status }
  */
-export const studyGraphNode: SSEHandler = (data) => {
+export const studyGraphNode: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const nodeId = data.node_id as string | undefined
   const status = data.status as string | undefined
@@ -372,7 +403,8 @@ export const studyGraphNode: SSEHandler = (data) => {
  * study_knowledge_check — pre-round knowledge gap check.
  * Payload: { study_id, round, gap_topics, collected }
  */
-export const studyKnowledgeCheck: SSEHandler = (data) => {
+export const studyKnowledgeCheck: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const topics = data.gap_topics as string[] | undefined
   const collected = data.collected as boolean | undefined
@@ -391,7 +423,8 @@ export const studyKnowledgeCheck: SSEHandler = (data) => {
  * study_knowledge_update — knowledge collector appended entries.
  * Payload: { study_id, entries_added }
  */
-export const studyKnowledgeUpdate: SSEHandler = (data) => {
+export const studyKnowledgeUpdate: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const added = data.entries_added as number | undefined
   if (added && added > 0) {
@@ -406,7 +439,8 @@ export const studyKnowledgeUpdate: SSEHandler = (data) => {
  * study_review — review cycle completed.
  * Payload: { study_id, round, deviation, info_gap }
  */
-export const studyReview: SSEHandler = (data) => {
+export const studyReview: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const deviation = data.deviation as string | undefined
   const infoGap = data.info_gap as boolean | undefined
@@ -424,7 +458,8 @@ export const studyReview: SSEHandler = (data) => {
  * study_evidence — keep round recorded evidence.
  * Payload: { study_id, evidence_id, run }
  */
-export const studyEvidence: SSEHandler = (data) => {
+export const studyEvidence: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const evidenceId = data.evidence_id as string | undefined
   store.addLiveEvent({
@@ -437,7 +472,8 @@ export const studyEvidence: SSEHandler = (data) => {
  * study_directive_added — new user directive injected.
  * Payload: { study_id, directive_id, content, issued_by, created_at }
  */
-export const studyDirectiveAdded: SSEHandler = (data) => {
+export const studyDirectiveAdded: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const content = data.content as string | undefined
   store.addLiveEvent({
@@ -450,7 +486,8 @@ export const studyDirectiveAdded: SSEHandler = (data) => {
  * study_objective_applied — pending objective replacement applied.
  * Payload: { study_id, round, count }
  */
-export const studyObjectiveApplied: SSEHandler = (data) => {
+export const studyObjectiveApplied: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const count = data.count as number | undefined
   const round = data.round as number | undefined
@@ -465,7 +502,8 @@ export const studyObjectiveApplied: SSEHandler = (data) => {
  * study_early_stopped — early stopping triggered.
  * Payload: { study_id, round, reason, idle_rounds?, best_score? }
  */
-export const studyEarlyStopped: SSEHandler = (data) => {
+export const studyEarlyStopped: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const reason = data.reason as string | undefined
   const round = data.round as number | undefined
@@ -481,7 +519,8 @@ export const studyEarlyStopped: SSEHandler = (data) => {
  * study_todos_updated — todos list updated from reviewer.
  * Payload: { study_id, updates: [...] }
  */
-export const studyTodosUpdated: SSEHandler = (data) => {
+export const studyTodosUpdated: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const updates = data.updates as Array<{ text?: string; status?: string }> | undefined
   const count = updates?.length ?? 0
@@ -523,7 +562,8 @@ const AGENT_LABELS: Record<string, string> = {
  * study_phase with status="awaiting_approval" — HITL approval needed.
  * Emitted by LangGraph engine when interrupt() fires.
  */
-export const studyAwaitingApproval: SSEHandler = (data) => {
+export const studyAwaitingApproval: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const round = data.round as number | undefined
   const hypothesis = data.hypothesis as string | undefined
@@ -538,10 +578,12 @@ export const studyAwaitingApproval: SSEHandler = (data) => {
 /**
  * study_interrupt_responded — user responded to HITL interrupt.
  */
-export const studyInterruptResponded: SSEHandler = (data) => {
+export const studyInterruptResponded: SSEHandler = (data, ctx) => {
+  if (ctx?.isReplay?.()) return
   const store = useStudyStore.getState()
   const decision = data.decision as string | undefined
   const interruptId = data.interrupt_id as string | undefined
+  store.clearHitlInterrupt(data.study_id as string | undefined)
   store.addLiveEvent({
     type: 'other',
     message: `审批${decision === 'approve' ? '通过' : '拒绝'}: ${interruptId ?? ''}`,

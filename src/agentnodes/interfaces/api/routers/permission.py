@@ -8,6 +8,7 @@ just relays the user's choice back to the gateway.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Query, Request
@@ -32,10 +33,41 @@ async def permission_history(
     interrupted) / created_at / resolved_at。
     """
     from agentnodes.interfaces.api.authz import enforce_session_owned
-    from agentnodes.interfaces.api.composition import query_permission_history
+    from agentnodes.interfaces.api.composition import (
+        get_permission_gateway,
+        query_permission_history,
+    )
 
-    enforce_session_owned(request, session_id)
-    items = query_permission_history(session_id, limit=limit, status=status)
+    await asyncio.to_thread(enforce_session_owned, request, session_id)
+    items = await asyncio.to_thread(
+        query_permission_history, session_id, limit=limit, status=status,
+    )
+    # Recovery must still see a waiting request when the best-effort SQLite
+    # persister missed its pending row. Only current in-memory waiters are
+    # merged; resolved history rows remain what the DB says.
+    if status in (None, "pending"):
+        live_items: list[dict] = []
+        try:
+            gateway = get_permission_gateway(request)
+            pending_requests = getattr(gateway, "pending_requests", None)
+            if callable(pending_requests):
+                live_rows = await asyncio.to_thread(pending_requests, session_id)
+                if isinstance(live_rows, list):
+                    live_items = [row for row in live_rows if isinstance(row, dict)]
+        except Exception:  # noqa: BLE001 — recovery merge is best-effort
+            live_items = []
+        if live_items:
+            live_by_id = {item["tool_call_id"]: item for item in live_items}
+            merged = list(live_items)
+            for item in items:
+                if item.get("tool_call_id") in live_by_id:
+                    continue
+                merged.append(item)
+            merged.sort(
+                key=lambda item: str(item.get("created_at") or ""),
+                reverse=True,
+            )
+            items = merged
     return {"status": "ok", "session_id": session_id, "items": items}
 
 
@@ -83,7 +115,7 @@ async def respond_permission(
     owner_session = gateway.owner_session_of(body.tool_call_id)
     if owner_session:
         from agentnodes.interfaces.api.authz import enforce_session_owned
-        enforce_session_owned(request, owner_session)
+        await asyncio.to_thread(enforce_session_owned, request, owner_session)
 
     try:
         action_enum = PermissionAction(body.action.lower())

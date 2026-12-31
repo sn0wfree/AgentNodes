@@ -126,6 +126,8 @@ const ROWS: Row[] = [
   // ── permission ──
   ['permission.respond defaults', () => api.permission.respond({ tool_call_id: 't1', action: 'allow' }), 'POST', '/api/chat/permission/respond', { tool_call_id: 't1', action: 'allow', permanent: false, reason: '' }],
   ['permission.respond full', () => api.permission.respond({ tool_call_id: 't1', action: 'deny', permanent: true, reason: 'r' }), 'POST', '/api/chat/permission/respond', { tool_call_id: 't1', action: 'deny', permanent: true, reason: 'r' }],
+  ['permission.pending', () => api.permission.pending('s 1'), 'GET', '/api/chat/permission/history?session_id=s%201&status=pending&limit=20', null],
+  ['agentApproval.pending', () => api.agentApproval.pending('s 1'), 'GET', '/api/chat/approvals/pending?session_id=s%201', null],
 
   // ── changeset (G7) ──
   ['changeset.list', () => api.changeset.list('s 1', 5), 'GET', '/api/chat/changeset?session_id=s%201&limit=5', null],

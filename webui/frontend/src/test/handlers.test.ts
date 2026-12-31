@@ -273,6 +273,16 @@ describe('HANDLERS — SSE dispatch registry contract', () => {
       )
     })
 
+    it('all inline agent_* events are suppressed during replay', () => {
+      const replay = { isReplay: () => true } as never
+      for (const [, payload] of cases) {
+        for (const event of cases.map(([e]) => e)) {
+          HANDLERS[event as keyof typeof HANDLERS]!(payload, replay)
+        }
+      }
+      expect(useStudyStore.getState().recentEvents).toHaveLength(0)
+    })
+
     it('agent_text_delta is a deliberate noop (high-frequency noise guard)', () => {
       HANDLERS['agent_text_delta']!({ text: 'x' }, undefined as never)
       expect(useStudyStore.getState().recentEvents).toHaveLength(0)

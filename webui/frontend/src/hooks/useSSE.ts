@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { useChatStore } from '../stores/chat'
 import { useAgentStore } from '../stores/agents'
 import { useWorkflowStore } from '../stores/workflow'
@@ -8,6 +8,7 @@ import { useSSEStore } from '../stores/sse'
 import { useSessionStore } from '../stores/session'
 import { useAuthStore } from '../stores/auth'
 import { EVENT_TYPES, HANDLERS, type SSEContext, type SSEEventType } from './sse'
+import { recoverPendingApprovals } from './sse/replayRecovery'
 
 /**
  * Subscribe to the session's SSE event stream (/api/chat/events).
@@ -271,10 +272,24 @@ export function useSSE(sessionId: string | null) {
     // 2026-11-29：每条连接（切会话/重连）都从「回放中」开始，等后端的
     // replay.done 哨兵（subscribe 回放批次结束时发送）翻转为实时段。
     replayDoneRef.current = false
+    useSSEStore.getState().setSessionReplaying(sessionId, true)
     es.addEventListener('replay.done', () => {
       if (!isCurrentConnection()) return
       replayDoneRef.current = true
+      useSSEStore.getState().setSessionReplaying(sessionId, false)
       lastAliveRef.current = Date.now()
+      // 回放结束：向服务端做一次权威查询，只恢复“此刻仍未决”的审批。
+      // 连接已放弃（disconnected）时不恢复；异步返回前连接/会话变化也丢弃。
+      if (useSSEStore.getState().status !== 'disconnected') {
+        void recoverPendingApprovals(
+          sessionId,
+          () =>
+            isCurrentConnection() &&
+            activeSessionIdRef.current === sessionId &&
+            useSSEStore.getState().status !== 'disconnected' &&
+            sourceRef.current?.readyState !== EventSource.CLOSED,
+        )
+      }
     })
 
     es.onopen = () => {
@@ -355,6 +370,13 @@ export function useSSE(sessionId: string | null) {
     sourceRef.current = es
   }, [sessionId, handleEvent])
 
+  // 回放期标记必须在 passive effects（如 Composer 自动派发）之前同步落位，
+  // 否则切会话首帧可能先看到上一连接遗留的“空闲”状态。
+  useLayoutEffect(() => {
+    if (!sessionId) return
+    useSSEStore.getState().setSessionReplaying(sessionId, true)
+  }, [sessionId])
+
   useEffect(() => {
     connect()
     // Liveness watchdog（P0-5 双分支）：
@@ -384,6 +406,9 @@ export function useSSE(sessionId: string | null) {
       }
       // 使本连接已注册的监听失效，随后关闭旧 EventSource。
       connectionTokenRef.current += 1
+      // 此时新连接的 connect() 尚未运行，prevSessionId 仍是本连接所属会话。
+      const replaySession = prevSessionId.current
+      if (replaySession) useSSEStore.getState().setSessionReplaying(replaySession, false)
       sourceRef.current?.close()
     }
   }, [connect])

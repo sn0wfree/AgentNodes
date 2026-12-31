@@ -13,13 +13,13 @@ const mockSessionStore = {
   getState: vi.fn(),
 }
 
-vi.mock('../../stores/workflow', () => ({
+vi.mock('../stores/workflow', () => ({
   useWorkflowStore: {
     getState: () => mockWorkflowStore,
   },
 }))
 
-vi.mock('../../stores/session', () => ({
+vi.mock('../stores/session', () => ({
   useSessionStore: {
     getState: () => ({
       loadSessionState: mockSessionStore.loadSessionState,
@@ -81,6 +81,61 @@ describe('goalUpdated', () => {
     expect(useGoalStore.getState().currentGoal).toBeNull()
   })
 
+  it('does not touch goal store, goal message, or fetch workflow state during replay', async () => {
+    const setGoal = vi.fn()
+    const addMessage = vi.fn()
+    goalUpdated(
+      {
+        goal_id: 'g-replayed',
+        session_id: 'sess-1',
+        message_id: 'goal-msg-replayed',
+        status: 'active',
+        objective: 'stale snapshot',
+        progress_percent: 10,
+      },
+      {
+        setGoal,
+        addMessage,
+        sessionId: 'sess-1',
+        isReplay: () => true,
+      } as never,
+    )
+    expect(setGoal).not.toHaveBeenCalled()
+    expect(addMessage).not.toHaveBeenCalled()
+    expect(useGoalStore.getState().currentGoal).toBeNull()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(mockSessionStore.loadSessionState).not.toHaveBeenCalled()
+  })
+
+  it('still updates goal, goal message, and workflow sync in real time', async () => {
+    const setGoal = vi.fn()
+    const addMessage = vi.fn()
+    goalUpdated(
+      {
+        goal_id: 'g-live',
+        session_id: 'sess-1',
+        message_id: 'goal-msg-live',
+        status: 'active',
+        objective: 'fresh snapshot',
+        progress_percent: 40,
+      },
+      {
+        setGoal,
+        addMessage,
+        sessionId: 'sess-1',
+        isReplay: () => false,
+      } as never,
+    )
+    expect(setGoal).toHaveBeenCalledWith(expect.objectContaining({ goal_id: 'g-live' }))
+    expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'goal-msg-live',
+      message_type: 'goal',
+    }))
+    await vi.waitFor(() => {
+      expect(mockSessionStore.loadSessionState).toHaveBeenCalledWith('sess-1')
+    })
+  })
+
   it('skips the workflow sync when the DAG is already populated', async () => {
     mockWorkflowStore.dagNodes = [{ id: 'a' }]
     goalUpdated(
@@ -117,6 +172,24 @@ describe('sessionMetaUpdated', () => {
     const patchSessionMeta = vi.fn()
     sessionMetaUpdated({ title: 'x' }, { patchSessionMeta } as never)
     expect(patchSessionMeta).not.toHaveBeenCalled()
+  })
+
+  it('ignores replayed historical metadata so loaded session values are not overwritten', () => {
+    const patchSessionMeta = vi.fn()
+    sessionMetaUpdated(
+      { session_id: 'sess-1', title: 'old auto title', starred: false },
+      { patchSessionMeta, isReplay: () => true } as never,
+    )
+    expect(patchSessionMeta).not.toHaveBeenCalled()
+  })
+
+  it('patches metadata live when isReplay is false', () => {
+    const patchSessionMeta = vi.fn()
+    sessionMetaUpdated(
+      { session_id: 'sess-1', title: 'new title' },
+      { patchSessionMeta, isReplay: () => false } as never,
+    )
+    expect(patchSessionMeta).toHaveBeenCalledWith('sess-1', { title: 'new title' })
   })
 
   it('passes through tags and archived', () => {

@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react'
 import { Send, Image as ImageIcon, X, Square, AlertTriangle, Pencil, Check, RotateCcw } from 'lucide-react'
 import { useChatStore } from '../../stores/chat'
+import { useSSEStore } from '../../stores/sse'
 import { useComposerQueue, type QueuedMessage } from '../../stores/composerQueue'
 import { useUiConfig } from '../../hooks/useUiConfig'
 import { useChatSessionId } from '../../contexts/ChatSessionContext'
@@ -104,6 +105,11 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   )
   const queuePaused = useChatStore((s) =>
     currentSessionId ? !!s.queuePaused.get(currentSessionId) : false,
+  )
+  // 回放期（replay.done 哨兵到达前）历史事件可能短暂造出「空闲」状态，
+  // 本地排队消息必须等回放结束再派发，避免提前/重复发 /chat/send_async。
+  const isReplaying = useSSEStore((s) =>
+    currentSessionId ? s.replayingSessions.has(currentSessionId) : false,
   )
   const setSessionStatus = useChatStore((s) => s.setSessionStatus)
 
@@ -372,6 +378,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
   // A-04：当前轮结束后按 FIFO 自动派发队首；暂停 / 正在编辑 / 失败项不自动重试。
   useEffect(() => {
     if (!currentSessionId) return
+    if (isReplaying) return
     if (currentQueue.length === 0) return
     if (sending || sendingRef.current) return
     if (isStreaming) return
@@ -397,7 +404,7 @@ export function Composer({ composeMessage, readOnly }: ComposerProps = {}) {
     }).finally(() => {
       dispatchLockRef.current = null
     })
-  }, [currentSessionId, currentQueue, sending, isStreaming, sessionStatus, queuePaused, editingQueueId, postMessage])
+  }, [currentSessionId, currentQueue, sending, isStreaming, sessionStatus, queuePaused, editingQueueId, isReplaying, postMessage])
 
   const startEditQueued = useCallback((item: QueuedMessage) => {
     setEditingQueueId(item.id)

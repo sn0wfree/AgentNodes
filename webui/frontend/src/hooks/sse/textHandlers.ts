@@ -14,10 +14,12 @@ import type { SSEHandler } from './types'
  * `findLast-by-id` keeps text routing correct when text and tool calls
  * interleave across LLM iterations.
  */
-export const textStarted: SSEHandler = (data, { updateMessage }) => {
+export const textStarted: SSEHandler = (data, ctx) => {
+  const { updateMessage } = ctx
   const textId = data.text_id as string | undefined
   const messageId = data.message_id as string | undefined
   if (!textId || !messageId) return
+  const replay = ctx.isReplay?.() === true
   updateMessage(messageId, (msg) => {
     const existing = msg.parts.find(
       (p) => p.type === 'text' && (p as TextPart).id === textId,
@@ -25,8 +27,12 @@ export const textStarted: SSEHandler = (data, { updateMessage }) => {
     if (!existing) {
       msg.parts.push({ type: 'text', id: textId, text: '', isStreaming: true })
     } else {
+      const tp = existing as TextPart
+      // Replay onto DB-loaded history: the part already carries final text;
+      // keep it non-streaming so replayed deltas are not appended again.
+      if (replay && tp.text.length > 0 && tp.isStreaming !== true) return
       // Re-mark on replay (e.g. late join after a reconnect).
-      ;(existing as TextPart).isStreaming = true
+      tp.isStreaming = true
     }
   })
 }
@@ -42,10 +48,19 @@ export const textDelta: SSEHandler = (data, ctx) => {
     // keep the legacy global stream updated — callers may still use it
     // for the streaming highlight (existing hard-break contract).
     console.warn('[useSSE] text_delta without text_id, dropping chunk')
-    ctx.appendStreamingText(text)
+    if (ctx.isReplay?.() !== true) ctx.appendStreamingText(text)
     return
   }
   if (!messageId) return
+  if (ctx.isReplay?.() === true) {
+    const existing = ctx.state.getMessage(messageId)?.parts.find(
+      (p) => p.type === 'text' && (p as TextPart).id === textId,
+    ) as TextPart | undefined
+    // DB history already loaded (non-streaming final text): a replayed delta
+    // must not append again. Fresh replay parts start empty/streaming=true,
+    // and live/reconnect streaming parts stay streaming=true, so they append.
+    if (existing && existing.text.length > 0 && existing.isStreaming !== true) return
+  }
   // P0-1: one store write per SSE chunk (canonical part text + preview
   // buffer + legacy global stream). Previously this was three separate
   // set() calls, each notifying every messages/partTextAccum subscriber.
@@ -85,7 +100,8 @@ export const textEnded: SSEHandler = (data, ctx) => {
  * preview buffer; `thinking_done` / `thinking_end` clear streaming
  * and collapse the part (UI auto-folds once the answer stream lands).
  */
-export const thinkingStart: SSEHandler = (data, { updateMessage }) => {
+export const thinkingStart: SSEHandler = (data, ctx) => {
+  const { updateMessage } = ctx
   const messageId = data.message_id as string | undefined
   if (!messageId) return
   // Per-iteration think_id (mirrors the text protocol's text_id).
@@ -93,10 +109,14 @@ export const thinkingStart: SSEHandler = (data, { updateMessage }) => {
   updateMessage(messageId, (msg) => {
     // Dedup: SSE replays re-deliver the same thinking_start — a block
     // with this id already exists, so don't push a duplicate.
-    if (thinkId && msg.parts.some(
-      (p) => p.type === 'thinking' && (p as ThinkingPart).id === thinkId,
-    )) {
-      return
+    if (thinkId) {
+      const existingThinking = msg.parts.find(
+        (p) => p.type === 'thinking' && (p as ThinkingPart).id === thinkId,
+      ) as ThinkingPart | undefined
+      if (existingThinking) {
+        // DB-loaded thinking text is final and non-streaming; leave it be.
+        return
+      }
     }
     msg.parts.push({
       type: 'thinking',
@@ -117,6 +137,7 @@ export const thinkingDelta: SSEHandler = (data, ctx) => {
   // (streaming) thinking block — never an already-closed one, which is
   // what "last thinking part" matched when blocks interleaved.
   const thinkId = data.think_id as string | undefined
+  const replay = ctx.isReplay?.() === true
   let partId: string | null = null
   updateMessage(messageId, (msg) => {
     for (let i = msg.parts.length - 1; i >= 0; i--) {
@@ -125,6 +146,9 @@ export const thinkingDelta: SSEHandler = (data, ctx) => {
         const tp = p as ThinkingPart
         if (thinkId && tp.id && tp.id !== thinkId) continue
         if (!thinkId && tp.isStreaming === false) continue
+        // DB history already loaded with final thinking text: skip replayed
+        // deltas; fresh replay blocks start empty/streaming and still append.
+        if (replay && tp.text.length > 0 && tp.isStreaming !== true) return
         tp.text += delta
         tp.isStreaming = true
         partId = `think-${messageId}-${i}`

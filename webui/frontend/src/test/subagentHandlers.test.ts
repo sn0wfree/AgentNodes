@@ -286,3 +286,66 @@ describe('full lifecycle', () => {
     expect(types).toEqual(['agent', 'text'])
   })
 })
+
+describe('subagentHandlers — replay idempotency / dedup', () => {
+  it('subagent_started does not push duplicate AgentPart for the same agent', () => {
+    seedAssistant('m1')
+    subagentStarted({ agent_id: 'sub-1', name: 'explore', message_id: 'm1' }, ctx())
+    subagentStarted({ agent_id: 'sub-1', name: 'explore', message_id: 'm1' }, ctx())
+    expect(agentParts('m1')).toHaveLength(1)
+  })
+
+  it('subagent_tool_call does not push duplicate tool calls with same tool_call_id', () => {
+    seedAssistant('m1')
+    subagentStarted({ agent_id: 'sub-1', name: 'explore', message_id: 'm1' }, ctx())
+    subagentToolCall(
+      { agent_id: 'sub-1', tool_call_id: 'tc-1', name: 'read', arguments: '{}' },
+      ctx(),
+    )
+    subagentToolCall(
+      { agent_id: 'sub-1', tool_call_id: 'tc-1', name: 'read', arguments: '{}' },
+      ctx(),
+    )
+    expect(agentParts('m1')[0].toolCalls).toHaveLength(1)
+  })
+
+  it('replayed subagent_text_delta does not duplicate DB-loaded final text', () => {
+    useChatStore.setState({
+      messages: new Map([['m1', {
+        id: 'm1',
+        session_id: 'sess-1',
+        role: 'assistant',
+        parts: [{
+          type: 'agent',
+          id: 'agent-sub-1',
+          agentId: 'sub-1',
+          name: 'explore',
+          status: 'completed',
+          toolCalls: [],
+          streamingText: 'finished text',
+          startedAt: 1,
+          isStreaming: false,
+        }],
+        created_at: 1,
+      } as never]]),
+    })
+    subagentTextDelta(
+      { agent_id: 'sub-1', delta: 'finished text' },
+      ctx({ isReplay: () => true }),
+    )
+    expect(agentParts('m1')[0].streamingText).toBe('finished text')
+  })
+
+  it('replayed subagent_text_delta on a fresh replay agent part still appends', () => {
+    seedAssistant('m1')
+    subagentStarted(
+      { agent_id: 'sub-2', name: 'explore', message_id: 'm1' },
+      ctx({ isReplay: () => true }),
+    )
+    subagentTextDelta(
+      { agent_id: 'sub-2', delta: 'hi' },
+      ctx({ isReplay: () => true }),
+    )
+    expect(agentParts('m1')[0].streamingText).toBe('hi')
+  })
+})

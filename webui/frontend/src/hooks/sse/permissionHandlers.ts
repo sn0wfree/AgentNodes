@@ -52,6 +52,8 @@ function isChangeSetReview(toolCallId: string): boolean {
 }
 
 export const permissionRequest: SSEHandler = (data, ctx) => {
+  // 回放期（replay.done 哨兵到达前）的历史请求不弹全屏审批框，也不改会话状态。
+  if (ctx.isReplay?.()) return
   const payload = data as unknown as Partial<PermissionRequest>
   if (!payload || !payload.tool_call_id || !payload.tool_name) return
   if (isChangeSetReview(payload.tool_call_id)) return
@@ -74,5 +76,6 @@ export const permissionResult: SSEHandler = (data, ctx) => {
   if (!payload || !payload.tool_call_id) return
   if (isChangeSetReview(payload.tool_call_id)) return
   ctx.clearPendingPermission(payload.tool_call_id)
-  if (ctx.sessionId) ctx.setSessionStatus?.(ctx.sessionId, 'running')
+  // 回放期的历史结果只做清理，不能把会话状态写回 running。
+  if (!ctx.isReplay?.() && ctx.sessionId) ctx.setSessionStatus?.(ctx.sessionId, 'running')
 }

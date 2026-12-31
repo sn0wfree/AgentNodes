@@ -277,6 +277,8 @@ function clearAllStreamingParts(ctx: Parameters<SSEHandler>[1]): void {
 
 /** agent_done: AgentLoop finished — clear streaming state. */
 export const agentDone: SSEHandler = (data, ctx) => {
+  // 回放期历史终结事件不得清掉当前实时 streaming / attempt / 状态。
+  if (ctx.isReplay?.()) return
   clearAllStreamingParts(ctx)
   ctx.setStreamingMessage(null)
   ctx.setActiveAttempt(null)
@@ -308,18 +310,15 @@ export const agentDone: SSEHandler = (data, ctx) => {
  * 同一错误只提示一次，新错误仍正常提示。
  */
 export const errorEvent: SSEHandler = (data, ctx) => {
+  // 回放期历史 error 不弹 toast，也不清实时 streaming / attempt / 状态。
+  if (ctx.isReplay?.()) return
   const error = data.error as string
   if (error) {
     // 优先用 message_id / attempt_id 作为稳定去重键；无 id 时退化为错误摘要
     const mid = data.message_id as string | undefined
     const aid = data.attempt_id as string | undefined
     const key = mid || aid || error.slice(0, 120)
-    // 2026-11-29：回放期（replay.done 哨兵未到）的历史 error 不弹 toast——
-    // 错误气泡已由 DB 恢复（message_type='error' 持久化），重复弹出的完整
-    // 429 文本正是「打开会话重放报错」的根因。哨兵之后的实时错误照常提示。
-    if (!ctx.isReplay?.()) {
-      ctx.addErrorToastOnce(key, error)
-    }
+    ctx.addErrorToastOnce(key, error)
   }
   clearAllStreamingParts(ctx)
   ctx.setStreamingMessage(null)

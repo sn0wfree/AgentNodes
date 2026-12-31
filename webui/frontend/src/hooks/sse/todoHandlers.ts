@@ -49,6 +49,15 @@ export const todoUpdated: SSEHandler = (data, ctx) => {
     normalized.length > 0 &&
     normalized.every((t) => t.status === 'completed' || t.status === 'cancelled')
 
+  if (ctx?.isReplay?.()) {
+    // 回放期只静默同步进行中的清单：不自动展开（不写 sessionStorage）、
+    // 不为历史全完成快照启动 400ms clearTodos 定时器。
+    if (!allDone) {
+      useTodoStore.getState().replaceTodos(sessionId, normalized, { expand: false })
+    }
+    return
+  }
+
   if (allDone) {
     // Keep the snapshot visible briefly, then collapse + clear
     useTodoStore.getState().replaceTodos(sessionId, normalized, { expand: true })

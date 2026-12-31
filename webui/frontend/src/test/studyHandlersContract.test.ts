@@ -32,8 +32,8 @@ import {
   studyInterruptResponded,
 } from '../hooks/sse/studyHandlers'
 
-function ctx() {
-  return {} as never
+function ctx(replay?: boolean) {
+  return (replay === undefined ? {} : { isReplay: () => replay }) as never
 }
 
 const store = () => useStudyStore.getState()
@@ -119,6 +119,22 @@ describe('study handlers — agent approval queue (Step C)', () => {
     expect(a.timeout_s).toBe(1800)
     expect(a.on_timeout).toBe('continue')
     expect(a.requested_at).toBeGreaterThan(0)
+  })
+
+  it('agentApprovalRequested is suppressed during replay (no full-screen dialog)', () => {
+    agentApprovalRequested(
+      { study_id: 's1', role: 'researcher' },
+      { isReplay: () => true } as never,
+    )
+    expect(Object.keys(store().agentApprovals)).toHaveLength(0)
+  })
+
+  it('agentApprovalRequested still enqueues live (after replay.done)', () => {
+    agentApprovalRequested(
+      { study_id: 's1', role: 'researcher' },
+      { isReplay: () => false } as never,
+    )
+    expect(Object.keys(store().agentApprovals)).toHaveLength(1)
   })
 
   it('agentApprovalRequested without study_id is a no-op', () => {
@@ -317,5 +333,76 @@ describe('study handlers — HITL + parse retry', () => {
     expect(last()!.message).toBe('审批通过: int-1')
     studyInterruptResponded({ study_id: 's1', decision: 'reject', interrupt_id: 'int-2' }, ctx())
     expect(last()!.message).toBe('审批拒绝: int-2')
+  })
+})
+
+describe('study handlers — replay suppression (second batch)', () => {
+  it('scoreboard / goal_snapshot / budget replay never overwrite current state', () => {
+    store().setCurrent({
+      status: 'ok', study_id: 's1', current_round: 5,
+      scoreboard: { round: 5, value: 5 },
+      goal_snapshot: { progress: 95, evidence_count: 9 },
+      budget: { turns_used: 20 },
+    } as never)
+    studyScoreboard({ study_id: 's1', round: 1, scoreboard: { round: 1 } }, ctx(true))
+    studyGoalSnapshot({ study_id: 's1', round: 1, goal_snapshot: { progress: 5 } }, ctx(true))
+    studyBudget({ study_id: 's1', round: 1, budget: { turns_used: 1 } }, ctx(true))
+    const cur = store().current as unknown as Record<string, unknown>
+    expect(cur.scoreboard).toEqual({ round: 5, value: 5 })
+    expect(cur.goal_snapshot).toEqual({ progress: 95, evidence_count: 9 })
+    expect(cur.budget).toEqual({ turns_used: 20 })
+  })
+
+  it('scoreboard / goal_snapshot / budget ignore another study live', () => {
+    seedCurrent({
+      scoreboard: { round: 5 },
+      goal_snapshot: { progress: 95 },
+      budget: { turns_used: 20 },
+    })
+    studyScoreboard({ study_id: 'other', scoreboard: { round: 1 } }, ctx(false))
+    studyGoalSnapshot({ study_id: 'other', goal_snapshot: { progress: 1 } }, ctx(false))
+    studyBudget({ study_id: 'other', budget: { turns_used: 1 } }, ctx(false))
+    const cur = store().current as unknown as Record<string, unknown>
+    expect(cur.scoreboard).toEqual({ round: 5 })
+    expect(cur.goal_snapshot).toEqual({ progress: 95 })
+    expect(cur.budget).toEqual({ turns_used: 20 })
+  })
+
+  it('all other study events suppress addLiveEvent and state mutations during replay', () => {
+    seedCurrent({ execution_status: 'running', current_round: 3 })
+    const handlers: Array<[string, (d: Record<string, unknown>, c: never) => void, Record<string, unknown>]> = [
+      ['studyProgress', studyProgress, { study_id: 's1', covered: 1, total: 2 }],
+      ['studyPhase', studyPhase, { study_id: 's1', phase: 'researcher', status: 'started' }],
+      ['studyAgentComplete', studyAgentComplete, { study_id: 's1', agent: 'researcher', status: 'completed' }],
+      ['studyGraphNode', studyGraphNode, { study_id: 's1', node_id: 'n1', status: 'running' }],
+      ['studyReview', studyReview, { study_id: 's1', deviation: 'low', info_gap: true }],
+      ['studyEvidence', studyEvidence, { study_id: 's1', evidence_id: 'ev-1' }],
+      ['studyParseRetry', studyParseRetry, { study_id: 's1', failed_agents: ['a'] }],
+      ['studyRetryQueued', studyRetryQueued, { study_id: 's1' }],
+      ['studyEarlyStopped', studyEarlyStopped, { study_id: 's1', reason: 'x' }],
+      ['studyTodosUpdated', studyTodosUpdated, { study_id: 's1', updates: [{ text: 'a' }] }],
+      ['studyInterruptResponded', studyInterruptResponded, { study_id: 's1', decision: 'approve', interrupt_id: 'i1' }],
+    ]
+    for (const [, handler, payload] of handlers) {
+      handler(payload, ctx(true) as never)
+    }
+    const s = store()
+    expect(s.recentEvents).toHaveLength(0)
+    expect(s.current?.execution_status).toBe('running')
+    expect(s.current?.current_round).toBe(3)
+    expect(s.currentAgent).toBeNull()
+    expect(s.nodeStatuses).toEqual({})
+    expect(s.currentPhase).toBeNull()
+  })
+
+  it('studyInterruptResponded live clears the stale HITL card', () => {
+    store().setHitlInterrupt({
+      study_id: 's1', interrupt_id: 'int-1', round: 2, hypothesis: 'h', message: 'm',
+    })
+    studyInterruptResponded(
+      { study_id: 's1', decision: 'reject', interrupt_id: 'int-1' },
+      ctx(false),
+    )
+    expect(store().hitlInterrupt).toBeNull()
   })
 })

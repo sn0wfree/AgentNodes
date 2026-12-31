@@ -18,10 +18,10 @@ import {
 } from '../hooks/sse/studyHandlers'
 import { useStudyStore } from '../stores/study'
 
-function ctx() {
+function ctx(replay?: boolean) {
   // Minimal SSEContext — studyHandlers only touch useStudyStore via
-  // getState(), so an empty object is enough for the contract.
-  return {} as never
+  // getState(), so an empty object plus optional isReplay is enough.
+  return (replay === undefined ? {} : { isReplay: () => replay }) as never
 }
 
 describe('study SSE handlers', () => {
@@ -153,5 +153,66 @@ describe('study SSE handlers', () => {
   it('study_paused WITHOUT interrupt_id does not open the card', () => {
     studyPaused({ study_id: 's1', round: 2 }, ctx())
     expect(useStudyStore.getState().hitlInterrupt).toBeNull()
+  })
+
+  it('study_paused does not reopen HITL card or write state during replay', () => {
+    studyPaused(
+      {
+        study_id: 's1',
+        round: 4,
+        reason: 'hitl_approval',
+        interrupt_id: 'int-old',
+        hypothesis: 'stale hypothesis',
+      },
+      ctx(true),
+    )
+    const s = useStudyStore.getState()
+    expect(s.hitlInterrupt).toBeNull()
+    expect(s.current).toBeNull()
+    expect(s.recentEvents).toHaveLength(0)
+  })
+
+  it('study_paused still opens the card live (after replay.done)', () => {
+    studyPaused(
+      {
+        study_id: 's1',
+        round: 4,
+        interrupt_id: 'int-live',
+        hypothesis: 'live hypothesis',
+      },
+      ctx(false),
+    )
+    const s = useStudyStore.getState()
+    expect(s.hitlInterrupt?.interrupt_id).toBe('int-live')
+    expect(s.current?.execution_status).toBe('paused')
+    expect(s.recentEvents).toHaveLength(1)
+  })
+})
+
+describe('study SSE handlers — replay suppression', () => {
+  beforeEach(() => {
+    useStudyStore.getState().reset()
+  })
+
+  it('study_round during replay does not patch or append live event', () => {
+    useStudyStore.getState().setCurrent({
+      status: 'ok', study_id: 's1', execution_status: 'running',
+      current_round: 5, objective: 'keep me',
+    } as never)
+    studyRound(
+      { study_id: 's1', round: 2, verdict: 'stale', metrics: { calmar: 0.01 } },
+      ctx(true),
+    )
+    const s = useStudyStore.getState()
+    expect(s.current?.current_round).toBe(5)
+    expect(s.current?.last_verdict).toBeUndefined()
+    expect(s.current?.last_metrics).toBeUndefined()
+    expect(s.recentEvents).toHaveLength(0)
+  })
+
+  it('study_round live still patches and emits timestamped event', () => {
+    studyRound({ study_id: 's1', round: 2, verdict: 'keep' }, ctx(false))
+    expect(useStudyStore.getState().current?.last_verdict).toBe('keep')
+    expect(useStudyStore.getState().recentEvents).toHaveLength(1)
   })
 })

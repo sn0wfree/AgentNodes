@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { shouldInsertSpaceBetween } from '../utils/mastraSmoothStream'
 import type { SessionStatus } from '../utils/status'
 import { useSessionStore } from './session'
+import { useSSEStore } from './sse'
 
 // Required for immer to handle Map/Set types in chat state
 enableMapSet()
@@ -550,14 +551,21 @@ export const useChatStore = create<ChatState>()(
           `/chat/session/${sessionId}/messages?limit=200`
         )
         if (seq !== loadMessagesSeq) return // stale response (session switched)
-        set((state) => {
-          state.messages.clear()
-          data.messages.forEach((m) => state.messages.set(m.id, m))
-          state.hasMore.set(sessionId, !!data.has_more)
-          // History load brings persisted parts back; any preview buffer
-          // from a previous live stream is now stale.
-          state.partTextAccumDelta = {}
-        })
+        // 标记历史快照写入窗口：订阅 chatStore 的组件（如 DAG 步骤应用）
+        // 不能把刚加载的历史工具结果当成实时完成事件。
+        useSSEStore.getState().setSessionHydrating(sessionId, true)
+        try {
+          set((state) => {
+            state.messages.clear()
+            data.messages.forEach((m) => state.messages.set(m.id, m))
+            state.hasMore.set(sessionId, !!data.has_more)
+            // History load brings persisted parts back; any preview buffer
+            // from a previous live stream is now stale.
+            state.partTextAccumDelta = {}
+          })
+        } finally {
+          useSSEStore.getState().setSessionHydrating(sessionId, false)
+        }
         // Reload recovery: re-attach streaming/queued state for any
         // in-flight attempt (see fetchSessionAttempts docstring).
         await useChatStore.getState().fetchSessionAttempts(sessionId)

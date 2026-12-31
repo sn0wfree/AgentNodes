@@ -3,6 +3,7 @@
 Verifies that _llm_summarize_v2 returns None (abort) when:
 1. new_messages is too short (< 2)
 2. new_messages has no user role
+3. summary is not shorter than the source text it replaces
 
 This prevents the 400 bad_request "chat content is empty (2013)" error
 from providers when the LLM is called with an empty/invalid context.
@@ -17,7 +18,9 @@ import pytest
 from agentnodes.kernel.agent.compact.core import (
     CompactConfig,
     _llm_summarize_v2,
+    _serialize_message,
     compact_messages,
+    get_compaction_metrics,
 )
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -74,6 +77,30 @@ class TestL4SummarizeSafety:
             new_messages, _, _ = result
             assert any(m.get("role") == "user" for m in new_messages)
 
+    @pytest.mark.parametrize("size_delta", [0, 100])
+    def test_summary_not_smaller_than_source_aborts(self, size_delta):
+        """摘要长度 >= 被替换原文（head 序列化文本）则放弃压缩并计 l4_aborts。"""
+        messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "next"},
+            {"role": "assistant", "content": "last"},
+        ]
+        # head = 前两轮消息（tail_turns=1 保留最后一轮）
+        source = "\n\n".join(_serialize_message(m) for m in messages[1:3])
+        client = _mock_llm_client("x" * (len(source) + size_delta))
+        before = get_compaction_metrics()["l4_aborts"]
+        result = _llm_summarize_v2(
+            messages,
+            CompactConfig(tail_turns=1, preserve_recent_tokens=1),
+            1_000_000,
+            128_000,
+            client,
+        )
+        assert result is None
+        assert get_compaction_metrics()["l4_aborts"] == before + 1
+
     def test_l4_succeeds_with_user_message(self):
         """Normal L4 with user message present should succeed."""
         messages = [
@@ -114,6 +141,27 @@ class TestCompactMessagesSafety:
         assert any(m.get("role") == "user" for m in result_messages)
         # L4 should NOT be in applied layers
         assert not any("llm_summarize" in layer for layer in applied)
+
+    def test_compact_messages_preserves_original_when_summary_not_smaller(self):
+        """摘要不短于原文时放弃 L4，原消息不变且 applied 为空。"""
+        messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "next"},
+            {"role": "assistant", "content": "last"},
+        ]
+        client = _mock_llm_client("x" * 500)
+        result_messages, applied, summary, recent = compact_messages(
+            messages,
+            config=CompactConfig(tail_turns=1, preserve_recent_tokens=1),
+            threshold_tokens=0,
+            llm_client=client,
+        )
+        assert result_messages == messages
+        assert applied == []
+        assert summary is None
+        assert recent is None
 
     def test_compact_messages_with_l3_fallback(self):
         """When L4 aborts, L3 hard truncate still runs if needed."""

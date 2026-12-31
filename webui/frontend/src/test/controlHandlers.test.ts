@@ -396,3 +396,68 @@ describe('contextBreakdown (R-014 H1)', () => {
     expect(useChatStore.getState().contextBreakdown.size).toBe(0)
   })
 })
+
+describe('agent_done / error replay must not clear live state', () => {
+  function seedLive() {
+    useChatStore.setState({
+      messages: new Map([['m-live', {
+        id: 'm-live',
+        session_id: 'sess-1',
+        role: 'assistant',
+        parts: [{ type: 'text', id: 't-live', text: 'partial', isStreaming: true }],
+        created_at: 1,
+      } as never]]),
+      streamingMessageId: 'm-live',
+      activeAttemptId: 'att-live',
+      sessionStatuses: new Map([['sess-1', 'running']]),
+      askedUserSessions: new Map([['sess-1', false]]),
+    })
+  }
+
+  it('agent_done during replay leaves streaming/attempt/status/askedUser untouched', () => {
+    seedLive()
+    agentDone({ asked_user: true, status: 'completed' }, ctx({ isReplay: () => true }))
+    const s = useChatStore.getState()
+    expect(s.streamingMessageId).toBe('m-live')
+    expect(s.activeAttemptId).toBe('att-live')
+    expect(s.sessionStatuses.get('sess-1')).toBe('running')
+    expect(s.askedUserSessions.get('sess-1')).toBe(false)
+    expect((s.messages.get('m-live')!.parts[0] as { isStreaming?: boolean }).isStreaming).toBe(true)
+  })
+
+  it('error during replay does not toast or clear live state', () => {
+    seedLive()
+    errorEvent(
+      { message_id: 'm-old', error: 'old failure' },
+      ctx({ isReplay: () => true }),
+    )
+    const s = useChatStore.getState()
+    expect(toasts).toEqual([])
+    expect(s.streamingMessageId).toBe('m-live')
+    expect(s.activeAttemptId).toBe('att-live')
+    expect(s.sessionStatuses.get('sess-1')).toBe('running')
+    expect((s.messages.get('m-live')!.parts[0] as { isStreaming?: boolean }).isStreaming).toBe(true)
+  })
+
+  it('live agent_done still clears streaming and records completion status', () => {
+    seedLive()
+    agentDone({ asked_user: false, status: 'completed' }, ctx({ isReplay: () => false }))
+    const s = useChatStore.getState()
+    expect(s.streamingMessageId).toBeNull()
+    expect(s.activeAttemptId).toBeNull()
+    expect(s.sessionStatuses.get('sess-1')).toBe('completed')
+  })
+
+  it('live error still toasts and clears streaming state', () => {
+    seedLive()
+    errorEvent(
+      { message_id: 'm-live', error: 'live failure' },
+      ctx({ isReplay: () => false }),
+    )
+    const s = useChatStore.getState()
+    expect(toasts.length).toBe(1)
+    expect(s.streamingMessageId).toBeNull()
+    expect(s.activeAttemptId).toBeNull()
+    expect(s.sessionStatuses.get('sess-1')).toBeUndefined()
+  })
+})

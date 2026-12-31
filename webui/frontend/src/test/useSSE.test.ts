@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { renderHook, act } from '@testing-library/react'
+import { renderHook, act, waitFor } from '@testing-library/react'
 import { enableMapSet } from 'immer'
 
 enableMapSet()
@@ -67,6 +67,8 @@ const { useWorkflowStore } = await import('../stores/workflow')
 const { useToastStore } = await import('../stores/toast')
 const { useSSEStore } = await import('../stores/sse')
 const { useAuthStore } = await import('../stores/auth')
+const { useStudyStore } = await import('../stores/study')
+const { api } = await import('../api/client')
 
 // Helper to get current EventSource instance
 const getCurrentES = () => MockEventSource.instances[MockEventSource.instances.length - 1]
@@ -93,7 +95,10 @@ describe('useSSE', () => {
       messages: new Map(),
       streamingMessageId: null,
       streamingText: '',
+      pendingPermission: null,
+      sessionStatuses: new Map(),
     })
+    useStudyStore.getState().reset()
     useAgentStore.setState({ agents: new Map() })
     useWorkflowStore.setState({
       dagNodes: [],
@@ -103,8 +108,22 @@ describe('useSSE', () => {
       executionProgress: 0,
     })
     useToastStore.setState({ toasts: [] })
-    useSSEStore.setState({ status: 'connecting' })
+    useSSEStore.setState({
+      status: 'connecting',
+      replayingSessions: new Set(),
+      hydratingSessions: new Set(),
+    })
     useAuthStore.setState({ token: null, user: null })
+    vi.spyOn(api.permission, 'pending').mockResolvedValue({
+      status: 'ok',
+      session_id: 'sess-1',
+      items: [],
+    })
+    vi.spyOn(api.agentApproval, 'pending').mockResolvedValue({
+      status: 'ok',
+      session_id: 'sess-1',
+      approval: null,
+    })
   })
 
   afterEach(() => {
@@ -115,6 +134,7 @@ describe('useSSE', () => {
     renderHook(() => useSSE('sess-1'))
     const es = getCurrentES()!
     act(() => {
+      es.emit('replay.done', {})
       es.emit('permission_request', { tool_call_id: 'tc-1', tool_name: 'write_file' })
       es.emit('permission_request', { tool_call_id: 'tc-2', tool_name: 'read_file' })
       es.emit('permission_result', { tool_call_id: 'tc-1', action: 'deny' })
@@ -124,6 +144,220 @@ describe('useSSE', () => {
       es.emit('permission_result', { tool_call_id: 'tc-2', action: 'allow' })
     })
     expect(useChatStore.getState().pendingPermission).toBeNull()
+  })
+
+  it('suppresses replayed permission_request / permission_result until replay.done', () => {
+    renderHook(() => useSSE('sess-1'))
+    const es = getCurrentES()!
+    expect(useSSEStore.getState().replayingSessions.has('sess-1')).toBe(true)
+    act(() => {
+      useChatStore.getState().setSessionStatus('sess-1', 'completed')
+      es.emit('permission_request', { tool_call_id: 'tc-old', tool_name: 'write_file' })
+      es.emit('permission_result', { tool_call_id: 'tc-old', action: 'allow' })
+    })
+    expect(useChatStore.getState().pendingPermission).toBeNull()
+    // neither needs_input nor running may be written by replayed events
+    expect(useChatStore.getState().sessionStatuses.get('sess-1')).toBe('completed')
+
+    act(() => {
+      es.emit('replay.done', {})
+    })
+    expect(useSSEStore.getState().replayingSessions.has('sess-1')).toBe(false)
+
+    act(() => {
+      es.emit('permission_request', { tool_call_id: 'tc-live', tool_name: 'read_file' })
+    })
+    expect(useChatStore.getState().pendingPermission?.tool_call_id).toBe('tc-live')
+    expect(useChatStore.getState().sessionStatuses.get('sess-1')).toBe('needs_input')
+  })
+
+  it('clears the replaying flag when the SSE hook unmounts', () => {
+    const { unmount } = renderHook(() => useSSE('sess-1'))
+    expect(useSSEStore.getState().replayingSessions.has('sess-1')).toBe(true)
+    unmount()
+    expect(useSSEStore.getState().replayingSessions.has('sess-1')).toBe(false)
+  })
+
+  describe('replay.done approval recovery', () => {
+    const pendingItem = {
+      tool_call_id: 'tc-pending',
+      tool_name: 'write_file',
+      args: { path: '/tmp/x.py' },
+      pattern: '*.py',
+      target: '/tmp/x.py',
+      status: 'pending',
+    }
+    const approvalPayload = {
+      study_id: 'sess-1',
+      role: 'researcher',
+      tool_hash: 'hash-1',
+      window: 3,
+      iteration: 2,
+      timeout_s: 1800,
+      on_timeout: 'continue',
+      message: '连续相同工具调用',
+    }
+
+    it('suppresses approval events during replay and restores only pending ones after replay.done', async () => {
+      vi.mocked(api.permission.pending).mockResolvedValue({
+        status: 'ok',
+        session_id: 'sess-1',
+        items: [
+          { tool_call_id: 'tc-old', tool_name: 'write_file', status: 'resolved' },
+          pendingItem,
+        ],
+      })
+      vi.mocked(api.agentApproval.pending).mockResolvedValue({
+        status: 'ok',
+        session_id: 'sess-1',
+        approval: approvalPayload,
+      })
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()!
+
+      act(() => {
+        es.emit('permission_request', { tool_call_id: 'tc-hist', tool_name: 'write_file' })
+        es.emit('agent_approval_requested', { study_id: 'sess-1', role: 'researcher' })
+      })
+      expect(useChatStore.getState().pendingPermission).toBeNull()
+      expect(Object.keys(useStudyStore.getState().agentApprovals)).toHaveLength(0)
+      expect(api.permission.pending).not.toHaveBeenCalled()
+      expect(api.agentApproval.pending).not.toHaveBeenCalled()
+
+      act(() => {
+        es.readyState = MockEventSource.OPEN
+        es.onopen?.()
+      })
+      expect(api.permission.pending).not.toHaveBeenCalled()
+
+      act(() => {
+        es.emit('replay.done', {})
+      })
+      await waitFor(() => {
+        expect(useChatStore.getState().pendingPermission?.tool_call_id).toBe('tc-pending')
+      })
+      expect(useChatStore.getState().pendingPermission?.session_id).toBe('sess-1')
+      expect(useChatStore.getState().sessionStatuses.get('sess-1')).toBe('needs_input')
+      await waitFor(() => {
+        expect(Object.keys(useStudyStore.getState().agentApprovals)).toHaveLength(1)
+      })
+      const restored = Object.values(useStudyStore.getState().agentApprovals)[0]!
+      expect(restored.study_id).toBe('sess-1')
+      expect(restored.role).toBe('researcher')
+      expect(restored.iteration).toBe(2)
+      expect(api.permission.pending).toHaveBeenCalledWith('sess-1')
+      expect(api.agentApproval.pending).toHaveBeenCalledWith('sess-1')
+    })
+
+    it('does not pop anything when the recovery query returns no pending approval', async () => {
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()!
+      act(() => {
+        es.readyState = MockEventSource.OPEN
+        es.onopen?.()
+        es.emit('replay.done', {})
+      })
+      await waitFor(() => {
+        expect(api.permission.pending).toHaveBeenCalledWith('sess-1')
+        expect(api.agentApproval.pending).toHaveBeenCalledWith('sess-1')
+      })
+      await act(async () => { await Promise.resolve() })
+      expect(useChatStore.getState().pendingPermission).toBeNull()
+      expect(Object.keys(useStudyStore.getState().agentApprovals)).toHaveLength(0)
+      expect(useChatStore.getState().sessionStatuses.get('sess-1')).toBeUndefined()
+    })
+
+    it('is idempotent across repeated replay.done for the same session', async () => {
+      vi.mocked(api.permission.pending).mockResolvedValue({
+        status: 'ok',
+        session_id: 'sess-1',
+        items: [pendingItem],
+      })
+      vi.mocked(api.agentApproval.pending).mockResolvedValue({
+        status: 'ok',
+        session_id: 'sess-1',
+        approval: approvalPayload,
+      })
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()!
+      act(() => {
+        es.readyState = MockEventSource.OPEN
+        es.onopen?.()
+        es.emit('replay.done', {})
+      })
+      await waitFor(() => {
+        expect(useChatStore.getState().pendingPermission?.tool_call_id).toBe('tc-pending')
+        expect(Object.keys(useStudyStore.getState().agentApprovals)).toHaveLength(1)
+      })
+      const first = useChatStore.getState().pendingPermission
+
+      act(() => {
+        es.emit('replay.done', {})
+      })
+      await waitFor(() => expect(api.permission.pending).toHaveBeenCalledTimes(2))
+      await act(async () => { await Promise.resolve() })
+      expect(useChatStore.getState().pendingPermission).toEqual(first)
+      expect(Object.keys(useStudyStore.getState().agentApprovals)).toHaveLength(1)
+    })
+
+    it('does not recover when the connection is already disconnected', async () => {
+      vi.mocked(api.permission.pending).mockResolvedValue({
+        status: 'ok',
+        session_id: 'sess-1',
+        items: [pendingItem],
+      })
+      vi.mocked(api.agentApproval.pending).mockResolvedValue({
+        status: 'ok',
+        session_id: 'sess-1',
+        approval: approvalPayload,
+      })
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()!
+      act(() => {
+        es.onerror?.({} as Event)
+      })
+      expect(useSSEStore.getState().status).toBe('disconnected')
+      act(() => {
+        es.emit('replay.done', {})
+      })
+      await act(async () => { await Promise.resolve() })
+      expect(api.permission.pending).not.toHaveBeenCalled()
+      expect(api.agentApproval.pending).not.toHaveBeenCalled()
+      expect(useChatStore.getState().pendingPermission).toBeNull()
+      expect(Object.keys(useStudyStore.getState().agentApprovals)).toHaveLength(0)
+    })
+
+    it('discards an in-flight recovery response if the connection drops first', async () => {
+      let resolvePermission: (v: unknown) => void = () => {}
+      let resolveApproval: (v: unknown) => void = () => {}
+      vi.mocked(api.permission.pending).mockReturnValue(
+        new Promise((resolve) => { resolvePermission = resolve }) as never,
+      )
+      vi.mocked(api.agentApproval.pending).mockReturnValue(
+        new Promise((resolve) => { resolveApproval = resolve }) as never,
+      )
+      renderHook(() => useSSE('sess-1'))
+      const es = getCurrentES()!
+      act(() => {
+        es.readyState = MockEventSource.OPEN
+        es.onopen?.()
+        es.emit('replay.done', {})
+      })
+      await waitFor(() => {
+        expect(api.permission.pending).toHaveBeenCalledWith('sess-1')
+        expect(api.agentApproval.pending).toHaveBeenCalledWith('sess-1')
+      })
+      act(() => {
+        es.onerror?.({} as Event)
+      })
+      await act(async () => {
+        resolvePermission({ status: 'ok', session_id: 'sess-1', items: [pendingItem] })
+        resolveApproval({ status: 'ok', session_id: 'sess-1', approval: approvalPayload })
+        await Promise.resolve()
+      })
+      expect(useChatStore.getState().pendingPermission).toBeNull()
+      expect(Object.keys(useStudyStore.getState().agentApprovals)).toHaveLength(0)
+    })
   })
 
   // ──────────── connection lifecycle ────────────
@@ -563,6 +797,7 @@ describe('useSSE', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('text_delta', { text: 'orphan', message_id: 'msg-1' })
       })
 
@@ -660,6 +895,7 @@ describe('useSSE', () => {
       })
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('thinking_delta', { message_id: 'msg-1', delta: ' think more' })
       })
 
@@ -673,6 +909,7 @@ describe('useSSE', () => {
       expect(useChatStore.getState().streamingMessageId).toBe('msg-1')
 
       act(() => {
+        es.emit('replay.done', {})
         es.emit('agent_done', { message_id: 'msg-1' })
       })
 
@@ -692,17 +929,17 @@ describe('useSSE', () => {
       expect(useChatStore.getState().streamingMessageId).toBeNull()
     })
 
-    it('2026-11-29: error DURING replay (before replay.done) does not toast', () => {
+    it('2026-11-29: error DURING replay (before replay.done) does not toast or clear live state', () => {
       useChatStore.getState().setStreamingMessage('msg-1')
 
       act(() => {
-        // 哨兵未到 → 回放期。历史 error 的气泡已由 DB 恢复，不重复弹 toast。
+        // 哨兵未到 → 回放期。历史 error 的气泡已由 DB 恢复，不重复弹 toast，
+        // 也不能清掉当前正在进行的实时 streaming 状态。
         es.emit('error', { error: 'LLM API failed' })
       })
 
       expect(useToastStore.getState().toasts.length).toBe(0)
-      // 清流态职责不受影响
-      expect(useChatStore.getState().streamingMessageId).toBeNull()
+      expect(useChatStore.getState().streamingMessageId).toBe('msg-1')
     })
 
     it('2026-11-29: the same error toasts once live (dedupe) even across replay boundary', () => {
