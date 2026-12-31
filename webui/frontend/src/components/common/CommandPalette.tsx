@@ -3,9 +3,10 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useCommandPaletteStore } from '../../stores/commandPalette'
 import {
   Search, MessageSquare, Workflow, Plus,
-  Settings, EyeOff, RefreshCw, ArrowRight, Layers, Activity,
+  Settings, EyeOff, PanelRight, RefreshCw, ArrowRight, Layers, Activity,
 } from 'lucide-react'
 import { useLayoutStore } from '../../stores/layout'
+import { useRightPanelStore } from '../../stores/rightPanel'
 import { useSessionStore } from '../../stores/session'
 import { useChatStore } from '../../stores/chat'
 import { useNavigate } from 'react-router-dom'
@@ -33,6 +34,7 @@ export function CommandPalette() {
   const open = useCommandPaletteStore((s) => s.open)
   const setOpen = useCommandPaletteStore((s) => s.setOpen)
   const navigate = useNavigate()
+  const toggleRightPanel = useRightPanelStore((s) => s.toggle)
   const setWorkMode = useLayoutStore((s) => s.setWorkMode)
   const toggleSidebar = useLayoutStore((s) => s.toggleSidebar)
   const createNewSession = useSessionStore((s) => s.createNewSession)
@@ -54,6 +56,15 @@ export function CommandPalette() {
       shortcut: '⌘W',
       action: () => { navigate('/trace'); setOpen(false) },
       keywords: ['trace', '轨迹', '历史', '回放', '事件', '工具调用', 'reasoning'],
+    },
+    {
+      id: 'view-toggle-right-panel',
+      label: '显示/隐藏右侧面板',
+      description: '切换右侧面板可见性',
+      category: 'view',
+      icon: PanelRight,
+      action: () => { toggleRightPanel(); setOpen(false) },
+      keywords: ['panel', 'right', '右侧面板', '右栏', '侧栏'],
     },
     {
       id: 'mode-chat',
@@ -152,7 +163,7 @@ export function CommandPalette() {
       action: () => { setOpen(false); navigate('/account') },
       keywords: ['settings', '配置'],
     },
-  ], [setWorkMode, navigate, setOpen, createNewSession, currentSessionId, setSearchOpen, loadMessages, navigate])
+  ], [toggleRightPanel, setWorkMode, navigate, setOpen, createNewSession, currentSessionId, setSearchOpen, loadMessages, navigate])
 
   // Filter by query
   const filtered = useMemo(() => {

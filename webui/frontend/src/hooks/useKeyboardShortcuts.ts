@@ -2,6 +2,7 @@ import { useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCommandPaletteStore } from '../stores/commandPalette'
 import { useLayoutStore } from '../stores/layout'
+import { useRightPanelStore } from '../stores/rightPanel'
 import { useSessionStore } from '../stores/session'
 
 type KeyBinding = {
@@ -15,6 +16,7 @@ type KeyBinding = {
 export function useKeyboardShortcuts() {
   const navigate = useNavigate()
   const togglePalette = useCommandPaletteStore((s) => s.toggle)
+  const toggleRightPanel = useRightPanelStore((s) => s.toggle)
   const setSearchOpen = useSessionStore((s) => s.setSearchOpen)
   const createNewSession = useSessionStore((s) => s.createNewSession)
   const closeSession = useSessionStore((s) => s.closeSession)
@@ -29,7 +31,8 @@ export function useKeyboardShortcuts() {
     // Command palette (opencode-style ⌘P; ⌘⇧P also accepted)
     { key: 'p', meta: true, action: togglePalette },
     { key: 'p', meta: true, shift: true, action: togglePalette },
-    // Navigation
+    // Panel toggles
+    { key: 'b', meta: true, action: toggleRightPanel },
     { key: 'w', meta: true, action: () => navigate('/trace') },
     // Tabs
     { key: '1', meta: true, action: () => openSessionIds[0] && void switchSession(openSessionIds[0]) },
@@ -72,6 +75,7 @@ export function useKeyboardShortcuts() {
     },
     [
       togglePalette,
+      toggleRightPanel,
       setSearchOpen,
       createNewSession,
       closeSession,

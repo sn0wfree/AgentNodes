@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
-import { Search, Command, Pencil, Columns2, Sparkles } from 'lucide-react'
+import { Search, Command, PanelRight, PanelRightClose, Pencil, Columns2, Sparkles } from 'lucide-react'
 import { useSessionStore } from '../../stores/session'
 import { useLayoutStore, type Density } from '../../stores/layout'
+import { useRightPanelStore } from '../../stores/rightPanel'
 import { useThemeStore, type ThemeSetting } from '../../stores/theme'
 import { useThinkingPrefStore } from '../../stores/thinkingPref'
 import { SSEStatus } from '../common/SSEStatus'
@@ -31,6 +32,8 @@ export function TopBar() {
   const updateSessionMeta = useSessionStore((s) => s.updateSessionMeta)
   const setSearchOpen = useSessionStore((s) => s.setSearchOpen)
   const currentSession = sessions.find((s) => s.id === currentSessionId)
+  const rightPanelVisible = useRightPanelStore((s) => s.isOpen)
+  const toggleRightPanel = useRightPanelStore((s) => s.toggle)
   const density = useLayoutStore((s) => s.density)
   const setDensity = useLayoutStore((s) => s.setDensity)
   const renameRequestId = useLayoutStore((s) => s.renameRequestId)
@@ -182,6 +185,17 @@ export function TopBar() {
             )
           })}
         </div>
+        <button
+          onClick={toggleRightPanel}
+          title={rightPanelVisible ? '隐藏右侧面板' : '显示右侧面板'}
+          className="density-control flex items-center gap-1.5 rounded-lg border border-strong bg-surface px-1.5 sm:px-2.5 text-xs text-muted hover:border-strong hover:text-secondary"
+        >
+          {rightPanelVisible ? (
+            <PanelRightClose className="h-3.5 w-3.5" />
+          ) : (
+            <PanelRight className="h-3.5 w-3.5" />
+          )}
+        </button>
         <button
           onClick={() => setSearchOpen(true)}
           aria-label="搜索消息"

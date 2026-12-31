@@ -4,6 +4,7 @@ import { renderHook, fireEvent } from '@testing-library/react'
 // Hoisted mocks (vitest moves these above imports).
 const mocks = vi.hoisted(() => ({
   togglePalette: vi.fn(),
+  toggleRightPanel: vi.fn(),
   setSearchOpen: vi.fn(),
   createNewSession: vi.fn(),
   closeSession: vi.fn(),
@@ -28,6 +29,11 @@ vi.mock('../stores/layout', () => ({
     }
     return sel(state)
   },
+}))
+
+vi.mock('../stores/rightPanel', () => ({
+  useRightPanelStore: (sel: (s: any) => any) =>
+    sel({ toggle: mocks.toggleRightPanel }),
 }))
 
 vi.mock('../stores/session', () => ({
@@ -147,23 +153,18 @@ describe('useKeyboardShortcuts', () => {
     expect(mocks.switchSession).not.toHaveBeenCalled()
   })
 
-  it('Cmd+B no longer triggers any action (right-panel shortcut removed)', () => {
+  it('Cmd+B toggles the right panel', () => {
     renderHook(() => useKeyboardShortcuts())
     pressKey('b', { metaKey: true })
-    expect(mocks.togglePalette).not.toHaveBeenCalled()
-    expect(mocks.navigate).not.toHaveBeenCalled()
-    expect(mocks.setSearchOpen).not.toHaveBeenCalled()
-    expect(mocks.createNewSession).not.toHaveBeenCalled()
-    expect(mocks.closeSession).not.toHaveBeenCalled()
-    expect(mocks.toggleSidebar).not.toHaveBeenCalled()
+    expect(mocks.toggleRightPanel).toHaveBeenCalledTimes(1)
   })
 
-  it('Cmd+W inside a TEXTAREA is ignored (input guard)', () => {
+  it('Cmd+B inside a TEXTAREA is ignored (input guard)', () => {
     renderHook(() => useKeyboardShortcuts())
     const ta = document.createElement('textarea')
     document.body.appendChild(ta)
-    fireEvent.keyDown(ta, { key: 'w', metaKey: true })
-    expect(mocks.navigate).not.toHaveBeenCalled()
+    fireEvent.keyDown(ta, { key: 'b', metaKey: true })
+    expect(mocks.toggleRightPanel).not.toHaveBeenCalled()
     document.body.removeChild(ta)
   })
 

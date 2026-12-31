@@ -9,6 +9,7 @@ import { useLayoutStore } from '../../stores/layout'
 import { IconNav } from './IconNav'
 import { TopBar } from './TopBar'
 import { MainSplit } from './MainSplit'
+import { RightPanelHost } from './right-panel/RightPanelHost'
 import { SessionSidebar } from '../chat/SessionSidebar'
 import { ToastManager } from '../common/Toast'
 import { CommandPalette } from '../common/CommandPalette'
@@ -201,6 +202,7 @@ export function AppShell() {
             <div className="flex flex-1 min-w-0">
               <MainSplit />
             </div>
+            <RightPanelHost />
           </div>
         </div>
       </div>

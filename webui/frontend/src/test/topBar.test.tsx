@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { TopBar } from '../components/layout/TopBar'
 import { useSessionStore } from '../stores/session'
 import { useLayoutStore } from '../stores/layout'
+import { useRightPanelStore } from '../stores/rightPanel'
 
 const { themeMock } = vi.hoisted(() => ({
   themeMock: {
@@ -39,6 +40,8 @@ vi.mock('../components/common/SSEStatus', () => ({ SSEStatus: () => null }))
 
 describe('TopBar rename signal', () => {
   beforeEach(() => {
+    localStorage.clear()
+    useRightPanelStore.setState({ isOpen: true, maximized: false, bySession: {} })
     themeMock.theme = 'dark'
     themeMock.themeSetting = 'dark'
     themeMock.setTheme.mockClear()
@@ -110,9 +113,12 @@ describe('TopBar rename signal', () => {
     expect(screen.getByTitle('暗色')).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('does not render the removed right-panel toggle button', () => {
+  it('renders the right-panel toggle bound to rightPanel store', () => {
     render(<MemoryRouter><TopBar /></MemoryRouter>)
-    expect(screen.queryByTitle('隐藏右侧面板')).toBeNull()
-    expect(screen.queryByTitle('显示右侧面板')).toBeNull()
+    fireEvent.click(screen.getByTitle('隐藏右侧面板'))
+    expect(useRightPanelStore.getState().isOpen).toBe(false)
+    expect(screen.getByTitle('显示右侧面板')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle('显示右侧面板'))
+    expect(useRightPanelStore.getState().isOpen).toBe(true)
   })
 })
