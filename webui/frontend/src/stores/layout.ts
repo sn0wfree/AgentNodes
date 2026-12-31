@@ -6,26 +6,10 @@ export type ChatLayout = 'bubble' | 'flat'
 export type Density = 'compact' | 'comfortable' | 'spacious'
 export type FontSize = 'small' | 'medium' | 'large'
 
-/**
- * Per-density presets for the two-column layout. The left chat column
- * is `flex-1` (absorbs all leftover width), so only the right panel
- * carries a fixed ratio of the parent flex container.
- */
-const DENSITY_PRESETS: Record<Density, { rightRatio: number }> = {
-  compact:    { rightRatio: 0.28 },
-  comfortable: { rightRatio: 0.30 },
-  spacious:   { rightRatio: 0.34 },
-}
-
 const CHAT_LAYOUT_KEY = 'sr-chat-layout'
 const SIDEBAR_KEY = 'sr-sidebar-open'
-const RIGHT_RATIO_KEY = 'sr-right-ratio'
 const DENSITY_KEY = 'sr-density'
 const FONT_SIZE_KEY = 'sr-font-size'
-const RIGHT_VISIBLE_KEY = 'sr-right-visible'
-
-const RIGHT_RATIO_MIN = 0.25
-const RIGHT_RATIO_MAX = 0.55
 
 function isChatLayout(value: unknown): value is ChatLayout {
   return value === 'bubble' || value === 'flat'
@@ -43,16 +27,6 @@ function readStored<T>(key: string, isValid: (v: unknown) => v is T): T | null {
     return isValid(raw) ? raw : null
   } catch {
     return null
-  }
-}
-
-function hasStoredValue(key: string, isValid: (raw: string) => boolean): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    const raw = localStorage.getItem(key)
-    return raw !== null && isValid(raw)
-  } catch {
-    return false
   }
 }
 
@@ -77,15 +51,6 @@ function loadInitialLayout(): ChatLayout {
 function loadInitialSidebar(): boolean {
   if (typeof window === 'undefined') return true
   return localStorage.getItem(SIDEBAR_KEY) !== 'false'
-}
-
-function loadInitialRightVisible(): boolean {
-  if (typeof window === 'undefined') return true
-  return localStorage.getItem(RIGHT_VISIBLE_KEY) !== 'false'
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
 }
 
 function loadInitialDensity(): Density {
@@ -116,26 +81,12 @@ export function applyFontSize(fontSize: FontSize) {
   }
 }
 
-function loadInitialRightRatio(density: Density): number {
-  if (typeof window === 'undefined') return DENSITY_PRESETS[density].rightRatio
-  // getItem returns null when absent; Number(null) === 0 which would be
-  // clamped up — treat missing as the preset default.
-  const raw = localStorage.getItem(RIGHT_RATIO_KEY)
-  if (raw === null) return DENSITY_PRESETS[density].rightRatio
-  const n = Number(raw)
-  if (!Number.isFinite(n)) return DENSITY_PRESETS[density].rightRatio
-  return clamp(n, RIGHT_RATIO_MIN, RIGHT_RATIO_MAX)
-}
-
 interface LayoutState {
   navWidth: number
   sidebarOpen: boolean
-  rightPanelVisible: boolean
   narrowViewport: boolean
   desktopSidebarOpen: boolean
-  desktopRightPanelVisible: boolean
   workMode: WorkMode
-  rightRatio: number
   density: Density
   fontSize: FontSize
   settingsOpen: boolean
@@ -147,10 +98,8 @@ interface LayoutState {
   setNavWidth: (w: number) => void
   toggleSidebar: () => void
   setSidebarOpen: (open: boolean) => void
-  toggleRightPanel: () => void
   setNarrowViewport: (narrow: boolean) => void
   setWorkMode: (mode: WorkMode) => void
-  setRightRatio: (r: number) => void
   setDensity: (d: Density) => void
   setFontSize: (size: FontSize) => void
   setSettingsOpen: (open: boolean) => void
@@ -165,16 +114,12 @@ applyFontSize(initialFontSize)
 export const useLayoutStore = create<LayoutState>()((set) => {
   const density = initialDensity
   const sidebarOpen = loadInitialSidebar()
-  const rightPanelVisible = loadInitialRightVisible()
   return {
     navWidth: 64,
     sidebarOpen,
-    rightPanelVisible,
     narrowViewport: false,
     desktopSidebarOpen: sidebarOpen,
-    desktopRightPanelVisible: rightPanelVisible,
     workMode: 'monitor',
-    rightRatio: loadInitialRightRatio(density),
     density,
     fontSize: initialFontSize,
     settingsOpen: false,
@@ -186,32 +131,17 @@ export const useLayoutStore = create<LayoutState>()((set) => {
     toggleSidebar: () =>
       set((s) => {
         const next = !s.sidebarOpen
-        if (s.narrowViewport) {
-          return { sidebarOpen: next, rightPanelVisible: next ? false : s.rightPanelVisible }
-        }
-        if (typeof window !== 'undefined') {
+        if (!s.narrowViewport && typeof window !== 'undefined') {
           localStorage.setItem(SIDEBAR_KEY, String(next))
         }
         return { sidebarOpen: next }
       }),
     setSidebarOpen: (open) =>
       set((s) => {
-        if (s.narrowViewport) {
-          return { sidebarOpen: open, rightPanelVisible: open ? false : s.rightPanelVisible }
+        if (!s.narrowViewport && typeof window !== 'undefined') {
+          localStorage.setItem(SIDEBAR_KEY, String(open))
         }
-        if (typeof window !== 'undefined') localStorage.setItem(SIDEBAR_KEY, String(open))
         return { sidebarOpen: open }
-      }),
-    toggleRightPanel: () =>
-      set((s) => {
-        const next = !s.rightPanelVisible
-        if (s.narrowViewport) {
-          return { rightPanelVisible: next, sidebarOpen: next ? false : s.sidebarOpen }
-        }
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(RIGHT_VISIBLE_KEY, String(next))
-        }
-        return { rightPanelVisible: next }
       }),
     setNarrowViewport: (narrow) =>
       set((s) => {
@@ -220,42 +150,22 @@ export const useLayoutStore = create<LayoutState>()((set) => {
           return {
             narrowViewport: true,
             desktopSidebarOpen: s.sidebarOpen,
-            desktopRightPanelVisible: s.rightPanelVisible,
             sidebarOpen: false,
-            rightPanelVisible: false,
           }
         }
         return {
           narrowViewport: false,
           sidebarOpen: s.desktopSidebarOpen,
-          rightPanelVisible: s.desktopRightPanelVisible,
         }
       }),
-    setWorkMode: (mode) =>
-      set((s) => s.narrowViewport
-        ? { workMode: mode, desktopRightPanelVisible: mode === 'monitor' }
-        : { workMode: mode, rightPanelVisible: mode === 'monitor' }),
-    setRightRatio: (r) => {
-      const clamped = clamp(r, RIGHT_RATIO_MIN, RIGHT_RATIO_MAX)
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(RIGHT_RATIO_KEY, String(clamped))
-      }
-      set({ rightRatio: clamped })
-    },
+    setWorkMode: (mode) => set({ workMode: mode }),
     setDensity: (d) => {
       if (!isDensity(d)) d = configDefaultDensity()
-      const preset = DENSITY_PRESETS[d]
       applyDensity(d)
       if (typeof window !== 'undefined') {
         localStorage.setItem(DENSITY_KEY, d)
-        // Switching density restores its preset width (user's manual
-        // overrides are stored separately under their own key).
-        localStorage.removeItem(RIGHT_RATIO_KEY)
       }
-      set({
-        density: d,
-        rightRatio: preset.rightRatio,
-      })
+      set({ density: d })
     },
     setFontSize: (size) => {
       if (!FONT_SIZES.includes(size)) size = configDefaultFontSize()
@@ -289,10 +199,6 @@ subscribeUiConfig((config) => {
   }
   if (!readStored(DENSITY_KEY, isDensity)) {
     patch.density = config.appearance.density
-    // 未手动覆盖右栏比例时，跟随密度预设。
-    if (!hasStoredValue(RIGHT_RATIO_KEY, (raw) => Number.isFinite(Number(raw)))) {
-      patch.rightRatio = DENSITY_PRESETS[config.appearance.density].rightRatio
-    }
   }
 
   if (patch.density) applyDensity(patch.density)
@@ -301,8 +207,7 @@ subscribeUiConfig((config) => {
   if (
     (patch.chatLayout !== undefined && patch.chatLayout !== state.chatLayout) ||
     (patch.density !== undefined && patch.density !== state.density) ||
-    (patch.fontSize !== undefined && patch.fontSize !== state.fontSize) ||
-    (patch.rightRatio !== undefined && patch.rightRatio !== state.rightRatio)
+    (patch.fontSize !== undefined && patch.fontSize !== state.fontSize)
   ) {
     useLayoutStore.setState(patch)
   }

@@ -10,9 +10,9 @@ import {
  * 上下文用量的**统一取数口**（R-014 F4-b）。
  *
  * 此前三处 UI 各自取数、各自算口径：
- * - `ContextUsageBar` 用 `useChatSessionId()` + 有估算兜底
+ * - 旧消息列表顶条用 `useChatSessionId()` + 有估算兜底
  * - `ComposerStatusBar` 用 props 传入的 sessionId + **无**兜底 → 恒显 0%
- * - `TokenCard` 用 `useSessionStore.currentSessionId` + **无**兜底 → 恒显 0%
+ * - 旧右栏用量卡用 `useSessionStore.currentSessionId` + **无**兜底 → 恒显 0%
  *
  * 三处 sessionId 来源不同，在编排面板（`ChatSessionProvider` 传入 `dag:xxx`）
  * 下会各指各的会话。本 hook 要求**调用方显式传入 sessionId**，把「哪个会话」

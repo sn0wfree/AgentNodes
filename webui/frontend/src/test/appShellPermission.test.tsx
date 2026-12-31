@@ -39,8 +39,6 @@ vi.mock('../stores/system', () => {
 vi.mock('../components/layout/IconNav', () => ({ IconNav: () => null }))
 vi.mock('../components/layout/TopBar', () => ({ TopBar: () => null }))
 vi.mock('../components/layout/MainSplit', () => ({ MainSplit: () => null }))
-vi.mock('../components/layout/RightPanel', () => ({ RightPanel: () => null }))
-vi.mock('../components/layout/SplitDivider', () => ({ SplitDivider: () => null }))
 vi.mock('../components/chat/SessionSidebar', () => ({ SessionSidebar: () => null }))
 vi.mock('../components/common/CommandPalette', () => ({ CommandPalette: () => null }))
 vi.mock('../components/common/SearchModal', () => ({ SearchModal: () => null }))

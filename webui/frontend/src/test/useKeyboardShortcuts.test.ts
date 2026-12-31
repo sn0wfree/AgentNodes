@@ -4,7 +4,6 @@ import { renderHook, fireEvent } from '@testing-library/react'
 // Hoisted mocks (vitest moves these above imports).
 const mocks = vi.hoisted(() => ({
   togglePalette: vi.fn(),
-  toggleRightPanel: vi.fn(),
   setSearchOpen: vi.fn(),
   createNewSession: vi.fn(),
   closeSession: vi.fn(),
@@ -25,7 +24,6 @@ vi.mock('../stores/commandPalette', () => ({
 vi.mock('../stores/layout', () => ({
   useLayoutStore: (sel: (s: any) => any) => {
     const state = {
-      toggleRightPanel: mocks.toggleRightPanel,
       toggleSidebar: mocks.toggleSidebar,
     }
     return sel(state)
@@ -110,12 +108,6 @@ describe('useKeyboardShortcuts', () => {
     expect(mocks.setSearchOpen).toHaveBeenCalledWith(true)
   })
 
-  it('Cmd+B toggles the right panel', () => {
-    renderHook(() => useKeyboardShortcuts())
-    pressKey('b', { metaKey: true })
-    expect(mocks.toggleRightPanel).toHaveBeenCalledTimes(1)
-  })
-
   it('Cmd+T creates a new session and navigates to /chat', () => {
     renderHook(() => useKeyboardShortcuts())
     pressKey('t', { metaKey: true })
@@ -155,12 +147,23 @@ describe('useKeyboardShortcuts', () => {
     expect(mocks.switchSession).not.toHaveBeenCalled()
   })
 
-  it('Cmd+B inside a TEXTAREA is ignored (input guard)', () => {
+  it('Cmd+B no longer triggers any action (right-panel shortcut removed)', () => {
+    renderHook(() => useKeyboardShortcuts())
+    pressKey('b', { metaKey: true })
+    expect(mocks.togglePalette).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(mocks.setSearchOpen).not.toHaveBeenCalled()
+    expect(mocks.createNewSession).not.toHaveBeenCalled()
+    expect(mocks.closeSession).not.toHaveBeenCalled()
+    expect(mocks.toggleSidebar).not.toHaveBeenCalled()
+  })
+
+  it('Cmd+W inside a TEXTAREA is ignored (input guard)', () => {
     renderHook(() => useKeyboardShortcuts())
     const ta = document.createElement('textarea')
     document.body.appendChild(ta)
-    fireEvent.keyDown(ta, { key: 'b', metaKey: true })
-    expect(mocks.toggleRightPanel).not.toHaveBeenCalled()
+    fireEvent.keyDown(ta, { key: 'w', metaKey: true })
+    expect(mocks.navigate).not.toHaveBeenCalled()
     document.body.removeChild(ta)
   })
 

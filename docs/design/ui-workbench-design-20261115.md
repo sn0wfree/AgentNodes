@@ -490,7 +490,7 @@ roleForeground / roleForegroundHover / roleForegroundBright
 | 复用基础，重做令牌 | [主题状态](../../webui/frontend/src/stores/theme.ts)、[全局样式](../../webui/frontend/src/styles/globals.css)、[Tailwind 配置](../../webui/frontend/tailwind.config.js) | 保留主题切换和语义变量机制；当前仍有紫橙、渐变、辉光、硬编码颜色和缺失字体资源，不能直接视为 U-A。需逐页面验证文本对比、焦点和暗/亮主题。 |
 | 复用部分逻辑，重做表面 | [审批对话框](../../webui/frontend/src/components/chat/PermissionRequestDialog.tsx)和 [AppShell 桥接](../../webui/frontend/src/components/layout/AppShell.tsx) | 已有四档按钮及提交接口；拒绝原因和失败回执已接入并有回归测试，仍需真实服务验证。示意中的侧栏审批队列和影响说明不能直接照搬。 |
 | 复用部分，需接线验证 | [TraceViewer](../../webui/frontend/src/components/chat/TraceViewer.tsx) | 已有事件列表、筛选和详情；认证请求已改用统一客户端并添加回归测试，仍需真实服务验收。示意的完整 span 指标、注入时序、checkpoint 回退尚不能按样稿假定可用。 |
-| 复用部分，需接线验证 | [上下文使用条](../../webui/frontend/src/components/chat/ContextUsageBar.tsx)、[任务面板](../../webui/frontend/src/components/chat/TodoPanel.tsx)、Agent 组件 | 可复用已有状态和展示逻辑；示意中的分段占比、进度及子代理详情须确认实际数据来源，不生成演示数值。 |
+| 复用部分，需接线验证 | 上下文使用条、任务面板、Agent 组件 | 可复用已有状态和展示逻辑；示意中的分段占比、进度及子代理详情须确认实际数据来源，不生成演示数值。 |
 | 不可直接复用 | RSI 进化视图 | 示意中的信号源、评分、轮次和证据流为样例；虽有 [evolution 应用代码](../../src/agentnodes/apps/evolution)，当前 API 未挂载相应视图接口。需定义可用数据契约；缺失处标记「待接入」，不展示假数据。 |
 | 保留功能，单独适配 | 登录、管理、[工作流](../../webui/frontend/src/pages/DAGPage.tsx)、[监控](../../webui/frontend/src/pages/MonitorPage.tsx)、Study、Run、因子及策略页面 | 不属于示意三视图的页面仍需统一外观并保留已有入口。Study/Run 后端路由已移除，其相关功能标记「后端不可用」，不因换肤假装已恢复。 |
 | 不可直接复用 | 示意中的回退、分叉、完整队列编辑/撤回及通用生成式画布 | 仅将其作为设计目标；对尚未核实具备完整后端契约的操作标记「待接入」，不伪造可执行按钮。 |

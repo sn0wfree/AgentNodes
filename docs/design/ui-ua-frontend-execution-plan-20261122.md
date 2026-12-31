@@ -66,7 +66,7 @@ Trace、工作流、设置与管理、监控，以及具备真实数据契约的
 | 登录 | [LoginPage.tsx](../../webui/frontend/src/components/auth/LoginPage.tsx) 登录成功进入 `/chat` | 局部 U-A 改造已做；真实服务和双主题视觉仍待验 |
 | 会话 | [AppShell.tsx](../../webui/frontend/src/components/layout/AppShell.tsx) 初始化失败显示错误并重试；[session store](../../webui/frontend/src/stores/session.ts) 列表错误向上传播 | 尚需真实服务及异常路径验证；初始化还涉及已打开会话的恢复 |
 | 消息 | [Composer.tsx](../../webui/frontend/src/components/chat/Composer.tsx) 已处理失败文本恢复、原会话草稿和提交期间防重复 | 同会话失败可恢复图片；切换会话/卸载后的图片未持久化，不能宣称已覆盖 |
-| Trace / 右栏 | [RightPanel.tsx](../../webui/frontend/src/components/layout/RightPanel.tsx) 包含 Trace 入口；[TraceViewer.tsx](../../webui/frontend/src/components/chat/TraceViewer.tsx) 使用认证客户端 | 可复用事件列表和详情；真实权限、字段和全视图验收待做 |
+| Trace / 右栏 | RightPanel.tsx 包含 Trace 入口；[TraceViewer.tsx](../../webui/frontend/src/components/chat/TraceViewer.tsx) 使用认证客户端 | 可复用事件列表和详情；真实权限、字段和全视图验收待做 |
 | 工作流与通用壳 | [DAGPage.tsx](../../webui/frontend/src/pages/DAGPage.tsx) 和 [PageShell.tsx](../../webui/frontend/src/components/layout/PageShell.tsx) 仍有 aurora / glass | 后续按页面迁移；保留 DAG 的语义状态色及功能 |
 | 服务装配 | [app.py](../../src/agentnodes/interfaces/api/app.py) 挂载 auth/chat/goal/workflow/permission 等；明确未挂载 Study、Run | 不用空列表、示例或“成功”掩盖缺失接口 |
 | 因子和策略 | [FactorLibraryPage.tsx](../../webui/frontend/src/pages/FactorLibraryPage.tsx) 明示 mock；[StrategyLibraryPage.tsx](../../webui/frontend/src/pages/StrategyLibraryPage.tsx) 聚合多个请求 | 前者不是生产目录；后者需分别处理各数据源错误和关联关系 |

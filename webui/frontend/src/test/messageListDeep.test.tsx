@@ -52,9 +52,6 @@ vi.mock('../components/chat/GoalMessage', () => ({
 vi.mock('../components/chat/QueuePauseBanner', () => ({
   QueuePauseBanner: () => <div data-testid="queue-paused" />,
 }))
-vi.mock('../components/chat/ContextUsageBar', () => ({
-  ContextUsageBar: () => <div data-testid="usage-bar" />,
-}))
 vi.mock('../components/chat/CompactBanner', () => ({
   CompactBanner: () => <div data-testid="compact-banner" />,
 }))
@@ -102,10 +99,12 @@ describe('MessageList', () => {
     expect(screen.queryByTestId('virtuoso')).not.toBeInTheDocument()
   })
 
-  it('always renders the compact banner and usage bar', () => {
+  it('always renders the compact banner without the removed token usage bar', () => {
     render(<MessageList />)
     expect(screen.getByTestId('compact-banner')).toBeInTheDocument()
-    expect(screen.getByTestId('usage-bar')).toBeInTheDocument()
+    expect(screen.queryByTestId('usage-bar')).toBeNull()
+    expect(screen.queryByTestId('context-progress-bar')).toBeNull()
+    expect(screen.queryByTestId('context-usage-text')).toBeNull()
   })
 
   // ── P0-3: messageList.visibility flags are consumed by MessageList ──
@@ -118,17 +117,6 @@ describe('MessageList', () => {
       expect(screen.queryByTestId('quick-start')).not.toBeInTheDocument()
     } finally {
       chatUiConfig.messageList.visibility.showQuickStartChips = orig
-    }
-  })
-
-  it('P0-3: showContextBar=false hides the usage bar', () => {
-    const orig = chatUiConfig.messageList.visibility.showContextBar
-    chatUiConfig.messageList.visibility.showContextBar = false
-    try {
-      render(<MessageList />)
-      expect(screen.queryByTestId('usage-bar')).not.toBeInTheDocument()
-    } finally {
-      chatUiConfig.messageList.visibility.showContextBar = orig
     }
   })
 

@@ -50,8 +50,8 @@ describe('TopBar rename signal', () => {
       setSearchOpen: vi.fn(),
     } as never)
     useLayoutStore.setState({
-      renameRequestId: null, rightPanelVisible: true, density: 'comfortable',
-      toggleRightPanel: vi.fn(), setDensity: vi.fn(),
+      renameRequestId: null, density: 'comfortable',
+      setDensity: vi.fn(),
     } as never)
   })
 
@@ -108,5 +108,11 @@ describe('TopBar rename signal', () => {
     expect(systemSelected).toHaveAttribute('aria-pressed', 'true')
     expect(systemSelected.className).toContain('bg-accent-solid')
     expect(screen.getByTitle('暗色')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('does not render the removed right-panel toggle button', () => {
+    render(<MemoryRouter><TopBar /></MemoryRouter>)
+    expect(screen.queryByTitle('隐藏右侧面板')).toBeNull()
+    expect(screen.queryByTitle('显示右侧面板')).toBeNull()
   })
 })

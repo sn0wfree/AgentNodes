@@ -15,7 +15,6 @@ type KeyBinding = {
 export function useKeyboardShortcuts() {
   const navigate = useNavigate()
   const togglePalette = useCommandPaletteStore((s) => s.toggle)
-  const toggleRightPanel = useLayoutStore((s) => s.toggleRightPanel)
   const setSearchOpen = useSessionStore((s) => s.setSearchOpen)
   const createNewSession = useSessionStore((s) => s.createNewSession)
   const closeSession = useSessionStore((s) => s.closeSession)
@@ -30,8 +29,7 @@ export function useKeyboardShortcuts() {
     // Command palette (opencode-style ⌘P; ⌘⇧P also accepted)
     { key: 'p', meta: true, action: togglePalette },
     { key: 'p', meta: true, shift: true, action: togglePalette },
-    // Panel toggles
-    { key: 'b', meta: true, action: toggleRightPanel },
+    // Navigation
     { key: 'w', meta: true, action: () => navigate('/trace') },
     // Tabs
     { key: '1', meta: true, action: () => openSessionIds[0] && void switchSession(openSessionIds[0]) },
@@ -74,7 +72,6 @@ export function useKeyboardShortcuts() {
     },
     [
       togglePalette,
-      toggleRightPanel,
       setSearchOpen,
       createNewSession,
       closeSession,

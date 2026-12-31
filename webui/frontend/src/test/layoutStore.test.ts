@@ -2,14 +2,17 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { useLayoutStore } from '../stores/layout'
 import { applyUiConfig } from '../config/uiConfig'
 
+const rawState = () => useLayoutStore.getState() as unknown as Record<string, unknown>
+
 describe('useLayoutStore', () => {
   beforeEach(() => {
     localStorage.clear()
     useLayoutStore.setState({
       navWidth: 64,
-      rightPanelVisible: true,
+      sidebarOpen: true,
+      narrowViewport: false,
+      desktopSidebarOpen: true,
       workMode: 'monitor',
-      rightRatio: 0.30,
       density: 'comfortable',
       fontSize: 'medium',
       settingsOpen: false,
@@ -17,76 +20,49 @@ describe('useLayoutStore', () => {
     })
   })
 
-  it('toggles right panel visibility', () => {
-    const initial = useLayoutStore.getState().rightPanelVisible
-    useLayoutStore.getState().toggleRightPanel()
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(!initial)
-  })
-
-  it('persists right panel visibility to localStorage', () => {
-    useLayoutStore.getState().toggleRightPanel()
-    expect(localStorage.getItem('sr-right-visible')).toBe('false')
-    useLayoutStore.getState().toggleRightPanel()
-    expect(localStorage.getItem('sr-right-visible')).toBe('true')
-  })
-
-  it('keeps desktop panel choices when opening and closing mobile drawers', () => {
+  it('keeps desktop sidebar choice when opening and closing mobile drawers', () => {
     useLayoutStore.getState().setSidebarOpen(true)
+    expect(localStorage.getItem('sr-sidebar-open')).toBe('true')
+
+    localStorage.removeItem('sr-sidebar-open')
     useLayoutStore.getState().setNarrowViewport(true)
     expect(useLayoutStore.getState().sidebarOpen).toBe(false)
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(false)
 
     useLayoutStore.getState().toggleSidebar()
     expect(useLayoutStore.getState().sidebarOpen).toBe(true)
-    useLayoutStore.getState().toggleRightPanel()
-    expect(useLayoutStore.getState().sidebarOpen).toBe(false)
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(true)
-    expect(localStorage.getItem('sr-sidebar-open')).toBe('true')
-    expect(localStorage.getItem('sr-right-visible')).toBeNull()
+    expect(localStorage.getItem('sr-sidebar-open')).toBeNull()
 
     useLayoutStore.getState().setNarrowViewport(false)
     expect(useLayoutStore.getState().sidebarOpen).toBe(true)
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(true)
   })
 
-  it('loads right panel visibility from localStorage', async () => {
+  it('ignores legacy right-panel localStorage keys without clearing them', async () => {
     localStorage.setItem('sr-right-visible', 'false')
+    localStorage.setItem('sr-right-ratio', '0.5')
     vi.resetModules()
     const { useLayoutStore: fresh } = await import('../stores/layout')
-    expect(fresh.getState().rightPanelVisible).toBe(false)
-    localStorage.setItem('sr-right-visible', 'true')
-    vi.resetModules()
-    const { useLayoutStore: fresh2 } = await import('../stores/layout')
-    expect(fresh2.getState().rightPanelVisible).toBe(true)
+    const state = fresh.getState() as unknown as Record<string, unknown>
+    expect(state.rightPanelVisible).toBeUndefined()
+    expect(state.rightRatio).toBeUndefined()
+    expect(localStorage.getItem('sr-right-visible')).toBe('false')
+    expect(localStorage.getItem('sr-right-ratio')).toBe('0.5')
   })
 
   it('switches work mode', () => {
     useLayoutStore.getState().setWorkMode('chat')
     expect(useLayoutStore.getState().workMode).toBe('chat')
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(false)
   })
 
-  it('setWorkMode("monitor") forces rightPanelVisible=true', () => {
-    useLayoutStore.setState({ rightPanelVisible: false })
+  it('setWorkMode does not touch legacy right-panel keys or state', () => {
+    expect('rightPanelVisible' in rawState()).toBe(false)
+    expect('rightRatio' in rawState()).toBe(false)
+
     useLayoutStore.getState().setWorkMode('monitor')
     expect(useLayoutStore.getState().workMode).toBe('monitor')
-    expect(useLayoutStore.getState().rightPanelVisible).toBe(true)
-  })
-
-  it('defaults rightRatio to comfortable preset (0.30)', () => {
-    expect(useLayoutStore.getState().rightRatio).toBe(0.30)
-  })
-
-  it('clamps rightRatio to [0.25, 0.55] and persists', () => {
-    useLayoutStore.getState().setRightRatio(0.9)
-    expect(useLayoutStore.getState().rightRatio).toBe(0.55)
-
-    useLayoutStore.getState().setRightRatio(0.1)
-    expect(useLayoutStore.getState().rightRatio).toBe(0.25)
-
-    useLayoutStore.getState().setRightRatio(0.4)
-    expect(useLayoutStore.getState().rightRatio).toBe(0.4)
-    expect(localStorage.getItem('sr-right-ratio')).toBe('0.4')
+    expect('rightPanelVisible' in rawState()).toBe(false)
+    expect('rightRatio' in rawState()).toBe(false)
+    expect(localStorage.getItem('sr-right-visible')).toBeNull()
+    expect(localStorage.getItem('sr-right-ratio')).toBeNull()
   })
 
   it('defaults chatLayout to bubble', () => {
@@ -110,20 +86,19 @@ describe('useLayoutStore', () => {
     expect(useLayoutStore.getState().density).toBe('comfortable')
   })
 
-  it('setDensity applies preset width, persists and writes data-density', () => {
+  it('setDensity persists density and writes data-density', () => {
     useLayoutStore.getState().setDensity('compact')
     expect(useLayoutStore.getState().density).toBe('compact')
-    expect(useLayoutStore.getState().rightRatio).toBe(0.28)
     expect(localStorage.getItem('sr-density')).toBe('compact')
     expect(document.documentElement.dataset.density).toBe('compact')
     useLayoutStore.getState().setDensity('spacious')
     expect(document.documentElement.dataset.density).toBe('spacious')
   })
 
-  it('setDensity("spacious") applies spacious preset', () => {
+  it('setDensity("spacious") persists the spacious density', () => {
     useLayoutStore.getState().setDensity('spacious')
     expect(useLayoutStore.getState().density).toBe('spacious')
-    expect(useLayoutStore.getState().rightRatio).toBe(0.34)
+    expect(localStorage.getItem('sr-density')).toBe('spacious')
   })
 
   it('defaults fontSize to medium and setFontSize persists + writes data-font-size', () => {
@@ -134,13 +109,6 @@ describe('useLayoutStore', () => {
     expect(document.documentElement.dataset.fontSize).toBe('small')
     useLayoutStore.getState().setFontSize('large')
     expect(document.documentElement.dataset.fontSize).toBe('large')
-  })
-
-  it('setDensity overwrites manual ratio override', () => {
-    useLayoutStore.getState().setRightRatio(0.5)
-    useLayoutStore.getState().setDensity('compact')
-    expect(useLayoutStore.getState().rightRatio).toBe(0.28)
-    expect(localStorage.getItem('sr-right-ratio')).toBeNull()
   })
 })
 
@@ -162,7 +130,7 @@ describe('useLayoutStore — ui-config defaults (批 5)', () => {
     expect(s.chatLayout).toBe('flat')
     expect(s.density).toBe('compact')
     expect(s.fontSize).toBe('large')
-    expect(s.rightRatio).toBe(0.28)
+    expect('rightRatio' in rawState()).toBe(false)
     expect(document.documentElement.dataset.density).toBe('compact')
     expect(document.documentElement.dataset.fontSize).toBe('large')
     // 配置默认值不写 localStorage（用户未显式选择）
@@ -175,7 +143,6 @@ describe('useLayoutStore — ui-config defaults (批 5)', () => {
     useLayoutStore.getState().setChatLayout('bubble')
     useLayoutStore.getState().setDensity('comfortable')
     useLayoutStore.getState().setFontSize('medium')
-    useLayoutStore.getState().setRightRatio(0.45)
     applyUiConfig({
       chat: { layout: 'flat' },
       appearance: { density: 'spacious', fontSize: 'small' },
@@ -184,7 +151,6 @@ describe('useLayoutStore — ui-config defaults (批 5)', () => {
     expect(s.chatLayout).toBe('bubble')
     expect(s.density).toBe('comfortable')
     expect(s.fontSize).toBe('medium')
-    expect(s.rightRatio).toBe(0.45)
   })
 
   it('removing the config falls back to DEFAULT_UI_CONFIG values', () => {

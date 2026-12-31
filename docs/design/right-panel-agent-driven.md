@@ -1,5 +1,7 @@
 # 右侧面板由 Agent 主动驱动（show_chart / show_report）
 
+> 状态说明（2026-12-31）：旧右栏已整栏下线；新的右栏升级计划见事项 artifacts 的 20261231 文档（20261231-AgentNodes右栏升级计划.md）。
+
 日期：2026-08-10
 状态：已实施
 相关模块：`core/agent/builtin_tools/display_tools.py`、`core/agent/tools.py`、`core/agent/loop.py`、`core/backtest.py`、`api/session/projector.py`、`webui/frontend/`

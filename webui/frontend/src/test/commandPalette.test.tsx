@@ -1,4 +1,4 @@
-// T4.2a — CommandPalette. 13 commands across 4 categories, a fuzzy
+// T4.2a — CommandPalette. 10 commands across 4 categories, a fuzzy
 // filter, keyboard navigation and per-command actions. The suite pins
 // the filter scoring, the wrap-around navigation, and that every command
 // actually invokes its target (nav routes, store toggles, session ops).
@@ -50,13 +50,14 @@ describe('CommandPalette', () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
     for (const label of [
-      '打开 Trace', '切换右主区可见性', '切换到纯聊天模式', '切换到监控模式',
+      '打开 Trace', '切换到纯聊天模式', '切换到监控模式',
       '切换到专注模式', '新建会话', '刷新当前会话', '搜索消息',
       '打开 Chat', '监控首页', '设置',
     ]) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
-    expect(screen.getByText('11 个命令')).toBeInTheDocument()
+    expect(screen.queryByText('切换右主区可见性')).not.toBeInTheDocument()
+    expect(screen.getByText('10 个命令')).toBeInTheDocument()
   })
 
   it('filters by label substring', () => {
