@@ -598,6 +598,18 @@ def _llm_summarize_v2(
         logger.debug("LLM summarize failed: %s", exc)
         return None
 
+    # ── Length guard: 摘要不短于被替换的原文则放弃压缩 ──
+    # 摘要 >= 原文（按本层实际送摘要的 head 序列化文本计）时不省 token 还丢细节，
+    # 返回 None 让调用方保留原消息。
+    if len(summary_text) >= len(conversation):
+        logger.warning(
+            "L4 summary is not smaller than source (summary=%d chars >= source=%d chars), "
+            "aborting compaction",
+            len(summary_text), len(conversation),
+        )
+        _compaction_metrics["l4_aborts"] += 1
+        return None
+
     # opencode-aligned: return (messages, summary_text, recent_text).
     # The returned messages do NOT contain an inline summary; the
     # caller persists the CompactionMessage separately and projects
