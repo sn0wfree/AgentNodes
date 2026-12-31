@@ -59,6 +59,20 @@ export interface GoalListItem {
   created_at: string
 }
 
+export interface PermissionHistoryItem {
+  tool_call_id: string
+  tool_name: string
+  target?: string | null
+  pattern?: string | null
+  args?: Record<string, unknown>
+  status: string
+  action?: string | null
+  reason?: string | null
+  source?: string | null
+  created_at?: string | null
+  resolved_at?: string | null
+}
+
 export interface GoalListResponse {
   status: string
   goals: GoalListItem[]
@@ -467,6 +481,20 @@ class APIClient {
           permanent: body.permanent ?? false,
           reason: body.reason ?? '',
         },
+      ),
+
+    /** Replay/reload recovery: server-side unresolved permission rows for a session. */
+    pending: (sessionId: string) =>
+      this.get<{ status: string; session_id: string; items: PermissionHistoryItem[] }>(
+        `/chat/permission/history?session_id=${encodeURIComponent(sessionId)}&status=pending&limit=20`,
+      ),
+  }
+
+  // Replay/reload recovery: currently-waiting no-progress agent approval.
+  agentApproval = {
+    pending: (sessionId: string) =>
+      this.get<{ status: string; session_id: string; approval: Record<string, unknown> | null }>(
+        `/chat/approvals/pending?session_id=${encodeURIComponent(sessionId)}`,
       ),
   }
 

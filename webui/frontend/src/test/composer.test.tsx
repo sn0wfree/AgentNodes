@@ -34,6 +34,7 @@ import { api } from '../api/client'
 import { Composer } from '../components/chat/Composer'
 import { useChatStore } from '../stores/chat'
 import { useComposerQueue } from '../stores/composerQueue'
+import { useSSEStore } from '../stores/sse'
 import { applyUiConfig } from '../config/uiConfig'
 import { useToastStore } from '../stores/toast'
 import { useModeStore } from '../stores/mode'
@@ -56,6 +57,10 @@ beforeEach(() => {
     queueLengths: new Map(),
   } as never)
   useComposerQueue.setState({ queues: new Map() })
+  useSSEStore.setState({
+    replayingSessions: new Set(),
+    hydratingSessions: new Set(),
+  })
   applyUiConfig({})
   useToastStore.setState({ toasts: [] } as never)
   useModeStore.setState({ mode: 'build' } as never)
@@ -606,6 +611,41 @@ describe('Composer', () => {
     rerender(<Composer />)
     expect(screen.getByTestId('composer-queue')).toHaveTextContent('belongs to sess-1')
     expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('does not auto-dispatch queued messages while the session SSE is replaying; dispatches after replay.done', async () => {
+    useSSEStore.getState().setSessionReplaying('sess-1', true)
+    useComposerQueue.getState().enqueue({ sessionId: 'sess-1', content: 'wait for replay' })
+    useChatStore.setState({
+      streamingMessageId: null,
+      queuePaused: new Map([['sess-1', false]]),
+      sessionStatuses: new Map([['sess-1', 'completed']]),
+    } as never)
+    render(<Composer />)
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(api.post).not.toHaveBeenCalled()
+
+    // Transient replay state churn (still idle-looking) must not dispatch either.
+    act(() => {
+      useChatStore.setState({
+        streamingMessageId: null,
+        sessionStatuses: new Map([['sess-1', 'completed']]),
+      } as never)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(api.post).not.toHaveBeenCalled()
+
+    // replay.done arrives -> live segment -> queued message dispatches once.
+    act(() => {
+      useSSEStore.getState().setSessionReplaying('sess-1', false)
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({
+      session_id: 'sess-1',
+      content: 'wait for replay',
+    })
+    expect(useComposerQueue.getState().queues.get('sess-1') ?? []).toHaveLength(0)
   })
 
   it('does not auto-dispatch the local queue while the queue is paused', async () => {

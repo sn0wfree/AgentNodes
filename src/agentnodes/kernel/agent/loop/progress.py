@@ -6,6 +6,11 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
+from agentnodes.kernel.agent.loop.approval_registry import (
+    clear_pending_approval,
+    register_pending_approval,
+)
+
 if TYPE_CHECKING:
     from agentnodes.foundation.llm.errors import LLMError
     from agentnodes.foundation.llm.parser import LLMResponse, ToolCall
@@ -204,6 +209,17 @@ class AgentLoopProgressMixin:
             ),
         }
         self._trace_and_emit("agent_approval_requested", approval_payload)
+        approval_key = register_pending_approval(
+            session_id=str(getattr(self, "session_id", None) or ""),
+            study_id=getattr(self, "study_id", None),
+            role=self._role,
+            tool_hash=tool_hash,
+            window=self.no_progress_window,
+            iteration=iteration,
+            timeout_s=self._approval_timeout,
+            on_timeout=self._approval_on_timeout,
+            message=approval_payload["message"],
+        )
 
         # 3. Wait for response (async — 等待期间事件循环不被阻塞).
         #
@@ -215,7 +231,10 @@ class AgentLoopProgressMixin:
         # 顺序必须严格是 注册等待器 → 查 response → wait：这样任一时刻
         # 到达的决策都只可能落在「response 已置」或「等待器已注册」其一，
         # 两端都能接住，不会出现「决策已置但没人等」的空洞。
-        approved = await self._await_approval()
+        try:
+            approved = await self._await_approval()
+        finally:
+            clear_pending_approval(approval_key)
         decision = self._approval_response
         self._approval_response = None   # 消费完毕，复位供下一轮使用
 

@@ -28,6 +28,7 @@ vi.mock('../../stores/session', () => ({
 }))
 
 import { useGoalStore } from '../stores/goal'
+import { useSessionStore } from '../stores/session'
 import {
   goalUpdated,
   sessionMetaUpdated,
@@ -79,6 +80,71 @@ describe('goalUpdated', () => {
       { setGoal: useGoalStore.getState().setGoal } as never
     )
     expect(useGoalStore.getState().currentGoal).toBeNull()
+  })
+
+  it('does not touch goal store, goal message, or fetch workflow state during replay', async () => {
+    const setGoal = vi.fn()
+    const addMessage = vi.fn()
+    const loadSpy = vi.spyOn(useSessionStore.getState(), 'loadSessionState').mockResolvedValue(undefined)
+    try {
+      goalUpdated(
+        {
+          goal_id: 'g-replayed',
+          session_id: 'sess-1',
+          message_id: 'goal-msg-replayed',
+          status: 'active',
+          objective: 'stale snapshot',
+          progress_percent: 10,
+        },
+        {
+          setGoal,
+          addMessage,
+          sessionId: 'sess-1',
+          isReplay: () => true,
+        } as never,
+      )
+      expect(setGoal).not.toHaveBeenCalled()
+      expect(addMessage).not.toHaveBeenCalled()
+      expect(useGoalStore.getState().currentGoal).toBeNull()
+      await new Promise((r) => setTimeout(r, 10))
+      expect(loadSpy).not.toHaveBeenCalled()
+    } finally {
+      loadSpy.mockRestore()
+    }
+  })
+
+  it('still updates goal, goal message, and workflow sync in real time', async () => {
+    const setGoal = vi.fn()
+    const addMessage = vi.fn()
+    const loadSpy = vi.spyOn(useSessionStore.getState(), 'loadSessionState').mockResolvedValue(undefined)
+    try {
+      goalUpdated(
+        {
+          goal_id: 'g-live',
+          session_id: 'sess-1',
+          message_id: 'goal-msg-live',
+          status: 'active',
+          objective: 'fresh snapshot',
+          progress_percent: 40,
+        },
+        {
+          setGoal,
+          addMessage,
+          sessionId: 'sess-1',
+          isReplay: () => false,
+        } as never,
+      )
+      expect(setGoal).toHaveBeenCalledWith(expect.objectContaining({ goal_id: 'g-live' }))
+      expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({
+        id: 'goal-msg-live',
+        message_type: 'goal',
+      }))
+      await vi.waitFor(() => {
+        expect(loadSpy).toHaveBeenCalledWith('sess-1')
+      })
+    } finally {
+      loadSpy.mockRestore()
+    }
   })
 
   it('skips the workflow sync when the DAG is already populated', async () => {

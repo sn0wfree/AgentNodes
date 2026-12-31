@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { useDagStepApply } from '../hooks/useDagStepApply'
 import { useChatStore } from '../stores/chat'
+import { useSSEStore } from '../stores/sse'
 import type { Message, ToolCallPart } from '../stores/chat'
 
 function makeMessage(sessionId: string, parts: Message['parts']): Message {
@@ -27,10 +28,18 @@ function makeToolCall(name: string, args: unknown, result?: unknown, status: 'ru
 
 beforeEach(() => {
   useChatStore.setState({ messages: new Map() })
+  useSSEStore.setState({
+    replayingSessions: new Set(),
+    hydratingSessions: new Set(),
+  })
 })
 
 afterEach(() => {
   useChatStore.setState({ messages: new Map() })
+  useSSEStore.setState({
+    replayingSessions: new Set(),
+    hydratingSessions: new Set(),
+  })
 })
 
 describe('useDagStepApply', () => {
@@ -55,6 +64,98 @@ describe('useDagStepApply', () => {
     expect(spec.nodes[0].id).toBe('a')
     expect(spec.nodes[0].type).toBe('llm_agent')
     expect(spec.nodes[0].config.role).toBe('researcher')
+  })
+
+  it('does not apply historical submit_dag_step events while the session SSE is replaying', async () => {
+    const onApplyDag = vi.fn()
+    useSSEStore.getState().setSessionReplaying('dag:alpha_research', true)
+    renderHook(() => useDagStepApply(onApplyDag))
+
+    const dag = { nodes: [{ id: 'a', type: 'llm_agent', label: 'A', config: {} }], edges: [] }
+    const tc = makeToolCall('submit_dag_step', { dag }, { applied: true })
+    useChatStore.getState().addMessage(makeMessage('dag:alpha_research', [tc]))
+    await Promise.resolve()
+    expect(onApplyDag).not.toHaveBeenCalled()
+
+    // Replay ends; the already-recorded historical step must stay suppressed.
+    useSSEStore.getState().setSessionReplaying('dag:alpha_research', false)
+    useChatStore.getState().addMessage(makeMessage('dag:alpha_research', []))
+    await Promise.resolve()
+    expect(onApplyDag).not.toHaveBeenCalled()
+
+    // A genuinely new live completion still applies.
+    const liveTc = makeToolCall('submit_dag_step', { dag }, { applied: true })
+    useChatStore.getState().addMessage(makeMessage('dag:alpha_research', [liveTc]))
+    await Promise.resolve()
+    expect(onApplyDag).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not apply submit_dag_step from a history load (hydrating snapshot)', async () => {
+    const onApplyDag = vi.fn()
+    useSSEStore.getState().setSessionHydrating('dag:beta', true)
+    renderHook(() => useDagStepApply(onApplyDag))
+
+    const dag = { nodes: [{ id: 'b', type: 'llm_agent', label: 'B', config: {} }], edges: [] }
+    const tc = makeToolCall('submit_dag_step', { dag }, { applied: true })
+    useChatStore.getState().addMessage(makeMessage('dag:beta', [tc]))
+    await Promise.resolve()
+    expect(onApplyDag).not.toHaveBeenCalled()
+
+    useSSEStore.getState().setSessionHydrating('dag:beta', false)
+    useChatStore.getState().addMessage(makeMessage('dag:beta', []))
+    await Promise.resolve()
+    expect(onApplyDag).not.toHaveBeenCalled()
+
+    const liveTc = makeToolCall('submit_dag_step', { dag }, { applied: true })
+    useChatStore.getState().addMessage(makeMessage('dag:beta', [liveTc]))
+    await Promise.resolve()
+    expect(onApplyDag).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats messages present at mount as historical baseline (no apply on later store updates)', async () => {
+    const onApplyDag = vi.fn()
+    const dag = { nodes: [{ id: 'c', type: 'llm_agent', label: 'C', config: {} }], edges: [] }
+    const tc = makeToolCall('submit_dag_step', { dag }, { applied: true })
+    useChatStore.getState().addMessage(makeMessage('dag:gamma', [tc]))
+
+    renderHook(() => useDagStepApply(onApplyDag))
+    useChatStore.getState().addMessage(makeMessage('dag:gamma', []))
+    await Promise.resolve()
+    expect(onApplyDag).not.toHaveBeenCalled()
+  })
+
+  it('does not apply submit_dag_step from a loadMessages history snapshot; live still applies', async () => {
+    const onApplyDag = vi.fn()
+    const { api } = await import('../api/client')
+    const dag = { nodes: [{ id: 'd', type: 'llm_agent', label: 'D', config: {} }], edges: [] }
+    const historical = makeMessage('dag:delta', [
+      makeToolCall('submit_dag_step', { dag }, { applied: true }),
+    ])
+    const getSpy = vi.spyOn(api, 'get').mockImplementation((async (url: string) => {
+      if (url.includes('/messages')) return { messages: [historical], has_more: false }
+      if (url.includes('/attempts')) return { attempts: [] }
+      return {}
+    }) as never)
+    try {
+      renderHook(() => useDagStepApply(onApplyDag))
+      await useChatStore.getState().loadMessages('dag:delta')
+      await Promise.resolve()
+      expect(onApplyDag).not.toHaveBeenCalled()
+
+      // Later unrelated store updates must not resurrect the historical tool call.
+      useChatStore.getState().addMessage(makeMessage('dag:delta', []))
+      await Promise.resolve()
+      expect(onApplyDag).not.toHaveBeenCalled()
+
+      // A genuinely live completion still applies.
+      useChatStore.getState().addMessage(
+        makeMessage('dag:delta', [makeToolCall('submit_dag_step', { dag }, { applied: true })]),
+      )
+      await Promise.resolve()
+      expect(onApplyDag).toHaveBeenCalledTimes(1)
+    } finally {
+      getSpy.mockRestore()
+    }
   })
 
   it('ignores submit_dag_step in non-dag sessions', async () => {

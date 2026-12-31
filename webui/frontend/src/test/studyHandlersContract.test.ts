@@ -121,6 +121,22 @@ describe('study handlers — agent approval queue (Step C)', () => {
     expect(a.requested_at).toBeGreaterThan(0)
   })
 
+  it('agentApprovalRequested is suppressed during replay (no full-screen dialog)', () => {
+    agentApprovalRequested(
+      { study_id: 's1', role: 'researcher' },
+      { isReplay: () => true } as never,
+    )
+    expect(Object.keys(store().agentApprovals)).toHaveLength(0)
+  })
+
+  it('agentApprovalRequested still enqueues live (after replay.done)', () => {
+    agentApprovalRequested(
+      { study_id: 's1', role: 'researcher' },
+      { isReplay: () => false } as never,
+    )
+    expect(Object.keys(store().agentApprovals)).toHaveLength(1)
+  })
+
   it('agentApprovalRequested without study_id is a no-op', () => {
     agentApprovalRequested({ role: 'researcher' }, ctx())
     expect(Object.keys(store().agentApprovals)).toHaveLength(0)

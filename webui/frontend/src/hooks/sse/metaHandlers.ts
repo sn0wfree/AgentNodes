@@ -31,6 +31,9 @@ export interface GoalUpdatedEvent {
  * the goal immediately after creation.
  */
 export const goalUpdated: SSEHandler = (data, ctx) => {
+  // 回放期的历史 goal 快照不触发 workflow 拉取（避免每个事件发一次
+  // loadSessionState），也不覆盖当前面板/消息（由 DB 与 /state 快照恢复）。
+  if (ctx.isReplay?.()) return
   const { setGoal } = ctx
   const goalData = data as GoalUpdatedEvent
   if (!goalData.goal_id) return

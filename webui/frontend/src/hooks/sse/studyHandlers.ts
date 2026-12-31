@@ -91,7 +91,9 @@ export const studyBudgetLimited: SSEHandler = (data) => {
  * card slot (the card POSTs /study/{id}/interrupts/{iid}/respond —
  * synthetic ids used to 404 here, F2).
  */
-export const studyPaused: SSEHandler = (data) => {
+export const studyPaused: SSEHandler = (data, ctx) => {
+  // 回放期的历史暂停事件不重开审批卡（真实待审批由 pendingInterrupt 恢复）。
+  if (ctx.isReplay?.()) return
   patch({ ...data, execution_status: 'paused' })
   const studyId = data.study_id as string | undefined
   const interruptId = data.interrupt_id as string | undefined
@@ -207,7 +209,9 @@ export const studyMonitorCheck: SSEHandler = (data) => {
  * same tool N times in a row. The store keeps a queue so the dialog
  * component can show each pending approval in order.
  */
-export const agentApprovalRequested: SSEHandler = (data) => {
+export const agentApprovalRequested: SSEHandler = (data, ctx) => {
+  // 回放期的历史审批请求不重新弹出全屏 AgentApprovalDialog。
+  if (ctx.isReplay?.()) return
   const studyId = data.study_id as string | undefined
   if (!studyId) return
   useStudyStore.getState().enqueueAgentApproval({

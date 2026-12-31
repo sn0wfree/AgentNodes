@@ -339,6 +339,7 @@ def create_app(
     # run router 已随 apps/backtest 移除（2026-11-05 批次 4）。
     from agentnodes.interfaces.api.routers import (
         admin,
+        approval,
         auth,
         chat,
         goal,
@@ -374,6 +375,9 @@ def create_app(
     # events. Mounted under /api/chat so the frontend can use the
     # same base path as the rest of the chat surface.
     app.include_router(permission.router, prefix="/api/chat/permission", tags=["permission"])
+
+    # Read-only pending agent-loop approval query (reload/replay recovery).
+    app.include_router(approval.router, prefix="/api/chat/approvals", tags=["approvals"])
 
     # 变更集审阅与回退（G7）：逐文件批准/拒绝 + 按版本链回退。
     # 与 permission 同挂 /api/chat 下，前端审阅卡片直接 POST 回同一基路径。
